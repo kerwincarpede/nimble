@@ -14,7 +14,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 ## Make a Workspace
 
 1. Open **Workspaces** and choose **New Workspace** in the menu, or **+** beside **Workspaces** once you have one.
-2. Give it a name, or pick a suggestion such as **Code** or **Web**. Names must be unique, ignoring case. Choose a colour, or **Auto** to take one from its place in the list, then a display and where to **Place it** in the list. **Main display** follows whichever display is the main one. Nimble offers the next free number key, such as `⌥ 2`; choose **No keys for now** to skip it. **Step by step…** asks one thing at a time, and **All on one page** goes back.
+2. Give it a name, or pick a suggestion such as **Code** or **Web**. Names must be unique, ignoring case. Choose a colour, or **Auto** to take one from its place in the list, then a display and where to **Place it** in the list. **Main display** follows whichever display is the main one. Add a [**Label**](#give-a-workspace-a-label) to show a letter instead of a number. Nimble offers the label's key, or the next free number key, such as `⌥ 2`; choose **No keys for now** to skip it. **Step by step…** asks one thing at a time, and **All on one page** goes back.
 3. Choose **Turn on** at the top to let Nimble manage your windows.
 4. Press `⌥ 1` to go to your first Workspace, or `⌥ ⇧ 1` to send a window there and follow it. On Windows and Linux, press `Alt+1` or `Alt+Shift+1`. For keys that step, move windows and change layouts, see [Workspace shortcuts](/nimble/workspace-shortcuts/).
 
@@ -22,7 +22,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 
 The setup checklist on **Displays** walks you through these steps and more. Choose **Hide** to put it away, or **Show setup guide** in **More** to bring it back.
 
-Open a Workspace from the menu to change its colour, **Preferred displays**, layout, **Keys** or what [runs when you switch to it and leave it](/nimble/workspace-rules/#actions-for-one-workspace). **Switch to** goes there; it waits while Nimble is paused. **More** has **Rename…**, **Move up**, **Move down** and **Remove…**, and you can click the name to rename it too. Drag Workspaces in the menu to reorder them, or press `⌥ ↑` and `⌥ ↓` (`Alt+↑` and `Alt+↓` on Windows and Linux).
+Open a Workspace from the menu to change its **Label**, colour, **Preferred displays**, layout, **Keys** or what [runs when you switch to it and leave it](/nimble/workspace-rules/#actions-for-one-workspace). **Switch to** goes there; it waits while Nimble is paused. **More** has **Rename…**, **Move up**, **Move down** and **Remove…**, and you can click the name to rename it too. Drag Workspaces in the menu to reorder them, or press `⌥ ↑` and `⌥ ↓` (`Alt+↑` and `Alt+↓` on Windows and Linux).
 
 Renaming keeps the Workspace's keys, display and windows. If a command in your configuration mentions the old name, Nimble lists it so you can change it by hand.
 
@@ -91,13 +91,21 @@ If the strip says **Needs Accessibility access**, choose **Open Permissions** an
 
 When you quit Nimble, visible windows stay where they are and hidden ones come back into view. When you reopen it, Nimble restores the Workspaces and layouts of matching open windows.
 
+## Give a Workspace a label
+
+A label is one letter or digit that shows wherever the Workspace's number would, such as `T` for **Terminal**. Set it under **Label** on the Workspace's page, or as you make the Workspace. Capitals don't matter, and two Workspaces can't share a label. Clear the field to go back to the number.
+
+A Workspace without a label shows its place in the list, or the next free number when another Workspace uses that one. A Workspace named with a number, such as **5**, shows that number unless you give it a label.
+
+After you set a label, Nimble offers its keys, such as `⌥ T` to go there and `⌥ ⇧ T` to send a window (`Alt+T` and `Alt+Shift+T` on Windows and Linux). They use the modifiers of your [key style](/nimble/workspace-shortcuts/#key-styles). If something else uses either key, Nimble names it and suggests the next free number key instead.
+
 ## Lock the screen or let the display sleep
 
 On macOS, Nimble leaves your windows alone while the screen is locked, the display is asleep or another user is signed in with fast user switching. On GNOME it does the same while the screen is locked. When you come back, each window keeps its Workspace and its place in the layout. Window and Workspace shortcuts start working again once your windows are back, usually within a moment. Signing out closes your apps, so the windows you open after signing in again start a new layout.
 
 ## Unplug a display
 
-Nimble keeps the display's settings and recognises it by name, if the name is unique. Each of its Workspaces goes to the next of its [**Preferred displays**](#work-at-more-than-one-desk) that's connected. When none is, it waits on the main display and its page says so, with **Also prefer** to add the display it's on now.
+Nimble keeps the display's settings and recognises it by name, if the name is unique. Each of its Workspaces goes to the next of its [**Preferred displays**](#work-at-more-than-one-desk) that's connected. When none is, it waits on the main display and its page says so, with **Also prefer** to add the display it's on now. You can also [hide it until its display is back](#hide-a-workspace-with-its-display).
 
 To see what Nimble kept, turn on **Show disconnected** on **Displays** and select the display marked **Not connected** on the map. **Remove** clears one kept setting, such as its layout, gaps or side windows, or takes the display out of a Workspace's **Preferred displays**. **Forget…** clears all of the display's settings and its name, and takes it out of every Workspace's **Preferred displays**.
 
@@ -110,3 +118,11 @@ If you connect the same computer to different displays, such as one set at home 
 You can also move the Workspace while you're at each desk: Nimble adds the display to the list and keeps the ones that aren't connected. For example, with **Samsung** then **Right** in the list, a Workspace opens on Samsung at home and on Right at the office.
 
 The laptop's own display is there at every desk, so it usually belongs last.
+
+## Hide a Workspace with its display
+
+Under **Preferred displays**, turn on **Only show when one of these is connected** to use a Workspace only while one of its displays is there. It starts off and is saved on this computer only. It does nothing while the list is empty or includes **Main display**.
+
+When you unplug the last of its displays, the Workspace moves to the main display with its windows. Once it's empty and you've left it, it hides from the bar and the map, and **Next** and **Previous** skip it. It stays in the menu, dimmed and marked **Not connected**, so you can still edit it. When one of its displays connects, the Workspace comes back, and any windows it still has move to that display.
+
+Keys and commands that go or send to a hidden Workspace do nothing, and the bar says what it needs, such as **T needs Studio Display**. **Bring here** still works, because it adds the display you're at to the Workspace's **Preferred displays**. App rules, Benches and app cuts can still open windows on it: it then shows on the main display until it's empty and you've left it. If every Workspace would hide, the first in the list stays.

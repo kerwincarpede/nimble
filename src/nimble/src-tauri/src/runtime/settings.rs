@@ -29,6 +29,7 @@ pub struct SharedSettings {
     #[serde(rename = "workspaceDisplays", alias = "deskDisplays")]
     pub desk_displays:
         Option<std::collections::BTreeMap<String, crate::manager::preferred::PreferredDisplays>>,
+    pub workspaces_only_when_connected: Option<Vec<String>>,
     pub known_displays: Option<std::collections::BTreeMap<String, String>>,
     pub identical_displays: Option<Vec<String>>,
 }
@@ -292,6 +293,8 @@ mod tests {
         assert!(check_settings(&json!({"deskDisplays": {"Code": "DELL"}})).is_ok());
         assert!(check_settings(&json!({"workspaceDisplays": {"Code": "DELL"}})).is_ok());
         assert!(check_settings(&json!({"workspaceDisplays": {"Code": ["DELL", "LG"]}})).is_ok());
+        assert!(check_settings(&json!({"workspacesOnlyWhenConnected": ["code"]})).is_ok());
+        assert!(check_settings(&json!({"workspacesOnlyWhenConnected": "code"})).is_err());
         assert!(check_settings(&json!({"deskDisplays": 1})).is_err());
         assert!(check_settings(&json!({"knownDisplays": {"H1": "HISENSE"}})).is_ok());
         assert!(check_settings(&json!({"knownDisplays": {"H1": 3}})).is_err());

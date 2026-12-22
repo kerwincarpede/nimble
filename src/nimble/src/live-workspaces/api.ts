@@ -31,6 +31,8 @@ export interface NamedWorkspace {
   /** The stable ID other settings use to refer to this Workspace. It stays the same when the Workspace is renamed. */
   id?: string;
   name: string;
+  label?: string | null;
+  onlyWhenConnected?: boolean;
   color: string | null;
   layout?: WorkspaceLayout | null;
   zoneLayout?: string | null;
@@ -47,6 +49,7 @@ export interface NamedWorkspace {
 export interface WorkspaceState {
   name: string;
   displayId: string | null;
+  hidden?: boolean;
   fallback: boolean;
   active: boolean;
   focused: boolean;
@@ -116,11 +119,13 @@ export interface WorkspaceSnapshot {
 }
 
 export type WorkspaceEdit =
-  | { kind: "create"; name: string; color: string | null; displays: string[]; position: number }
+  | { kind: "create"; name: string; label?: string | null; color: string | null; displays: string[]; position: number }
   | { kind: "rename"; name: string; target: string }
   | { kind: "remove"; name: string; target: string | null }
   | { kind: "reorder"; name: string; position: number }
   | { kind: "color"; name: string; color: string | null }
+  | { kind: "label"; name: string; label: string | null }
+  | { kind: "onlyWhenConnected"; name: string; on: boolean }
   | { kind: "layout"; name: string; layout: WorkspaceLayout | null }
   | { kind: "displays"; name: string; displays: string[] }
   | { kind: "addAction"; name: string; trigger: ActionTrigger; action: WorkspaceAction }

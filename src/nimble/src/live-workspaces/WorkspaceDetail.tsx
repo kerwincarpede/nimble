@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
-import { DIGITS, describe } from "./keyBindings";
+import { DIGITS, describe, type KeyModifiers } from "./keyBindings";
+import { labelProblem, validLabel, workspaceLabels } from "./labels";
 import Dropdown from "../app/Dropdown";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
@@ -14,7 +15,7 @@ import { LAYOUT_CHOICES } from "./tiling";
 import type { NotConnected } from "./map/remembered";
 import { plural, TITLE_ID, type Page } from "./page";
 import { Card, ScopeTag } from "./PageParts";
-import { displayPreference, displayState, plateStyle, PLATES, type Displays } from "./presentation";
+import { displayPreference, displayState, hidesWhenAway, plateStyle, preferredName, PLATES, type Displays } from "./presentation";
 import { isPortrait } from "./zones/geometry";
 import ZoneThumbnail from "./zones/ZoneThumbnail";
 import PreferredDisplays from "./PreferredDisplays";
@@ -79,14 +80,81 @@ export function WorkspaceLinks({ row, state, includeActionCount = false }: { row
   );
 }
 
+export function LabelField({ value, automatic, problem, disabled, onChange, onLeave }: {
+  value: string;
+  automatic?: string;
+  problem: string | null;
+  disabled?: boolean;
+  onChange: (label: string) => void;
+  onLeave?: () => void;
+}) {
+  const id = useId();
+  return (
+    <div className="ws-field ws-label">
+      <label htmlFor={id}>Label</label>
+      <input id={id} value={value} placeholder={automatic} autoComplete="off" spellCheck={false} disabled={disabled} aria-invalid={!!problem} aria-describedby={`${id}-hint`}
+        onChange={(event) => onChange(event.currentTarget.value)} onBlur={onLeave}
+        onKeyDown={(event) => { if (event.key === "Enter" && onLeave) onLeave(); }} />
+      <span id={`${id}-hint`}>{problem ? <span role="alert">{problem}</span> : <small className="ws-muted">One letter or digit, shown on the bar.</small>}</span>
+    </div>
+  );
+}
+
+function WorkspaceLabel({ row, rows, disabled, onSave }: {
+  row: NamedWorkspace;
+  rows: NamedWorkspace[];
+  disabled: boolean;
+  onSave: (label: string | null) => void;
+}) {
+  const saved = row.label ?? "";
+  const [from, setFrom] = useState(saved);
+  const [draft, setDraft] = useState(saved);
+  if (from !== saved) {
+    setFrom(saved);
+    setDraft(saved);
+  }
+  const problem = labelProblem(draft, rows, row.name);
+  return <LabelField value={draft} automatic={workspaceLabels(rows.map((other) => other.name === row.name ? { name: other.name } : other))[rows.indexOf(row)]}
+    problem={problem} disabled={disabled} onChange={setDraft}
+    onLeave={() => {
+      const label = validLabel(draft);
+      if (problem || label === (row.label ?? null)) return;
+      onSave(label);
+    }} />;
+}
+
 export interface DigitChoice {
   value: string | null;
   free: string[];
-  onChange: (digit: string | null) => void;
+  modifiers: KeyModifiers;
+  label: { key: string; set: boolean; blocker: { chord: string; does: string } | null } | null;
+  onChange: (key: string | null) => void;
 }
 
-export function WorkspaceHead({ row, index, total, status, saveStatus, blocked, edit, rename, remove, switchTo }: {
+function KeyOffer({ name, choice, disabled }: { name: string; choice: DigitChoice; disabled: boolean }) {
+  const { platform } = useHost();
+  const { label, value, free, modifiers, onChange } = choice;
+  if (!label || label.set) return null;
+  const caps = (key: string) => [keyLabel(`${modifiers.go}+${key}`, platform), keyLabel(`${modifiers.send}+${key}`, platform)];
+  const { blocker } = label;
+  const next = blocker ? free[0] : label.key;
+  const keeps = blocker && value !== null && /^\d$/.test(value);
+  return (
+    <div className="notice info" role="note">
+      <Icon name="info" />
+      <div>{blocker && <>{keyLabel(blocker.chord, platform)} {blocker.does}. </>}
+        {keeps ? <>{name} keeps {caps(value)[0]}.</>
+          : next ? <>{caps(next)[0]} can switch to {name}, and {caps(next)[1]} can send a window there.
+            <div className="wp-fixes"><button type="button" className="btn sm" disabled={disabled} onClick={() => onChange(next)}>Use {caps(next).join(" and ")}</button></div></>
+            : "No number key is free. Choose keys in Keys."}
+      </div>
+    </div>
+  );
+}
+
+export function WorkspaceHead({ row, plate, index, total, status, saveStatus, blocked, edit, rename, remove, switchTo }: {
   row: NamedWorkspace;
+  plate: string;
   index: number;
   total: number;
   status: ManagementStatus;
@@ -97,22 +165,23 @@ export function WorkspaceHead({ row, index, total, status, saveStatus, blocked, 
   remove: () => void;
   switchTo: () => void;
 }) {
-  const { state, fallback, label } = displayState(row, status);
+  const { state, fallback, hidden, label } = displayState(row, status);
   const reasonId = useId();
   const disabled = !!blocked;
   let reason = blocked;
   if (state?.focused) reason = `${row.name} is already focused.`;
+  else if (hidden) reason = `${row.name} needs ${preferredName(row, status)}.`;
   else if (status.paused) reason = "Resume window management to switch.";
   else if (status.workspaceMode === "recoveryPending") reason = "Bring your windows back before switching.";
   const facts = [
-    fallback ? "Waiting" : state?.focused ? "Focused" : state?.active && "Showing",
+    ...hidden ? ["Not connected"] : [fallback ? "Waiting" : state?.focused ? "Focused" : state?.active && "Showing",
     fallback ? `on ${label}` : label,
-    state && plural(state.members, "window"),
+    state && plural(state.members, "window")],
     total > 1 && `Workspace ${index + 1} of ${total}`,
   ].filter(Boolean).join(" · ");
   return (
     <header className="wp-head wp-ws-head">
-      <span className="ws-plate large" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span>
+      <span className="ws-plate large" style={plateStyle(row.color, index)} aria-hidden="true">{plate}</span>
       <div className="wp-title">
         <h1 id={TITLE_ID} tabIndex={-1} aria-label={row.name}><button type="button" className="ws-title-button" aria-label={`Rename ${row.name}`} title="Rename" disabled={disabled} onClick={rename}>{row.name}</button></h1>
         <ScopeTag plate={plateStyle(row.color, index)}>Only {row.name}</ScopeTag>
@@ -135,8 +204,9 @@ export function WorkspaceHead({ row, index, total, status, saveStatus, blocked, 
   );
 }
 
-function WaitingNotice({ row, label, away, disabled, onPreferHere, onForget }: {
+function WaitingNotice({ row, hidden, label, away, disabled, onPreferHere, onForget }: {
   row: NamedWorkspace;
+  hidden: boolean;
   label: string;
   away: NotConnected | undefined;
   disabled: boolean;
@@ -147,7 +217,8 @@ function WaitingNotice({ row, label, away, disabled, onPreferHere, onForget }: {
   return (
     <div className="notice warn wp-problem" role="note">
       <Icon name="warn" />
-      <div><strong>{row.displays.length > 1 ? "No preferred display is connected." : `${away?.name ?? row.displays[0]} isn’t connected.`}</strong> {row.name} shows on {label} for now.
+      <div><strong>{row.displays.length > 1 ? "No preferred display is connected." : `${away?.name ?? row.displays[0]} isn’t connected.`}</strong> {hidden ? `${row.name} is hidden until ${row.displays.length > 1 ? "one" : "it"} connects.`
+        : `${row.name} shows on ${label} for now${hidesWhenAway(row) ? ", and hides once it’s empty and you’ve left it" : ""}.`}
         <div className="wp-fixes">
           <button type="button" className="btn sm" disabled={disabled} onClick={onPreferHere}>Also prefer {label}</button>
           {away && onForget && <button type="button" className="btn sm ghost" disabled={disabled} onClick={() => setAsking(true)}>Forget {away.name}…</button>}
@@ -158,8 +229,9 @@ function WaitingNotice({ row, label, away, disabled, onPreferHere, onForget }: {
   );
 }
 
-export function WorkspaceCards({ row, index, status, benches, disabled, trail, zoneResolution, displayLayout, keyDigit, away, known, edit, onPreferHere, onForget, onOpen, openZones, removeAction }: {
+export function WorkspaceCards({ row, rows, index, status, benches, disabled, trail, zoneResolution, displayLayout, keyDigit, away, known, edit, onPreferHere, onForget, onOpen, openZones, removeAction }: {
   row: NamedWorkspace;
+  rows: NamedWorkspace[];
   index: number;
   status: ManagementStatus;
   benches: string[];
@@ -178,29 +250,34 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
   removeAction: (edit: Extract<WorkspaceEdit, { kind: "removeAction" }>) => void;
 }) {
   const { platform } = useHost();
-  const { fallback, label, display } = displayState(row, status);
+  const { fallback, hidden, label, display } = displayState(row, status);
   const own = display ? row.displayLayouts?.[display.id] : undefined;
   const { zones, zoneSource } = zoneResolution;
   const zonesFrom = zoneSource?.workspace ? (zoneSource.display ? `Own zones on ${label}` : `${row.name}’s own zones`)
     : zoneSource?.display ? `Zones from ${label}` : "Default zones";
   const digitLabel = (digit: string) => ({
-    value: digit, label: `${keyLabel(`Alt+${digit}`, platform)} switches`, detail: `${keyLabel(`Alt+Shift+${digit}`, platform)} sends the window`,
+    value: digit, label: `${keyLabel(`${keyDigit?.modifiers.go}+${digit}`, platform)} switches`, detail: `${keyLabel(`${keyDigit?.modifiers.send}+${digit}`, platform)} sends the window`,
   });
+  const letters = new Set([keyDigit?.value, keyDigit?.label?.blocker ? null : keyDigit?.label?.key].filter((key): key is string => !!key && !DIGITS.includes(key)));
   return (
     <>
       <div className="wp-deck even">
         <Card id="ws-workspace-details" title="Display, colour and keys">
-          <PreferredDisplays value={row.displays} displays={status.displays} known={known} disabled={disabled}
+          <WorkspaceLabel row={row} rows={rows} disabled={disabled} onSave={(label) => edit({ kind: "label", name: row.name, label })} />
+          <PreferredDisplays value={row.displays} displays={status.displays} known={known} disabled={disabled} onlyWhenConnected={!!row.onlyWhenConnected}
+            onOnlyWhenConnected={(on) => edit({ kind: "onlyWhenConnected", name: row.name, on })}
             onChange={(displays) => edit({ kind: "displays", name: row.name, displays })} />
-          {fallback && <WaitingNotice row={row} label={label} away={away} disabled={disabled} onPreferHere={onPreferHere} onForget={onForget} />}
+          {(fallback || hidden) && <WaitingNotice row={row} hidden={hidden} label={label} away={away} disabled={disabled} onPreferHere={onPreferHere} onForget={onForget} />}
           <ColourPicker color={row.color} index={index} disabled={disabled} onChange={(color) => edit({ kind: "color", name: row.name, color })} />
           {keyDigit && <div className="ws-field"><span>Keys</span>
             <Dropdown label="Keys" value={keyDigit.value ?? ""} disabled={disabled} onChange={(digit) => keyDigit.onChange(digit || null)}
               options={[
                 { value: "", label: "No number keys" },
+                ...[...letters].map(digitLabel),
                 ...DIGITS.filter((digit) => digit === keyDigit.value || keyDigit.free.includes(digit)).map(digitLabel),
               ]} />
           </div>}
+          {keyDigit && <KeyOffer name={row.name} choice={keyDigit} disabled={disabled} />}
           <div className="wp-links">
             <WorkspaceLinks row={row} />
             {row.commands.length > 0 && <ul className="ws-links">{row.commands.map((command) => <li key={command}>{command} · Edit by hand</li>)}</ul>}

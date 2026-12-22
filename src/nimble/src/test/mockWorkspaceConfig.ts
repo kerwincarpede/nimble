@@ -80,6 +80,10 @@ export function mockWorkspaceConfig({
     holdBenchLoad: () => new Promise<() => void>((ready) => { held.push(ready); }),
     /** Changes the Bench file outside the page, or points it at another folder. */
     changeBenches: (next: Partial<BenchSnapshot>) => { benches = { ...benches, ...next }; },
+    saveTiling: (tiling: LiveSnapshot["tiling"]) => {
+      workspaces = { ...workspaces, tiling, revision: `${initialWorkspaces.revision}:${++workspaceRevision}` };
+      return { revision: workspaces.revision };
+    },
     replaceWorkspaces: (rows: NamedWorkspace[]) => { workspaces = { ...workspaces, workspaces: rows }; },
   };
 }
@@ -97,11 +101,11 @@ function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSn
   if (edit.kind === "zones") throw new Error("Use a zone-specific fixture to test zone changes");
   const rows = [...snapshot.workspaces];
   if (edit.kind === "create") {
-    const { name, color, displays, position } = edit;
+    const { name, label, color, displays, position } = edit;
     const slug = name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "workspace";
     let id = slug;
     for (let n = 2; rows.some((other) => other.id === id); n += 1) id = `${slug}-${n}`;
-    rows.splice(position, 0, { id, name, color, displays, enter: [], leave: [], keys: [], benches: [], commands: [] });
+    rows.splice(position, 0, { id, name, ...(label && { label }), color, displays, enter: [], leave: [], keys: [], benches: [], commands: [] });
     return { ...snapshot, workspaces: rows };
   }
   const index = rows.findIndex(({ name }) => name === edit.name);
@@ -120,6 +124,12 @@ function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSn
       break;
     case "color":
       rows[index] = { ...row, color: edit.color };
+      break;
+    case "label":
+      rows[index] = { ...row, label: edit.label };
+      break;
+    case "onlyWhenConnected":
+      rows[index] = { ...row, onlyWhenConnected: edit.on };
       break;
     case "layout":
       rows[index] = { ...row, layout: edit.layout };

@@ -53,7 +53,7 @@ describe("DesktopMap", () => {
     render(map({ rows: [rows[0], row("2", ""), row("7", "")] }));
     const shelf = within(screen.getByRole("list", { name: "Workspaces on Built-in" }));
     expect(shelf.getByRole("button", { name: "Workspace 2" })).toHaveTextContent(/^2$/);
-    expect(shelf.getByRole("button", { name: "7, Workspace 3" })).toHaveTextContent("7");
+    expect(shelf.getByRole("button", { name: "Workspace 7" })).toHaveTextContent("7");
   });
 
   it("keeps Workspaces on the correct shelf when monitors share a label", () => {

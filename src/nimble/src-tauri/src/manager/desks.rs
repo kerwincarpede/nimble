@@ -26,6 +26,10 @@ impl Named {
             .screen(screens)
             .or_else(|| main_screen(screens))
     }
+
+    fn waits(&self, screens: &[Screen]) -> bool {
+        self.only_when_connected && self.displays.waiting(screens)
+    }
 }
 
 pub(super) struct Switch {
@@ -54,6 +58,7 @@ pub(super) struct Desks {
     members: Membership,
     active: BTreeMap<String, Vec<String>>,
     previous_screens: Vec<Screen>,
+    waited: BTreeSet<String>,
     current: String,
     previous: String,
     last: BTreeMap<String, Vec<WindowId>>,
@@ -136,6 +141,7 @@ pub(super) type Summary = Vec<(
     Option<usize>,
     bool,
     bool,
+    bool,
     Option<WindowId>,
 )>;
 
@@ -197,12 +203,138 @@ impl Desks {
             .unwrap_or_default()
     }
 
+    fn hidden(&self, screens: &[Screen]) -> Vec<usize> {
+        let named = &self.config.named;
+        if !named.iter().any(|desk| desk.only_when_connected) {
+            return Vec::new();
+        }
+        let mut hidden: Vec<usize> = (0..named.len())
+            .filter(|index| named[*index].waits(screens))
+            .collect();
+        let Some(main) = main_screen(screens).filter(|_| !hidden.is_empty()) else {
+            return Vec::new();
+        };
+        let chosen = self.active.get(&main.id).and_then(|history| {
+            history.iter().rev().find_map(|name| {
+                self.config.index(name).filter(|index| {
+                    named[*index]
+                        .screen(screens)
+                        .is_some_and(|screen| screen.id == main.id)
+                })
+            })
+        });
+        hidden.retain(|index| {
+            Some(*index) != chosen
+                && !self
+                    .members
+                    .values()
+                    .any(|member| *member == named[*index].name)
+        });
+        if hidden.len() == named.len() {
+            hidden.remove(0);
+        }
+        hidden
+    }
+
+    pub(super) fn is_hidden(&self, desk: &str, screens: &[Screen]) -> bool {
+        self.config
+            .index(desk)
+            .is_some_and(|index| self.hidden(screens).contains(&index))
+    }
+
+    pub(super) fn hidden_target(
+        &self,
+        command: &str,
+        target: Option<&str>,
+        screens: &[Screen],
+    ) -> Option<(String, &str)> {
+        let desk = match command {
+            "desk-switch" | "desk-send" | "desk-send-and-follow" | "desk-move-all-then-switch" => {
+                target?
+            }
+            "desk-back" => &self.previous,
+            _ => return None,
+        };
+        let index = self.config.index(desk)?;
+        if !self.hidden(screens).contains(&index) {
+            return None;
+        }
+        let label = super::desk_config::labels(&self.config.named).swap_remove(index);
+        let display = self.config.named[index].displays.as_slice().first()?;
+        Some((label, display))
+    }
+
+    fn forget_visits(&mut self, screens: &[Screen]) {
+        if screens.is_empty() {
+            return;
+        }
+        for desk in self.config.named.iter().filter(|d| d.only_when_connected) {
+            if desk.waits(screens) {
+                if !self.waited.contains(&desk.name) {
+                    self.waited.insert(desk.name.clone());
+                }
+            } else if self.waited.remove(&desk.name) {
+                let shown_on = desk.screen(screens).map(|screen| screen.id.as_str());
+                for (screen, history) in &mut self.active {
+                    if Some(screen.as_str()) != shown_on {
+                        history.retain(|name| *name != desk.name);
+                    }
+                }
+            }
+        }
+    }
+
+    fn stay_on_current(&mut self, screens: &[Screen]) -> bool {
+        let stays = self
+            .config
+            .find(&self.current)
+            .is_some_and(|desk| desk.waits(screens) && !self.waited.contains(&desk.name));
+        let Some(main) = main_screen(screens).filter(|_| stays) else {
+            return false;
+        };
+        let current = self.current.clone();
+        self.select_on(&main.id, &current);
+        true
+    }
+
+    fn leave_hidden(&mut self, screens: &[Screen]) {
+        self.forget_visits(screens);
+        let hidden = self.hidden(screens);
+        let Some(main) = main_screen(screens).filter(|_| !hidden.is_empty()) else {
+            return;
+        };
+        let named = &self.config.named;
+        if let Some(history) = self.active.get_mut(&main.id) {
+            history.retain(|name| !hidden.iter().any(|index| named[*index].name == *name));
+        }
+        if self
+            .config
+            .index(self.current())
+            .is_some_and(|index| hidden.contains(&index))
+        {
+            let shown = self
+                .active_on(&main.id, screens)
+                .map(str::to_owned)
+                .or_else(|| {
+                    (0..named.len())
+                        .find(|index| !hidden.contains(index))
+                        .map(|index| named[index].name.clone())
+                });
+            self.current = shown.unwrap_or_default();
+        }
+    }
+
     pub(super) fn active_on(&self, screen: &str, screens: &[Screen]) -> Option<&str> {
+        let hidden = self.hidden(screens);
         let mut local = self
             .config
             .named
             .iter()
-            .filter(|d| d.screen(screens).is_some_and(|s| s.id == screen));
+            .enumerate()
+            .filter(|(index, d)| {
+                !hidden.contains(index) && d.screen(screens).is_some_and(|s| s.id == screen)
+            })
+            .map(|(_, d)| d);
         self.active
             .get(screen)
             .and_then(|history| {
@@ -254,7 +386,16 @@ impl Desks {
             }
         }
         let fresh = self.previous.is_empty();
-        self.select(current, screens);
+        let left = |desk: &Named| {
+            desk.waits(screens)
+                && main_screen(screens)
+                    .is_none_or(|main| selected.get(&main.id).is_none_or(|shown| shown != current))
+        };
+        if self.config.find(current).is_some_and(left) {
+            self.leave_hidden(screens);
+        } else {
+            self.select(current, screens);
+        }
         // A fresh start has no previous Workspace, not the first one it falls back to.
         if fresh {
             self.previous.clear();
@@ -539,6 +680,7 @@ impl Desks {
         }
         self.members
             .retain(|_, name| self.config.index(name).is_some());
+        self.leave_hidden(screens);
         if self.config.named.is_empty() {
             self.excluded_frames.clear();
             self.observed_focus = focused;
@@ -727,6 +869,14 @@ impl Desks {
             .collect()
     }
 
+    fn shown_screens(&self, screens: &[Screen]) -> Vec<Option<usize>> {
+        let mut resolved = self.resolved_screens(screens);
+        for index in self.hidden(screens) {
+            resolved[index] = None;
+        }
+        resolved
+    }
+
     fn active_desk_by_screen(
         &self,
         screens: &[Screen],
@@ -760,7 +910,7 @@ impl Desks {
 
     pub fn view(&self, screens: &[Screen]) -> DeskView {
         let desk_screens = self.resolved_screens(screens);
-        let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
+        let active_by_screen = self.active_desk_by_screen(screens, &self.shown_screens(screens));
         DeskView {
             members: self.members.clone(),
             displays: self
@@ -873,6 +1023,11 @@ impl Desks {
         if self.previous == self.current {
             self.previous.clear();
         }
+        if self.waited.remove(old)
+            && let Some(target) = target
+        {
+            self.waited.insert(target.into());
+        }
         for history in self.active.values_mut() {
             for name in history.iter_mut().filter(|name| *name == old) {
                 *name = target.unwrap_or_default().into();
@@ -891,7 +1046,10 @@ impl Desks {
         }
     }
 
-    pub fn reconcile_selection(&mut self, screens: &[Screen]) {
+    /// Returns whether the current Workspace stayed current on the main display
+    /// after its own was unplugged, so the caller can select it there through a
+    /// switch.
+    pub fn reconcile_selection(&mut self, screens: &[Screen]) -> bool {
         let before = self.previous_screens.clone();
         for screen in screens
             .iter()
@@ -906,12 +1064,13 @@ impl Desks {
                     .push(shown);
             }
         }
+        let stayed = self.stay_on_current(screens);
         let Some(current) = self
             .config
             .index(self.current())
             .map(|index| &self.config.named[index])
         else {
-            return;
+            return false;
         };
         if let Some(screen) = current.screen(screens)
             && let Some(active) = self.active_on(&screen.id, screens)
@@ -919,6 +1078,8 @@ impl Desks {
         {
             self.current = active.to_owned();
         }
+        self.leave_hidden(screens);
+        stayed
     }
 
     /// Returns whether the current Workspace moved to another display, so the
@@ -950,13 +1111,24 @@ impl Desks {
         }
         self.members.retain(|_, name| config.index(name).is_some());
         super::desk_config::remember_live_ids(&config.named);
+        for desk in config.named.iter().filter(|d| d.only_when_connected) {
+            if self
+                .config
+                .find(&desk.name)
+                .is_some_and(|old| !old.only_when_connected || old.displays != desk.displays)
+            {
+                self.waited.insert(desk.name.clone());
+            }
+        }
         self.config = config;
+        self.leave_hidden(screens);
         moved
     }
 
     pub(super) fn summary(&self, screens: &[Screen]) -> Summary {
         let current = self.current();
-        let desk_screens = self.resolved_screens(screens);
+        let hidden = self.hidden(screens);
+        let desk_screens = self.shown_screens(screens);
         let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
         self.config
             .named
@@ -971,6 +1143,7 @@ impl Desks {
                     screen.and_then(|s| s.app_kit_screen_index),
                     screen_index.is_some_and(|i| active_by_screen[i] == Some(index)),
                     current == d.name,
+                    hidden.contains(&index),
                     self.last.get(&d.name).and_then(|h| h.first()).copied(),
                 )
             })
@@ -979,7 +1152,8 @@ impl Desks {
 
     pub fn snapshot(&self, screens: &[Screen]) -> Value {
         let current = self.current();
-        let desk_screens = self.resolved_screens(screens);
+        let hidden = self.hidden(screens);
+        let desk_screens = self.shown_screens(screens);
         let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
         self.config
             .named
@@ -992,6 +1166,7 @@ impl Desks {
                 "appKitScreenIndex": screen.and_then(|s| s.app_kit_screen_index),
                 "active":screen_index.is_some_and(|i| active_by_screen[i] == Some(index)),
                 "focused":current == d.name,
+                "hidden":hidden.contains(&index),
                 "lastFocusedWindow":self.last.get(&d.name).and_then(|h| h.first())})
             })
             .collect()
@@ -999,8 +1174,10 @@ impl Desks {
 
     #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
     pub(super) fn bar_rows(&self, screens: &[Screen]) -> Vec<crate::bar::Workspace> {
-        let desk_screens = self.resolved_screens(screens);
+        let hidden = self.hidden(screens);
+        let desk_screens = self.shown_screens(screens);
         let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
+        let labels = super::desk_config::labels(&self.config.named);
         let len = self.config.named.len();
         let mut counts = vec![0usize; len];
         if len <= 16 {
@@ -1022,11 +1199,14 @@ impl Desks {
         self.config
             .named
             .iter()
+            .zip(labels)
             .enumerate()
-            .map(|(index, desk)| {
+            .filter(|(index, _)| !hidden.contains(index))
+            .map(|(index, (desk, label))| {
                 let screen_index = desk_screens[index];
                 crate::bar::Workspace {
                     name: desk.name.clone(),
+                    label,
                     display_id: screen_index.map(|i| screens[i].id.clone()),
                     focused: desk.name == current,
                     showing: screen_index.is_some_and(|i| active_by_screen[i] == Some(index)),
@@ -1162,20 +1342,25 @@ impl Desks {
             return Err(format!("{command} does not accept --no-wrap."));
         }
         let current = self.current().to_owned();
-        let count = self.config.named.len();
         let index = self.config.index(&current).unwrap_or(0);
+        let hidden = self.hidden(screens);
+        let shown: Vec<usize> = (0..self.config.named.len())
+            .filter(|at| *at == index || !hidden.contains(at))
+            .collect();
+        let count = shown.len();
+        let index = shown.iter().position(|at| *at == index).unwrap_or(0);
         let name = match command {
             "desk-next" | "desk-send-next" => {
                 if count == 0 || (no_wrap && index + 1 >= count) {
                     return Ok(None);
                 }
-                &self.config.named[(index + 1) % count].name
+                &self.config.named[shown[(index + 1) % count]].name
             }
             "desk-previous" | "desk-send-previous" => {
                 if count == 0 || (no_wrap && index == 0) {
                     return Ok(None);
                 }
-                &self.config.named[(index + count - 1) % count].name
+                &self.config.named[shown[(index + count - 1) % count]].name
             }
             "desk-back" if self.config.index(&self.previous).is_some() => &self.previous,
             "desk-back" => return Err("There is no previous Workspace.".into()),
@@ -2123,6 +2308,268 @@ mod tests {
         }
     }
 
+    fn at_two_desks(named: serde_json::Value, waiting: &[&str]) -> Desks {
+        let saved = json!({
+            "deskDisplays": {"Top": "Retina", "Side": "Retina"},
+            "workspacesOnlyWhenConnected": waiting,
+        });
+        let config = Config::parse(Some(&json!({ "named": named })))
+            .unwrap()
+            .with_saved(&crate::runtime::known_displays::SavedDisplays::of(Some(
+                &saved,
+            )));
+        Desks {
+            config,
+            ..Desks::default()
+        }
+    }
+
+    fn mail_top_code(waiting: &[&str]) -> Desks {
+        at_two_desks(
+            json!([{"name": "Mail"}, {"name": "Top", "label": "t"}, {"name": "Code"}]),
+            waiting,
+        )
+    }
+
+    fn listed(desks: &Desks, screens: &[Screen]) -> Vec<String> {
+        desks
+            .bar_rows(screens)
+            .into_iter()
+            .map(|row| row.label)
+            .collect()
+    }
+
+    fn go(
+        desks: &mut Desks,
+        command: &str,
+        target: Option<&str>,
+        windows: &[Observed],
+        to: &[Screen],
+    ) {
+        desks
+            .switch(command, target, false, windows, None, to)
+            .unwrap();
+    }
+
+    #[test]
+    fn unplugging_keeps_a_workspace_with_windows_until_it_is_empty_and_left() {
+        let screens = screens();
+        let remaining = &screens[..1];
+        let mut desks = mail_top_code(&["top"]);
+        let windows = [window(1, "Editor", 23), window(2, "Chat", 1090)];
+        desks.observe(&windows, None, &screens);
+        assert_eq!(desks.member(2), Some("Top"));
+        assert!(desks.follow(&screens, &windows).is_empty());
+
+        desks.reconcile_selection(remaining);
+        let moved = desks.follow(remaining, &windows);
+        assert_eq!(moved.iter().map(|m| m.id).collect::<Vec<_>>(), [2]);
+        assert_eq!(listed(&desks, remaining), ["1", "T", "3"]);
+
+        go(&mut desks, "desk-switch", Some("Top"), &windows, remaining);
+        desks.prune(Some(BTreeSet::from([1])));
+        desks.observe(&windows[..1], None, remaining);
+        assert_eq!(desks.current(), "Top");
+        assert_eq!(listed(&desks, remaining), ["1", "T", "3"]);
+
+        go(&mut desks, "desk-next", None, &windows[..1], remaining);
+        assert_eq!(desks.current(), "Code");
+        assert_eq!(listed(&desks, remaining), ["1", "3"]);
+        assert_eq!(desks.snapshot(remaining)[1]["hidden"], true);
+        go(&mut desks, "desk-previous", None, &windows[..1], remaining);
+        assert_eq!(desks.current(), "Mail");
+        go(&mut desks, "desk-next", None, &windows[..1], remaining);
+        assert_eq!(desks.current(), "Code");
+        for (command, target) in [
+            ("desk-switch", Some("Top")),
+            ("desk-send", Some("Top")),
+            ("desk-send-and-follow", Some("Top")),
+            ("desk-move-all-then-switch", Some("Top")),
+        ] {
+            assert_eq!(
+                desks.hidden_target(command, target, remaining),
+                Some(("T".to_owned(), "Retina"))
+            );
+        }
+        assert_eq!(
+            desks.hidden_target("desk-switch", Some("Code"), remaining),
+            None
+        );
+
+        desks.reconcile_selection(&screens);
+        assert_eq!(listed(&desks, &screens), ["1", "T", "3"]);
+        assert_eq!(desks.active_on("int", &screens), Some("Top"));
+        assert_eq!(
+            desks.hidden_target("desk-switch", Some("Top"), &screens),
+            None
+        );
+    }
+
+    fn visited_while_unplugged(waiting: &[&str]) -> Desks {
+        let screens = screens();
+        let remaining = &screens[..1];
+        let mut desks = mail_top_code(waiting);
+        let windows = [window(1, "Editor", 23), window(2, "Chat", 1090)];
+        desks.observe(&windows, None, &screens);
+        desks.follow(&screens, &windows);
+        go(&mut desks, "desk-switch", Some("Mail"), &windows, &screens);
+        desks.reconcile_selection(remaining);
+        desks.follow(remaining, &windows);
+        go(&mut desks, "desk-switch", Some("Top"), &windows, remaining);
+        desks.reconcile_selection(&screens);
+        desks.follow(&screens, &windows);
+        desks
+    }
+
+    #[test]
+    fn a_workspace_visited_while_unplugged_hides_at_the_next_unplug_once_empty_and_left() {
+        let screens = screens();
+        let remaining = &screens[..1];
+        for switched_on_later in [false, true] {
+            let waiting: &[&str] = if switched_on_later { &[] } else { &["top"] };
+            let mut desks = visited_while_unplugged(waiting);
+            if switched_on_later {
+                desks.replace_config(mail_top_code(&["top"]).config, &screens);
+            }
+            desks.prune(Some(BTreeSet::from([1])));
+            let side = Screen {
+                id: "side".into(),
+                name: "Side".into(),
+                primary: false,
+                ..screens[1].clone()
+            };
+            desks.config.named[2].displays = "Side".into();
+            let docked = [screens[1].clone(), side];
+            go(&mut desks, "desk-switch", Some("Code"), &[], &docked);
+            desks.observe(&[], None, &docked);
+
+            desks.reconcile_selection(remaining);
+            assert_ne!(desks.current(), "Top");
+            assert_eq!(listed(&desks, remaining), ["1", "3"]);
+        }
+    }
+
+    #[test]
+    fn a_workspace_moved_off_the_main_display_does_not_come_back_empty_at_the_next_unplug() {
+        let mut screens = screens();
+        screens.push(Screen {
+            id: "side".into(),
+            name: "Side".into(),
+            primary: false,
+            ..screens[1].clone()
+        });
+        let on = |display: &str| {
+            let mut config = mail_top_code(&["top"]).config;
+            config.named[1].displays = display.into();
+            config.named[2].displays = "Side".into();
+            config
+        };
+        let mut desks = Desks {
+            config: on("main"),
+            ..Desks::default()
+        };
+        desks.observe(&[], None, &screens);
+        go(&mut desks, "desk-switch", Some("Top"), &[], &screens);
+        assert_eq!(desks.active_on("ext", &screens), Some("Top"));
+
+        desks.replace_config(on("Retina"), &screens);
+        go(&mut desks, "desk-switch", Some("Code"), &[], &screens);
+        let remaining = &screens[..1];
+        desks.reconcile_selection(remaining);
+        assert_ne!(desks.current(), "Top");
+        assert_eq!(listed(&desks, remaining), ["1", "3"]);
+    }
+
+    #[test]
+    fn unplugging_stays_on_the_current_workspace_until_you_leave_it() {
+        let screens = screens();
+        let remaining = &screens[..1];
+        let mut desks = visited_while_unplugged(&["top"]);
+        desks.prune(Some(BTreeSet::from([1])));
+        assert_eq!(desks.current(), "Top");
+        desks.reconcile_selection(remaining);
+        assert_eq!(desks.current(), "Top");
+        assert_eq!(listed(&desks, remaining), ["1", "T", "3"]);
+
+        desks.reconcile_selection(remaining);
+        go(&mut desks, "desk-switch", Some("Mail"), &[], remaining);
+        desks.reconcile_selection(remaining);
+        assert_eq!(desks.current(), "Mail");
+        assert_eq!(listed(&desks, remaining), ["1", "3"]);
+    }
+
+    #[test]
+    fn a_window_sent_to_a_hidden_workspace_shows_it_and_reconnecting_takes_it_back() {
+        let screens = screens();
+        let remaining = &screens[..1];
+        let mut desks = mail_top_code(&["top"]);
+        let mut windows = [window(1, "Editor", 23), window(2, "Chat", 40)];
+        desks.observe(&windows, None, remaining);
+        desks.follow(remaining, &windows);
+        assert_eq!(listed(&desks, remaining), ["1", "3"]);
+        desks.assign(2, "Top");
+        assert_eq!(listed(&desks, remaining), ["1", "T", "3"]);
+        assert_eq!(desks.view(remaining).displays["Top"], "ext");
+
+        desks.reconcile_selection(&screens);
+        let moved = desks.follow(&screens, &windows);
+        assert_eq!(moved.len(), 1);
+        windows[1].frame = moved[0].frame;
+        assert_eq!(screen_for(&screens, windows[1].frame).id, "int");
+        assert!(desks.is_selected("Top", &screens));
+    }
+
+    #[test]
+    fn the_first_workspace_stays_when_every_one_would_hide() {
+        let screens = screens();
+        let mut desks = at_two_desks(json!([{"name": "Top"}, {"name": "Side"}]), &["top", "side"]);
+        desks.observe(&[], None, &screens[..1]);
+        assert_eq!(listed(&desks, &screens[..1]), ["1"]);
+        assert_eq!(desks.current(), "Top");
+        assert_eq!(listed(&desks, &screens), ["1", "2"]);
+    }
+
+    #[test]
+    fn a_hidden_first_workspace_is_never_the_current_one() {
+        let screens = screens();
+        let mut desks = at_two_desks(json!([{"name": "Top"}, {"name": "Mail"}]), &["top"]);
+        desks.observe(&[], None, &screens[..1]);
+        assert_eq!(desks.current(), "Mail");
+        assert_eq!(listed(&desks, &screens[..1]), ["2"]);
+
+        let mut restarted = at_two_desks(json!([{"name": "Mail"}, {"name": "Top"}]), &["top"]);
+        let selected = BTreeMap::from([
+            ("ext".to_owned(), "Mail".to_owned()),
+            ("int".to_owned(), "Top".to_owned()),
+        ]);
+        restarted.restore_selection(&screens[..1], &selected, "Top");
+        assert_eq!(restarted.current(), "Mail");
+        assert_eq!(listed(&restarted, &screens[..1]), ["1"]);
+    }
+
+    #[test]
+    fn main_display_no_displays_or_the_switch_off_never_hide_a_workspace() {
+        let screens = screens();
+        let mut off = mail_top_code(&[]);
+        off.observe(&[], None, &screens[..1]);
+        assert_eq!(listed(&off, &screens[..1]), ["1", "T", "3"]);
+        for displays in [json!(["Retina", "main"]), json!([])] {
+            let saved = json!({
+                "deskDisplays": {"top": displays},
+                "workspacesOnlyWhenConnected": ["top"],
+            });
+            let mut desks = mail_top_code(&[]);
+            desks.config =
+                desks
+                    .config
+                    .with_saved(&crate::runtime::known_displays::SavedDisplays::of(Some(
+                        &saved,
+                    )));
+            desks.observe(&[], None, &screens[..1]);
+            assert_eq!(listed(&desks, &screens[..1]), ["1", "T", "3"]);
+        }
+    }
+
     #[test]
     fn unplug_keeps_the_surviving_active_desk_and_recovers_visible_frames() {
         let screens = screens();
@@ -2515,6 +2962,8 @@ mod tests {
             Named {
                 id: String::new(),
                 name: "1".into(),
+                label: None,
+                only_when_connected: false,
                 displays: name.into(),
                 color: None,
                 layout: None,

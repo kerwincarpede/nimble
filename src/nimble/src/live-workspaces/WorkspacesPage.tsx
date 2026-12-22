@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "../app/icons";
-import { showsBar, useHost } from "../app/platform";
+import { showsBar, useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
 import { useNarrowerThan } from "../app/useNarrowerThan";
 import { useHighlight } from "../focus/useHighlight";
@@ -17,7 +17,10 @@ import { DisplayBarCard, DisplayGapsCard, DisplayLayoutCard } from "./DisplayCar
 import EventsPage from "./EventsPage";
 import MousePage from "./MousePage";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
-import { bindDigit, chordsFor, freeDigits, refusedChords, switchDigit, unbindDigit, windowCells } from "./keyBindings";
+import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, switchDigit, unbindKey, windowCells, workspaceKey } from "./keyBindings";
+import { currentStyle, workspaceModifiers } from "./keyStyles";
+import { workspaceLabels } from "./labels";
+import { useKeyLayout } from "./useKeyLayout";
 import KeysPage from "./KeysPage";
 import LayoutPage from "./LayoutPage";
 import { conflictNotice } from "./managementState";
@@ -134,6 +137,11 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const rules = useAppRules({ queue, revision: rulesRevision, saved: rulesSaved });
 
   const rows = snapshot?.workspaces ?? [];
+  const layout = useKeyLayout();
+  const portal = waylandKeys(host);
+  const modifiers = useMemo(() => workspaceModifiers(snapshot && currentStyle(snapshot.tiling, {
+    platform, layout, portal, workspaces: snapshot.workspaces.map((row) => row.name), labels: workspaceLabels(snapshot.workspaces), leaderKeys: snapshot.leaderKeys,
+  }), platform), [snapshot, platform, layout, portal]);
   const openPage = (next: Page) => setPage(next);
   const goTo = (next: Page, focus = TITLE_ID) => {
     openPage(next);
@@ -189,7 +197,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         setPage((current) => current.kind !== "workspace" || current.workspace !== edit.name ? current
           : index >= 0 ? { kind: "workspace", workspace: next.workspaces[index].name, index } : DISPLAYS);
       }
-      if (gone && edit.kind === "remove") offerRestore(gone, base.workspaces.indexOf(gone), switchDigit(base.tiling, gone.name), edit.target);
+      if (gone && edit.kind === "remove") offerRestore(gone, base.workspaces.indexOf(gone), workspaceKey(base.tiling, gone.name, platform, modifiers) ?? switchDigit(base.tiling, gone.name), edit.target);
       if (edit.kind === "create") toast(`Created ${edit.name}`);
       else if (edit.kind === "rename") toast(`Renamed ${edit.name} to ${edit.target}`);
       else setAnnouncement(edit.kind === "reorder" ? `${edit.name} moved to position ${index + 1} of ${next.workspaces.length}.`
@@ -207,12 +215,13 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     for (const step of steps) if (!(await saveEdit(step, latest.current))) return false;
     return true;
   });
-  const offerRestore = (row: NamedWorkspace, index: number, digit: string | null, target: string | null) => {
-    toast(`Removed ${row.name}.${target ? ` Its windows moved to ${target}, and stay there if you undo.` : ""}`, "ok", { label: "Undo", run: () => restore(row, index, digit) });
+  const offerRestore = (row: NamedWorkspace, index: number, key: string | null, target: string | null) => {
+    toast(`Removed ${row.name}.${target ? ` Its windows moved to ${target}, and stay there if you undo.` : ""}`, "ok", { label: "Undo", run: () => restore(row, index, key) });
   };
-  const restore = (row: NamedWorkspace, index: number, digit: string | null) => {
+  const restore = (row: NamedWorkspace, index: number, key: string | null) => {
     const steps: WorkspaceEdit[] = [
-      { kind: "create", name: row.name, color: row.color, displays: row.displays, position: index },
+      { kind: "create", name: row.name, label: row.label, color: row.color, displays: row.displays, position: index },
+      ...(row.onlyWhenConnected ? [{ kind: "onlyWhenConnected" as const, name: row.name, on: true }] : []),
       ...(row.layout ? [{ kind: "layout" as const, name: row.name, layout: row.layout }] : []),
       ...row.enter.map((action) => ({ kind: "addAction" as const, name: row.name, trigger: "enter" as const, action })),
       ...row.leave.map((action) => ({ kind: "addAction" as const, name: row.name, trigger: "leave" as const, action })),
@@ -225,7 +234,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       ] },
     });
     void saveSteps(steps).then((saved) => {
-      if (saved && digit) void saveSettings((settings) => bindDigit(settings, row.name, digit, platform));
+      if (saved && key) void saveSettings((settings) => bindKey(settings, row.name, key, platform, modifiers));
     });
   };
   const savePreferred = (name: string, change: (displays: string[]) => string[], message: string) => {
@@ -476,7 +485,10 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
             <DisplayGapsCard display={display} known={everyDisplay} tiling={tiling} save={saveDisplay} />
             {barShown && <DisplayBarCard display={display} bar={bar} flash={page.kind === "displays" && page.part === "bar" ? flash : 0} onOpen={openFromPage} />}
           </div>}
-          {gone && <AwayDisplay key={gone.id} display={gone} info={awayInfo(gone)} known={ruleDisplays(gone)} rows={rows} tiling={tiling} placeOf={(row) => displayState(row, status).label}
+          {gone && <AwayDisplay key={gone.id} display={gone} info={awayInfo(gone)} known={ruleDisplays(gone)} rows={rows} tiling={tiling} placeOf={(row) => {
+              const { hidden, label } = displayState(row, status);
+              return hidden ? "Not connected" : `On ${label} for now`;
+            }}
             editable={editable} editZones={everyDisplay.some((entry) => entry.id === gone.id) ? () => setZoneEditor({ level: { workspace: null, display: gone.id } }) : undefined}
             onStopPreferring={(workspace) => savePreferred(workspace, (displays) => withoutDisplay(displays, gone, known, status), `${workspace} no longer prefers ${gone.name}`)}
             onRemove={(part) => removeKept(gone, part)} onForget={() => void forgetDisplay(gone)} />}
@@ -494,11 +506,11 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const blocked = saving ? "Wait for the current change to finish." : snapshot.problem ? "Fix the configuration before switching." : undefined;
     return (
       <div className="wp-page wp-map-page">
-        <WorkspaceHead key="head" row={row} index={index} total={rows.length} status={status} saveStatus={saveStatus} blocked={blocked}
+        <WorkspaceHead key="head" row={row} plate={workspaceLabels(rows)[index]} index={index} total={rows.length} status={status} saveStatus={saveStatus} blocked={blocked}
           edit={(edit) => void save(edit)} rename={() => openDialog({ kind: "rename", row })} remove={() => openDialog({ kind: "remove", row })}
           switchTo={() => void manage({ switch: row.name })} />
-        {map(shown, row.name)}
-        <WorkspaceCards key={row.name} row={row} index={index} status={status} benches={snapshot.benches} disabled={!editable}
+        {at.hidden ? map(null) : map(shown, row.name)}
+        <WorkspaceCards key={row.name} row={row} rows={rows} index={index} status={status} benches={snapshot.benches} disabled={!editable}
           displayLayout={ruled.layout} zoneResolution={resolveZones({ workspace: row.name, display: shown }, tiling, rows, everyDisplay)}
           trail={[
             { name: "Default", layout: tiling?.layout ?? "tiles", open: { kind: "layout" } },
@@ -510,9 +522,13 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
           onPreferHere={() => display && savePreferred(row.name, (displays) => preferring(displays, display, status.displays), `${row.name} also prefers ${display.name}`)} onForget={forgetDisplay}
           openZones={(scope) => setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown: shown ?? undefined })}
           keyDigit={macos || status.capabilities?.automation ? {
-            value: switchDigit(tiling, row.name),
-            free: freeDigits(tiling, snapshot.leaderKeys, platform, row.name),
-            onChange: (digit) => void saveSettings((settings) => (digit ? bindDigit(settings, row.name, digit, platform) : unbindDigit(settings, row.name, platform))),
+            value: workspaceKey(tiling, row.name, platform, modifiers),
+            free: freeDigits(tiling, snapshot.leaderKeys, platform, row.name, modifiers).filter((digit) => digit === row.label || !rows.some((other) => other.label === digit)),
+            modifiers,
+            label: row.label ? {
+              key: row.label, set: hasKeys(tiling, row.name, row.label, platform, modifiers), blocker: keyBlocker(tiling, snapshot.leaderKeys, platform, row.name, row.label, modifiers),
+            } : null,
+            onChange: (digit) => void saveSettings((settings) => (digit ? bindKey(settings, row.name, digit, platform, modifiers) : unbindKey(settings, row.name, platform))),
           } : undefined} />
       </div>
     );
@@ -572,8 +588,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
       {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)}
         onSaveDragKeys={macos || status.capabilities?.drag ? (keys) => saveSettings((current) => ({ ...current, ...keys })) : undefined} />}
-      {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null}
-        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindDigit(settings, name, digit, platform) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
+      {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null} modifiers={modifiers}
+        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindKey(settings, name, digit, platform, modifiers) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}
     </div>
   );

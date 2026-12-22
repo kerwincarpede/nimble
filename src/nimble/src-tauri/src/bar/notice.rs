@@ -71,7 +71,7 @@ impl LayoutNotice {
     /// sent elsewhere is always named, since otherwise it seems lost.
     pub(super) fn new(change: LayoutChange, settings: &LayoutNoticeSettings) -> Option<Self> {
         let sent = change.sent.is_some();
-        (settings.enabled || sent).then(|| Self {
+        (settings.enabled || sent || change.refused.is_some()).then(|| Self {
             previous: change.previous,
             layout: change.layout,
             zone_layout_name: change.zone_layout_name,
@@ -83,7 +83,7 @@ impl LayoutNotice {
                 settings.stay()
             },
             sent: change.sent,
-            step: change.step,
+            step: change.refused.or(change.step),
         })
     }
 }
@@ -124,6 +124,7 @@ mod tests {
             cycle: vec![Mode::Tiles, Mode::Zones],
             sent: None,
             step: None,
+            refused: None,
         };
         let mut settings = LayoutNoticeSettings::default();
         assert_eq!(
@@ -156,6 +157,7 @@ mod tests {
                 workspace: "Chat".into(),
             }),
             step: None,
+            refused: None,
         };
         let settings = LayoutNoticeSettings {
             enabled: false,
@@ -186,6 +188,7 @@ mod tests {
             cycle: Vec::new(),
             sent: None,
             step: Some("Undid Move left".into()),
+            refused: None,
         };
         let mut settings = LayoutNoticeSettings::default();
         assert_eq!(
@@ -194,5 +197,28 @@ mod tests {
         );
         settings.enabled = false;
         assert_eq!(LayoutNotice::new(change, &settings), None);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn a_refused_workspace_key_says_why_even_while_layout_notices_are_off() {
+        let change = LayoutChange {
+            display: "built-in".into(),
+            previous: Mode::Tiles,
+            layout: Mode::Tiles,
+            zone_layout_name: None,
+            cycle: Vec::new(),
+            sent: None,
+            step: None,
+            refused: Some("T needs Studio Display".into()),
+        };
+        let settings = LayoutNoticeSettings {
+            enabled: false,
+            ..LayoutNoticeSettings::default()
+        };
+        assert_eq!(
+            serde_json::to_value(LayoutNotice::new(change, &settings)).unwrap()["step"],
+            json!("T needs Studio Display")
+        );
     }
 }

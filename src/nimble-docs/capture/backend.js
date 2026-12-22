@@ -59,7 +59,7 @@
   };
   // The Workspace bar: invented readings on 14 May, at 09:41.
   const GB = 1024 ** 3, NOW = Date.UTC(2026, 4, 14, 9, 41), wave = (n, base, swing) => Array.from({ length: n }, (_, i) => Math.round(base + swing * (Math.sin(i / 2.7) + Math.sin(i / 1.3 + 2) * .6)));
-  const row = (name, displayId, showing, windows, position) => ({ name, displayId, showing, windows, position });
+  const row = (name, displayId, showing, windows, position) => ({ name, displayId, showing, windows, label: String(position) });
   const barState = (panel, revision = 1) => ({ revision, panel, bench: opts.benchRun ?? null, frontApp: { pid: 1, name: 'Code', bundleId: 'com.example.Code', icon: icon('Code') },
     display: { id: 'built-in', notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: 'capsules', narrow: false, shape: { side: 'top', length: 'floating', thickness: 30, margin: 4, radius: 9, align: 'centre', finish: 'plain', start: ['frontApp', 'ai'], centre: ['workspaces'], end: ['cpu', 'memory', 'battery', 'volume', 'clock'] }, widgets: ['frontApp', 'ai', 'cpu', 'memory', 'battery', 'volume', 'clock'].map((w) => ({ id: w, enabled: true })), ...opts.display },
     workspaces: { managing: true, rows: [row('Code', 'built-in', true, 3, 1), row('Design', 'built-in', false, 2, 2), row('Plan', 'built-in', false, 2, 3), row('Chat', 'built-in', false, 2, 4)] } });

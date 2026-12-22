@@ -1117,6 +1117,7 @@ mod tests {
         assert!(!workspaces.has_content(&display));
         workspaces.rows.push(super::super::Workspace {
             name: "Code".into(),
+            label: "Code".into(),
             display_id: Some("external".into()),
             showing: false,
             focused: false,
@@ -1153,6 +1154,7 @@ mod tests {
                 managing: true,
                 rows: vec![super::super::Workspace {
                     name: "Code".into(),
+                    label: "Code".into(),
                     display_id: Some("primary".into()),
                     showing: false,
                     focused: false,
@@ -1898,6 +1900,7 @@ mod tests {
             rows: vec![
                 Workspace {
                     name: "1".into(),
+                    label: "1".into(),
                     display_id: Some("a".into()),
                     focused: true,
                     showing: true,
@@ -1905,6 +1908,7 @@ mod tests {
                 },
                 Workspace {
                     name: "2".into(),
+                    label: "2".into(),
                     display_id: Some("b".into()),
                     focused: false,
                     showing: true,
@@ -1939,6 +1943,7 @@ mod tests {
                 .into_iter()
                 .map(|display| crate::bar::Workspace {
                     name: display.to_uppercase(),
+                    label: display.to_uppercase(),
                     display_id: Some(display.into()),
                     focused: display == "a",
                     showing: true,
@@ -2334,6 +2339,7 @@ mod tests {
         assert_eq!(registry.workspace_rows(), 0);
         let row = |name: &str, display_id: Option<&str>| super::super::Workspace {
             name: name.into(),
+            label: name.into(),
             display_id: display_id.map(Into::into),
             focused: false,
             showing: false,

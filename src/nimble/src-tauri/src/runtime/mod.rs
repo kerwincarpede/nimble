@@ -264,13 +264,13 @@ impl RuntimeState {
         }
     }
 
-    pub(crate) fn workspace_displays(&self) -> Option<Value> {
+    pub(crate) fn workspace_displays(&self) -> known_displays::SavedDisplays {
         let settings = self
             .store()
             .read_namespace(settings::SETTINGS)
             .ok()
             .flatten();
-        known_displays::workspace_displays(settings.as_ref())
+        known_displays::SavedDisplays::of(settings.as_ref())
     }
 
     pub(crate) fn known_displays(&self) -> Vec<known_displays::KnownDisplay> {

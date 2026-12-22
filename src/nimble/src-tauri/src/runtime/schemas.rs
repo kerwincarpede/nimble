@@ -527,6 +527,7 @@ mod tests {
             "aiUsage",
             "workspaceDisplays",
             "deskDisplays",
+            "workspacesOnlyWhenConnected",
         ] {
             assert!(settings["properties"].get(field).is_some(), "{field}");
         }

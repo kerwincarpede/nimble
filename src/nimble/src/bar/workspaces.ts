@@ -10,7 +10,7 @@ export interface WorkspaceSlot {
 export function workspaceSlots(rows: BarWorkspace[], displayId: string): WorkspaceSlot[] {
   return rows.map((workspace, index) => ({
     workspace,
-    number: /^\d+$/.test(workspace.name) ? workspace.name : String(workspace.position ?? index + 1),
+    number: workspace.label ?? String(index + 1),
     current: workspace.showing && workspace.displayId === displayId,
     showingElsewhere: workspace.showing && workspace.displayId !== displayId,
   }));

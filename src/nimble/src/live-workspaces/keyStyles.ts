@@ -1,6 +1,6 @@
 import { keyName } from "../app/keys";
 import type { KeyLayout, Platform } from "../runtime/types";
-import { chordId, commandFor, describe, directKeys, MODIFIER_ORDER, parseDesk, RESERVED, setToggle, toggleState, workspaceLayer, WINDOW_NAMES, type KeyCell, type WindowCommand } from "./keyBindings";
+import { chordId, commandFor, describe, directKeys, DIGITS, MODIFIER_ORDER, parseDesk, RESERVED, setToggle, toggleState, workspaceLayer, WINDOW_NAMES, type KeyCell, type KeyModifiers, type WindowCommand } from "./keyBindings";
 import type { ShortcutValue, TilingSettings } from "./tiling";
 
 export type TilingStyle = "nimble" | "vim" | "scrolling";
@@ -39,6 +39,7 @@ export interface StyleContext {
   layout: KeyLayout;
   portal: boolean;
   workspaces: string[];
+  labels?: string[];
   leaderKeys: { name: string; key: string }[];
   hyperKey?: string;
 }
@@ -123,6 +124,11 @@ export function moveModifier({ style, modifier }: StyleChoice, platform: Platfor
   return `${modifier}+${usesControl ? "Control" : "Shift"}`;
 }
 
+export function workspaceModifiers(choice: StyleChoice | null, platform: Platform): KeyModifiers {
+  const tiling: StyleChoice = choice && (TILING_STYLES as StyleId[]).includes(choice.style) ? choice : { style: "nimble", modifier: "Alt" };
+  return { go: tiling.modifier, send: joinChord(moveModifier(tiling, platform), "X").slice(0, -2) };
+}
+
 export function snapLetterModifier(key: string, { platform, layout }: Pick<StyleContext, "platform" | "layout">): string {
   const shifted = (platform === "windows" && layout.modifierTypes) || (platform === "linux" && key === "T");
   return shifted ? "Control+Alt+Shift" : "Control+Alt";
@@ -180,10 +186,51 @@ const SNAP_LETTERS: [string, WindowCommand][] = [
   ["E", "snap left-two-thirds"], ["T", "snap right-two-thirds"], ["C", "snap centre"],
 ];
 
-export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[] {
+type SavedKey = [string, ShortcutValue];
+
+function labelKeys(choice: StyleChoice, context: StyleContext, settled: StyleKey[], saved: SavedKey[], present: SavedKey[]): Map<number, string> {
+  const { layout, workspaces, labels = [] } = context;
+  const { go, send } = workspaceModifiers(choice, context.platform);
+  const claimed = new Set(settled.filter((key) => key.group !== "Service mode").map((key) => placeId(key.chord, layout)));
+  const held = new Map(saved.map(([chord, value]) => [placeId(chord, layout), value]));
+  const now = new Map(present.map(([chord, value]) => [chordId(chord), value]));
+  const chords = (name: string, key: string) => [
+    { chord: joinChord(go, key), command: commandFor({ kind: "switch", workspace: name }, "workspace-", true) },
+    { chord: joinChord(send, key), command: commandFor({ kind: "send", workspace: name }, "workspace-", true) },
+  ];
+  const free = (name: string, key: string) => chords(name, key).every(({ chord, command }) => {
+    const value = held.get(placeId(chord, layout));
+    return !claimed.has(placeId(chord, layout)) && (value === undefined || same(value, command))
+      && !unavailable({ group: "Workspaces", label: "", chord, command }, context, new Set());
+  });
+  const bound = (name: string, key: string) => {
+    const { chord, command } = chords(name, key)[0];
+    const value = now.get(chordId(chord));
+    return value !== undefined && same(value, command);
+  };
+  const keys = new Map<number, string>();
+  const claim = (index: number, name: string, key: string) => {
+    keys.set(index, key);
+    for (const { chord } of chords(name, key)) claimed.add(placeId(chord, layout));
+  };
+  const waiting = workspaces.flatMap((name, index) => labels[index] !== undefined && labels[index] !== String(index + 1) ? [{ name, index, label: labels[index] }] : []);
+  const displaced = waiting.filter(({ name, index, label }) => {
+    if (!/^[A-Z0-9]$/.test(label) || !free(name, label)) return true;
+    claim(index, name, label);
+    return false;
+  });
+  for (const { name, index } of displaced) {
+    const digits = DIGITS.filter((digit) => !labels.includes(digit) && free(name, digit));
+    const digit = digits.find((each) => bound(name, each)) ?? digits[0];
+    if (digit) claim(index, name, digit);
+  }
+  return keys;
+}
+
+export function styleKeys(choice: StyleChoice, context: StyleContext, saved: SavedKey[] = [], present = saved): StyleKey[] {
   const { style, modifier } = choice;
   if (style === "none") return [];
-  const { platform, layout, workspaces } = context;
+  const { platform, layout, workspaces, labels = [] } = context;
   const keys: WantedKey[] = [];
   const put = (group: KeyGroup, chord: string, command: string, label: string, or: string[] = []) =>
     keys.push({ group, chord: joinChord(chord), command, label, or: or.map((other) => joinChord(other)) });
@@ -243,10 +290,13 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
   window("Windows", `${modifier}+Z`, "undo");
   window("Windows", `${shifted}+Z`, "redo");
   const workspace = (chord: string, cell: KeyCell, label: string) => put("Workspaces", chord, commandFor(cell, "workspace-", true), label);
-  workspaces.slice(0, 9).forEach((name, index) => {
-    workspace(`${modifier}+${index + 1}`, { kind: "switch", workspace: name }, `Go to ${name}`);
-    workspace(`${move}+${index + 1}`, { kind: "send", workspace: name }, `Send to ${name} and follow`);
-  });
+  const named = (name: string, key: string) => {
+    workspace(`${modifier}+${key}`, { kind: "switch", workspace: name }, `Go to ${name}`);
+    workspace(`${move}+${key}`, { kind: "send", workspace: name }, `Send to ${name} and follow`);
+  };
+  const keyed = keys.length;
+  const placed = workspaces.map((_, index) => index < 9 && (labels[index] ?? String(index + 1)) === String(index + 1));
+  workspaces.forEach((name, index) => { if (placed[index]) named(name, String(index + 1)); });
   if (workspaces.length) {
     const [previous, next] = !scrolling ? ["Comma", "Period"]
       : platform === "macos" && modifier === "Alt" ? ["PageUp", "PageDown"] : ["U", "I"];
@@ -280,7 +330,15 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
   if (!scrolling) window("Other", `${modifier}+C`, "toggle-display-awake", "Keep display awake");
   if (platform === "macos") window("Other", `${modifier}+Backquote`, "toggle-nimble");
   help();
-  return settle(keys, layout);
+  const settled = settle(keys, layout);
+  const chosen = labelKeys(choice, context, settled, saved, present);
+  if (!chosen.size) return settled;
+  const rest = keys.splice(keyed).slice(placed.filter(Boolean).length * 2);
+  workspaces.forEach((name, index) => {
+    const key = placed[index] ? String(index + 1) : chosen.get(index);
+    if (key) named(name, key);
+  });
+  return settle([...keys, ...rest], layout);
 }
 
 function desktopName({ platform, layout }: StyleContext): string {
@@ -319,9 +377,7 @@ export function ownLabel(value: ShortcutValue): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-type OwnKey = [string, ShortcutValue];
-
-function unstyled(entries: OwnKey[], keys: StyleKey[]): OwnKey[] {
+function unstyled(entries: SavedKey[], keys: StyleKey[]): SavedKey[] {
   const styled = new Map(keys.filter((key) => !key.sharedWith).map((key) => [chordId(key.chord), key.command]));
   return entries.filter(([chord, value]) => {
     const command = styled.get(chordId(chord));
@@ -329,10 +385,24 @@ function unstyled(entries: OwnKey[], keys: StyleKey[]): OwnKey[] {
   });
 }
 
-export function ownKeys(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): Record<"direct" | "service", OwnKey[]> {
-  const keys = current ? styleKeys(current, context) : [];
+function withoutOldKeys(entries: SavedKey[], current: StyleChoice | null, { platform, workspaces, labels = [] }: StyleContext): SavedKey[] {
+  if (!current) return entries;
+  const { go, send } = workspaceModifiers(current, platform);
+  const keys = new Set([...DIGITS, ...labels.filter((label) => /^[A-Z]$/.test(label))]);
+  const old = new Map(workspaces.flatMap((name, index) => labels[index] === undefined || labels[index] === String(index + 1) ? [] : [...keys].flatMap((key) => [
+    [`${chordId(`${go}+${key}`)} ${name}`, "switch"], [`${chordId(`${send}+${key}`)} ${name}`, "send-and-follow"],
+  ] as [string, string][])));
+  return entries.filter(([chord, value]) => {
+    const binding = typeof value === "string" ? parseDesk(value) : null;
+    return !binding || old.get(`${chordId(chord)} ${binding.workspace}`) !== binding.verb;
+  });
+}
+
+export function ownKeys(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): Record<"direct" | "service", SavedKey[]> {
+  const saved = Object.entries(directKeys(settings, context.platform));
+  const keys = current ? styleKeys(current, context, saved) : [];
   return {
-    direct: unstyled(Object.entries(directKeys(settings, context.platform)), keys.filter((key) => key.group !== "Service mode")),
+    direct: unstyled(withoutOldKeys(saved, current, context), keys.filter((key) => key.group !== "Service mode")),
     service: unstyled(Object.entries(settings?.shortcuts?.service ?? {}), keys.filter((key) => key.group === "Service mode")),
   };
 }
@@ -401,7 +471,9 @@ export function planStyle(
     }
   };
 
-  const keys = styleKeys(choice, context);
+  const keys = styleKeys(choice, context, [
+    ...owned.direct, ...layer.items.map((item): SavedKey => [`${layer.modifier}+${item.key}`, { run: "" }]),
+  ], Object.entries(directKeys(settings, platform)));
   fill(keys.filter((key) => key.group !== "Service mode"), false, (main) => [
     `${modifier}+Shift+${main}`, ...LETTERS.map((letter) => `${modifier}+${letter}`), ...LETTERS.map((letter) => `${modifier}+Shift+${letter}`),
   ]);
@@ -480,7 +552,7 @@ export function compareKeys(before: BoundKey[], after: BoundKey[]): StyleChanges
 
 export function boundNow(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): BoundKey[] {
   const named = new Map<string, StyleKey>();
-  for (const key of current ? styleKeys(current, context) : []) {
+  for (const key of current ? styleKeys(current, context, Object.entries(directKeys(settings, context.platform))) : []) {
     named.set(`${key.group === "Service mode" ? "service" : "direct"} ${chordId(key.chord)} ${key.command}`, key);
   }
   const read = (scope: "direct" | "service", entries: [string, ShortcutValue][]) => entries.map(([chord, value]): BoundKey => {
@@ -651,7 +723,7 @@ type RowContext = Pick<StyleContext, "platform" | "workspaces">;
 
 function rowsFor(choice: StyleChoice | null, bound: BoundKey[], { platform, workspaces }: RowContext) {
   const style = choice?.style ?? "nimble";
-  const named = (verb: string) => workspaces.slice(0, 9).map((name) => `workspace-${verb} ${name}`);
+  const named = (verb: string) => workspaces.map((name) => `workspace-${verb} ${name}`);
   const toward = (verb: string) => shownDirections(style).map((direction) => `${verb} ${direction}`);
   const row = (name: string, commands: string[]) => ({ name, caps: rowCaps(bound, commands, platform, choice?.modifier === HYPER) });
   return {

@@ -57,7 +57,7 @@ export interface BarWorkspace {
   displayId: string | null;
   showing: boolean;
   windows: number;
-  position?: number;
+  label?: string;
 }
 
 export interface BarWorkspaces {
@@ -138,6 +138,7 @@ export interface BarOverviewWorkspace {
   name: string;
   showing: boolean;
   windows: number;
+  label?: string;
   chord: string | null;
   layout?: WorkspaceLayout;
   zoneLayoutName?: string | null;

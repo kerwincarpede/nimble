@@ -9,13 +9,14 @@ use tauri::{AppHandle, Manager as _};
 
 use super::desk_config::{
     ActionTrigger, Config, MAX_ACTIONS, Named, WorkspaceAction, is_hex_color, unique_workspace_id,
+    valid_label,
 };
 use super::preferred::PreferredDisplays;
 use crate::{
     runtime::{
         RuntimeState, announce_change,
         config::{ConfigError, ConfigStore, held_upgrade, workspace_edit_notice, write_atomic},
-        known_displays::{KnownDisplay, connected_first, workspace_displays},
+        known_displays::{KnownDisplay, SavedDisplays, connected_first},
     },
     tiling::{actions::DeskCommand, tree::Mode},
 };
@@ -193,6 +194,8 @@ fn migrate_to_ids(namespaces: &mut BTreeMap<String, Value>) {
 pub(crate) enum Edit {
     Create {
         name: String,
+        #[serde(default)]
+        label: Option<String>,
         color: Option<String>,
         displays: PreferredDisplays,
         position: usize,
@@ -212,6 +215,14 @@ pub(crate) enum Edit {
     Color {
         name: String,
         color: Option<String>,
+    },
+    Label {
+        name: String,
+        label: Option<String>,
+    },
+    OnlyWhenConnected {
+        name: String,
+        on: bool,
     },
     Zones {
         update: super::zone_edit::ZoneCommit,
@@ -250,7 +261,9 @@ impl Edit {
         match self {
             Self::Rename { .. } => &["desks", "workspace", "settings"],
             Self::Remove { .. } => &["desks", "workspace", "settings", "leader"],
-            Self::Displays { .. } | Self::Create { .. } => &["desks", "settings"],
+            Self::Displays { .. } | Self::OnlyWhenConnected { .. } | Self::Create { .. } => {
+                &["desks", "settings"]
+            }
             _ => &["desks"],
         }
     }
@@ -262,6 +275,8 @@ impl Edit {
             | Self::Remove { name, .. }
             | Self::Reorder { name, .. }
             | Self::Color { name, .. }
+            | Self::Label { name, .. }
+            | Self::OnlyWhenConnected { name, .. }
             | Self::Layout { name, .. }
             | Self::Displays { name, .. }
             | Self::AddAction { name, .. }
@@ -361,6 +376,12 @@ fn checked_color(color: &Option<String>) -> Result<Value, ConfigError> {
     }
 }
 
+fn checked_label(label: &str) -> Result<Value, ConfigError> {
+    valid_label(label)
+        .map(Value::String)
+        .ok_or_else(|| ConfigError::Invalid("Enter one letter or digit as the label.".into()))
+}
+
 fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Config, ConfigError> {
     if let Edit::Zones { update } = edit {
         update.apply(namespaces)?;
@@ -400,6 +421,7 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
     };
     if let Edit::Create {
         name,
+        label,
         color,
         position,
         ..
@@ -414,6 +436,9 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                 .flat_map(|desk| [desk.id.as_str(), desk.name.as_str()]),
         );
         let mut row = json!({"id": id, "name": name});
+        if let Some(label) = label {
+            row["label"] = checked_label(label)?;
+        }
         if color.is_some() {
             row["color"] = checked_color(color)?;
         }
@@ -463,6 +488,13 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                     rows[index]["color"] = checked_color(color)?;
                 } else {
                     object(&mut rows[index])?.remove("color");
+                }
+            }
+            Edit::Label { label, .. } => {
+                if let Some(label) = label {
+                    rows[index]["label"] = checked_label(label)?;
+                } else {
+                    object(&mut rows[index])?.remove("label");
                 }
             }
             Edit::Layout { layout, .. } => {
@@ -524,6 +556,7 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                 }
             }
             Edit::Displays { .. }
+            | Edit::OnlyWhenConnected { .. }
             | Edit::Create { .. }
             | Edit::Overlay { .. }
             | Edit::Zones { .. } => {}
@@ -563,6 +596,12 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                 .map_or(name.as_str(), |desk| desk.id.as_str());
             set_displays(namespaces, name, id, displays)?;
         }
+        Edit::OnlyWhenConnected { name, on } => {
+            let id = config
+                .find(name)
+                .map_or(name.as_str(), |desk| desk.id.as_str());
+            set_only_when_connected(namespaces, name, id, *on)?;
+        }
         Edit::Create { name, displays, .. } => {
             let name = name.trim();
             let id = config.find(name).map_or(name, |desk| desk.id.as_str());
@@ -599,6 +638,32 @@ fn set_displays(
         .entry(super::DESK_DISPLAYS)
         .or_insert_with(|| json!({}));
     object(displays)?.insert(id.into(), json!(preferred));
+    Ok(())
+}
+
+fn set_only_when_connected(
+    namespaces: &mut BTreeMap<String, Value>,
+    name: &str,
+    id: &str,
+    on: bool,
+) -> Result<(), ConfigError> {
+    let settings = object(
+        namespaces
+            .entry("settings".into())
+            .or_insert_with(|| json!({})),
+    )?;
+    let saved = settings
+        .entry(super::ONLY_WHEN_CONNECTED)
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .ok_or_else(|| ConfigError::Invalid("Expected a list of Workspaces.".into()))?;
+    saved.retain(|workspace| *workspace != id && *workspace != name);
+    if on {
+        saved.push(json!(id));
+    }
+    if saved.is_empty() {
+        settings.remove(super::ONLY_WHEN_CONNECTED);
+    }
     Ok(())
 }
 
@@ -697,6 +762,25 @@ fn retarget(
             && let Some(target) = target
         {
             displays.insert(target.into(), display);
+        }
+    }
+    if let Some(settings) = namespaces
+        .get_mut("settings")
+        .and_then(Value::as_object_mut)
+        && let Some(saved) = settings
+            .get_mut(super::ONLY_WHEN_CONNECTED)
+            .and_then(Value::as_array_mut)
+    {
+        match target.filter(|_| !removing) {
+            Some(target) => {
+                for workspace in saved.iter_mut().filter(|workspace| **workspace == old) {
+                    *workspace = json!(target);
+                }
+            }
+            None => saved.retain(|workspace| *workspace != old),
+        }
+        if saved.is_empty() {
+            settings.remove(super::ONLY_WHEN_CONNECTED);
         }
     }
     Ok(())
@@ -1032,10 +1116,10 @@ pub(super) fn commit(
             manager.action_results.remove_action(name, *trigger, *index);
         }
         let settings = store.read_namespace("settings").ok().flatten();
-        let overrides = workspace_displays(settings.as_ref());
+        let saved = SavedDisplays::of(settings.as_ref());
         state.reselect_current |= state
             .desks
-            .replace_config(config.with_displays(overrides.as_ref()), &screens);
+            .replace_config(config.with_saved(&saved), &screens);
         if matches!(edit, Edit::Remove { .. }) {
             let current = state.desks.focus().0.to_owned();
             if state.tiling() {
@@ -1065,7 +1149,7 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
     let pending = implied(&store, data, values.get("desks"));
     let desks = with_implied(&store, data, values.get("desks").cloned());
     let config = Config::parse(desks.as_ref())?;
-    let overrides = workspace_displays(values.get("settings"));
+    let saved = SavedDisplays::of(values.get("settings"));
     let benches: Vec<String> = values
         .get("workspace")
         .and_then(|value| value["profiles"].as_array())
@@ -1083,7 +1167,7 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
         "upgraded": upgraded,
         "benches": benches,
         "upgradeError": upgrade_error,
-        "workspaces": config.named.iter().map(|desk| describe(desk, &config.named, values, overrides.as_ref())).collect::<Vec<_>>(),
+        "workspaces": config.named.iter().map(|desk| describe(desk, &config.named, values, &saved)).collect::<Vec<_>>(),
         "overlay": config.overlay,
         "tiling": values.get("tiling"),
         "leaderKeys": leader_keys(values.get("leader")),
@@ -1198,7 +1282,7 @@ fn describe(
     desk: &Named,
     all: &[Named],
     values: &BTreeMap<String, Value>,
-    overrides: Option<&Value>,
+    saved: &SavedDisplays,
 ) -> Value {
     let mut keys = Vec::new();
     let mut commands = Vec::new();
@@ -1276,9 +1360,10 @@ fn describe(
         }
     }
     json!({
-        "id": desk.id, "name": desk.name, "color": desk.color, "layout": desk.layout,
+        "id": desk.id, "name": desk.name, "label": desk.label, "color": desk.color, "layout": desk.layout,
         "zoneLayout": desk.zone_layout, "displayLayouts": desk.display_layouts,
-        "displays": PreferredDisplays::saved_for(overrides, desk).as_slice(),
+        "displays": PreferredDisplays::saved_for(saved.displays.as_ref(), desk).as_slice(),
+        "onlyWhenConnected": saved.only_when_connected(&desk.id, &desk.name),
         "enter": desk.enter, "leave": desk.leave,
         "keys": keys, "benches": benches, "commands": commands,
     })
@@ -1445,7 +1530,12 @@ mod tests {
         assert_eq!(read().named[0].layout, Some(Mode::Accordion));
         assert_eq!(read().named[0].color.as_deref(), Some("#112233"));
         assert_eq!(read().named[1].layout, None);
-        let described = describe(&read().named[0], &read().named, &BTreeMap::new(), None);
+        let described = describe(
+            &read().named[0],
+            &read().named,
+            &BTreeMap::new(),
+            &SavedDisplays::default(),
+        );
         assert_eq!(described["layout"], "accordion");
         apply(&store, &local, edit(json!("float"))).unwrap();
         assert_eq!(read().named[0].layout, Some(Mode::Float));
@@ -1457,7 +1547,12 @@ mod tests {
         assert!(!raw.contains("layout = \"tiles\""), "{raw}");
         assert!(raw.contains("layout = 'tiles'"), "{raw}");
         assert_eq!(
-            describe(&read().named[1], &read().named, &BTreeMap::new(), None)["layout"],
+            describe(
+                &read().named[1],
+                &read().named,
+                &BTreeMap::new(),
+                &SavedDisplays::default()
+            )["layout"],
             serde_json::Value::Null
         );
         assert!(
@@ -1586,6 +1681,7 @@ mod tests {
         fs::write(store.file("tiling"), "version = 1\n").unwrap();
         let edit = Edit::Create {
             name: "Mail".into(),
+            label: None,
             color: None,
             displays: "".into(),
             position: 7,
@@ -1595,6 +1691,112 @@ mod tests {
         let names =
             crate::manager::desk_names(store.peek_namespace("desks").unwrap().as_ref()).unwrap();
         assert_eq!(names, ["1", "2", "3", "4", "5", "6", "7", "Mail"]);
+    }
+
+    #[test]
+    fn a_label_is_saved_with_the_workspace_and_refused_when_another_uses_it() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(root.path());
+        fs::write(
+            store.file("tiling"),
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }, { name = 'Top' }]\n",
+        )
+        .unwrap();
+        let label = |name: &str, label: Option<&str>| {
+            apply(
+                &store,
+                root.path(),
+                Edit::Label {
+                    name: name.into(),
+                    label: label.map(str::to_owned),
+                },
+            )
+        };
+        let saved = || {
+            let desks = store.peek_namespace("desks").unwrap();
+            Config::parse(desks.as_ref()).unwrap().named[1]
+                .label
+                .clone()
+        };
+        label("Top", Some("t")).unwrap();
+        assert_eq!(saved().as_deref(), Some("T"));
+        assert!(matches!(
+            label("Code", Some("T")),
+            Err(ConfigError::Invalid(problem)) if problem.contains("can't both use the label T")
+        ));
+        assert!(matches!(
+            label("Code", Some("ab")),
+            Err(ConfigError::Invalid(problem)) if problem == "Enter one letter or digit as the label."
+        ));
+        label("Top", None).unwrap();
+        assert_eq!(saved(), None);
+        apply(
+            &store,
+            root.path(),
+            Edit::Create {
+                name: "Web".into(),
+                label: Some("w".into()),
+                color: None,
+                displays: "".into(),
+                position: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(saved().as_deref(), Some("W"));
+    }
+
+    #[test]
+    fn showing_only_when_connected_is_saved_on_this_computer_and_goes_with_the_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(root.path());
+        fs::write(
+            store.file("tiling"),
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }, { name = 'Top' }]\n",
+        )
+        .unwrap();
+        let switch = |on: bool| {
+            apply(
+                &store,
+                root.path(),
+                Edit::OnlyWhenConnected {
+                    name: "Top".into(),
+                    on,
+                },
+            )
+            .unwrap()
+        };
+        let saved = || {
+            let settings = store.read_namespace("settings").unwrap()?;
+            settings.get(crate::manager::ONLY_WHEN_CONNECTED).cloned()
+        };
+        switch(true);
+        switch(true);
+        assert_eq!(saved(), Some(json!(["top"])));
+        let settings = store.read_namespace("settings").unwrap();
+        let config = Config::parse(store.peek_namespace("desks").unwrap().as_ref())
+            .unwrap()
+            .with_saved(&SavedDisplays::of(settings.as_ref()));
+        assert_eq!(
+            config
+                .named
+                .iter()
+                .map(|desk| desk.only_when_connected)
+                .collect::<Vec<_>>(),
+            [false, true]
+        );
+        switch(false);
+        assert_eq!(saved(), None);
+        switch(true);
+        apply(
+            &store,
+            root.path(),
+            Edit::Remove {
+                name: "Top".into(),
+                target: Some("Code".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(saved(), None);
     }
 
     #[test]
@@ -1620,6 +1822,7 @@ mod tests {
             root.path(),
             Edit::Create {
                 name: " Mail ".into(),
+                label: None,
                 color: None,
                 displays: "DELL-ID".into(),
                 position: 1,
@@ -1645,11 +1848,9 @@ mod tests {
         );
         let values = store.load().unwrap().document.namespaces;
         let config = Config::parse(values.get("desks")).unwrap();
-        let overrides = values
-            .get("settings")
-            .and_then(|value| value.get(crate::manager::DESK_DISPLAYS));
+        let saved = SavedDisplays::of(values.get("settings"));
         assert_eq!(
-            describe(&config.named[0], &config.named, &values, overrides)["displays"],
+            describe(&config.named[0], &config.named, &values, &saved)["displays"],
             json!(["built-in"])
         );
 
@@ -1685,6 +1886,7 @@ mod tests {
             root.path(),
             Edit::Create {
                 name: "Notes".into(),
+                label: None,
                 color: None,
                 displays: Default::default(),
                 position: 0,
@@ -1723,6 +1925,7 @@ mod tests {
         .unwrap();
         let create = Edit::Create {
             name: "CODE".into(),
+            label: None,
             color: None,
             displays: "".into(),
             position: 0,
@@ -1763,6 +1966,8 @@ mod tests {
         let desk = Named {
             id: String::new(),
             name: "1".into(),
+            label: None,
+            only_when_connected: false,
             color: None,
             layout: None,
             zone_layout: None,
@@ -1782,7 +1987,12 @@ mod tests {
             }),
         )]);
         assert_eq!(
-            describe(&desk, std::slice::from_ref(&desk), &values, None)["commands"],
+            describe(
+                &desk,
+                std::slice::from_ref(&desk),
+                &values,
+                &SavedDisplays::default()
+            )["commands"],
             json!(["Command key Alt+1"])
         );
     }
@@ -1799,6 +2009,8 @@ mod tests {
         let desk = Named {
             id: "term".into(),
             name: "Terminal".into(),
+            label: None,
+            only_when_connected: false,
             color: None,
             layout: None,
             zone_layout: None,
@@ -1808,7 +2020,12 @@ mod tests {
             leave: Vec::new(),
         };
         let values = BTreeMap::from([("leader".to_owned(), leader.clone())]);
-        let described = describe(&desk, std::slice::from_ref(&desk), &values, None);
+        let described = describe(
+            &desk,
+            std::slice::from_ref(&desk),
+            &values,
+            &SavedDisplays::default(),
+        );
         assert_eq!(described["id"], "term");
         assert_eq!(
             described["commands"],
@@ -1936,6 +2153,7 @@ mod tests {
                 &mut namespaces,
                 &Edit::Create {
                     name: "1".into(),
+                    label: None,
                     color: None,
                     displays: Default::default(),
                     position: 2,
@@ -1947,6 +2165,7 @@ mod tests {
             &mut namespaces,
             &Edit::Create {
                 name: "Two".into(),
+                label: None,
                 color: None,
                 displays: Default::default(),
                 position: 2,
@@ -2005,6 +2224,7 @@ mod tests {
             &mut namespaces,
             &Edit::Create {
                 name: "Dev tools".into(),
+                label: None,
                 color: None,
                 displays: Default::default(),
                 position: 1,
@@ -2097,6 +2317,7 @@ mod tests {
             local.path(),
             Edit::Create {
                 name: "Mail".into(),
+                label: None,
                 displays: "built-in".into(),
                 color: None,
                 position: 1,
@@ -2195,6 +2416,7 @@ mod tests {
             root.path(),
             Edit::Create {
                 name: "Notes".into(),
+                label: None,
                 color: None,
                 displays: "".into(),
                 position: 0,
@@ -2225,6 +2447,7 @@ mod tests {
             root.path(),
             Edit::Create {
                 name: "chat".into(),
+                label: None,
                 color: None,
                 displays: "".into(),
                 position: 0,
@@ -2361,7 +2584,12 @@ display = \"built-in\"
         assert_eq!(parsed.named[0].leave.len(), 1);
 
         let values = store.load().unwrap().document.namespaces;
-        let desc = describe(&parsed.named[0], &parsed.named, &values, None);
+        let desc = describe(
+            &parsed.named[0],
+            &parsed.named,
+            &values,
+            &SavedDisplays::default(),
+        );
         assert!(
             desc["commands"]
                 .as_array()

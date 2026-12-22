@@ -22,6 +22,7 @@ import {
 } from "./keyBindings";
 import ChangeStyle, { type StyleChange } from "./ChangeStyle";
 import { Chord, SummaryRows } from "./KeyCaps";
+import { workspaceLabels } from "./labels";
 import { applyStyle, boundNow, currentStyle, HYPER, planStyle, styleSummary, summaryRows, type StyleContext } from "./keyStyles";
 import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
@@ -168,6 +169,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const { platform } = host;
   const tiling = snapshot.tiling;
   const names = snapshot.workspaces.map((row) => row.name);
+  const labels = workspaceLabels(snapshot.workspaces);
   const [recording, setRecording] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ cell: string; text: string } | null>(null);
   const [clash, setClash] = useState<{ cell: KeyCell; chord: string; does: string } | null>(null);
@@ -183,7 +185,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const [reviewing, setReviewing] = useState(false);
   const { config, status: leaderStatus } = useLeaders();
   const hyperKey = leaderStatus?.hyper?.key ? hyperKeyCap(leaderStatus.hyper.key) : undefined;
-  const styleContext: StyleContext = { platform, layout, portal: waylandKeys(host), workspaces: names, leaderKeys: snapshot.leaderKeys, hyperKey };
+  const styleContext: StyleContext = { platform, layout, portal: waylandKeys(host), workspaces: names, labels, leaderKeys: snapshot.leaderKeys, hyperKey };
   const style = currentStyle(tiling, styleContext);
   const managing = !!snapshot.status.enabled || snapshot.status.ownership === "manager";
   const { needs, check } = useNeeds(style && { ...style, tile: managing || style.style !== "snap", trigger: null }, !!style && !disabled);
@@ -330,7 +332,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
     setSkipped([]);
     const windows = suggestions(tiling, names, snapshot.leaderKeys, platform, "window");
     setPlan({ scope, steps: scope === "window" ? windows : [
-      ...suggestions(tiling, names, snapshot.leaderKeys, platform), ...windows,
+      ...suggestions(tiling, names, snapshot.leaderKeys, platform, "workspace", labels), ...windows,
     ] });
   };
   const adding = plan?.steps.filter((step) => !step.skipped).length ?? 0;
@@ -351,7 +353,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         <p className="notice info" role="note"><span>No keys yet. Add keys in Workspaces or Leader Cuts.</span></p>
         <div className="key-summary-end"><button type="button" className="btn ghost" onClick={() => openSetup()}>Set up Nimble…</button></div>
       </> : <section className="key-summary" aria-label="Your main keys">
-        {managing && names.length > 0 && <ul className="key-chips" aria-label="Workspaces">{names.map((name, index) => <li key={name} className="pill">{index + 1} · {name}</li>)}</ul>}
+        {managing && names.length > 0 && <ul className="key-chips" aria-label="Workspaces">{names.map((name, index) => <li key={name} className="pill">{labels[index]} · {name}</li>)}</ul>}
         <div className="ob-summary">
           {main?.trigger.key && <div className="key-row"><span>Open the {main.name} menu</span><LeaderCaps trigger={main.trigger} platform={platform} size="sm" /></div>}
           <SummaryRows rows={summaryRows(style, nowBound, styleContext)} />
@@ -402,10 +404,10 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
           <div><h2 id="key-editor-title">Edit keys</h2>
             <p className="ws-muted">{works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; {platform === "macos" ? "Delete" : "Backspace"} clears.</p></div>
           <div className="wp-head-tools">
-            {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
-              setSkipped(renumber(tiling, names, platform).skipped);
+            {digitsOutOfOrder(tiling, names, platform, labels, snapshot.leaderKeys) && <button type="button" className="btn" disabled={disabled} onClick={() => {
+              setSkipped(renumber(tiling, names, platform, labels, snapshot.leaderKeys).skipped);
               focusOn(TITLE_ID);
-              void apply((current) => renumber(current, names, platform).settings);
+              void apply((current) => renumber(current, names, platform, labels, snapshot.leaderKeys).settings);
             }}>Match digit keys to the order</button>}
             <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
             <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys…</button>
@@ -422,7 +424,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
                 const bringCell: KeyCell = { kind: "bring", workspace: row.name };
                 return (
                   <tr key={row.name}>
-                    <th scope="row"><span className="wp-named"><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span><span title={row.name}>{row.name}</span></span></th>
+                    <th scope="row"><span className="wp-named"><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{labels[index]}</span><span title={row.name}>{row.name}</span></span></th>
                     <td><ChordButton {...cellProps(switchCell)} />{inline(switchCell)}</td>
                     <td><ChordButton {...cellProps(sendCell)} />{inline(sendCell)}</td>
                     <td><ChordButton {...cellProps(bringCell)} />{inline(bringCell)}</td>

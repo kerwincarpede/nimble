@@ -21,6 +21,7 @@ pub(crate) struct OverviewDisplay {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct OverviewWorkspace {
     pub name: String,
+    pub label: String,
     pub showing: bool,
     pub windows: usize,
     pub chord: Option<String>,

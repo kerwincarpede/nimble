@@ -14,7 +14,7 @@ const saving = "Wait for the current change to finish.";
 const invalid = "Fix tiling.toml before switching.";
 
 function head(overrides: Partial<ManagementStatus> = {}, editBlockedReason?: string) {
-  return <WorkspaceHead row={row} index={0} total={2} status={{ ...status, ...overrides }}
+  return <WorkspaceHead row={row} plate="1" index={0} total={2} status={{ ...status, ...overrides }}
     saveStatus={null} blocked={editBlockedReason} edit={vi.fn()} rename={vi.fn()} remove={vi.fn()} switchTo={vi.fn()} />;
 }
 

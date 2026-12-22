@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { choose } from "../test/choose";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
@@ -49,6 +50,7 @@ function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<Workspace
       return [];
     },
     runtime_request: async ({ request }) => {
+      if (request.kind === "saveNamespace") return config.saveTiling(request.value as WorkspaceSnapshot["tiling"]);
       if (request.kind !== "setSetting") throw new Error(`Unexpected ${request.kind}`);
       await pendingSetting;
       return { revision: "r2" };
@@ -110,7 +112,7 @@ describe("Workspaces", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Notes{Enter}");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("The configuration changed on disk.");
     await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
-    expect(calls.filter(({ cmd }) => cmd === "runtime_request")).toEqual([]);
+    expect(calls.filter(({ cmd, payload }) => cmd === "runtime_request" && JSON.stringify(payload).includes("saveNamespace"))).toEqual([]);
   });
 
   it("moves through the menu with arrows and reorders by Alt+Arrow without reassigning keys", async () => {
@@ -276,6 +278,113 @@ describe("Workspaces", () => {
     const digits = within(screen.getByRole("listbox", { name: "Keys" }));
     expect(digits.getByRole("option", { name: "No number keys" })).toBeInTheDocument();
     expect(digits.getByRole("option", { name: "⌥1 switches, ⌥⇧1 sends the window", selected: true })).toBeInTheDocument();
+  });
+
+  const bound = (tiling: Record<string, string>, more: Partial<WorkspaceSnapshot> = {}) => backend([first, second], { tiling: { shortcuts: { direct: tiling } }, ...more });
+  const labelled = async (user: UserEvent, name: string, label: string) => {
+    await openWorkspace(user, name);
+    const field = screen.getByRole("textbox", { name: "Label" });
+    await user.clear(field);
+    await user.type(field, `${label}{Enter}`);
+  };
+
+  it("labels a Workspace and gives it the label's keys", async () => {
+    const user = userEvent.setup();
+    const { edits } = bound({ "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code", "Alt+J": "cycle-layout" });
+    render(<WorkspacesPage />);
+    await labelled(user, "Code", "t");
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "label", name: "Code", label: "T" }));
+    expect(await (await menu()).findByRole("button", { name: /^Code, Workspace 1 of 2, label T/ })).toHaveTextContent(/^T/);
+    expect(screen.getByRole("button", { name: "Code, Workspace T" })).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Use ⌥T and ⌥⇧T" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Keys" })).toHaveTextContent("⌥T switches⌥⇧T sends the window"));
+    expect(screen.queryByRole("button", { name: "Use ⌥T and ⌥⇧T" })).toBeNull();
+    await labelled(user, "Code", " ");
+    await waitFor(() => expect(edits).toHaveBeenLastCalledWith({ kind: "label", name: "Code", label: null }));
+  });
+
+  it("names what uses a label's key and offers the next free number", async () => {
+    const user = userEvent.setup();
+    bound({ "Alt+T": "toggle-layout", "Alt+J": "cycle-layout", "Alt+1": "workspace-switch Mail" });
+    render(<WorkspacesPage />);
+    await labelled(user, "Code", "T");
+    expect(await screen.findByText(/⌥T already switches between Tiles and Accordion/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Use ⌥2 and ⌥⇧2" }));
+    expect(await screen.findByText(/Code keeps ⌥2/)).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Keys" })).toHaveTextContent("⌥2 switches");
+  });
+
+  it("refuses a label another Workspace uses, or one longer than a character", async () => {
+    const user = userEvent.setup();
+    const { edits } = backend([{ ...first, label: "T" }, second]);
+    render(<WorkspacesPage />);
+    await labelled(user, "Mail", "t");
+    expect(screen.getByRole("alert")).toHaveTextContent("Code already uses T. Choose another label.");
+    await labelled(user, "Mail", "ab");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use one letter or digit.");
+    expect(edits).not.toHaveBeenCalled();
+  });
+
+  it("dims a Workspace hidden with its display and keeps it editable", async () => {
+    const user = userEvent.setup();
+    const hidden = { name: "Mail", displayId: null, hidden: true, active: false, focused: false, members: 0, parked: 0, fallback: false };
+    const { edits } = backend([first, { ...second, label: "T", onlyWhenConnected: true }], {
+      status: { ownership: "manager", enabled: true, permission: true, displays: [builtin], workspaces: [{ ...hidden, name: "Code", hidden: false, displayId: builtin.id }, hidden] },
+    });
+    render(<WorkspacesPage />);
+    const mail = await (await menu()).findByRole("button", { name: "Mail, Workspace 2 of 2, label T, Not connected" });
+    expect(mail).toHaveClass("away");
+    const css = readFileSync("src/live-workspaces/pages.css", "utf8");
+    const short = css.split("@media (max-height: 760px) and (min-width: 860px) {")[1].split("\n}")[0];
+    const style = document.createElement("style");
+    style.textContent = `${css}\n${short}`;
+    document.head.append(style);
+    const mark = within(mail).getByText("Not connected");
+    expect(getComputedStyle(mark).display).not.toBe("none");
+    expect(getComputedStyle(mark.parentElement!).opacity).not.toBe("0.55");
+    expect(getComputedStyle(within(mail).getByText("Mail")).opacity).toBe("0.55");
+    expect(getComputedStyle((await entry("Code")).querySelector("small")!).display).toBe("none");
+    style.remove();
+    await user.click(mail);
+    expect(screen.queryByRole("button", { name: "Mail, Workspace T" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Switch to" })).toBeDisabled();
+    expect(screen.getByText("Mail needs DELL.")).toBeVisible();
+    expect(screen.getByText(/Mail is hidden until it connects/)).toBeVisible();
+    const only = screen.getByRole("switch", { name: "Only show when one of these is connected" });
+    expect(only).toBeChecked();
+    await user.click(only);
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "onlyWhenConnected", name: "Mail", on: false }));
+  });
+
+  it("keeps a hidden Workspace dimmed and marked when one of its actions failed", async () => {
+    backend([first, { ...second, onlyWhenConnected: true }], {
+      status: {
+        ownership: "manager", enabled: true, permission: true, displays: [builtin],
+        workspaces: [{ name: "Mail", displayId: null, hidden: true, active: false, focused: false, members: 0, parked: 0, fallback: false }],
+        actionResults: { Mail: { enter: [], leave: [{ ok: false, message: "No app", atMs: 1 }] } },
+      },
+    });
+    render(<WorkspacesPage />);
+    const mail = await (await menu()).findByRole("button", { name: "Mail, Workspace 2 of 2, Not connected · 1 action failed" });
+    expect(mail).toHaveClass("away");
+    expect(within(mail).getByText("Not connected · 1 action failed")).toHaveClass("ws-warn");
+  });
+
+  it("restores a removed Workspace's label, switch and keys on Undo", async () => {
+    const user = userEvent.setup();
+    const { edits } = backend([first, { ...second, label: "T", onlyWhenConnected: true }], {
+      tiling: { shortcuts: { direct: { "Alt+T": "workspace-switch Mail", "Alt+Shift+T": "workspace-send-and-follow Mail", "Alt+J": "cycle-layout" } } },
+    });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Mail");
+    await user.click(button("More actions for Mail"));
+    await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    await user.click(button("Remove Mail"));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(edits).toHaveBeenLastCalledWith({ kind: "onlyWhenConnected", name: "Mail", on: true }));
+    expect(edits).toHaveBeenCalledWith(expect.objectContaining({ kind: "create", name: "Mail", label: "T" }));
+    await openWorkspace(user, "Mail");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Keys" })).toHaveTextContent("⌥T switches"));
   });
 
   it("counts only connected displays whose own layout differs from the shared one", async () => {

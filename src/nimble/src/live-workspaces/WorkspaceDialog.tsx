@@ -6,8 +6,9 @@ import { keyLabel } from "../app/keys";
 import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 import { useHost } from "../app/platform";
 import { displayPreference } from "./presentation";
-import { DIGITS, freeDigits } from "./keyBindings";
-import { ColourPicker, DisplayPicker, WorkspaceLinks } from "./WorkspaceDetail";
+import { DIGITS, freeDigits, keyBlocker, type KeyModifiers } from "./keyBindings";
+import { labelProblem, validLabel } from "./labels";
+import { ColourPicker, DisplayPicker, LabelField, WorkspaceLinks } from "./WorkspaceDetail";
 
 export type WorkspaceDialogue = { kind: "create" } | { kind: "rename" | "remove"; row: NamedWorkspace };
 
@@ -16,7 +17,7 @@ const SUGGESTIONS = ["Code", "Web", "Chat", "Mail", "Design", "Docs", "Notes", "
 const STEPS = ["Name", "Display and place", "Keys"] as const;
 const FIRST_FIELD = 'input:not([type="radio"]):not([type="checkbox"]), input[type="radio"]:checked, select, button.kc:not([disabled])';
 
-export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onSave, onClose, onReload, onRecover, onKeys }: {
+export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onSave, onClose, onReload, onRecover, onKeys, modifiers }: {
   dialogue: WorkspaceDialogue;
   snapshot: WorkspaceSnapshot;
   saving: boolean;
@@ -26,13 +27,24 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
   onReload: () => void;
   onRecover: () => void;
   /** Gives a newly created Workspace its switch and send keys. */
-  onKeys?: (name: string, digit: string) => void;
+  onKeys?: (name: string, key: string) => void;
+  modifiers?: KeyModifiers;
 }) {
   const { kind } = dialogue;
   const { platform } = useHost();
   const keysShown = (platform === "macos" || !!snapshot.status.capabilities?.automation) && !!onKeys;
-  const free = freeDigits(snapshot.tiling, snapshot.leaderKeys, platform);
-  const [digit, setDigit] = useState<string | null>(free[0] ?? null);
+  const { go, send } = modifiers ?? { go: "Alt", send: "Alt+Shift" };
+  const [labelText, setLabelText] = useState("");
+  const label = validLabel(labelText);
+  const labelError = labelProblem(labelText, snapshot.workspaces);
+  const free = freeDigits(snapshot.tiling, snapshot.leaderKeys, platform, undefined, modifiers);
+  const blocker = label && !labelError ? keyBlocker(snapshot.tiling, snapshot.leaderKeys, platform, "\u0000new", label, modifiers) : null;
+  const labelKey = label && !labelError && !blocker ? label : null;
+  const [picked, setDigit] = useState<string | null | undefined>();
+  const nextFree = free.find((value) => !snapshot.workspaces.some((other) => other.label === value)) ?? free[0] ?? null;
+  const digit = picked === undefined ? labelKey ?? nextFree : picked;
+  const keyChoices = labelKey && !DIGITS.includes(labelKey) ? [labelKey, ...DIGITS] : DIGITS;
+  const open = (value: string) => value === labelKey || free.includes(value);
   const [step, setStep] = useState<number | null>(null);
   const row = "row" in dialogue ? dialogue.row : undefined;
   const names = snapshot.workspaces.map((workspace) => workspace.name);
@@ -64,7 +76,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
   const duplicate = names.find((other) => other !== row?.name && other.trim().toLowerCase() === trimmed.toLowerCase());
   const nameError = duplicate ? `${duplicate} already uses that name. Names ignore case.`
     : /\p{Cc}/u.test(trimmed) ? "Remove control characters from the name." : null;
-  const allowed = !saving && (kind === "remove" || (!!trimmed && !nameError && trimmed !== row?.name));
+  const allowed = !saving && (kind === "remove" || (!!trimmed && !nameError && !labelError && trimmed !== row?.name));
   const state = snapshot.status.workspaces?.find((workspace) => workspace.name === row?.name);
   const stale = error?.includes("Reload") || error?.includes("changed");
   const title = kind === "create" ? "New Workspace" : kind === "rename" ? "Rename Workspace" : "Remove Workspace";
@@ -81,12 +93,16 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         {kind === "rename" && confirm && <button type="button" className="btn" disabled={saving} onClick={() => { stepped.current = true; setConfirm(false); }}>Back</button>}
         <button ref={primaryButton} type="submit" form={formId} className={`btn ${kind === "remove" ? "danger" : "ink"}`} disabled={!allowed || stale}>{saving ? "Saving…" : primary}</button>
       </>}>
-      <form ref={form} id={formId} className="dlg-body ws-form" onSubmit={(event) => {
+      <form ref={form} id={formId} className="dlg-body ws-form" onKeyDown={(event) => {
+        if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement) || event.target.type !== "text") return;
+        event.preventDefault();
+        primaryButton.current?.click();
+      }} onSubmit={(event) => {
         event.preventDefault();
         if (!allowed || stale) return;
         if (kind === "create" && stepping) goTo((step ?? 0) + 1);
         else if (kind === "create") {
-          onSave({ kind, name: trimmed, color, displays: display ? [display] : [], position });
+          onSave({ kind, name: trimmed, ...(label && { label }), color, displays: display ? [display] : [], position });
           if (keysShown && digit) onKeys?.(trimmed, digit);
         }
         if (kind === "rename" && row) {
@@ -104,6 +120,10 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
             {nameError && <span id={nameErrorId} role="alert">{nameError}</span>}
           </label>
         )}
+        {kind === "create" && (step === null || step === 0) && <LabelField value={labelText} problem={labelError} disabled={saving} onChange={(value) => {
+          setLabelText(value);
+          setDigit((current) => current === null ? null : undefined);
+        }} />}
         {kind === "create" && !trimmed && (step === null || step === 0) && <div className="ws-suggest" role="group" aria-label="Suggested names">
           {SUGGESTIONS.filter((suggestion) => !names.some((taken) => taken.toLowerCase() === suggestion.toLowerCase())).slice(0, 4).map((suggestion) => (
             <button key={suggestion} type="button" className="btn sm ghost" disabled={saving} onClick={() => setName(suggestion)}>{suggestion}</button>
@@ -125,13 +145,14 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         {kind === "create" && keysShown && (step === null || step === 2) && <fieldset className="ws-key-digits" disabled={saving}>
           <legend>Keys</legend>
           <div className="ws-digits">
-            {DIGITS.map((value) => (
-              <button key={value} type="button" className="kc" aria-pressed={digit === value} disabled={!free.includes(value)} title={free.includes(value) ? undefined : "In use"}
-                aria-label={free.includes(value) ? value : `${value}, in use`} onClick={() => setDigit(value)}>{value}</button>
+            {keyChoices.map((value) => (
+              <button key={value} type="button" className="kc" aria-pressed={digit === value} disabled={!open(value)} title={open(value) ? undefined : "In use"}
+                aria-label={open(value) ? value : `${value}, in use`} onClick={() => setDigit(value)}>{value}</button>
             ))}
           </div>
-          <p className="ws-muted">{digit ? `${keyLabel(`Alt+${digit}`, platform)} switches to it; ${keyLabel(`Alt+Shift+${digit}`, platform)} sends the front window there.` : "No keys for now. Add them later in Keys."}</p>
-          <label><input type="checkbox" checked={!digit} onChange={(event) => setDigit(event.currentTarget.checked ? null : free[0] ?? null)} /> No keys for now</label>
+          {blocker && <p>{keyLabel(blocker.chord, platform)} {blocker.does}.{digit ? ` Use ${keyLabel(`${go}+${digit}`, platform)} instead, or choose another number.` : ""}</p>}
+          <p className="ws-muted">{digit ? `${keyLabel(`${go}+${digit}`, platform)} switches to it; ${keyLabel(`${send}+${digit}`, platform)} sends the front window there.` : "No keys for now. Add them later in Keys."}</p>
+          <label><input type="checkbox" checked={!digit} onChange={(event) => setDigit(event.currentTarget.checked ? null : undefined)} /> No keys for now</label>
         </fieldset>}
         {kind === "create" && (step === null || step === 1) && <>
           {names.length > 0 && <div className="ws-field"><span>Place it</span>

@@ -56,6 +56,36 @@ describe("key styles", () => {
     });
   });
 
+  it("gives each Workspace its label's keys, or the next free number when the style uses them", () => {
+    const labelled = { workspaces: ["Code", "Mail", "Web"], labels: ["T", "M", "3"] };
+    expect(keys(pick("nimble"), context("macos", labelled))).toMatchObject({
+      "toggle-layout": "Alt+T", "workspace-switch Code": "Alt+1", "workspace-send-and-follow Code": "Alt+Shift+1",
+      "workspace-switch Mail": "Alt+M", "workspace-send-and-follow Mail": "Alt+Shift+M", "workspace-switch Web": "Alt+3",
+    });
+    expect(keys(pick("scrolling"), context("macos", { ...labelled, labels: ["S", "M", "3"] }))).toMatchObject({
+      "workspace-switch Code": "Alt+S", "workspace-send-and-follow Code": "Control+Alt+S",
+    });
+  });
+
+  it("keeps the user's own key on a label's letter and moves label keys between styles", () => {
+    const where = context("macos", { workspaces: ["Code", "Mail"], labels: ["M", "2"] });
+    const start = applyStyle({ shortcuts: { direct: { "Alt+M": "make-main" } } }, planStyle(pick("nimble"), where, { shortcuts: { direct: { "Alt+M": "make-main" } } }), where);
+    expect(start.shortcuts?.direct).toMatchObject({ "Alt+M": "make-main", "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code" });
+    const current = currentStyle(start, where);
+    expect(current).toEqual(pick("nimble"));
+    const hyper = applyStyle(start, planStyle(pick("nimble", HYPER), where, start, current), where);
+    const switches = Object.entries(hyper.shortcuts?.direct ?? {}).filter(([, value]) => value === "workspace-switch Code").map(([chord]) => chord);
+    expect(switches).toEqual(["Control+Alt+Super+M"]);
+  });
+
+  it("keeps a Workspace key on a letter that is no label, which may be the user's own", () => {
+    const where = context("macos", { workspaces: ["Code"], labels: ["M"] });
+    const start = applyStyle(null, planStyle(pick("nimble"), where), where);
+    const own = { shortcuts: { ...start.shortcuts, direct: { ...start.shortcuts?.direct, "Alt+G": "workspace-switch Code" } } };
+    const hyper = applyStyle(own, planStyle(pick("nimble", HYPER), where, own, pick("nimble")), where);
+    expect(hyper.shortcuts?.direct).toMatchObject({ "Alt+G": "workspace-switch Code", "Control+Alt+Super+M": "workspace-switch Code" });
+  });
+
   it("moves with Control in Scrolling, and keeps Shift where Control is taken", () => {
     const mac = keys(pick("scrolling"), context("macos"));
     expect(mac).toMatchObject({

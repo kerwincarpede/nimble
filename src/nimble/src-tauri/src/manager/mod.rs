@@ -9,6 +9,7 @@ mod zone_edit;
 pub use crate::tiling::rules::{PendingExclusionRelease, ReleaseState};
 
 pub const DESK_DISPLAYS: &str = "deskDisplays";
+pub const ONLY_WHEN_CONNECTED: &str = "workspacesOnlyWhenConnected";
 
 const EDIT_PENDING: &str = "Nimble couldn't finish or undo a Workspace edit. Check that your Nimble folder can be written, then try again.";
 const RECORD_KEYS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
@@ -159,6 +160,7 @@ enum DeskRequest<'a> {
         target: Option<&'a str>,
         no_wrap: bool,
         bench: bool,
+        refuse_hidden: bool,
     },
     /// Selects a Workspace again without giving the focus to one of its windows.
     Reselect(&'a str),
@@ -347,7 +349,8 @@ struct State {
     quitting: bool,
     paused: bool,
     /// Pausing or turning management off brings every Workspace's windows
-    /// back; this hides them again once management resumes.
+    /// back, and unplugging the current Workspace's display moves it over the one
+    /// the main display showed; this hides the others once hiding is ready.
     rehide: Rehide,
     /// The current Workspace moved to another display; select it there.
     reselect_current: bool,
@@ -1001,6 +1004,7 @@ impl Manager {
                     workspace,
                 }),
                 step: None,
+                refused: None,
             })
             .collect();
         drop((tiler, state));
@@ -1163,6 +1167,7 @@ impl Manager {
                 layout_override: tiler.has_workspace_mode(&row.name),
                 chord: keys.get(&row.name).map(|chord| (*chord).clone()),
                 name: row.name,
+                label: row.label,
                 showing: row.showing,
                 windows: row.windows,
             });
@@ -1771,8 +1776,10 @@ impl Manager {
                     state.desk_error = Some(error);
                 }
             }
-            if displays_changed {
-                state.desks.reconcile_selection(&screens);
+            if displays_changed && state.desks.reconcile_selection(&screens) {
+                // Now for the focus, and again once the other windows can hide.
+                state.reselect_current = true;
+                state.rehide = Rehide::Waiting;
             }
             let after_desk = state.desks.focus().0.to_owned();
             if before_desk != after_desk {
@@ -1882,6 +1889,7 @@ impl Manager {
                 target,
                 no_wrap,
                 bench: false,
+                refuse_hidden: true,
             },
             |_| Ok(None),
         )
@@ -1909,6 +1917,7 @@ impl Manager {
                 state.desks.focus().0 == name
                     && previous != name
                     && config.named.iter().any(|desk| desk.name == previous)
+                    && !state.desks.is_hidden(previous, state.screens())
             };
             if back {
                 return self.desk_command(DeskVerb::Back, None, false);
@@ -1949,6 +1958,7 @@ impl Manager {
                 target,
                 no_wrap: false,
                 bench,
+                refuse_hidden: !bench,
             },
             identify,
         )
@@ -1973,7 +1983,18 @@ impl Manager {
     /// ID is unknown or Nimble isn't managing windows, so the app opens on the focused Workspace.
     fn switch_for_opens_on(&self, reference: &str) -> Result<(), String> {
         match self.opens_on_name(reference) {
-            Some(name) => self.desk_command(DeskVerb::Switch, Some(&name), false),
+            Some(name) => self
+                .execute_desk_action(
+                    DeskRequest::Command {
+                        verb: DeskVerb::Switch,
+                        target: Some(&name),
+                        no_wrap: false,
+                        bench: false,
+                        refuse_hidden: false,
+                    },
+                    |_| Ok(None),
+                )
+                .map(|_| ()),
             None => Ok(()),
         }
     }
@@ -2093,6 +2114,7 @@ impl Manager {
                 target,
                 no_wrap,
                 bench,
+                ..
             } => (verb.code(), target, no_wrap, bench),
             DeskRequest::Reselect(desk) => ("desk-switch", Some(desk), false, false),
             DeskRequest::Restored(_) => ("desk-switch", None, false, false),
@@ -2271,6 +2293,33 @@ impl Manager {
             })
         {
             return Err(WINDOW_MINIMISED.into());
+        }
+        if let DeskRequest::Command {
+            refuse_hidden: true,
+            ..
+        } = request
+            && let Some((label, display)) = desks.hidden_target(command, target, &screens)
+        {
+            let refused = format!("{label} needs {}", display_name(display, &known));
+            let view = desks.view(&screens);
+            let here = desks.focus().0;
+            let layout = view.layouts.get(here).copied().unwrap_or_default();
+            let notice = view
+                .displays
+                .get(here)
+                .map(|display| crate::tiling::LayoutChange {
+                    display: display.clone(),
+                    previous: layout,
+                    layout,
+                    zone_layout_name: None,
+                    cycle: Vec::new(),
+                    sent: None,
+                    step: None,
+                    refused: Some(refused.clone()),
+                });
+            drop((tiler, state));
+            self.announce_layout(notice);
+            return Err(format!("{refused}."));
         }
         let switch = match request {
             DeskRequest::Command { .. } | DeskRequest::Reselect(_) => desks.switch(
@@ -3010,6 +3059,7 @@ impl Manager {
                 return;
             }
             state.rehide = Rehide::Idle;
+            state.reselect_current = false;
             let screens = state.screens().to_vec();
             let current = state.desks.focus().0.to_owned();
             let mut desks = state
@@ -3749,14 +3799,24 @@ fn effective_ref<'a>(
     }
 }
 
+fn display_name(wanted: &str, known: &[crate::runtime::known_displays::KnownDisplay]) -> String {
+    if wanted == "built-in" {
+        return "the built-in display".into();
+    }
+    known
+        .iter()
+        .find(|display| display.has_id(wanted))
+        .map_or_else(|| wanted.to_owned(), |display| display.name.clone())
+}
+
 fn read_workspaces(
     runtime: &crate::runtime::RuntimeState,
     store: &crate::runtime::config::ConfigStore,
-    displays: impl FnOnce() -> Option<Value>,
+    displays: impl FnOnce() -> crate::runtime::known_displays::SavedDisplays,
 ) -> Result<desks::Config, String> {
     let value = store.peek_namespace("desks").map_err(|e| e.to_string())?;
     let value = runtime.desks(store, value);
-    Ok(desks::Config::parse(value.as_ref())?.with_displays(displays().as_ref()))
+    Ok(desks::Config::parse(value.as_ref())?.with_saved(&displays()))
 }
 
 static MANAGER: std::sync::OnceLock<std::sync::Arc<Manager>> = std::sync::OnceLock::new();
@@ -3908,7 +3968,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                 {
                     let displays = runtime.workspace_displays();
                     desk_config::remember_live_ids(&config.named);
-                    state.desks.config = config.with_displays(displays.as_ref());
+                    state.desks.config = config.with_saved(&displays);
                 }
             }
         }
@@ -7524,6 +7584,131 @@ mod tests {
         drop(state);
         assert!(!parked(1), "Code's window shows on its new display");
         assert!(parked(2), "Notes' window is hidden");
+    }
+
+    #[test]
+    fn unplugging_while_on_a_workspace_that_stays_hides_the_other_ones_windows() {
+        for (with_window, mid_read) in [(true, false), (false, false), (true, true), (false, true)]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let mut windows = vec![observed_win(
+                1,
+                "com.example.Mail",
+                "Mail",
+                10,
+                40,
+                300,
+                300,
+            )];
+            if with_window {
+                windows.push(observed_win(
+                    2,
+                    "com.example.Chat",
+                    "Chat",
+                    1010,
+                    40,
+                    300,
+                    300,
+                ));
+            }
+            let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+                minimised: None,
+                windows,
+                hidden_or_protected: Default::default(),
+                focused: Some(1),
+                raised: Vec::new(),
+                closed: Vec::new(),
+                topology: isolated_topology(),
+                stale: Default::default(),
+                unavailable: Default::default(),
+                permission_lost: false,
+                fresh_snapshot: true,
+                refuse_parking: None,
+                written: Vec::new(),
+                scans: 0,
+                away: false,
+                motion: Motion::default(),
+            }));
+            let displays = Arc::new(Mutex::new(isolated_displays()));
+            let (read, arriving) = (displays.clone(), desktop.clone());
+            let saved = crate::runtime::known_displays::SavedDisplays::of(Some(&json!({
+                "deskDisplays": {"top": "Retina"},
+                "workspacesOnlyWhenConnected": ["top"],
+            })));
+            let config = desks::Config::parse(Some(&json!({"named": [
+                {"name": "Mail"}, {"name": "Top", "label": "T"}
+            ]})))
+            .unwrap()
+            .with_saved(&saved);
+            let manager = Manager::with_config(
+                move || {
+                    let displays = read.lock().unwrap().clone();
+                    let connected = displays.as_array().unwrap().len();
+                    arriving.lock().unwrap().topology.truncate(connected);
+                    Observation {
+                        displays,
+                        ..observation()
+                    }
+                },
+                move || Ok(config.clone()),
+                Box::new(IsolatedFake(desktop.clone())),
+            );
+            manager.update(|state| {
+                state.requested = true;
+                state.isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+                true
+            });
+            manager.refresh();
+            let tick = |refresh| {
+                std::thread::sleep(std::time::Duration::from_millis(520));
+                manager.tick(refresh, &mut rider_config(false), || {
+                    Ok(rider_config(false))
+                });
+            };
+            tick(false);
+            tick(false);
+            let current = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+            let parked = |id| {
+                let state = manager.state.lock().unwrap();
+                state.isolation.parked_frame(id).is_some()
+            };
+            manager
+                .desk_command(DeskVerb::Switch, Some("Top"), false)
+                .unwrap();
+            assert_eq!(current(), "Top");
+            assert!(!parked(1), "each display shows its own Workspace");
+
+            {
+                let first = displays.lock().unwrap()[0].clone();
+                *displays.lock().unwrap() = json!([first]);
+                let mut state = desktop.lock().unwrap();
+                state.focused = if mid_read {
+                    with_window.then_some(2)
+                } else {
+                    state.topology.truncate(1);
+                    Some(1)
+                };
+            }
+            tick(true);
+            tick(true);
+            tick(false);
+
+            assert_eq!(
+                current(),
+                "Top",
+                "with a window: {with_window}, mid-read: {mid_read}"
+            );
+            assert!(
+                parked(1),
+                "Mail's window hides, with a window: {with_window}, mid-read: {mid_read}"
+            );
+            assert!(!with_window || !parked(2));
+            assert_eq!(
+                desktop.lock().unwrap().focused,
+                with_window.then_some(2),
+                "with a window: {with_window}, mid-read: {mid_read}"
+            );
+        }
     }
 
     #[test]
@@ -12294,6 +12479,70 @@ mod tests {
                 workspace: "2".into(),
             }]
         );
+    }
+
+    #[test]
+    fn a_hidden_workspace_refuses_keys_and_commands_but_opens_for_an_app_cut() {
+        let ChatJourney {
+            desktop,
+            manager,
+            notices,
+            _dir,
+        } = chat_journey();
+        let saved = crate::runtime::known_displays::SavedDisplays::of(Some(&json!({
+            "deskDisplays": {"top": "Studio Display"},
+            "workspacesOnlyWhenConnected": ["top"],
+        })));
+        let config = desks::Config::parse(Some(&json!({"named": [
+            {"name": "1"}, {"name": "Top", "label": "T"}, {"name": "3"}
+        ]})))
+        .unwrap()
+        .with_saved(&saved);
+        let screens = crate::tiling::screens(&isolated_displays());
+        manager.update(|state| {
+            state.desks.replace_config(config, &screens);
+            true
+        });
+        let mut tiling = Default::default();
+        manager.tile(&mut tiling, || Ok(plain_config()));
+        let workspace = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+        assert_eq!(workspace(), "1");
+
+        for verb in [DeskVerb::Switch, DeskVerb::Send, DeskVerb::SendAndFollow] {
+            assert_eq!(
+                manager.desk_command(verb, Some("top"), false),
+                Err("T needs Studio Display.".into())
+            );
+        }
+        assert_eq!(workspace(), "1");
+        assert_eq!(desktop.lock().unwrap().focused, Some(1));
+        let refused: Vec<_> = notices
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|change| Some((change.display.clone(), change.refused.clone()?)))
+            .collect();
+        assert_eq!(
+            refused,
+            vec![("ext".to_owned(), "T needs Studio Display".to_owned()); 3]
+        );
+
+        manager.desk_command(DeskVerb::Next, None, false).unwrap();
+        assert_eq!(workspace(), "3");
+        manager.switch_for_opens_on("top").unwrap();
+        assert_eq!(workspace(), "Top");
+        manager.tile(&mut tiling, || Ok(plain_config()));
+        assert_eq!(workspace(), "Top");
+        manager.desk_command(DeskVerb::Back, None, false).unwrap();
+        assert_eq!(workspace(), "3");
+        assert_eq!(
+            manager.desk_command(DeskVerb::Back, None, false),
+            Err("T needs Studio Display.".into())
+        );
+        manager
+            .desk_command_toggled(DeskVerb::Switch, Some("3"), false, true)
+            .unwrap();
+        assert_eq!(workspace(), "3");
     }
 
     #[test]

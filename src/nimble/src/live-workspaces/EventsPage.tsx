@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { liveWorkspaces, type HookName, type HookResult } from "./api";
+import { workspaceLabels } from "./labels";
 import { plural, type Page } from "./page";
 import { Card, PageHead } from "./PageParts";
 import { plateStyle } from "./presentation";
@@ -150,6 +151,7 @@ export default function EventsPage({ snapshot, disabled, save, saveStatus, onOpe
   const { platform } = useHost();
   const tiling = snapshot.tiling ?? {};
   const runs = platform === "macos" || !!snapshot.status.capabilities?.automation;
+  const plates = workspaceLabels(snapshot.workspaces);
   const acting = snapshot.workspaces.map((row, index) => ({ row, index })).filter(({ row }) => row.enter.length || row.leave.length);
   return (
     <div className="wp-page">
@@ -167,7 +169,7 @@ export default function EventsPage({ snapshot, disabled, save, saveStatus, onOpe
           {acting.map(({ row, index }) => (
             <li key={row.name}>
               <button type="button" className="nv-mini" aria-label={row.name} onClick={() => onOpen({ kind: "workspace", workspace: row.name, index })}>
-                <span className="ws-plate small" style={plateStyle(row.color, index)}>{index + 1}</span><strong>{row.name}</strong>
+                <span className="ws-plate small" style={plateStyle(row.color, index)}>{plates[index]}</span><strong>{row.name}</strong>
               </button>
               <span className="ws-muted">{actionCounts(row.enter.length, row.leave.length)}</span>
             </li>
