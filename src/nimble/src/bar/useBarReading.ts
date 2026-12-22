@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { keepUnchanged } from "./keepUnchanged";
+import { keepUnchanged } from "../app/keepUnchanged";
 
 export interface ReadingSource<T extends { revision: number }> {
   event: (label: string) => string;
