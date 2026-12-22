@@ -11,12 +11,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Listener, Manager, Runtime};
 
 pub(crate) use counts::Feature;
 use counts::with_counter;
 use record::Record;
-use send::Outcome;
+use send::{Outcome, Timeouts};
 pub use summary::Route;
 use summary::{Facts, LinuxDesktop, Summary};
 
@@ -28,7 +29,6 @@ pub const SETTING: &str = "shareStatistics";
 
 const FILE: &str = "usage-statistics.json";
 const CHECK_EVERY: Duration = Duration::from_secs(60);
-const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
 const REOPEN_AFTER_SECONDS: i64 = 60;
 
@@ -86,6 +86,7 @@ struct Inner {
     saved: Option<Record>,
     share: Share,
     closed: Option<i64>,
+    sending: Option<JoinHandle<()>>,
 }
 
 pub struct Statistics {
@@ -93,7 +94,7 @@ pub struct Statistics {
     inner: Mutex<Inner>,
     address: Option<String>,
     do_not_track: bool,
-    timeout: Duration,
+    timeouts: Timeouts,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -124,10 +125,11 @@ impl Statistics {
                 saved,
                 share: Share::Unreadable,
                 closed: None,
+                sending: None,
             }),
             address,
             do_not_track,
-            timeout: SEND_TIMEOUT,
+            timeouts: send::TIMEOUTS,
         }
     }
 
@@ -168,17 +170,20 @@ impl Statistics {
             with_counter(|counter| counter.turn(false));
             inner.record.counts = counts::Counts::default();
             inner.record.running = false;
+            if let Some(sending) = inner.sending.take() {
+                sending.abort();
+            }
         }
     }
 
-    fn apply(&self, share: Share) -> Result<(), String> {
+    fn apply(&self, share: impl FnOnce() -> Share) -> Result<(), String> {
         let mut inner = self.lock();
-        inner.share = share;
+        inner.share = share();
         self.settle(&mut inner);
         self.save(&mut inner)
     }
 
-    fn confirm(&self, route: Option<Route>, share: Share) -> Result<(), String> {
+    fn confirm(&self, route: Option<Route>, share: impl FnOnce() -> Share) -> Result<(), String> {
         let mut inner = self.lock();
         let before = inner.record.clone();
         inner.record.confirmed = true;
@@ -187,7 +192,7 @@ impl Statistics {
             inner.record = before;
             return Err(error);
         }
-        inner.share = share;
+        inner.share = share();
         self.settle(&mut inner);
         self.save(&mut inner)
     }
@@ -201,17 +206,23 @@ impl Statistics {
         }
     }
 
-    fn preview(&self, facts: &Facts, now: i64) -> String {
+    fn preview(&self, facts: &Facts, route: Option<Route>, now: i64) -> String {
         let mut inner = self.lock();
         if self.active(&inner) {
             self.settle(&mut inner);
         }
         let record = &inner.record;
         let dates = record.dates(calendar::day(now));
-        Summary::build(facts, dates, record.route, &record.counts).json()
+        Summary::build(facts, dates, route.or(record.route), &record.counts).json()
     }
 
-    fn check(&self, share: Share, health: Health, now: i64, facts: impl FnOnce() -> Facts) {
+    fn check(
+        &self,
+        share: impl FnOnce() -> Share,
+        health: Health,
+        now: i64,
+        facts: impl FnOnce() -> Facts,
+    ) {
         {
             let mut inner = self.lock();
             if inner
@@ -221,7 +232,7 @@ impl Statistics {
                 return;
             }
             inner.closed = None;
-            inner.share = share;
+            inner.share = share();
             if inner.record.confirmed {
                 inner.record.counts.config_error |= health.config_error;
                 inner.record.counts.permission_missing |= health.permission_missing;
@@ -247,7 +258,7 @@ impl Statistics {
             return;
         };
         let today = calendar::day(now);
-        let (body, before) = {
+        let (outcome, before) = {
             let mut inner = self.lock();
             if !self.may_send(&inner, now) {
                 return;
@@ -261,11 +272,14 @@ impl Statistics {
                 inner.record = before;
                 return;
             }
-            (body.json(), before)
+            let (sending, outcome) = send::start(address.clone(), body.json(), self.timeouts);
+            inner.sending = Some(sending);
+            (outcome, before)
         };
-        let outcome = send::post(address, body, self.timeout);
+        let outcome = outcome.recv().unwrap_or(Outcome::Lost);
+        let mut inner = self.lock();
+        inner.sending = None;
         if outcome == Outcome::NeverConnected {
-            let mut inner = self.lock();
             inner.record.last_sent = before.last_sent;
             inner.record.failed_to_connect(today, now);
             if inner.share != Share::Off {
@@ -346,8 +360,12 @@ fn run(app: &AppHandle, woken: &Receiver<()>) {
             config_error: config_changed && config_refused(&store),
             permission_missing: permission_missing(&store),
         };
-        app.state::<Statistics>()
-            .check(Share::read(&store), health, calendar::now(), || facts(app));
+        app.state::<Statistics>().check(
+            || Share::read(&runtime.store()),
+            health,
+            calendar::now(),
+            || facts(app),
+        );
         config_changed = match woken.recv_timeout(CHECK_EVERY) {
             Ok(()) => {
                 while woken.try_recv().is_ok() {}
@@ -440,10 +458,10 @@ pub async fn statistics(app: AppHandle) -> Result<StatisticsStatus, String> {
 }
 
 #[tauri::command]
-pub async fn statistics_preview(app: AppHandle) -> Result<String, String> {
+pub async fn statistics_preview(app: AppHandle, route: Option<Route>) -> Result<String, String> {
     crate::runtime::blocking(move || {
         app.state::<Statistics>()
-            .preview(&facts(&app), calendar::now())
+            .preview(&facts(&app), route, calendar::now())
     })
     .await
 }
@@ -459,7 +477,7 @@ pub async fn set_share_statistics(app: AppHandle, share: bool) -> Result<(), Str
             .state::<RuntimeState>()
             .set_setting(SETTING, json!(share))
             .map_err(|error| format!("Could not save your choice: {error}"))?;
-        let applied = statistics.apply(if share { Share::On } else { Share::Off });
+        let applied = statistics.apply(|| Share::read(&app.state::<RuntimeState>().store()));
         crate::runtime::announce_change(&app, &revision);
         applied.map_err(|error| format!("Could not save your choice: {error}"))
     })
@@ -469,9 +487,8 @@ pub async fn set_share_statistics(app: AppHandle, share: bool) -> Result<(), Str
 #[tauri::command]
 pub async fn confirm_statistics(app: AppHandle, route: Option<Route>) -> Result<(), String> {
     crate::runtime::blocking(move || {
-        let share = Share::read(&app.state::<RuntimeState>().store());
         app.state::<Statistics>()
-            .confirm(route, share)
+            .confirm(route, || Share::read(&app.state::<RuntimeState>().store()))
             .map_err(|error| format!("Could not save your choice: {error}"))
     })
     .await?

@@ -69,7 +69,7 @@ function backend(options: Options = {}) {
   const calls = mockCommands({
     gnome_extension: () => state.extension,
     statistics: () => state.statistics,
-    statistics_preview: () => JSON.stringify({ schema: 1, setup: { route: "unknown" } }, null, 2),
+    statistics_preview: ({ route }) => JSON.stringify({ schema: 1, setup: { route: route ?? "unknown" } }, null, 2),
     set_share_statistics: ({ share }) => {
       state.statistics = { ...state.statistics, share };
       return null;
@@ -526,10 +526,12 @@ describe("FirstRun", () => {
     expect(await heading("Help improve Nimble")).toBeVisible();
     expect(setup().getByRole("switch", { name: "Share usage statistics" })).toBeChecked();
     expect(setup().getByRole("list", { name: "Never shared" })).toHaveTextContent("window titles");
+    const shared = setup().getByRole("list", { name: "Shared" });
+    for (const part of ["version", "how long you’ve had it", "first summary this week or month", "How you set it up", "Workspaces, Benches and Leader Cuts", "widgets", "how often", "layouts and bar panels", "closed unexpectedly"]) expect(shared).toHaveTextContent(part);
     expect(setup().queryByRole("button", { name: "Skip this step" })).not.toBeInTheDocument();
     expect(calls.some(({ cmd }) => cmd === "confirm_statistics")).toBe(false);
     await user.click(setup().getByText("See the summary"));
-    expect(setup().getByRole("region", { name: "Usage summary" })).toHaveTextContent('"schema": 1');
+    expect(setup().getByRole("region", { name: "Usage summary" })).toHaveTextContent(`"route": "${route}"`);
     await press(user, /^Continue/);
     await heading("You’re set");
     expect(calls.filter(({ cmd }) => cmd === "confirm_statistics").map(({ payload }) => payload)).toEqual([{ route }]);

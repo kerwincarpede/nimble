@@ -58,7 +58,7 @@ export default function FirstRun({ start = "new", onDone, onSettled = nothing }:
   const { snapshot, error, reload } = useWorkspaceSnapshot();
   const layout = useReadKeyLayout();
   const leaders = useLeaders();
-  const statistics = useStatistics();
+  const statistics = useStatistics({ asking: true });
   const [extension, setExtension] = useState<GnomeExtensionState | null>(null);
   useEffect(() => {
     gnomeExtension().catch((): GnomeExtensionState => ({ state: "notNeeded" })).then(setExtension, () => {});
@@ -175,6 +175,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     setAllowing(false);
     if (asked && route !== "welcome") return;
     setRoute((old) => (old === "welcome" ? "quick" : old));
+    void statistics.reload();
     go("statistics");
   };
   const finish = async (next: SetupDraft) => {
@@ -327,7 +328,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
         onTrigger={(trigger) => setDraft({ ...draft, trigger })} onApps={(apps) => setDraft({ ...draft, apps })} />
     </>;
   } else if (step === "statistics") {
-    width = " mid";
+    width = " wide";
     body = <>
       {heading("Help improve Nimble", "A small daily summary shows which parts of Nimble people use and where it goes wrong.")}
       <HelpImprove statistics={statistics} />

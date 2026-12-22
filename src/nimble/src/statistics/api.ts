@@ -13,8 +13,8 @@ export function statistics(): Promise<StatisticsStatus> {
   return invoke<StatisticsStatus>("statistics");
 }
 
-export function statisticsPreview(): Promise<string> {
-  return invoke<string>("statistics_preview");
+export function statisticsPreview(route: StatisticsRoute | null): Promise<string> {
+  return invoke<string>("statistics_preview", { route });
 }
 
 export function setShareStatistics(share: boolean): Promise<void> {

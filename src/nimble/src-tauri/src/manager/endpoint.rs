@@ -408,8 +408,13 @@ mod tests {
         let manager = manager();
         let send = |command: &str| {
             let (mut client, server) = transport::pair();
-            writeln!(client, "{}", json!({ "version": 1, "command": command })).unwrap();
+            let request = json!({ "version": 1, "command": command });
+            let reader = thread::spawn(move || {
+                writeln!(client, "{request}").unwrap();
+                response(&mut BufReader::new(client))
+            });
             serve(server, &manager).unwrap();
+            reader.join().unwrap();
         };
         let counted = crate::statistics::counted(|| {
             send("status");

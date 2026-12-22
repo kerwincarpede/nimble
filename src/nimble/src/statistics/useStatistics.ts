@@ -11,11 +11,12 @@ export interface Statistics {
   problem: string | null;
   share: (on: boolean) => Promise<void>;
   confirm: () => Promise<boolean>;
+  reload: () => Promise<void>;
 }
 
 const message = (reason: unknown) => String(reason).replace(/^Error: /, "");
 
-export function useStatistics(): Statistics {
+export function useStatistics({ asking = false } = {}): Statistics {
   const [status, setStatus] = useState<StatisticsStatus | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -27,13 +28,13 @@ export function useStatistics(): Statistics {
     const newest = ask();
     const [next, json] = await Promise.all([
       statistics().catch(() => null),
-      statisticsPreview().catch(() => null),
+      statisticsPreview(asking ? setupRoute() : null).catch(() => null),
     ]);
     if (!newest()) return;
     setStatus(next);
     setPreview(json);
     setLoaded(true);
-  }, [ask]);
+  }, [ask, asking]);
   useEffect(() => {
     void Promise.resolve().then(reload);
   }, [reload]);
@@ -58,5 +59,6 @@ export function useStatistics(): Statistics {
     status, preview, loaded, busy, problem,
     share: async (on) => { await run(() => setShareStatistics(on)); },
     confirm: () => run(() => confirmStatistics(setupRoute())),
+    reload,
   };
 }

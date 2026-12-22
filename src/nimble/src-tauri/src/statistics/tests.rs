@@ -117,17 +117,22 @@ fn open(folder: &Path, address: &str) -> Statistics {
         Some(address.into()),
         false,
     );
-    statistics.timeout = Duration::from_millis(400);
+    statistics.timeouts = Timeouts {
+        connect: Duration::from_secs(1),
+        total: Duration::from_secs(2),
+    };
     statistics
 }
 
 fn check(statistics: &Statistics, now: i64) {
-    statistics.check(Share::On, Health::default(), now, facts);
+    statistics.check(|| Share::On, Health::default(), now, facts);
 }
 
 fn confirmed(folder: &Path, address: &str) -> Statistics {
     let statistics = open(folder, address);
-    statistics.confirm(Some(Route::Quick), Share::On).unwrap();
+    statistics
+        .confirm(Some(Route::Quick), || Share::On)
+        .unwrap();
     statistics
 }
 
@@ -147,14 +152,16 @@ fn nothing_is_counted_or_sent_before_continue() {
         config_error: true,
         permission_missing: true,
     };
-    statistics.check(Share::On, trouble, TUESDAY + DAY, facts);
+    statistics.check(|| Share::On, trouble, TUESDAY + DAY, facts);
     assert_eq!(server.connections(), 0);
     assert_eq!(
         saved(folder.path())["counts"],
         serde_json::to_value(counts::Counts::default()).unwrap()
     );
 
-    statistics.confirm(Some(Route::Custom), Share::On).unwrap();
+    statistics
+        .confirm(Some(Route::Custom), || Share::On)
+        .unwrap();
     check(&statistics, TUESDAY + DAY);
     let sent = server.received();
     assert_eq!(sent.len(), 1);
@@ -309,7 +316,7 @@ fn turning_sharing_off_deletes_the_counts_and_stops_sending() {
     check(&statistics, TUESDAY);
     assert_eq!(saved(folder.path())["counts"]["snap"], 1);
 
-    statistics.apply(Share::Off).unwrap();
+    statistics.apply(|| Share::Off).unwrap();
     assert_eq!(
         saved(folder.path())["counts"],
         serde_json::to_value(counts::Counts::default()).unwrap()
@@ -319,14 +326,14 @@ fn turning_sharing_off_deletes_the_counts_and_stops_sending() {
         address: Some(server.address.clone()),
         ..statistics
     };
-    off.check(Share::Off, Health::default(), TUESDAY + DAY, facts);
+    off.check(|| Share::Off, Health::default(), TUESDAY + DAY, facts);
     assert_eq!(server.connections(), 0);
 
-    off.apply(Share::On).unwrap();
+    off.apply(|| Share::On).unwrap();
     check(&off, TUESDAY + DAY);
     assert_eq!(server.received()[0]["used"]["snap"], "none");
-    off.apply(Share::Off).unwrap();
-    off.apply(Share::On).unwrap();
+    off.apply(|| Share::Off).unwrap();
+    off.apply(|| Share::On).unwrap();
     check(&off, TUESDAY + DAY + 60);
     assert_eq!(server.connections(), 1);
 }
@@ -369,7 +376,7 @@ fn unreadable_settings_send_nothing_and_keep_the_counts() {
         config_error: true,
         permission_missing: false,
     };
-    statistics.check(Share::Unreadable, refused, TUESDAY, facts);
+    statistics.check(|| Share::Unreadable, refused, TUESDAY, facts);
     count(Feature::Snap);
     assert_eq!(server.connections(), 0);
     check(&statistics, TUESDAY + 60);
@@ -385,7 +392,7 @@ fn the_preview_is_the_summary_that_is_sent() {
     let statistics = confirmed(folder.path(), &server.address);
     count(Feature::WindowFocusMove);
     count_layout(Mode::Scrolling);
-    let shown = statistics.preview(&facts(), TUESDAY);
+    let shown = statistics.preview(&facts(), None, TUESDAY);
     check(&statistics, TUESDAY);
     assert_eq!(
         server.received(),
@@ -397,10 +404,13 @@ fn the_preview_is_the_summary_that_is_sent() {
 fn a_build_without_an_address_sends_nothing() {
     let folder = tempfile::tempdir().unwrap();
     let statistics = Statistics::open(folder.path(), None, None, false);
-    statistics.confirm(None, Share::On).unwrap();
-    statistics.check(Share::On, Health::default(), TUESDAY, || {
-        panic!("nothing is gathered to send")
-    });
+    statistics.confirm(None, || Share::On).unwrap();
+    statistics.check(
+        || Share::On,
+        Health::default(),
+        TUESDAY,
+        || panic!("nothing is gathered to send"),
+    );
     assert!(!statistics.status(Share::On).sends);
 }
 
@@ -453,4 +463,104 @@ fn only_an_empty_computer_counts_as_a_new_install() {
     assert!(!holds_data(&folder.path().join("missing")));
     std::fs::write(folder.path().join("location.json"), "{}").unwrap();
     assert!(holds_data(folder.path()));
+}
+
+#[test]
+fn the_preview_before_continue_shows_the_route_that_is_sent() {
+    for (route, name) in [(Route::Quick, "quick"), (Route::Custom, "custom")] {
+        let folder = tempfile::tempdir().unwrap();
+        let server = Server::replying(Reply::Status(204));
+        let statistics = open(folder.path(), &server.address);
+        let shown: Value =
+            serde_json::from_str(&statistics.preview(&facts(), Some(route), TUESDAY)).unwrap();
+        assert_eq!(shown["setup"]["route"], name);
+        statistics.confirm(Some(route), || Share::On).unwrap();
+        check(&statistics, TUESDAY);
+        assert_eq!(server.received(), [shown]);
+    }
+}
+
+#[test]
+fn a_connection_that_stalls_before_anything_is_sent_is_tried_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let stalled = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("https://{}/v1/nimble", stalled.local_addr().unwrap());
+    let mut statistics = confirmed(folder.path(), &address);
+    count(Feature::Snap);
+    check(&statistics, TUESDAY);
+    let server = Server::replying(Reply::Status(204));
+    statistics.address = Some(server.address.clone());
+    check(&statistics, TUESDAY + 300);
+    assert_eq!(server.received()[0]["used"]["snap"], "1");
+}
+
+#[test]
+fn a_check_never_sends_with_a_choice_read_before_sharing_was_turned_off() {
+    let folder = tempfile::tempdir().unwrap();
+    let server = Server::replying(Reply::Status(204));
+    let statistics = confirmed(folder.path(), &server.address);
+    count(Feature::Snap);
+    let saved_choice = Mutex::new(Share::On);
+    std::thread::scope(|scope| {
+        let (asked, asks) = channel();
+        let (saved, waits) = channel();
+        let (statistics, saved_choice) = (&statistics, &saved_choice);
+        let user = scope.spawn(move || {
+            asks.recv().unwrap();
+            assert!(
+                statistics.inner.try_lock().is_err(),
+                "the choice is read while no other change can be applied"
+            );
+            *saved_choice.lock().unwrap() = Share::Off;
+            saved.send(()).unwrap();
+            statistics.apply(|| *saved_choice.lock().unwrap()).unwrap();
+        });
+        statistics.check(
+            || {
+                asked.send(()).unwrap();
+                waits.recv().unwrap();
+                *saved_choice.lock().unwrap()
+            },
+            Health::default(),
+            TUESDAY,
+            facts,
+        );
+        user.join().unwrap();
+    });
+    assert_eq!(server.connections(), 0);
+    assert_eq!(saved(folder.path())["counts"]["snap"], 0);
+}
+
+#[test]
+fn turning_sharing_off_while_facts_are_gathered_sends_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let server = Server::replying(Reply::Status(204));
+    let statistics = confirmed(folder.path(), &server.address);
+    statistics.check(
+        || Share::On,
+        Health::default(),
+        TUESDAY,
+        || {
+            statistics.apply(|| Share::Off).unwrap();
+            facts()
+        },
+    );
+    assert_eq!(server.connections(), 0);
+}
+
+#[test]
+fn turning_sharing_off_stops_a_summary_that_is_still_connecting() {
+    let folder = tempfile::tempdir().unwrap();
+    let stalled = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("https://{}/v1/nimble", stalled.local_addr().unwrap());
+    let mut statistics = confirmed(folder.path(), &address);
+    statistics.timeouts.connect = Duration::from_secs(60);
+    statistics.timeouts.total = Duration::from_secs(60);
+    let started = std::time::Instant::now();
+    std::thread::scope(|scope| {
+        scope.spawn(|| check(&statistics, TUESDAY));
+        let _connection = stalled.accept().unwrap();
+        statistics.apply(|| Share::Off).unwrap();
+    });
+    assert!(started.elapsed() < Duration::from_secs(30));
 }
