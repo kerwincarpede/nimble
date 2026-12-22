@@ -14,6 +14,8 @@ const RULE_FROM_WINDOW_EVENT: &str = "main-window://rule-from-window";
 
 static MANAGED: AtomicBool = AtomicBool::new(false);
 static STANDALONE: AtomicBool = AtomicBool::new(false);
+static STANDALONE_WANTED: AtomicBool = AtomicBool::new(false);
+static STANDALONE_TURN: Mutex<()> = Mutex::new(());
 static HANDLE: AtomicU64 = AtomicU64::new(0);
 /// Set while the main window is closed or hidden. The zone editor hides the
 /// window itself and never sets this, so editing on a display keeps the page.
@@ -53,6 +55,14 @@ pub fn managed() -> bool {
     prefers_managed() && !STANDALONE.load(Ordering::Relaxed)
 }
 
+fn tiles_itself() -> bool {
+    cfg!(any(target_os = "macos", target_os = "windows")) && prefers_managed()
+}
+
+fn opens_on_the_monitor(areas: &[Area]) -> bool {
+    areas.is_empty() && tiles_itself() && STANDALONE.load(Ordering::Relaxed) && awaits_placement()
+}
+
 pub fn manages(pid: u32, window: u64) -> bool {
     pid != std::process::id()
         || (managed() && window != 0 && HANDLE.load(Ordering::Relaxed) == window)
@@ -74,20 +84,26 @@ pub fn manage_nimble() -> bool {
 
 #[tauri::command]
 pub async fn set_main_window_standalone(app: AppHandle, standalone: bool) {
-    let changed = STANDALONE.swap(standalone, Ordering::Relaxed) != standalone;
-    let tiles_itself = cfg!(any(target_os = "macos", target_os = "windows")) && prefers_managed();
-    if !changed || !tiles_itself {
-        return;
-    }
+    STANDALONE_WANTED.store(standalone, Ordering::SeqCst);
     let _ = tauri::async_runtime::spawn_blocking(move || {
-        if !standalone {
-            crate::manager::wake();
+        let _turn = STANDALONE_TURN
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let standalone = STANDALONE_WANTED.load(Ordering::SeqCst);
+        if STANDALONE.load(Ordering::Relaxed) == standalone {
             return;
         }
-        crate::manager::land_windows();
-        if STANDALONE.load(Ordering::Relaxed) {
+        let apply = || STANDALONE.store(standalone, Ordering::Relaxed);
+        if !tiles_itself() {
+            apply();
+        } else if standalone {
+            apply();
+            crate::manager::land_windows();
             PLACED.store(false, Ordering::Relaxed);
             place(&app);
+            crate::manager::wake();
+        } else {
+            crate::manager::rejoin(HANDLE.load(Ordering::Relaxed), apply);
         }
     })
     .await;
@@ -335,7 +351,7 @@ fn place_now<R: Runtime>(app: &AppHandle<R>) {
     };
     remember(&window);
     let mut areas = areas();
-    if areas.is_empty() && STANDALONE.load(Ordering::Relaxed) {
+    if opens_on_the_monitor(&areas) {
         areas.extend(monitor_area(&window));
     }
     if areas.is_empty() || !window.is_visible().unwrap_or(false) {
@@ -736,6 +752,20 @@ mod tests {
         assert!(!manages(own, 42));
         assert!(manages(own + 1, 7));
         assert!(prefers_managed());
+
+        PLACED.store(false, Ordering::Relaxed);
+        assert_eq!(
+            opens_on_the_monitor(&[]),
+            cfg!(any(target_os = "macos", target_os = "windows"))
+        );
+        assert!(!opens_on_the_monitor(&[laptop()]));
+        PLACED.store(true, Ordering::Relaxed);
+        assert!(!opens_on_the_monitor(&[]));
+        PLACED.store(false, Ordering::Relaxed);
+        MANAGED.store(false, Ordering::Relaxed);
+        assert!(!opens_on_the_monitor(&[]));
+        MANAGED.store(true, Ordering::Relaxed);
+
         STANDALONE.store(false, Ordering::Relaxed);
         assert!(manages(own, 42));
         MANAGED.store(false, Ordering::Relaxed);
