@@ -67,7 +67,7 @@
 }
 :is(.bar-glyph-steam, .bar-cup-steam) + :is(.bar-glyph-steam, .bar-cup-steam) { animation-delay: -1.4s; }
 @keyframes bar-cup-steam {
-  0% { opacity: 1; translate: 0 0; }
+  0% { opacity: .999; translate: 0 -.0462px; }
   20.3% { opacity: .95; translate: 0 -.0923px; }
   28.1% { opacity: .9; translate: 0 -.185px; }
   34% { opacity: .85; translate: 0 -.277px; }
