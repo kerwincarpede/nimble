@@ -1,0 +1,42 @@
+---
+title: Coming from FancyZones
+description: Use window zones like PowerToys FancyZones on macOS, Linux and Windows. What Nimble's Zones do the same, what differs, and how to switch.
+head:
+  - tag: title
+    content: FancyZones alternative for macOS, Linux and Windows | Nimble
+---
+
+<p class="lead">FancyZones, part of Microsoft PowerToys, lets you draw areas on a display and snap windows into them. It runs only on Windows. Nimble's Zones bring the idea to macOS and Linux as well, and fill the zones for you.</p>
+
+## The main difference
+
+FancyZones waits for you to put a window in a zone. Nimble manages the whole Workspace: new windows fill the empty zones in number order, and later ones can stack in the zone you're using. Close a window and its zone is free again, while the others stay put.
+
+To place one window at a time and leave the rest alone, use [Snap](/nimble/snap-windows/) instead. It has set places, such as halves, corners and thirds, and doesn't use the zones you draw.
+
+## How they compare
+
+| | Nimble | FancyZones |
+| --- | --- | --- |
+| Systems | [macOS, Windows and Linux](/nimble/platforms/) | Windows |
+| New windows | Fill the empty zones in order | Can go to the last zone their app used |
+| Drag into a zone | Hold `⌘` on a Mac, or `Ctrl` on Windows and Linux with X11 | Hold `Shift` |
+| Several windows in one zone | Yes | Yes |
+| One window across several zones | No | Yes |
+| Zones that overlap | No | Yes, in a Canvas layout |
+| A layout for each display | Yes, and for each [Workspace](/nimble/workspaces/) too | Yes |
+| Other tiling layouts | [Tiles, Split, Scrolling and more](/nimble/layouts/) | No |
+
+FancyZones details come from Microsoft's documentation, checked in December 2026.
+
+**Stay with FancyZones** if you only use Windows and want to choose where each window goes, or if you need windows that cross zones or zones that overlap.
+
+## Switch to Nimble
+
+1. [Install Nimble](/nimble/install/) and follow [your first five minutes](/nimble/get-started/#your-first-five-minutes).
+2. On Windows, turn off **FancyZones** in PowerToys, so that only one app moves your windows.
+3. Choose **Turn on** in **Workspaces**.
+4. Open **Workspaces → Layout and spacing** and choose **Configure…** on **Zones**, then [draw your layout](/nimble/zones/#draw-a-layout). Nimble doesn't import FancyZones layouts.
+5. Pick **Use zones** and choose **Apply**.
+
+To drag with `Shift` as before, set **Hold while dragging** to **Shift** in the zone editor. See [Zones](/nimble/zones/) for everything else it does.
