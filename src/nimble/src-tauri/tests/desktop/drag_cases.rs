@@ -290,6 +290,10 @@ fn swap_then_insert(mut desk: Desk) -> Result<(), String> {
     if before.pixel(from.0, from.1) != during.pixel(to.0, to.1) {
         return Err(format!("The preview covers a window at {to:?}."));
     }
+    #[cfg(target_os = "linux")]
+    if desk.nimble.page_processes()? != 2 {
+        return Err("The previews do not share the leader menu's web process.".into());
+    }
     let focused = desk.system.focused()?;
     if focused != dragged {
         return Err(format!("{focused:?} took focus during the drag."));
