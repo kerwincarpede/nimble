@@ -23,6 +23,11 @@ use nimble_lib::tiling::{
     Command, DeskView, Desktop, Engine, Move, Observed, Rect, Screen, Tiler, TilingConfig, WindowId,
 };
 
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "../src/x11_shortcuts/fake_server.rs"]
+mod fake_server;
+
 const AREA: Rect = Rect {
     x: 0,
     y: 0,
@@ -769,6 +774,34 @@ fn highlight_rasterize(criterion: &mut Criterion) {
     });
 }
 
+#[cfg(target_os = "linux")]
+fn shortcut_press(criterion: &mut Criterion) {
+    const H: u32 = 0x48;
+    const CONTROL_ALT: u16 = 0b1100;
+    let (server, connection) = fake_server::FakeServer::start(&[H], Vec::new());
+    let shortcuts =
+        nimble_lib::x11_shortcuts::Shortcuts::start(move || Ok((connection, fake_server::ROOT)));
+    let (seen, events) = std::sync::mpsc::channel();
+    shortcuts
+        .register(
+            nimble_lib::leader::shortcut::parse("Control+Alt+H").unwrap(),
+            move |pressed| seen.send(pressed).unwrap(),
+        )
+        .unwrap();
+    let keycode = server.keycode(H);
+    criterion.bench_function("shortcut-press", |b| {
+        b.iter(|| {
+            for down in [true, false] {
+                server.key(keycode, CONTROL_ALT, down);
+                assert_eq!(events.recv().unwrap(), down);
+            }
+        });
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shortcut_press(_: &mut Criterion) {}
+
 criterion_group!(
     benches,
     tiling_step,
@@ -789,6 +822,7 @@ criterion_group!(
     swipe_frame,
     config_load,
     tiling_config_read,
-    highlight_rasterize
+    highlight_rasterize,
+    shortcut_press
 );
 criterion_main!(benches);

@@ -17,7 +17,7 @@ export const DEFAULT_THRESHOLD = 10;
 
 /** Sections of the report, in order. The first matching area wins. */
 const AREAS = [
-  { title: 'Window management', match: /^rust\/(?:tiling-step|tiling-settled|focus-move|focus-move-at-edge|scrolling-focus-move|window-move|workspace-switch|drag-preview|drag-zones|glide-frame)\// },
+  { title: 'Window management', match: /^rust\/(?:tiling-step|tiling-settled|focus-move|focus-move-at-edge|scrolling-focus-move|window-move|workspace-switch|drag-preview|drag-zones|glide-frame)\/|^rust\/shortcut-press$/ },
   { title: 'Focus highlight', match: /^(?:frontend\/highlight\/|rust\/highlight-)/ },
   { title: 'Workspace bar', match: /^frontend\/bar\// },
   { title: 'Desktop map', match: /^frontend\/desktop-map\// },
@@ -37,6 +37,7 @@ const LABELS = [
   [/^rust\/drag-preview\/(\d+)$/, (n) => `Show where a dragged window would land, ${n} windows`],
   [/^rust\/drag-zones\/(\d+)$/, (n) => `Show the zones under a dragged window, ${n} windows`],
   [/^rust\/glide-frame\/(\d+)$/, (n) => `Work out one animation frame, ${n} windows`],
+  [/^rust\/shortcut-press$/, () => 'Notice a shortcut pressed and let go'],
   [/^rust\/config-load$/, () => 'Load the configuration'],
   [/^rust\/tiling-config-read$/, () => 'Read the tiling settings for a shortcut'],
   [/^rust\/highlight-rasterize$/, () => 'Draw the focus highlight'],
