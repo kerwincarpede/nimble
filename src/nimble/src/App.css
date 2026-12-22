@@ -415,9 +415,28 @@ button.kc:disabled { opacity: 0.38; cursor: not-allowed; transform: none; box-sh
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .pill .i { width: 14px; height: 14px; }
-.live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 var(--ok-soft); animation: live 2.6s var(--ease) infinite; flex: none; }
+.live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 var(--ok-soft); animation: live-steps 2.6s step-end infinite; flex: none; }
 .live.warn { background: var(--warn); animation: none; }
 .live.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-3); animation: none; }
+@keyframes live-steps {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 40%, transparent); }
+  0.9% { box-shadow: 0 0 0 0.375px color-mix(in oklab, var(--ok) 37.5%, transparent); }
+  1.9% { box-shadow: 0 0 0 0.75px color-mix(in oklab, var(--ok) 35%, transparent); }
+  2.8% { box-shadow: 0 0 0 1.125px color-mix(in oklab, var(--ok) 32.5%, transparent); }
+  3.7% { box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--ok) 30%, transparent); }
+  4.7% { box-shadow: 0 0 0 1.875px color-mix(in oklab, var(--ok) 27.5%, transparent); }
+  5.6% { box-shadow: 0 0 0 2.25px color-mix(in oklab, var(--ok) 25%, transparent); }
+  6.7% { box-shadow: 0 0 0 2.625px color-mix(in oklab, var(--ok) 22.5%, transparent); }
+  7.8% { box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 20%, transparent); }
+  9% { box-shadow: 0 0 0 3.375px color-mix(in oklab, var(--ok) 17.5%, transparent); }
+  10.5% { box-shadow: 0 0 0 3.75px color-mix(in oklab, var(--ok) 15%, transparent); }
+  12.2% { box-shadow: 0 0 0 4.125px color-mix(in oklab, var(--ok) 12.5%, transparent); }
+  14.3% { box-shadow: 0 0 0 4.5px color-mix(in oklab, var(--ok) 10%, transparent); }
+  17.1% { box-shadow: 0 0 0 4.875px color-mix(in oklab, var(--ok) 7.5%, transparent); }
+  21.3% { box-shadow: 0 0 0 5.25px color-mix(in oklab, var(--ok) 5%, transparent); }
+  28.5% { box-shadow: 0 0 0 5.625px color-mix(in oklab, var(--ok) 2.5%, transparent); }
+  60%, 100% { box-shadow: 0 0 0 6px transparent; }
+}
 @keyframes live { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 40%, transparent); } 60% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 
 .run { display: grid; gap: 12px; animation: runIn var(--d3) var(--ease); overflow: hidden; }
