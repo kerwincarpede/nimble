@@ -17,7 +17,7 @@ A free, open-source tiling window manager and launcher for Windows, macOS and Li
 
 <br>
 
-<a href="https://kerwincarpede.github.io/nimble/"><img src="src/nimble-docs/public/social.jpg" width="900" alt="Nimble's home page: a Bench that opens an online shop's windows, the Workspace bar's calendar, and Leader Cuts"></a>
+<a href="https://kerwincarpede.github.io/nimble/"><img src="src/nimble-docs/public/social.jpg" width="900" alt="Nimble's home page: sample windows for code, a browser, design, chat and music tiled side by side under the Workspace bar"></a>
 
 </div>
 
