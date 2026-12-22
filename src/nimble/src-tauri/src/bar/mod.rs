@@ -493,6 +493,32 @@ fn no_bar() -> String {
     }
 }
 
+pub(crate) fn theme_id(app: &AppHandle) -> String {
+    let catalogue = bar_presets::current();
+    match settings::load(app).theme.source(&catalogue) {
+        theme::Source::Shipped(style) => style.id.to_owned(),
+        theme::Source::File(_) => "custom".to_owned(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn theme_ids() -> impl Iterator<Item = &'static str> {
+    styles::shipped().iter().map(|style| style.id)
+}
+
+pub(crate) fn shown_widgets(app: &AppHandle) -> Vec<String> {
+    registry::windows(app)
+        .into_iter()
+        .flat_map(|display| display.widgets)
+        .filter(|widget| widget.enabled)
+        .map(|widget| widget.id)
+        .collect()
+}
+
+pub(crate) fn has_refused_preset() -> bool {
+    !bar_presets::current().problems.is_empty()
+}
+
 #[tauri::command]
 pub(crate) fn bar_release(window: WebviewWindow) -> Result<(), String> {
     if platform::release(window.app_handle(), window.label()) {

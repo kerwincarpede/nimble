@@ -3,9 +3,32 @@ title: Privacy
 description: Everything Nimble contacts, and when.
 ---
 
-<p class="lead">No account, no analytics, no telemetry and no background discovery. Your settings stay on your computer.</p>
+<p class="lead">No account and no background discovery. Your settings stay on your computer. Nimble sends one small usage summary a day, which you can read first and turn off.</p>
 
 Nimble goes online only for the checks on this page, and when something you set up runs. Each one is listed here with what it contacts and when.
+
+## Usage statistics
+
+Nimble sends one small summary a day, so its developer can see which parts people use and where it goes wrong. Nothing is counted or sent until you choose **Continue** on the **Help improve Nimble** page. That page shows during setup, and otherwise each time you open Nimble's window until you choose **Continue**.
+
+To stop it, turn off **Share usage statistics** on that page or in **Settings → Privacy**, or set `shareStatistics = false` in [`settings.toml`](/nimble/config-reference/#app-settings). Setting `DO_NOT_TRACK=1` in Nimble's environment does the same, and the switch then shows off and can't be changed. Any of them stops counting and deletes the counts on your computer.
+
+**See the summary**, under the switch, shows the whole summary as it stands now:
+
+| Part | What it holds |
+| --- | --- |
+| `app` | Nimble's version, and Stable or Edge |
+| `system` | Windows, macOS or Linux, the kind of Linux desktop, and one, two, or three or more displays |
+| `install` | Roughly how long ago you installed Nimble, and whether this is the first summary this week or month |
+| `setup` | How you set Nimble up, the built-in theme and widgets you use, whether window management, Hyper and the focus highlight are on, and roughly how many Workspaces, Benches and Leader Cuts you have |
+| `used` | Roughly how often you switched Workspaces, focused or moved windows, snapped, ran a Leader Cut, opened a Bench or used the command line, and which layouts and bar panels you chose |
+| `health` | Whether Nimble closed unexpectedly, refused a config file or lacked a permission |
+
+Amounts are ranges, such as `2-9`. A theme you made is sent as `custom`. The summary never holds app names, window titles, commands, paths, keys or names you chose, and has no name or ID for you or your computer.
+
+Nimble sends it at most once a day, by UTC, to a Cloudflare Worker its developer runs. Cloudflare sees your IP address on the way. The Worker uses it only to limit floods of requests, never stores or logs it, and keeps only daily totals. If Nimble can't connect at all, it tries once more that day. Any other failure drops that summary.
+
+Only published releases send summaries. A copy you build yourself has no address to send them to.
 
 ## Updates
 

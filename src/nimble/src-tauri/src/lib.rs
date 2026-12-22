@@ -23,6 +23,7 @@ pub mod main_window;
 pub mod manager;
 pub mod runtime;
 mod startup;
+mod statistics;
 #[cfg(any(test, feature = "simulated-keys"))]
 pub mod test_build;
 pub mod tiling;
@@ -96,6 +97,7 @@ pub fn run() {
             leader::start(app.handle());
             highlight::start(app.handle());
             background::on_first_launch(app.handle(), &args);
+            statistics::start(app.handle());
             #[cfg(target_os = "linux")]
             wayland::start(app.handle());
             #[cfg(feature = "desktop-tests")]
@@ -182,6 +184,10 @@ pub fn run() {
             update::install_update,
             update::update_channel,
             update::set_update_channel,
+            statistics::statistics,
+            statistics::statistics_preview,
+            statistics::set_share_statistics,
+            statistics::confirm_statistics,
             runtime::runtime_request,
             leader::leader_request,
             workspace::workspace_request,
@@ -213,6 +219,7 @@ pub fn run() {
                     leader::hyper::restore(app);
                     highlight::stop();
                     wayland::stop();
+                    statistics::close(app);
                 }
                 _ => {}
             }

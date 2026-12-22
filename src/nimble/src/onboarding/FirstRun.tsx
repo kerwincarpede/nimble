@@ -31,9 +31,12 @@ import { useInstalledApps } from "../workspace/apps";
 import NewWorkspace from "../workspace/NewWorkspace";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import AppsStep from "./AppsStep";
-import { dismissSetup, openInFrontNextTime, opensInFront, resumeAtDone, resumesWithSteps, setupDismissed, tilesLater } from "./dismissed";
+import { dismissSetup, openInFrontNextTime, opensInFront, rememberSetupRoute, resumeAtDone, resumesWithSteps, setupDismissed, tilesLater } from "./dismissed";
 import Done from "./Done";
 import PermissionsDialog from "./PermissionsDialog";
+import HelpImprove from "../statistics/HelpImprove";
+import { advances } from "../statistics/advances";
+import { useStatistics, type Statistics } from "../statistics/useStatistics";
 import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
 import { setupSteps, SKIP_NOTES, STEP_LABELS, type Route, type StepId } from "./steps";
 import { neededFor, unmet, useMacAccess, useNeeds } from "./useNeeds";
@@ -55,12 +58,13 @@ export default function FirstRun({ start = "new", onDone, onSettled = nothing }:
   const { snapshot, error, reload } = useWorkspaceSnapshot();
   const layout = useReadKeyLayout();
   const leaders = useLeaders();
+  const statistics = useStatistics({ asking: true });
   const [extension, setExtension] = useState<GnomeExtensionState | null>(null);
   useEffect(() => {
     gnomeExtension().catch((): GnomeExtensionState => ({ state: "notNeeded" })).then(setExtension, () => {});
   }, []);
-  if (!layout || !extension || !leaders.config || (!snapshot && !error)) return null;
-  return <Setup key={host.platform} start={start} onDone={onDone} onSettled={onSettled} snapshot={snapshot} reload={reload} layout={layout} extension={extension} />;
+  if (!layout || !extension || !leaders.config || (!snapshot && !error) || (start === "resume" && !statistics.loaded)) return null;
+  return <Setup key={host.platform} start={start} onDone={onDone} onSettled={onSettled} snapshot={snapshot} reload={reload} layout={layout} extension={extension} statistics={statistics} />;
 }
 
 function cannotMove(snapshot: WorkspaceSnapshot | null, extension: GnomeExtensionState): boolean {
@@ -68,7 +72,7 @@ function cannotMove(snapshot: WorkspaceSnapshot | null, extension: GnomeExtensio
   return extension.state === "notNeeded" && (!snapshot || snapshot.status.ownership === "unsupported");
 }
 
-function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, extension }: {
+function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, extension, statistics }: {
   start: SetupStart;
   onDone: (next: View, keys?: boolean) => void;
   onSettled: () => void;
@@ -76,6 +80,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   reload: () => Promise<void>;
   layout: KeyLayout;
   extension: GnomeExtensionState;
+  statistics: Statistics;
 }) {
   const resume = from === "resume";
   const host = useHost();
@@ -93,7 +98,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const [draft, setDraft] = useState<SetupDraft>(fresh);
   const menu = (main?.items ?? []).filter((item) => !applied || !Object.values(draft.apps).some((app) => opens(item, app)));
   const [route, setRoute] = useState<Route>(resume ? (resumesWithSteps() ? "custom" : "quick") : "welcome");
-  const [step, setStep] = useState<StepId>("done");
+  const [step, setStep] = useState<StepId>(statistics.status?.confirmed === false ? "statistics" : "done");
   const [direction, setDirection] = useState(1);
   const [running, setRunning] = useState<InstalledApp[]>([]);
   const [displays, setDisplays] = useState<Displays | null>(null);
@@ -153,6 +158,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
 
   const steps = setupSteps(limited, resume ? tiling : draft.tile);
   const index = steps.indexOf(step);
+  const asked = step === "statistics" || step === "done";
   const go = (to: StepId) => {
     moved.current = true;
     setDirection(steps.indexOf(to) >= index ? 1 : -1);
@@ -167,9 +173,10 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
 
   const arrive = () => {
     setAllowing(false);
-    if (step === "done" && route !== "welcome") return;
+    if (asked && route !== "welcome") return;
     setRoute((old) => (old === "welcome" ? "quick" : old));
-    go("done");
+    void statistics.reload();
+    go("statistics");
   };
   const finish = async (next: SetupDraft) => {
     if (busy || !config) return;
@@ -178,6 +185,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     try {
       await applySetup(next, { platform, layout, portal, leaders: config, saveLeaders: save });
       resumeAtDone(route === "custom");
+      rememberSetupRoute(route === "custom" ? "custom" : "quick");
       await reload();
       setApplied(true);
       const needsFor = await check();
@@ -197,11 +205,15 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const onward = (next: SetupDraft) => {
     const list = setupSteps(limited, next.tile);
     const to = list[list.indexOf(step) + 1];
-    if (to === "done") void finish(next);
+    if (to === "statistics") void finish(next);
     else go(to);
+  };
+  const proceed = async () => {
+    if (!statistics.busy && await statistics.confirm()) go("done");
   };
   const advance = () => {
     if (step === "done") return leave();
+    if (step === "statistics") return void proceed();
     if (step === "workspaces") {
       const wrong = nameProblem(draft.names);
       if (wrong) return setProblem(wrong);
@@ -245,9 +257,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     if (steps[0] === "apps") go("apps");
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const target = event.target as HTMLElement;
-    if (route === "welcome" || busy || target.closest("summary, a, select, .try-keys") || target.closest('button:not([role="radio"])')) return;
+    if (route === "welcome" || busy || !advances(event)) return;
     event.preventDefault();
     advance();
   };
@@ -317,6 +327,12 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
       <AppsStep trigger={draft.trigger} apps={draft.apps} menu={menu} bound={plan.bound} installed={installed} running={running} choices={choices} status={status}
         onTrigger={(trigger) => setDraft({ ...draft, trigger })} onApps={(apps) => setDraft({ ...draft, apps })} />
     </>;
+  } else if (step === "statistics") {
+    width = " wide";
+    body = <>
+      {heading("Help improve Nimble", "A small daily summary shows which parts of Nimble people use and where it goes wrong.")}
+      <HelpImprove statistics={statistics} />
+    </>;
   } else {
     width = " mid";
     body = <Done heading={heading} tiling={tiling} choice={choice} plan={plan} context={savedContext} main={main?.trigger.key ? main : null} needs={checked ? needs : []} onReview={() => setAllowing(true)} onBench={() => setCapturing(true)} />;
@@ -328,7 +344,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
         const state = id === step ? "current" : at < index ? "done" : "next";
         const inner = <><span className="ob-dot" aria-hidden="true">{state === "done" ? <Icon name="check" /> : at + 1}</span><span className="ob-label">{STEP_LABELS[id]}</span>
           <span className="visually-hidden">{state === "current" ? ", current step" : state === "done" ? ", completed" : ", not yet"}</span></>;
-        return <li key={id} className={`ob-step ${state}`}>{state === "done" && step !== "done" ? <button type="button" onClick={() => go(id)}>{inner}</button> : <span aria-current={state === "current" ? "step" : undefined}>{inner}</span>}</li>;
+        return <li key={id} className={`ob-step ${state}`}>{state === "done" && !asked ? <button type="button" onClick={() => go(id)}>{inner}</button> : <span aria-current={state === "current" ? "step" : undefined}>{inner}</span>}</li>;
       })}
     </ol>
   );
@@ -336,19 +352,20 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const footer = step === "done" ? <>
     <button type="button" className="btn" onClick={() => setSheet(true)}>See all keys</button>
     <button type="button" className="btn ink" data-autofocus onClick={() => leave()}>{limited ? "Open Nimble" : "Go to Workspaces"} {enter}</button>
-  </> : <>
+  </> : step === "statistics" ? (
+    <button type="button" className="btn ink" data-autofocus aria-disabled={statistics.busy || undefined} onClick={() => void proceed()}>Continue {enter}</button>
+  ) : <>
     <button type="button" className="btn ghost" disabled={busy} onClick={() => (index ? go(steps[index - 1]) : setRoute("welcome"))}><Icon name="back" />Back</button>
     <small className="ob-skip-note">{SKIP_NOTES[step]}</small>
     <button type="button" className="btn ghost" disabled={busy} onClick={skip}>Skip this step</button>
-    <button type="button" className="btn ink" disabled={busy || (step === "apps" && !draft.trigger)} onClick={advance}>{steps[index + 1] === "done" ? "Finish" : "Continue"} {enter}</button>
+    <button type="button" className="btn ink" disabled={busy || (step === "apps" && !draft.trigger)} onClick={advance}>{steps[index + 1] === "statistics" ? "Finish" : "Continue"} {enter}</button>
   </>;
   const welcome = route === "welcome";
-  const atDone = step === "done";
 
   return (
     <>
-      <Dialog title="Set up Nimble" page={welcome ? "plain" : "titled"} className="ob" onClose={() => { if (atDone && !welcome) leave(); }} below={welcome ? undefined : rail} footer={welcome ? undefined : footer} onKeyDown={onKeyDown}
-        headerActions={atDone ? <button type="button" className="icon-btn" aria-label="Close" onClick={() => leave()}><Icon name="x" /></button>
+      <Dialog title="Set up Nimble" page={welcome ? "plain" : "titled"} className="ob" onClose={() => { if (asked && !welcome) leave(); }} below={welcome ? undefined : rail} footer={welcome ? undefined : footer} onKeyDown={onKeyDown}
+        headerActions={asked ? <button type="button" className="icon-btn" aria-label="Close" onClick={() => leave()}><Icon name="x" /></button>
           : <button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button>}>
         {welcome ? <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.missing)} busy={busy} problem={said}
           onQuick={() => void quick()} onCustom={customise} onSkip={() => leave()} /> : (
@@ -402,7 +419,7 @@ function Welcome({ draft, context, limited, heading, permissions, busy, problem,
         {problem}
         <div className="ob-start">
           <button type="button" className="btn ink" data-autofocus aria-disabled={busy || undefined} onClick={onQuick}>Quick start <Icon name="follow" /></button>
-          <button type="button" className="btn" aria-disabled={busy || undefined} onClick={busy ? undefined : onCustom}>Set it up my way <small>{limited ? "2 short steps" : "Up to 5 short steps"}</small></button>
+          <button type="button" className="btn" aria-disabled={busy || undefined} onClick={busy ? undefined : onCustom}>Set it up my way <small>{limited ? "3 short steps" : "Up to 6 short steps"}</small></button>
           <small>{permissions ? "Sets all of this, then shows what to allow." : "Sets all of this in one click."}</small>
         </div>
         <div className="ob-pair"><button type="button" className="btn ghost" disabled={busy} onClick={onSkip}>Skip setup</button><small>Leaves everything off.</small></div>

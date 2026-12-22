@@ -710,6 +710,13 @@ fn folder<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     app.path().app_data_dir().ok()
 }
 
+pub(crate) fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
+    lock(&app.state::<LeaderState>().hyper)
+        .settings
+        .config
+        .enabled
+}
+
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     let folder = folder(app);
     let mut settings = folder.as_deref().map(Settings::load).unwrap_or_default();

@@ -26,6 +26,8 @@ import SaveBar from "./leader/SaveBar";
 import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed, setupResumes } from "./onboarding/dismissed";
 import FirstRun, { type SetupStart } from "./onboarding/FirstRun";
+import { statistics } from "./statistics/api";
+import StatisticsPage from "./statistics/StatisticsPage";
 import { useTileLater } from "./onboarding/useTileLater";
 import { MAIN_SHOWN_EVENT, RULE_FROM_WINDOW_EVENT, runtime, SHOW_KEYS_EVENT, type RuleSource } from "./runtime/api";
 import { workspace } from "./workspace/api";
@@ -68,6 +70,10 @@ function App() {
   const [keysOpen, setKeysOpen] = useState(false);
   const keysBlocked = useRef(false);
   const [setupDecided, setSetupDecided] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const askAboutStatistics = useCallback(() => {
+    statistics().then(({ confirmed }) => setAsking(!confirmed)).catch(() => {});
+  }, []);
   if (!setupDecided && leaders.config !== null && workspaces.snapshot !== null) {
     setSetupDecided(true);
     setKeysOpen(false);
@@ -136,8 +142,17 @@ function App() {
     go("live-workspaces");
   }, [go]);
 
+  const settingUp = useRef(true);
+  useEffect(() => {
+    settingUp.current = !setupDecided || setup !== null;
+  }, [setupDecided, setup]);
+  useEffect(() => {
+    if (setupDecided && !settingUp.current) askAboutStatistics();
+  }, [setupDecided, askAboutStatistics]);
+
   useEffect(() => {
     const stop = listen(MAIN_SHOWN_EVENT, () => {
+      if (!settingUp.current) askAboutStatistics();
       if (hasUnfinishedWork()) return;
       const focused = leaveOpenPage();
       flushSync(() => {
@@ -147,7 +162,7 @@ function App() {
       if (focused) focusOn(TITLE_ID);
     }, { target: "main" });
     return () => void stop.then((unlisten) => unlisten()).catch(() => {});
-  }, []);
+  }, [askAboutStatistics]);
 
   useEffect(() => {
     const stop = listen<{ toggle: boolean }>(SHOW_KEYS_EVENT, ({ payload }) => {
@@ -166,8 +181,8 @@ function App() {
   }, [openPage]);
 
   useEffect(() => {
-    keysBlocked.current = setup !== null;
-  }, [setup]);
+    keysBlocked.current = setup !== null || asking;
+  }, [setup, asking]);
   const setupSettled = useCallback(() => { keysBlocked.current = false; }, []);
 
   const barShown = showsBar(host);
@@ -236,6 +251,7 @@ function App() {
               )}
               {keysOpen && <LiveKeySheet onClose={() => setKeysOpen(false)} />}
               <SaveBar />
+              {asking && !setup && <StatisticsPage onClose={() => setAsking(false)} />}
               {settings && <Settings section={settings} onSection={setSettings} onClose={() => setSettings(null)} updates={updates} textSize={textSize} />}
               {updates.dialog && <UpdateDialog updates={updates} />}
             </ToastProvider>

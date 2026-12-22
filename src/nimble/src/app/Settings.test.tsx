@@ -1111,14 +1111,34 @@ describe("Settings › About", () => {
     expect(requests(calls, "revealLogsFolder")).toHaveLength(2);
   });
 
+  it("shares usage statistics until the switch in Privacy is turned off", async () => {
+    const user = userEvent.setup();
+    let share = true;
+    mockCommands({
+      statistics: () => ({ confirmed: false, share, doNotTrack: false, sends: true }),
+      statistics_preview: () => "{}",
+      set_share_statistics: (args) => {
+        share = args.share;
+        return null;
+      },
+    });
+    settings({ section: "privacy" });
+    const toggle = screen.getByRole("switch", { name: "Share usage statistics" });
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(screen.getByText(/Nothing is counted or sent until you choose Continue/)).toBeVisible();
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(share).toBe(false);
+  });
+
   it("names every reason Nimble goes online", () => {
     backend();
     settings({ section: "about" });
-    expect(screen.getByText(/check for updates and the AI accounts you add, and when something you set up runs/)).toBeInTheDocument();
+    expect(screen.getByText(/check for updates, for the AI accounts and GitHub repositories you add, to send the usage summary you can turn off in Privacy, and when something you set up runs/)).toBeInTheDocument();
     cleanup();
     backend();
     settings({ section: "updates" });
-    expect(screen.getByText(/check for updates and the AI accounts you add, and when something you set up runs/)).toBeInTheDocument();
+    expect(screen.getByText(/check for updates, for the AI accounts and GitHub repositories you add, to send the usage summary you can turn off in Privacy, and when something you set up runs/)).toBeInTheDocument();
   });
 
   it("copies a link instead of opening it", async () => {

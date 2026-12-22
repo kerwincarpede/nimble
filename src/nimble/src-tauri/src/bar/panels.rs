@@ -124,7 +124,11 @@ pub(crate) async fn bar_panel_open(
         id,
         hover.unwrap_or(false),
     )
-    .await
+    .await?;
+    if let Some(command) = super::widgets::command_of(id) {
+        crate::statistics::count_panel(command);
+    }
+    Ok(())
 }
 
 #[tauri::command]

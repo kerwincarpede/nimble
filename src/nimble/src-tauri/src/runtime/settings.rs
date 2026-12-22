@@ -19,6 +19,7 @@ pub struct SharedSettings {
     pub menu: Option<crate::leader::menu::MenuSettings>,
     pub hyper: Option<crate::leader::hyper::HyperConfig>,
     pub update_channel: Option<crate::update::UpdateChannel>,
+    pub share_statistics: Option<bool>,
     pub start_at_login: Option<bool>,
     pub autosave: Option<bool>,
     pub highlight: Option<crate::highlight::HighlightSwitches>,
@@ -288,6 +289,8 @@ mod tests {
         assert!(check_settings(&json!({"theme": "dark"})).is_ok());
         assert!(check_settings(&json!({"theme": "neon"})).is_err());
         assert!(check_settings(&json!({"updateChannel": "nightly"})).is_err());
+        assert!(check_settings(&json!({"shareStatistics": false})).is_ok());
+        assert!(check_settings(&json!({"shareStatistics": "no"})).is_err());
         assert!(check_settings(&json!({"keyboard": "iso"})).is_ok());
         assert!(check_settings(&json!({"keyboard": 3})).is_err());
         assert!(check_settings(&json!({"deskDisplays": {"Code": "DELL"}})).is_ok());

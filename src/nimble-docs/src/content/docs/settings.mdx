@@ -5,7 +5,7 @@ description: Choose how Nimble starts and looks, grant access to desktop feature
 
 import ScreenVideo from '../../components/ScreenVideo.astro';
 
-Open **Settings** with the gear in the toolbar, `⌘ ,` on macOS or `Ctrl+,` on Windows and Linux. It has seven sections: **General**, **Appearance**, **Leader menu**, **Permissions**, **Configuration**, **Updates** and **About**. On a Mac, a dot on **Permissions** means macOS still needs to allow something.
+Open **Settings** with the gear in the toolbar, `⌘ ,` on macOS or `Ctrl+,` on Windows and Linux. It has eight sections: **General**, **Appearance**, **Leader menu**, **Permissions**, **Configuration**, **Privacy**, **Updates** and **About**. On a Mac, a dot on **Permissions** means macOS still needs to allow something.
 
 <ScreenVideo name="settings" width={1540} height={980} label="Settings on a Mac, section by section" caption="General, Appearance, Permissions with Accessibility and Input Monitoring allowed, then Updates, where the channel changes from Stable to Edge and Nimble checks again." />
 
@@ -67,6 +67,10 @@ On macOS and Windows, Nimble's own window floats above your layout and stays whe
 | Sway, KDE Plasma and Hyprland | **Windows on** your desktop shows **Ready**, or **Not available** with the reason. See [what each needs](/nimble/compositors/#supported-versions). |
 
 See the [Wayland shortcut fallback](/nimble/leader-cuts/#wayland-shortcuts) if your desktop can't register a shortcut.
+
+## Privacy
+
+**Share usage statistics** sends one small summary a day about which parts of Nimble you use. It's on by default, but nothing is counted or sent until you choose **Continue** on the **Help improve Nimble** page. Turning it off also deletes the counts on this computer. If `DO_NOT_TRACK` is set, the switch shows off and can't be changed. **See the summary** shows everything the summary holds. See [Privacy](/nimble/privacy/#usage-statistics).
 
 ## Configuration, updates and about
 

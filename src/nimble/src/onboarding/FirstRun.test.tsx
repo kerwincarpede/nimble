@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GnomeExtensionState } from "../app/gnomeExtension";
 import { HostContext, type Host } from "../app/platform";
 import type { View } from "../app/Toolbar";
+import type { StatisticsStatus } from "../statistics/api";
 import { newLeader, type HyperConfig, type Leader, type LeaderConfig, type LeaderStatus } from "../leader/types";
 import { LeadersContext, useLeaderStore } from "../leader/useLeaders";
 import type { ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../live-workspaces/api";
@@ -38,6 +39,8 @@ interface Options {
   managing?: boolean;
   running?: string[];
   restartFails?: boolean;
+  statistics?: Partial<StatisticsStatus>;
+  confirmFails?: boolean;
 }
 
 function backend(options: Options = {}) {
@@ -48,6 +51,7 @@ function backend(options: Options = {}) {
     leaders: { leaders: options.leaders ?? [] } as LeaderConfig,
     recording: false,
     hyper: { enabled: false, key: "capsLock", quickPress: "none", includeShift: false, secureInput: false, ...options.hyper } as HyperConfig,
+    statistics: { confirmed: false, share: true, doNotTrack: false, sends: true, ...options.statistics } as StatisticsStatus,
     hyperError: null as string | null,
     opened: [] as string[],
   };
@@ -64,6 +68,17 @@ function backend(options: Options = {}) {
   const bump = (change: Partial<WorkspaceSnapshot>) => (value = { ...value, ...change, revision: `r${++revision}` });
   const calls = mockCommands({
     gnome_extension: () => state.extension,
+    statistics: () => state.statistics,
+    statistics_preview: ({ route }) => JSON.stringify({ schema: 1, setup: { route: route ?? "unknown" } }, null, 2),
+    set_share_statistics: ({ share }) => {
+      state.statistics = { ...state.statistics, share };
+      return null;
+    },
+    confirm_statistics: () => {
+      if (options.confirmFails) throw new Error("Could not save your choice: the disk is full");
+      state.statistics = { ...state.statistics, confirmed: true };
+      return null;
+    },
     gnome_extension_install: () => (state.extension = { state: "signInNeeded" } as GnomeExtensionState),
     "plugin:process|restart": () => {
       if (options.restartFails) throw new Error("Nimble couldn’t restart.");
@@ -172,6 +187,10 @@ async function show(host: Host, start?: SetupStart) {
 const setup = () => within(screen.getByRole("dialog", { name: "Set up Nimble" }));
 const heading = (name: string) => screen.findByRole("heading", { name });
 const press = (user: UserEvent, name: string | RegExp) => user.click(setup().getByRole("button", { name }));
+const helpImprove = async (user: UserEvent) => {
+  await heading("Help improve Nimble");
+  await press(user, /^Continue/);
+};
 const sent = (calls: CommandCall[], kind: string) => calls.filter(({ payload }) => (payload as { request?: { kind: string } } | undefined)?.request?.kind === kind);
 const allowDialog = async () => within(await screen.findByRole("dialog", { name: "Allow Nimble to work" }));
 const restarts = (calls: CommandCall[]) => calls.filter(({ cmd }) => cmd === "plugin:process|restart");
@@ -190,6 +209,7 @@ describe("FirstRun", () => {
     const { onDone } = await show(host);
     await heading("Welcome to Nimble");
     await press(user, "Quick start");
+    await helpImprove(user);
     await heading("You’re set");
     expect(snapshot().workspaces.map(({ name }) => name)).toEqual(["1", "2", "3", "4"]);
     expect(snapshot().tiling?.layout).toBe("tiles");
@@ -225,6 +245,7 @@ describe("FirstRun", () => {
     await heading("Leader and apps");
     await user.click(await screen.findByRole("checkbox", { name: /Firefox/ }));
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(snapshot().workspaces.map(({ name }) => name)).toEqual(["1", "Web", "3", "4"]);
     expect(state.leaders.leaders[0].items.map(({ key }) => key)).toEqual(["f"]);
@@ -243,6 +264,7 @@ describe("FirstRun", () => {
     await press(user, /^Continue/);
     await heading("Leader and apps");
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(Object.values(direct(snapshot().tiling))).toEqual(expect.arrayContaining(["snap left", "snap right"]));
     expect(snapshot().workspaces).toEqual([]);
@@ -260,6 +282,7 @@ describe("FirstRun", () => {
     await press(user, "Skip this step");
     expect(setup().getByText("Skipping leaves the leader and app keys unset.")).toBeVisible();
     await press(user, "Skip this step");
+    await helpImprove(user);
     await heading("You’re set");
     expect(snapshot()).toMatchObject({ tiling: null, workspaces: [], status: { enabled: false } });
     expect(state.leaders.leaders).toEqual([]);
@@ -278,6 +301,7 @@ describe("FirstRun", () => {
     expect(setup().getByText("Skipping makes 4 numbered Workspaces.")).toBeVisible();
     await press(user, "Skip this step");
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(snapshot().workspaces).toHaveLength(4);
   });
@@ -304,8 +328,9 @@ describe("FirstRun", () => {
     const { onDone } = await show(WAYLAND);
     expect(setup().getByText(/doesn’t let apps move windows/)).toBeVisible();
     await press(user, /^Set it up my way/);
-    expect(screen.getByRole("list", { name: "Step 1 of 2: Leader and apps" })).toBeVisible();
+    expect(screen.getByRole("list", { name: "Step 1 of 3: Leader and apps" })).toBeVisible();
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(snapshot().tiling).toBeNull();
     expect(state.leaders.leaders).toHaveLength(1);
@@ -482,10 +507,69 @@ describe("FirstRun", () => {
     await showLater(user);
     await press(user, "Quick start");
     await user.click(await screen.findByRole("button", { name: "Not now" }));
+    await helpImprove(user);
     await heading("You’re set");
     expect(setup().getByText(/Some permissions are still off/)).toBeVisible();
     await press(user, "Review");
     expect(screen.getByRole("dialog", { name: "Allow Nimble to work" })).toBeVisible();
+  });
+
+  it.each([["quick", "Quick start"], ["custom", /^Set it up my way/]] as const)("asks about statistics before Done on the %s route", async (route, start) => {
+    const user = userEvent.setup();
+    const { calls } = backend();
+    await show(WINDOWS);
+    await press(user, start);
+    if (route === "custom") {
+      for (let step = 0; step < 3; step += 1) await press(user, /^Continue/);
+      await press(user, /^Finish/);
+    }
+    expect(await heading("Help improve Nimble")).toBeVisible();
+    expect(setup().getByRole("switch", { name: "Share usage statistics" })).toBeChecked();
+    expect(setup().getByRole("list", { name: "Never shared" })).toHaveTextContent("window titles");
+    const shared = setup().getByRole("list", { name: "Shared" });
+    for (const part of ["version", "how long you’ve had it", "first summary this week or month", "How you set it up", "Workspaces, Benches and Leader Cuts", "widgets", "how often", "layouts and bar panels", "closed unexpectedly"]) expect(shared).toHaveTextContent(part);
+    expect(setup().queryByRole("button", { name: "Skip this step" })).not.toBeInTheDocument();
+    expect(calls.some(({ cmd }) => cmd === "confirm_statistics")).toBe(false);
+    await user.click(setup().getByText("See the summary"));
+    expect(setup().getByRole("region", { name: "Usage summary" })).toHaveTextContent(`"route": "${route}"`);
+    await press(user, /^Continue/);
+    await heading("You’re set");
+    expect(calls.filter(({ cmd }) => cmd === "confirm_statistics").map(({ payload }) => payload)).toEqual([{ route }]);
+  });
+
+  it("closes from the statistics page without confirming it", async () => {
+    const user = userEvent.setup();
+    const { calls } = backend();
+    const { onDone } = await show(WINDOWS);
+    await press(user, "Quick start");
+    await heading("Help improve Nimble");
+    await press(user, "Close");
+    expect(onDone).toHaveBeenCalledWith("live-workspaces", false);
+    expect(setupDismissed()).toBe(true);
+    expect(calls.some(({ cmd }) => cmd === "confirm_statistics")).toBe(false);
+  });
+
+  it("stays on the statistics page when the choice can’t be saved", async () => {
+    const user = userEvent.setup();
+    backend({ confirmFails: true });
+    await show(WINDOWS);
+    await press(user, "Quick start");
+    await helpImprove(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("the disk is full");
+    expect(screen.queryByRole("heading", { name: "You’re set" })).not.toBeInTheDocument();
+  });
+
+  it("comes back at the statistics page after a restart when it wasn’t confirmed", async () => {
+    const user = userEvent.setup();
+    const { calls } = backend();
+    const { unmount } = await show(WINDOWS);
+    await press(user, "Quick start");
+    await heading("Help improve Nimble");
+    unmount();
+    await show(WINDOWS, "resume");
+    await helpImprove(user);
+    await heading("You’re set");
+    expect(calls.filter(({ cmd }) => cmd === "confirm_statistics").map(({ payload }) => payload)).toEqual([{ route: "quick" }]);
   });
 
   it("comes back at Done after a restart", async () => {
@@ -493,6 +577,7 @@ describe("FirstRun", () => {
     const fake = backend();
     const { unmount } = await show(WINDOWS);
     await press(user, "Quick start");
+    await helpImprove(user);
     await heading("You’re set");
     unmount();
     await show(WINDOWS, "resume");
@@ -508,11 +593,12 @@ describe("FirstRun", () => {
     await press(user, /^Set it up my way/);
     for (let step = 0; step < 3; step += 1) await press(user, /^Continue/);
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     unmount();
     await show(WINDOWS, "resume");
     await heading("You’re set");
-    expect(await screen.findByRole("list", { name: "Step 5 of 5: Done" })).toBeVisible();
+    expect(await screen.findByRole("list", { name: "Step 6 of 6: Done" })).toBeVisible();
   });
 
   it("suggests another modifier where Option types letters on macOS", async () => {
@@ -546,6 +632,7 @@ describe("FirstRun", () => {
     await press(user, /^Continue/);
     await press(user, /^Continue/);
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(tilesLater()).toBe(false);
     expect(snapshot().status.enabled).toBe(false);
@@ -590,6 +677,7 @@ describe("FirstRun", () => {
     await press(user, /^Continue/);
     await press(user, /^Continue/);
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(state.hyper).toEqual({ enabled: true, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true });
     expect(direct(snapshot().tiling)["Control+Alt+Super+J"]).toBe("focus left");
@@ -628,6 +716,7 @@ describe("FirstRun", () => {
     expect(screen.getByRole("checkbox", { name: /Firefox/ })).toBeChecked();
     expect(screen.getByText("1 selected · 23 letters free")).toBeVisible();
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     const [first, main] = state.leaders.leaders;
     expect(first).toEqual(hyper);
@@ -661,6 +750,7 @@ describe("FirstRun", () => {
     await record("{Control>}{Meta>}l{/Meta}{/Control}");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(state.leaders.leaders[0].trigger).toMatchObject({ key: "Control+Super+KeyL", mode: "shortcut" });
   });
@@ -676,6 +766,7 @@ describe("FirstRun", () => {
     await press(user, "Skip this step");
     await press(user, "Skip this step");
     await press(user, /^Finish/);
+    await helpImprove(user);
     await heading("You’re set");
     expect(onSettled).toHaveBeenCalled();
     await user.keyboard("{Escape}");
@@ -700,6 +791,7 @@ describe("FirstRun", () => {
     await waitFor(() => expect(dialog.getByRole("button", { name: "Continue" })).toHaveFocus());
     expect(state.permissions).toEqual({ accessibility: "allowed", inputMonitoring: "allowed" });
     await user.keyboard("{Escape}");
+    await helpImprove(user);
     expect(await heading("You’re set")).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
   });
@@ -708,6 +800,7 @@ describe("FirstRun", () => {
     const user = userEvent.setup();
     const { state } = backend();
     await show(WINDOWS, "quick");
+    await helpImprove(user);
     await heading("You’re set");
     for (const name of ["Open the Main menu", "Focus a window", "Move a window", "Switch Workspaces", "Send a window and follow it", "Tiles or Accordion"]) expect(setup().getByText(name)).toBeVisible();
     await press(user, "Try it");

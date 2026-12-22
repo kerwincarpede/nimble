@@ -190,6 +190,7 @@ pub async fn install_update(
         Ok(bytes) => {
             let managing = crate::manager::managing();
             crate::manager::prepare_for_restart().await;
+            crate::statistics::close(&app);
             let installed = update.install(bytes);
             if installed.is_err() {
                 resume_note = crate::manager::resume_after_failed_install(managing);
@@ -212,7 +213,10 @@ pub async fn install_update(
     match installed {
         Ok(()) => {
             #[cfg(not(windows))]
-            crate::manager::prepare_for_restart().await;
+            {
+                crate::manager::prepare_for_restart().await;
+                crate::statistics::close(&app);
+            }
             Ok(())
         }
         Err(err) => {

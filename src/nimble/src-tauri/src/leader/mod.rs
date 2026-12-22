@@ -221,6 +221,38 @@ pub fn read_config(namespace: Option<&Value>) -> Result<LeaderConfig, String> {
     LeaderConfig::from_namespace(namespace, model::default_trigger())
 }
 
+fn saved_config(store: &runtime::config::ConfigStore) -> LeaderConfig {
+    store
+        .read_namespace("leader")
+        .ok()
+        .and_then(|saved| read_config(saved.as_ref()).ok())
+        .unwrap_or_default()
+}
+
+pub(crate) fn cut_count(store: &runtime::config::ConfigStore) -> usize {
+    fn cuts(items: &[MenuItem]) -> usize {
+        items
+            .iter()
+            .map(|item| match item {
+                MenuItem::Submenu { items, .. } => cuts(items),
+                _ => 1,
+            })
+            .sum()
+    }
+    saved_config(store)
+        .leaders
+        .iter()
+        .map(|leader| cuts(&leader.items))
+        .sum()
+}
+
+pub(crate) fn watches_keys(store: &runtime::config::ConfigStore) -> bool {
+    saved_config(store)
+        .leaders
+        .iter()
+        .any(|leader| leader.trigger.mode != model::TriggerMode::Shortcut)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Loaded {
@@ -583,6 +615,17 @@ impl CutMenu {
 }
 
 async fn run_item(
+    app: &AppHandle,
+    item: MenuItem,
+    menu: CutMenu,
+    exit: &Exit,
+) -> Result<Value, String> {
+    let ran = run_menu_item(app, item, menu, exit).await?;
+    crate::statistics::count(crate::statistics::Feature::LeaderCut);
+    Ok(ran)
+}
+
+async fn run_menu_item(
     app: &AppHandle,
     item: MenuItem,
     menu: CutMenu,

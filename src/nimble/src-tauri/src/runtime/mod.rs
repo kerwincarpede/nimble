@@ -676,6 +676,7 @@ pub async fn handle<R: Runtime>(
                 crate::manager::stay_off_until_chosen(app)?;
             }
             crate::manager::prepare_for_restart().await;
+            crate::statistics::close(app);
             Ok(Value::Null)
         }
         RuntimeRequest::ShowWindow => {

@@ -149,6 +149,7 @@ await record('setup', { view: 'live-workspaces', fresh: true, running: ['Browser
   await press(page, button(/^Continue/), 1400);
   await press(page, page.getByRole('checkbox', { name: /Chat/ }).or(page.locator('.ob-apps li', { hasText: 'Chat' }).locator('input')).first(), 1000);
   await press(page, button(/^Finish/), 2200);
+  await press(page, button(/^Continue/), 2200);
   await page.waitForTimeout(1600);
 });
 
