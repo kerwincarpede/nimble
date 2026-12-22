@@ -412,16 +412,30 @@ describe("the bar on every display", () => {
     expect(card).toHaveTextContent("Off");
   });
 
-  it("asks for the macOS menu bar setting on macOS only", async () => {
+  it("hides the macOS menu bar, on macOS only, and shows it again once the bar is off", async () => {
     const user = userEvent.setup();
     const bar = backend({ ...ownerSetup(), menuBarAutoHide: false });
     const view = open();
-    await user.click(await screen.findByRole("button", { name: "Open System Settings" }));
-    expect(bar.requests).toContainEqual({ openMenuBarSettings: true });
+    await user.click(await screen.findByRole("button", { name: "Hide the menu bar" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Hide the menu bar" })).toBeNull());
+    expect(bar.setup().menuBarAutoHide).toBe(true);
+    await user.click(screen.getByRole("switch", { name: "Show the Workspace bar" }));
+    await user.click(await screen.findByRole("button", { name: "Show the menu bar" }));
+    await waitFor(() => expect(bar.setup().menuBarAutoHide).toBe(false));
+    expect(screen.queryByRole("button", { name: /the menu bar$/ })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Show the Workspace bar" }));
     view.unmount();
     open({ kind: "themes" }, { platform: "linux", wayland: true, bar: { showsBar: true, menuBar: false, reservesSpace: true } });
     await themes();
-    expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hide the menu bar" })).toBeNull();
+  });
+
+  it("points to System Settings when macOS won't hide the menu bar", async () => {
+    const user = userEvent.setup();
+    barBackend({ ...ownerSetup(), menuBarAutoHide: false }, { refuse: "macOS didn't change the menu bar." });
+    open();
+    await user.click(await screen.findByRole("button", { name: "Hide the menu bar" }));
+    expect(await screen.findByRole("button", { name: "Open System Settings" })).toBeVisible();
   });
 });
 

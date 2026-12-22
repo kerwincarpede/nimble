@@ -817,6 +817,8 @@ pub struct Status {
     focus: BTreeMap<String, ThemeFocus>,
     enabled: bool,
     menu_bar_auto_hide: bool,
+    /// Nimble hid the menu bar, so it can offer to show it again.
+    menu_bar_hidden_by_nimble: bool,
     displays: Vec<DisplayStatus>,
     /// Displays that aren't connected but still have saved bar settings.
     kept: Vec<String>,
@@ -1211,43 +1213,6 @@ pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
     settings
 }
 
-/// Windows has no menu bar to hide.
-#[cfg(target_os = "windows")]
-pub(super) const fn menu_bar_auto_hide() -> bool {
-    false
-}
-
-#[cfg(target_os = "macos")]
-pub(super) fn menu_bar_auto_hide() -> bool {
-    use core_foundation::base::TCFType;
-    use core_foundation::string::{CFString, CFStringRef};
-
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        static kCFPreferencesAnyApplication: CFStringRef;
-        fn CFPreferencesAppSynchronize(application: CFStringRef) -> u8;
-        fn CFPreferencesGetAppBooleanValue(
-            key: CFStringRef,
-            application: CFStringRef,
-            valid: *mut u8,
-        ) -> u8;
-    }
-
-    let desktop = CFString::new("_HIHideMenuBar");
-    let full_screen = CFString::new("AppleMenuBarVisibleInFullscreen");
-    unsafe {
-        let domain = kCFPreferencesAnyApplication;
-        CFPreferencesAppSynchronize(domain);
-        CFPreferencesGetAppBooleanValue(desktop.as_concrete_TypeRef(), domain, std::ptr::null_mut())
-            != 0
-            && CFPreferencesGetAppBooleanValue(
-                full_screen.as_concrete_TypeRef(),
-                domain,
-                std::ptr::null_mut(),
-            ) == 0
-    }
-}
-
 fn settle_theme(app: &tauri::AppHandle) {
     use tauri::Manager;
     if !super::window::support().shows_bar {
@@ -1297,6 +1262,7 @@ pub(crate) async fn bar_settings(
     focus: Option<FocusChange>,
     enabled: Option<bool>,
     open_menu_bar_settings: Option<bool>,
+    hide_menu_bar: Option<bool>,
     layout_notice: Option<LayoutNoticeSettings>,
     widget_percentages: Option<WidgetPercentages>,
     forget: Option<String>,
@@ -1321,7 +1287,7 @@ pub(crate) async fn bar_settings(
     };
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(not(target_os = "macos"))]
-        let _ = open_menu_bar_settings;
+        let _ = (open_menu_bar_settings, hide_menu_bar);
         #[cfg(target_os = "macos")]
         if open_menu_bar_settings == Some(true) {
             use crate::runtime::executor::{Launcher, SystemLauncher};
@@ -1367,6 +1333,12 @@ pub(crate) async fn bar_settings(
             )?;
             crate::runtime::announce_change(&app, &revision);
         }
+        #[cfg(target_os = "macos")]
+        if let Some(hidden) = hide_menu_bar {
+            let runtime = app.state::<crate::runtime::RuntimeState>();
+            super::menu_bar::set_hidden(hidden, runtime.workspace_data())?;
+            super::macos::redraw(&app);
+        }
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let ai_configured = super::ai_usage::configured(&app);
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -1381,9 +1353,15 @@ pub(crate) async fn bar_settings(
             catalogue: &bar_presets::current(),
             ai_configured,
             #[cfg(target_os = "macos")]
-            menu_bar_auto_hide: menu_bar_auto_hide(),
+            menu_bar_auto_hide: super::menu_bar::always_hides(),
             #[cfg(not(target_os = "macos"))]
             menu_bar_auto_hide: false,
+            #[cfg(target_os = "macos")]
+            menu_bar_hidden_by_nimble: super::menu_bar::hidden_by_nimble(
+                app.state::<crate::runtime::RuntimeState>().workspace_data(),
+            ),
+            #[cfg(not(target_os = "macos"))]
+            menu_bar_hidden_by_nimble: false,
         });
         if !shows_bar {
             status.kept.clear();
@@ -1404,6 +1382,7 @@ pub(super) struct StatusInputs<'a> {
     pub catalogue: &'a Catalogue,
     pub ai_configured: bool,
     pub menu_bar_auto_hide: bool,
+    pub menu_bar_hidden_by_nimble: bool,
 }
 
 pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
@@ -1416,6 +1395,7 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
         catalogue,
         ai_configured,
         menu_bar_auto_hide,
+        menu_bar_hidden_by_nimble,
         ..
     } = *inputs;
     let top_only = desk.is_some_and(|desk| desk.top_only);
@@ -1504,6 +1484,7 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
             .collect(),
         enabled: saved.enabled,
         menu_bar_auto_hide,
+        menu_bar_hidden_by_nimble,
         displays,
         kept,
         top_only,
@@ -2563,6 +2544,7 @@ mod tests {
             catalogue: &Catalogue::default(),
             ai_configured: false,
             menu_bar_auto_hide: false,
+            menu_bar_hidden_by_nimble: false,
         }))
         .unwrap();
         assert_eq!(status["displays"], json!([]));
@@ -2615,6 +2597,7 @@ mod tests {
             catalogue: &Catalogue::default(),
             ai_configured: true,
             menu_bar_auto_hide: true,
+            menu_bar_hidden_by_nimble: false,
         });
         serde_json::to_value(&status).unwrap()
     }

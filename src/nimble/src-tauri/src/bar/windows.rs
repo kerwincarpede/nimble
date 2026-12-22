@@ -737,6 +737,7 @@ pub(crate) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
         catalogue: &super::bar_presets::current(),
         ai_configured: false,
         menu_bar_auto_hide: false,
+        menu_bar_hidden_by_nimble: false,
     });
     serde_json::to_value(status).unwrap_or_default()
 }

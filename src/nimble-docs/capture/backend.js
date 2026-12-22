@@ -49,10 +49,16 @@
   const b0 = profiles[opts.bench ?? 0];
   const activation = (n) => ({ id: 1, profileId: b0.id, profileName: b0.name, mode: 'switch', state: n >= 3 ? 'finished' : 'running', items: b0.items.map((it, i) => ({ id: it.id, label: it.label, result: { state: i < n ? 'completed' : i === n ? 'running' : 'pending' }, placements: i < n ? [{ state: 'restored', message: `Window restored on ${i < 2 ? STUDIO.name : LAPTOP.name}.` }] : [] })), layout: n >= 3 ? { state: 'restored', message: 'All windows are in place.' } : null });
   const apps = Object.keys(GLYPH).map((n) => ({ name: n, app: id(n) }));
+  // A new Mac has no Workspace bar yet and shows its menu bar.
+  const barChoice = opts.fresh ? { enabled: false, menuBarAutoHide: false, menuBarHiddenByNimble: false } : {};
   const R = {
     gnome_extension: () => ({ state: 'notNeeded' }), app_info: () => ({ name: 'nimble', version: opts.version }), theme: () => opts.theme, bar_glass_update: () => null, text_scale: () => 100, fake_update: () => null, check_update: () => null, update_channel: () => 'stable',
     statistics: () => ({ confirmed: !opts.fresh, share: true, doNotTrack: false, sends: true }), statistics_preview: () => JSON.stringify({ schema: 1 }, null, 2), set_share_statistics: () => null, confirm_statistics: () => null,
-    bar_settings: () => opts.barStatus, highlight_request: { support: () => ({ backend: 'macos', compositor: null, composited: true }) },
+    bar_settings: ({ enabled, hideMenuBar }) => {
+      if (enabled !== undefined) barChoice.enabled = enabled;
+      if (hideMenuBar !== undefined) barChoice.menuBarAutoHide = barChoice.menuBarHiddenByNimble = hideMenuBar;
+      return { ...opts.barStatus, ...barChoice };
+    }, highlight_request: { support: () => ({ backend: 'macos', compositor: null, composited: true }) },
     live_workspace_request: { load: () => live, status: () => status, edit: () => live, manage: () => live, recordKeys: () => null },
     runtime_request: { platform: () => 'macos', load: () => ({ folder: live.folder, revision: 'r1', document: { version: 1, namespaces: { tiling, highlight } }, recoveredFrom: null }), revision: () => 'r1', saveNamespace: () => ({ revision: 'r1' }), files: () => [], vscode: () => false, setting: ({ key }) => (/highlight/i.test(key) ? highlight : null), setSetting: () => ({ revision: 'r1' }), barSupport: () => ({ showsBar: true, reservesSpace: true }), keyLayout: () => ({ labels: {}, missing: [], modifierTypes: false, question: 'Slash', gnome: false, places: {} }), startAtLogin: () => true, resumeWindowManagementAtLogin: () => true, background: () => ({ tray: true }), firstRun: () => false, permissions: () => ({ accessibility: 'allowed', inputMonitoring: 'allowed' }) },
     leader_request: { status: () => ({ defaultTrigger: null, error: null, suggestions: [], nativeInput: true, nativeError: null, portal: { state: 'notUsed' }, hyper: { supported: true, enabled: false, active: false, error: null } }), load: () => leaderSnap, validate: () => null, saveConfig: () => ({ revision: 'l1' }), menuSettings: () => menu, setMenuSettings: () => menu, menuLook: () => opts.look ?? null, reveal: () => null, handOff: () => null, dismiss: () => null, activate: () => null },

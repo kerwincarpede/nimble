@@ -349,6 +349,8 @@ export interface BarSettingsStatus {
   focus: Record<string, ThemeFocus>;
   enabled: boolean;
   menuBarAutoHide: boolean;
+  /** Nimble hid the menu bar, so it can offer to show it again. */
+  menuBarHiddenByNimble: boolean;
   layoutNotice: LayoutNoticeSettings;
   /** Whether each number widget shows its % number, for every display. */
   widgetPercentages: Partial<Record<CapsuleId, boolean>>;
@@ -466,6 +468,8 @@ export interface BarSettingsRequest {
   focus?: FocusChange;
   enabled?: boolean;
   openMenuBarSettings?: boolean;
+  /** Hides the macOS menu bar, or puts back the setting from before Nimble hid it. */
+  hideMenuBar?: boolean;
   layoutNotice?: LayoutNoticeSettings;
   /** Shows or hides one number widget's % number on every display. */
   widgetPercentages?: { widget: CapsuleId; shown: boolean };

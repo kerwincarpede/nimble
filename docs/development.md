@@ -33,7 +33,7 @@ The root is an npm workspace over `src/*` with the one lockfile.
 ./build.sh build         # an installer for this platform
 ```
 
-`--fresh` builds a separate app, **Nimble Fresh**, with an empty home in `.nimble-fresh/`, so your own configuration is untouched. It has no live reload. Always start it with this command, and quit your installed Nimble first, or both copies answer the same keys. It manages your real windows once you allow it to. On macOS each run resets its permissions.
+`--fresh` builds a separate app, **Nimble Fresh**, with an empty home in `.nimble-fresh/`, so your own configuration is untouched. It has no live reload. Always start it with this command, and quit your installed Nimble first, or both copies answer the same keys. It manages your real windows once you allow it to. On macOS each run resets its permissions. On macOS and Linux, a copy still running from an earlier `--fresh` quits first. The macOS menu bar setting is shared by every app, so setup hides your real menu bar if it was showing; put it back in **Workspaces → Themes** before the next run.
 
 The configuration folder is always `~/.config/nimble`; Nimble ignores `XDG_CONFIG_HOME`.
 

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Switch } from "../../app/controls";
 import { Icon } from "../../app/icons";
-import { hasMenuBar, showsBar, useHost } from "../../app/platform";
+import { showsBar, useHost } from "../../app/platform";
 import type { BarPreview, BarSettingsRequest, FocusStyle } from "../../bar/api";
 import { DEFAULT_LAYOUT_NOTICE } from "../../bar/notice/layoutNotice";
 import { paletteOf } from "../../bar/themes/paletteChoices";
@@ -12,6 +12,7 @@ import { useHighlightSupport } from "../../focus/useHighlightSupport";
 import LayoutChanges from "../bar-page/LayoutChanges";
 import { placeText, presetName } from "../bar-page/words";
 import { keptIds, type NotConnected } from "../map/remembered";
+import MenuBarNotice from "../MenuBarNotice";
 import { focusOn, TITLE_ID } from "../page";
 import { PageHead } from "../PageParts";
 import type { BarSettings } from "../useBarSettings";
@@ -90,11 +91,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
     <div className="wp-page tp-page">
       <PageHead title="Themes" saveStatus={saveStatus} sub={sub} />
       <Said {...said} />
-      {hasMenuBar(host) && !status.menuBarAutoHide && <p className="notice info">
-        <Icon name="info" />
-        <span>To make room for the Workspace bar, set <b>Automatically hide and show the menu bar</b> to <b>Always</b> in System Settings.</span>
-        <button type="button" className="btn sm" onClick={() => change({ openMenuBarSettings: true })}>Open System Settings</button>
-      </p>}
+      <MenuBarNotice status={status} save={save} onChanged={() => focusOn(TITLE_ID)} />
       {status.presetProblems.map((problem) => <p key={problem.file} className="notice warn" role="status">
         <Icon name="warn" />
         <span>Nimble skipped <code>presets/{problem.file}</code>: {problem.message}</span>

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Switch } from "../app/controls";
 import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
 import { gnomeExtension, type GnomeExtensionState } from "../app/gnomeExtension";
 import { Icon } from "../app/icons";
 import NimbleLogo from "../app/NimbleLogo";
-import { useHost, waylandKeys } from "../app/platform";
+import { hasMenuBar, showsBar, useHost, waylandKeys } from "../app/platform";
 import { moveRadio } from "../app/radioGroup";
 import type { View } from "../app/Toolbar";
+import { barSettings, type BarSettingsRequest, type BarSettingsStatus } from "../bar/api";
 import { hyperKeyCap } from "../leader/hyperOptions";
 import LeaderCaps from "../leader/LeaderCaps";
 import { useLeaders } from "../leader/useLeaders";
@@ -38,7 +40,7 @@ import HelpImprove from "../statistics/HelpImprove";
 import { advances } from "../statistics/advances";
 import { useStatistics, type Statistics } from "../statistics/useStatistics";
 import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
-import { setupSteps, SKIP_NOTES, STEP_LABELS, type Route, type StepId } from "./steps";
+import { setupSteps, SKIP_NOTES, skipWorkspacesNote, STEP_LABELS, type Route, type StepId } from "./steps";
 import { neededFor, unmet, useMacAccess, useNeeds } from "./useNeeds";
 import "../live-workspaces/keyStyles.css";
 import "./onboarding.css";
@@ -63,8 +65,13 @@ export default function FirstRun({ start = "new", onDone, onSettled = nothing }:
   useEffect(() => {
     gnomeExtension().catch((): GnomeExtensionState => ({ state: "notNeeded" })).then(setExtension, () => {});
   }, []);
+  const [bar, setBar] = useState<BarSettingsStatus | null>(null);
+  const shows = showsBar(host);
+  useEffect(() => {
+    if (shows) barSettings().then(setBar, () => {});
+  }, [shows]);
   if (!layout || !extension || !leaders.config || (!snapshot && !error) || (start === "resume" && !statistics.loaded)) return null;
-  return <Setup key={host.platform} start={start} onDone={onDone} onSettled={onSettled} snapshot={snapshot} reload={reload} layout={layout} extension={extension} statistics={statistics} />;
+  return <Setup key={host.platform} start={start} onDone={onDone} onSettled={onSettled} snapshot={snapshot} reload={reload} layout={layout} extension={extension} statistics={statistics} bar={shows ? bar : null} onBar={setBar} />;
 }
 
 function cannotMove(snapshot: WorkspaceSnapshot | null, extension: GnomeExtensionState): boolean {
@@ -72,7 +79,7 @@ function cannotMove(snapshot: WorkspaceSnapshot | null, extension: GnomeExtensio
   return extension.state === "notNeeded" && (!snapshot || snapshot.status.ownership === "unsupported");
 }
 
-function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, extension, statistics }: {
+function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, extension, statistics, bar, onBar }: {
   start: SetupStart;
   onDone: (next: View, keys?: boolean) => void;
   onSettled: () => void;
@@ -81,6 +88,8 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   layout: KeyLayout;
   extension: GnomeExtensionState;
   statistics: Statistics;
+  bar: BarSettingsStatus | null;
+  onBar: (status: BarSettingsStatus) => void;
 }) {
   const resume = from === "resume";
   const host = useHost();
@@ -156,6 +165,13 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const { needs, checked, check } = useNeeds(wants, applied);
   const expected = neededFor(wants, { platform, portal, gnome: extension.state !== "notNeeded" });
 
+  const barHere = showsBar(host) && !limited;
+  const coversMenuBar = barHere && hasMenuBar(host) && bar?.menuBarAutoHide === false;
+  const saveBar = (request: BarSettingsRequest) => barSettings(request).then((next) => {
+    onBar(next);
+    return next;
+  }, () => null);
+
   const steps = setupSteps(limited, resume ? tiling : draft.tile);
   const index = steps.indexOf(step);
   const asked = step === "statistics" || step === "done";
@@ -183,7 +199,8 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     setBusy(true);
     setProblem(null);
     try {
-      await applySetup(next, { platform, layout, portal, leaders: config, saveLeaders: save });
+      await applySetup(next, { platform, layout, portal, bar: { shows: barHere, menuBar: hasMenuBar(host), on: !!bar?.enabled }, leaders: config, saveLeaders: save });
+      if (barHere) await saveBar({});
       resumeAtDone(route === "custom");
       rememberSetupRoute(route === "custom" ? "custom" : "quick");
       await reload();
@@ -224,7 +241,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     const next: SetupDraft = { ...draft };
     if (step === "windows") Object.assign(next, { tile: null, style: "none" });
     if (step === "style") next.style = "none";
-    if (step === "workspaces") next.names = snapshot?.workspaces.length ? snapshot.workspaces.map(({ name }) => name) : NUMBERED;
+    if (step === "workspaces") Object.assign(next, { names: snapshot?.workspaces.length ? snapshot.workspaces.map(({ name }) => name) : NUMBERED, bar: true, hideMenuBar: true });
     if (step === "apps") Object.assign(next, { trigger: null, apps: {} });
     setDraft(next);
     onward(next);
@@ -318,7 +335,13 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
         );
       })}</ol>
       {choice ? <p className="ob-small"><Caps caps={[...modifierCaps(moveModifier(choice, platform), platform, choice.modifier === HYPER), "1"]} /> sends the focused window to the first Workspace and follows it.</p>
-        : <p className="ob-small">Switch between them in the Workspace bar.</p>}
+        : !barHere && <p className="ob-small">Switch between them in Workspaces.</p>}
+      {barHere && <ul className="ob-bar" aria-label="Workspace bar">
+        <li><span><b>Show the Workspace bar</b><small>See your Workspaces at the edge of the screen, and select one to switch.</small></span>
+          <Switch label="Show the Workspace bar" checked={draft.bar} onChange={(on) => setDraft({ ...draft, bar: on })} /></li>
+        {draft.bar && coversMenuBar && <li><span><b>Hide the menu bar</b><small>{draft.hideMenuBar ? "Makes room for the Workspace bar. Move the pointer to the top of the screen to see it." : "The menu bar will cover a Workspace bar at the top of the screen."}</small></span>
+          <Switch label="Hide the menu bar" checked={draft.hideMenuBar} onChange={(hideMenuBar) => setDraft({ ...draft, hideMenuBar })} /></li>}
+      </ul>}
     </>;
   } else if (step === "apps") {
     width = " wide";
@@ -335,7 +358,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     </>;
   } else {
     width = " mid";
-    body = <Done heading={heading} tiling={tiling} choice={choice} plan={plan} context={savedContext} main={main?.trigger.key ? main : null} needs={checked ? needs : []} onReview={() => setAllowing(true)} onBench={() => setCapturing(true)} />;
+    body = <Done heading={heading} tiling={tiling} choice={choice} plan={plan} context={savedContext} bar={barHere ? bar : null} onBar={saveBar} onBarChanged={() => title.current?.focus({ preventScroll: true })} main={main?.trigger.key ? main : null} needs={checked ? needs : []} onReview={() => setAllowing(true)} onBench={() => setCapturing(true)} />;
   }
 
   const rail = route === "custom" && (
@@ -356,7 +379,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     <button type="button" className="btn ink" data-autofocus aria-disabled={statistics.busy || undefined} onClick={() => void proceed()}>Continue {enter}</button>
   ) : <>
     <button type="button" className="btn ghost" disabled={busy} onClick={() => (index ? go(steps[index - 1]) : setRoute("welcome"))}><Icon name="back" />Back</button>
-    <small className="ob-skip-note">{SKIP_NOTES[step]}</small>
+    <small className="ob-skip-note">{step === "workspaces" ? skipWorkspacesNote(barHere, coversMenuBar) : SKIP_NOTES[step]}</small>
     <button type="button" className="btn ghost" disabled={busy} onClick={skip}>Skip this step</button>
     <button type="button" className="btn ink" disabled={busy || (step === "apps" && !draft.trigger)} onClick={advance}>{steps[index + 1] === "statistics" ? "Finish" : "Continue"} {enter}</button>
   </>;
@@ -367,7 +390,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
       <Dialog title="Set up Nimble" page={welcome ? "plain" : "titled"} className="ob" onClose={() => { if (asked && !welcome) leave(); }} below={welcome ? undefined : rail} footer={welcome ? undefined : footer} onKeyDown={onKeyDown}
         headerActions={asked ? <button type="button" className="icon-btn" aria-label="Close" onClick={() => leave()}><Icon name="x" /></button>
           : <button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button>}>
-        {welcome ? <Welcome draft={draft} context={context} limited={limited} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.missing)} busy={busy} problem={said}
+        {welcome ? <Welcome draft={draft} context={context} limited={limited} bar={barHere} coversMenuBar={coversMenuBar} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.missing)} busy={busy} problem={said}
           onQuick={() => void quick()} onCustom={customise} onSkip={() => leave()} /> : (
           <div className="dlg-body ob-body">
             <div key={step} className={`ob-pane${width}`} style={{ "--from": `${direction * 18}px` } as CSSProperties}>{body}{said}</div>
@@ -387,10 +410,12 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   );
 }
 
-function Welcome({ draft, context, limited, heading, permissions, busy, problem, onQuick, onCustom, onSkip }: {
+function Welcome({ draft, context, limited, bar, coversMenuBar, heading, permissions, busy, problem, onQuick, onCustom, onSkip }: {
   draft: SetupDraft;
   context: StyleContext;
   limited: boolean;
+  bar: boolean;
+  coversMenuBar: boolean;
   heading: (title: string, text?: string) => ReactNode;
   permissions: boolean;
   busy: boolean;
@@ -412,6 +437,7 @@ function Welcome({ draft, context, limited, heading, permissions, busy, problem,
         <ul className="ob-list">
           {limited ? <li className="notice info">This desktop doesn’t let apps move windows, so setup covers opening apps.</li> : <>
             <li><Icon name="tiles" /><span>{count === 4 ? "Four" : count} Workspace{count === 1 ? "" : "s"} with the Tiles layout</span></li>
+            {bar && <li><Icon name="widgets" /><span>The Workspace bar{coversMenuBar ? " in place of the menu bar" : " to switch between them"}</span></li>}
             <li><Icon name="key" /><span>Nimble keys with <Caps caps={modifierCaps(draft.modifier, platform)} />{platform === "macos" && draft.modifier === "Alt" && " Option"}</span></li>
           </>}
           {draft.trigger && <li><Icon name="stack" /><span><LeaderCaps trigger={draft.trigger} platform={platform} size="sm" /> for your menu</span></li>}

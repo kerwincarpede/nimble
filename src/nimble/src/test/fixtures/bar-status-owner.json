@@ -2427,6 +2427,7 @@
     "style": "drop"
   },
   "menuBarAutoHide": true,
+  "menuBarHiddenByNimble": false,
   "palettes": {},
   "presetProblems": [],
   "presets": [
