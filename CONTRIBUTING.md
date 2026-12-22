@@ -15,7 +15,7 @@ Open an issue, or comment on one, before you start anything bigger than a small 
 Pull requests that are likely to be turned down:
 
 - A change that works on only one system. Nimble runs on Windows, macOS and Linux (X11 and Wayland). Platform code sits behind `#[cfg(...)]` with a fallback for the others.
-- Anything that reaches the network without the user choosing it: no analytics, telemetry or background checks. See the [Privacy page](https://kerwincarpede.github.io/nimble/privacy/).
+- Anything new that reaches the network without the user choosing it. Nimble already sends one small [usage summary](https://kerwincarpede.github.io/nimble/privacy/#usage-statistics) a day, which can be turned off. A change to it may only add values from a fixed list, never names, titles, commands, paths or keys. See the [Privacy page](https://kerwincarpede.github.io/nimble/privacy/).
 - Changes to signing, the updater key or release secrets.
 - Large refactors mixed into a feature or fix.
 

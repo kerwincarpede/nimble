@@ -129,7 +129,9 @@ Coming from another tiling window manager? See [Coming from AeroSpace or yabai](
 
 Nimble checks for updates when it starts and every six hours, and asks before installing one. Every merge to `main` is published as an Edge pre-release; choose **Edge** under **Update channel** in **Settings → Updates** to get those.
 
-No account, no analytics and no telemetry. Your settings stay on your computer in plain TOML files you can back up or keep with your dotfiles. The [Privacy page](https://kerwincarpede.github.io/nimble/privacy/) lists everything Nimble contacts, and when.
+No account. Once you choose **Continue** on the **Help improve Nimble** page, Nimble sends one small usage summary a day: your version and system, which parts are on, rough counts of what you use, and whether something went wrong. It never holds app names, window titles, commands, paths, keys or names you chose. Turn it off with **Share usage statistics** in **Settings → Privacy**, or set `DO_NOT_TRACK=1`.
+
+Your settings stay on your computer in plain TOML files you can back up or keep with your dotfiles. The [Privacy page](https://kerwincarpede.github.io/nimble/privacy/) lists everything Nimble contacts, and when.
 
 ## Development
 

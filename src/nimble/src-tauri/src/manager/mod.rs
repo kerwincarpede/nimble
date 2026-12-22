@@ -1204,6 +1204,9 @@ impl Manager {
         tiler.set_desks(state.desks.view(&screens));
         tiler.change_workspace_mode(&screens, &config, workspace, mode)?;
         let change = tiler.take_layout_change();
+        if let Some(change) = &change {
+            crate::statistics::count_layout(change.layout);
+        }
         state.tiled = tiler.tiled();
         save_layout(&mut tiler, &state, &screens, "");
         state.revision += 1;
@@ -3491,6 +3494,13 @@ impl Manager {
                 save_layout(&mut tiler, &state, &displays, " after a shortcut");
             }
             let change = tiler.take_layout_change();
+            let layout = change
+                .as_ref()
+                .map(|change| change.layout)
+                .filter(|_| matches!(action, Action::Layout | Action::CycleLayout));
+            if let Some(layout) = layout {
+                crate::statistics::count_layout(layout);
+            }
             state.revision += 1;
             drop((tiler, state));
             self.finish(Finish {
@@ -4235,6 +4245,9 @@ impl Manager {
 
     fn complete_desk_key(&self, desk: &crate::tiling::actions::DeskCommand) {
         let result = self.key_desk_action(desk);
+        if result.is_ok() {
+            count_desk(desk.command);
+        }
         if let Some(verb) = command_log::Verb::from_cli(desk.command.code()) {
             self.log_outcome(command_log::Source::Keyboard, verb, &result);
         }
@@ -4246,7 +4259,11 @@ impl Manager {
         action: Action,
         result: Result<(), String>,
         response: Option<std::sync::mpsc::Sender<Result<(), String>>>,
+        repeated: bool,
     ) {
+        if result.is_ok() && !repeated {
+            count_action(action);
+        }
         if response.is_none() {
             self.log_outcome(command_log::Source::Keyboard, action.into(), &result);
         }
@@ -4271,6 +4288,38 @@ impl Manager {
             state.key_action_error = error;
             true
         });
+    }
+}
+
+fn count_action(action: Action) {
+    use crate::statistics::{Feature, count, count_layout};
+    match action {
+        Action::Snap(_) => count(Feature::Snap),
+        Action::SetLayout(mode) => count_layout(mode),
+        Action::Focus(_)
+        | Action::Move(_)
+        | Action::Join(_)
+        | Action::Next
+        | Action::Previous
+        | Action::FocusDisplay(_)
+        | Action::SendToDisplay(_) => count(Feature::WindowFocusMove),
+        _ => {}
+    }
+}
+
+fn count_desk(verb: crate::tiling::actions::DeskVerb) {
+    use crate::statistics::{Feature, count};
+    use crate::tiling::actions::DeskVerb;
+    match verb {
+        DeskVerb::Switch | DeskVerb::Next | DeskVerb::Previous | DeskVerb::Back => {
+            count(Feature::WorkspaceSwitch);
+        }
+        DeskVerb::Send
+        | DeskVerb::SendAndFollow
+        | DeskVerb::SendNext
+        | DeskVerb::SendPrevious
+        | DeskVerb::MoveAllThenSwitch => count(Feature::WindowFocusMove),
+        DeskVerb::MoveToDisplay | DeskVerb::SwapDisplays => {}
     }
 }
 
@@ -4511,6 +4560,7 @@ fn run_loop(
             key_loop.keys.repeat_at(),
             manager.action_settle_at(),
         );
+        let repeated = matches!(step, LoopStep::Repeat);
         let (binding, response) = match step {
             LoopStep::Tick
                 if !woken && Instant::now() < full_tick_at && manager.held_for_release() =>
@@ -4676,7 +4726,7 @@ fn run_loop(
         if action == Action::Reload && result.is_ok() {
             queue.request_tick(Instant::now());
         }
-        manager.complete_window_command(action, result, response);
+        manager.complete_window_command(action, result, response, repeated);
     }
 }
 
@@ -5374,7 +5424,6 @@ pub(crate) async fn prepare_for_restart() {
 }
 
 /// Whether Nimble is managing windows now.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn managing() -> bool {
     MANAGER
         .get()
@@ -7724,6 +7773,42 @@ mod tests {
         assert_eq!(journey.workspace(), "1");
         assert!(journey.parked(2));
         assert!(!journey.parked(1));
+    }
+
+    #[test]
+    fn a_command_counts_once_when_it_works_and_not_when_it_repeats_or_fails() {
+        let journey = FocusJourney::start();
+        let manager = &journey.manager;
+        let desk = |name: &str| {
+            let command =
+                crate::tiling::actions::DeskCommand::from_args("workspace-switch", &[name]);
+            manager.complete_desk_key(&command.unwrap());
+        };
+        let counted = crate::statistics::counted(|| {
+            desk("3");
+            desk("1");
+            desk("missing");
+            let next = Action::parse("next").unwrap();
+            manager.complete_window_command(next, Ok(()), None, false);
+            manager.complete_window_command(next, Ok(()), None, true);
+            manager.complete_window_command(next, Ok(()), None, true);
+            manager.complete_window_command(next, Err("No window.".into()), None, false);
+            let snap = Action::parse("snap left").unwrap();
+            manager.complete_window_command(snap, Ok(()), None, false);
+            manager
+                .set_bar_workspace_layout("1", Some(crate::tiling::tree::Mode::Accordion))
+                .unwrap();
+        });
+        assert_eq!(
+            counted,
+            json!({
+                "workspaceSwitch": 2,
+                "windowFocusMove": 1,
+                "snap": 1,
+                "cli": 0,
+                "layouts": ["accordion"],
+            })
+        );
     }
 
     #[test]
@@ -12093,13 +12178,13 @@ mod tests {
         let next = config.clone();
         let result = keys.window_binding(&manager, Action::Reload, &mut config, || Ok(next));
         assert!(result.is_ok());
-        manager.complete_window_command(Action::Reload, result, None);
+        manager.complete_window_command(Action::Reload, result, None, false);
         assert_eq!(snapshot(&manager)["keyActionError"], Value::Null);
 
         registrar.refuse.set(true);
         let result = keys.window_binding(&manager, Action::Service, &mut config, || unreachable!());
         let error = result.as_ref().unwrap_err().clone();
-        manager.complete_window_command(Action::Service, result, None);
+        manager.complete_window_command(Action::Service, result, None, false);
         assert_eq!(snapshot(&manager)["shortcutError"], error);
         registrar.refuse.set(false);
         for _ in 0..2 {
@@ -12109,7 +12194,7 @@ mod tests {
 
         let result = keys.window_binding(&manager, Action::Service, &mut config, || unreachable!());
         assert!(result.is_ok());
-        manager.complete_window_command(Action::Service, result, None);
+        manager.complete_window_command(Action::Service, result, None, false);
         assert_eq!(snapshot(&manager)["shortcutError"], Value::Null);
         assert_eq!(snapshot(&manager)["keyActionError"], Value::Null);
         for _ in 0..2 {

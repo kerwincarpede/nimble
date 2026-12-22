@@ -25,6 +25,8 @@ import { setTheme, showTheme, theme as savedTheme, THEME_EVENT, type Theme } fro
 import type { TextSize } from "./useTextSize";
 import type { UpdateChannel } from "./updates";
 import { CHANNEL_LOCKED, channelName, type Updates } from "./useUpdates";
+import ShareStatistics from "../statistics/ShareStatistics";
+import { useStatistics } from "../statistics/useStatistics";
 import "./settings.css";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconName }[] = [
@@ -33,6 +35,7 @@ const SECTIONS: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: "leaderMenu", label: "Leader menu", icon: "menu" },
   { id: "permissions", label: "Permissions", icon: "lock" },
   { id: "configuration", label: "Configuration", icon: "config" },
+  { id: "privacy", label: "Privacy", icon: "shield" },
   { id: "updates", label: "Updates", icon: "update" },
   { id: "about", label: "About", icon: "info" },
 ];
@@ -88,6 +91,7 @@ export default function Settings({ section, onSection, onClose, updates, textSiz
           {section === "leaderMenu" && <MenuSettingsSection />}
           {section === "permissions" && <PermissionsSection permissions={permissions} onChange={setPermissions} />}
           {section === "configuration" && <Configuration />}
+          {section === "privacy" && <Privacy />}
           {section === "updates" && <UpdatesSection updates={updates} />}
           {section === "about" && <About version={version} updates={updates} onUpdates={() => jump("updates")} />}
         </div>
@@ -659,7 +663,25 @@ function UpdatesSection({ updates }: { updates: Updates }) {
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
       <p className="privacy">
         <Icon name="shield" />
-        <span>Nimble goes online only to check for updates and the AI accounts you add, and when something you set up runs. No account, no analytics.</span>
+        <span>Nimble goes online only to check for updates, for the AI accounts and GitHub repositories you add, to send the usage summary you can turn off in Privacy, and when something you set up runs. No account.</span>
+      </p>
+    </>
+  );
+}
+
+function Privacy() {
+  const statistics = useStatistics();
+  return (
+    <>
+      <div>
+        <h3>Privacy</h3>
+        <p className="sub">A daily summary shows which parts of Nimble people use. It never holds app names, window titles, commands, paths, keys or names you chose.</p>
+      </div>
+      <ShareStatistics statistics={statistics} />
+      {statistics.status?.confirmed === false && <p className="msg">Nothing is counted or sent until you choose Continue on the Help improve Nimble page, which shows the next time you open this window.</p>}
+      <p className="privacy">
+        <Icon name="shield" />
+        <span>The summary has no name or ID for you or this computer. It goes through Cloudflare, which sees your IP address on the way. Nimble uses it only to limit floods of requests and never stores it.</span>
       </p>
     </>
   );
@@ -753,7 +775,7 @@ function About({ version, updates, onUpdates }: { version: string | null; update
       </section>
       <p className="privacy">
         <Icon name="shield" />
-        <span>Nimble goes online only to check for updates and the AI accounts you add, and when something you set up runs. No account, no analytics, and your setup stays on this computer.</span>
+        <span>Nimble goes online only to check for updates, for the AI accounts and GitHub repositories you add, to send the usage summary you can turn off in Privacy, and when something you set up runs. No account, and your setup stays on this computer.</span>
       </p>
     </>
   );

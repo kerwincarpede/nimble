@@ -1,6 +1,7 @@
 import { forget, remember, remembered } from "../leader/storage";
 
 export const SETUP_DISMISSED_KEY = "nimble.setupDismissed";
+const ROUTE_KEY = "nimble.setupRoute";
 const RESUME_KEY = "nimble.setupResume";
 const TILE_LATER_KEY = "nimble.setupTileLater";
 const IN_FRONT_KEY = "nimble.setupInFront";
@@ -16,6 +17,15 @@ export function dismissSetup() {
 
 export function resumeAtDone(steps: boolean) {
   remember(RESUME_KEY, steps ? "steps" : "1");
+}
+
+export function rememberSetupRoute(route: "quick" | "custom") {
+  remember(ROUTE_KEY, route);
+}
+
+export function setupRoute(): "quick" | "custom" | null {
+  const route = remembered(ROUTE_KEY);
+  return route === "quick" || route === "custom" ? route : null;
 }
 
 export function setupResumes(): boolean {

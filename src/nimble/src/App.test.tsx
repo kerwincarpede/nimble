@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT, type BarSettingsStatus } from "./bar/api";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { resetSettings } from "./runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UpdateInfo } from "./app/updates";
@@ -9,7 +9,7 @@ import App from "./App";
 import type { LeaderRequest } from "./leader/api";
 import type { Leader, LeaderConfig } from "./leader/types";
 import type { Host } from "./app/platform";
-import { SHOW_KEYS_EVENT } from "./runtime/api";
+import { MAIN_SHOWN_EVENT, SHOW_KEYS_EVENT } from "./runtime/api";
 import type { Platform } from "./runtime/types";
 import { emitTo } from "./test/emitTo";
 import { SWAY } from "./test/compositors";
@@ -33,6 +33,7 @@ const DEV: Leader = { ...MAIN, id: "dev", name: "Dev", trigger: { key: "F5", mod
 const WORKSPACES: WorkspaceSnapshot = { folder: "/home/me/.config/nimble", revision: "w1", recoveredFrom: null, config: { profiles: [] }, profileErrors: {} };
 
 interface Backend {
+  statisticsConfirmed?: boolean;
   platform?: Platform;
   firstRun?: boolean;
   update?: string | null;
@@ -53,14 +54,21 @@ function offer(version: string): UpdateInfo {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, textScaleFails = false, saveFails = false, excluded = false, bar, liveWorkspaces, host }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, textScaleFails = false, saveFails = false, excluded = false, bar, liveWorkspaces, host, statisticsConfirmed = true }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
   let revision = 1;
   let scale = textScale;
   const config = mockWorkspaceConfig({ benches: initialBenches, workspaces: liveWorkspaces });
+  let confirmed = statisticsConfirmed;
   return mockCommands({
+    statistics: () => ({ confirmed, share: true, doNotTrack: false, sends: true }),
+    statistics_preview: () => "{}",
+    confirm_statistics: () => {
+      confirmed = true;
+      return null;
+    },
     ...(bar && { bar_settings: () => bar }),
     app_info: () => ({ name: "Nimble", version: "0.4.0" }),
     text_scale: () => scale,
@@ -149,6 +157,11 @@ function leaderRequests(calls: CommandCall[], kind: LeaderRequest["kind"]): Lead
 
 function sections() {
   return screen.getByRole("navigation", { name: "Sections" });
+}
+
+async function continueFromStatistics(user: UserEvent) {
+  await screen.findByRole("heading", { name: "Help improve Nimble" });
+  await user.click(screen.getByRole("button", { name: /^Continue/ }));
 }
 
 async function ready(shortcut: string) {
@@ -505,6 +518,42 @@ describe("App", () => {
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
   });
 
+  it("asks an existing user about statistics each time the window opens until they choose Continue", async () => {
+    const user = userEvent.setup();
+    const calls = backend({ statisticsConfirmed: false });
+    render(<App />);
+    const page = await screen.findByRole("dialog", { name: "Usage statistics" });
+    expect(within(page).getByRole("heading", { name: "Help improve Nimble" })).toBeVisible();
+    await user.click(within(page).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Usage statistics" })).not.toBeInTheDocument();
+    expect(calls.some(({ cmd }) => cmd === "confirm_statistics")).toBe(false);
+
+    await act(() => emit(MAIN_SHOWN_EVENT));
+    await screen.findByRole("dialog", { name: "Usage statistics" });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Usage statistics" })).not.toBeInTheDocument();
+
+    await act(() => emit(MAIN_SHOWN_EVENT));
+    await screen.findByRole("dialog", { name: "Usage statistics" });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Usage statistics" })).not.toBeInTheDocument());
+    expect(calls.filter(({ cmd }) => cmd === "confirm_statistics").map(({ payload }) => payload)).toEqual([{ route: null }]);
+
+    await act(() => emit(MAIN_SHOWN_EVENT));
+    expect(screen.queryByRole("dialog", { name: "Usage statistics" })).not.toBeInTheDocument();
+  });
+
+  it("asks about statistics the next time the window opens after setup is skipped", async () => {
+    const user = userEvent.setup();
+    backend({ firstRun: true, statisticsConfirmed: false });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Skip setup" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("dialog", { name: "Usage statistics" })).not.toBeInTheDocument();
+    await act(() => emit(MAIN_SHOWN_EVENT));
+    expect(await screen.findByRole("dialog", { name: "Usage statistics" })).toBeVisible();
+  });
+
   it("doesn't open setup for someone who already has leaders or Benches", async () => {
     backend({ platform: "macos" });
     localStorage.removeItem("nimble.setupDismissed");
@@ -534,6 +583,7 @@ describe("App", () => {
     await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
     expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
     await user.click(within(setup).getByRole("button", { name: "Quick start" }));
+    await continueFromStatistics(user);
     expect(await screen.findByRole("heading", { name: "You’re set" })).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
     await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
@@ -573,6 +623,7 @@ describe("App", () => {
     await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Skip setup" }));
     await user.click(await screen.findByRole("button", { name: "Turn on with Quick start" }));
+    await continueFromStatistics(user);
     expect(await screen.findByRole("heading", { name: "You’re set" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Go to Workspaces" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
@@ -587,6 +638,7 @@ describe("App", () => {
     render(<App />);
     await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Quick start" }));
+    await continueFromStatistics(user);
     expect(await screen.findByRole("heading", { name: "You’re set" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open Nimble" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());

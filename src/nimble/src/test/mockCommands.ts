@@ -20,6 +20,7 @@ import type { LeaderRequest, LeaderResults } from "../leader/api";
 import type { ZoneOverlayInput, ZoneOverlayResult, ZoneOverlayState } from "../live-workspaces/zones/api";
 import type { LiveWorkspaceRequest, LiveWorkspaceResults } from "../live-workspaces/api";
 import type { RuntimeRequest, RuntimeResults } from "../runtime/api";
+import type { StatisticsRoute, StatisticsStatus } from "../statistics/api";
 import type { WorkspaceRequest, WorkspaceResults } from "../workspace/api";
 
 type RequestCommand<Req extends { kind: string }, Res extends Record<Req["kind"], unknown>> = (args: {
@@ -96,6 +97,10 @@ type Commands = {
   fake_update: () => UpdateInfo | null;
   check_update: () => UpdateInfo | null;
   install_update: (args: { onProgress: Channel<InstallProgress> }) => null;
+  statistics: () => StatisticsStatus;
+  statistics_preview: () => string;
+  set_share_statistics: (args: { share: boolean }) => null;
+  confirm_statistics: (args: { route: StatisticsRoute | null }) => null;
   update_channel: () => UpdateChannel;
   set_update_channel: (args: { channel: UpdateChannel }) => null;
   "plugin:process|restart": () => null;

@@ -147,6 +147,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || steps.macos-signing.outputs.identity || '-' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NIMBLE_STATS_URL: ${{ inputs.release_id != '' && vars.NIMBLE_STATS_URL || '' }}
         with:
           projectPath: src/nimble
           releaseId: ${{ inputs.release_id }}
@@ -161,6 +162,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || steps.macos-signing.outputs.identity || '-' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NIMBLE_STATS_URL: ${{ inputs.release_id != '' && vars.NIMBLE_STATS_URL || '' }}
         with:
           projectPath: src/nimble
           releaseId: ${{ inputs.release_id }}

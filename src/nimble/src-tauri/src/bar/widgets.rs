@@ -202,6 +202,10 @@ pub(crate) fn find(id: &str) -> Option<Widget> {
     WIDGETS.iter().copied().find(|widget| widget.id == id)
 }
 
+pub(crate) fn command_of(panel: PanelId) -> Option<&'static str> {
+    by_panel(panel)?.panel?.command
+}
+
 pub(crate) fn by_panel(panel: PanelId) -> Option<Widget> {
     WIDGETS
         .iter()

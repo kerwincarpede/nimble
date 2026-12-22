@@ -21,6 +21,7 @@ mod transport;
 #[path = "endpoint/windows.rs"]
 mod transport;
 
+use crate::statistics::{Feature, count};
 use transport::Stream;
 
 /// Whether this process's control endpoint is listening, so a probe can wait
@@ -192,11 +193,14 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
     ) {
         let reply = manager.state.lock().unwrap().snapshot();
         let reply = manager.with_steps(reply);
+        if result.is_ok() {
+            count(Feature::Cli);
+        }
         return write_outcome(&mut stream, reply, result);
     }
     let mut state = manager.state.lock().unwrap();
     match req.command.as_str() {
-        "status" | "snapshot" | "subscribe" => {}
+        "status" | "snapshot" | "subscribe" => count(Feature::Cli),
         "quit" => {
             drop(state);
             let Some(quit) = manager.quit.get() else {
@@ -204,6 +208,7 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
             };
             // Answer first: quitting brings windows back and then ends this
             // process, which would cut the reply off.
+            count(Feature::Cli);
             write_json(&mut stream, &json!({"version":1,"quitting":true}))?;
             quit();
             return Ok(());
@@ -257,6 +262,9 @@ pub(super) fn execute(
                 crate::bar::release_keyboard();
                 let result = manager.desk_command_toggled(verb, target, no_wrap, toggle);
                 manager.refresh_after_command();
+                if result.is_ok() {
+                    super::count_desk(verb);
+                }
                 result
             } else {
                 let action = crate::tiling::actions::Action::parse(command)?;
@@ -395,6 +403,24 @@ mod tests {
             displays: json!([]),
         }))
     }
+    #[test]
+    fn a_cli_command_that_works_counts_once() {
+        let manager = manager();
+        let send = |command: &str| {
+            let (mut client, server) = transport::pair();
+            writeln!(client, "{}", json!({ "version": 1, "command": command })).unwrap();
+            serve(server, &manager).unwrap();
+        };
+        let counted = crate::statistics::counted(|| {
+            send("status");
+            send("resume");
+            send("workspace-next");
+            send("no-such-command");
+        });
+        assert_eq!(counted["cli"], 2);
+        assert_eq!(counted["workspaceSwitch"], 0);
+    }
+
     fn request(manager: Arc<Manager>, version: u64, command: &str) -> BufReader<Stream> {
         target_request(manager, version, command, None)
     }
@@ -599,6 +625,7 @@ mod tests {
             window_action,
             Err("private app and title".into()),
             Some(reply),
+            false,
         );
         assert_eq!(response(&mut action)["error"], "private app and title");
 

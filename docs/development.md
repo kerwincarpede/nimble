@@ -45,6 +45,18 @@ To see the **Updates** dialog in a debug build without a newer release, run this
 NIMBLE_FAKE_UPDATE=1 npm run tauri dev
 ```
 
+### Usage statistics
+
+A published release sends the daily usage summary to the address in the `NIMBLE_STATS_URL` repository variable, which `installers.yml` passes to the build only for a release. The address is compiled in and must start with `https://`. Without it, and in every debug, test or branch build, Nimble counts and shows the preview but never sends.
+
+Set `DO_NOT_TRACK=1` to see the switch off and locked:
+
+```sh
+DO_NOT_TRACK=1 npm run tauri dev
+```
+
+The tests in `src-tauri/src/statistics/tests.rs` send to a server on `127.0.0.1`. The receiving Worker refuses unknown fields and values, so change `summary.rs` and the Worker together.
+
 ### Live checks
 
 `cargo test` skips these. Run them from `src/nimble/`.

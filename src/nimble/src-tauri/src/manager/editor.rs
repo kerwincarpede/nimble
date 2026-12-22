@@ -886,7 +886,9 @@ fn switch_workspace_on(manager: &super::Manager, name: &str) -> Result<(), Strin
         return Err("Choose a Workspace to switch to.".into());
     }
     manager.refresh();
-    manager.desk_command(crate::tiling::actions::DeskVerb::Switch, Some(name), false)
+    manager.desk_command(crate::tiling::actions::DeskVerb::Switch, Some(name), false)?;
+    super::count_desk(crate::tiling::actions::DeskVerb::Switch);
+    Ok(())
 }
 
 pub(crate) fn switch_workspace(name: &str) -> Result<(), String> {

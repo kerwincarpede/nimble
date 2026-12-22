@@ -12,7 +12,7 @@ import ScreenVideo from '../../components/ScreenVideo.astro';
 Setup opens when Nimble starts with no leaders and no Benches, unless you skipped it before. The **Welcome** page lists what **Quick start** sets, beside sample windows you can move with the keys it shows.
 
 - **Quick start** sets it all in one click, then shows anything your system needs to [allow](#permissions).
-- **Set it up my way** takes you through up to five short steps.
+- **Set it up my way** takes you through up to six short steps.
 - **Skip setup** leaves everything off and opens **Workspaces → Keys**.
 
 To run setup again, open **Workspaces → Keys** while you have no keys and choose **Set up Nimble…**, or **Turn on with Quick start**.
@@ -25,7 +25,7 @@ To run setup again, open **Workspaces → Keys** while you have no keys and choo
 | Window keys | The Nimble [key style](/nimble/workspace-shortcuts/#key-styles): `⌥` on a Mac, or `⌃ ⌥` if your keyboard layout types characters with `⌥`, and `Alt` on Windows and Linux. |
 | Leader | Tap `Right ⌘` on a Mac. Hold `Space` on Windows and Linux with X11. A shortcut such as `Ctrl+Shift+Space` on Wayland. A leader you already have stays. |
 
-Where Nimble can't move windows, such as a Wayland desktop it doesn't support, setup covers only your leader and apps, in two steps.
+Where Nimble can't move windows, such as a Wayland desktop it doesn't support, setup covers only your leader and apps, in three steps.
 
 ## Set it up my way
 
@@ -40,6 +40,12 @@ Choose **Continue** or press `Enter` to go on, **Back** to return, or **Skip thi
 
 **Finish** saves your choices.
 
+## Help improve Nimble
+
+The page before the last, on both routes, says what the daily [usage summary](/nimble/privacy/#usage-statistics) shares and never shares. **Share usage statistics** starts on. Turn it off if you'd rather not share, and open **See the summary** to read it. **Continue** keeps your choice, and nothing is counted or sent before you choose it.
+
+If you close setup without choosing **Continue**, the page shows on its own the next time you open Nimble's window. It shows the same way if setup is already done and you have never chosen **Continue** there.
+
 ## You're set
 
 The last page sums up your Workspaces, layout and keys, and how to open your apps.
@@ -50,7 +56,7 @@ The last page sums up your Workspaces, layout and keys, and how to open your app
 - **See all keys** lists every key you now have.
 - **Go to Workspaces** closes setup. Where Nimble can't move windows, it's **Open Nimble**.
 
-If you restart Nimble or sign in again before you close setup, it opens again on this page.
+If you restart Nimble or sign in again before you close setup, it opens again on this page, or on **Help improve Nimble** if you haven't chosen **Continue** there.
 
 You can change all of this later: your keys with **Change key style…** in **Workspaces → Keys**, and your leader and apps in [Leader Cuts](/nimble/leader-cuts/).
 
@@ -65,6 +71,6 @@ You can change all of this later: your keys with **Change key style…** in **Wo
 | Any Wayland desktop | **Shortcuts**: approve Nimble's keys when your desktop asks. |
 | Windows and Linux with X11 | Nothing. |
 
-On a Mac, the dialog opens before your first choice and asks for **Accessibility**, or **Input Monitoring** if only that is missing. Nimble restarts by itself once you allow it, then setup starts. If you allowed it and nothing happened, choose **Restart Nimble**. macOS starts Input Monitoring only when Nimble restarts, so after your last choice the dialog may offer **Restart Nimble** again. Setup then carries on from its last page.
+On a Mac, the dialog opens before your first choice and asks for **Accessibility**, or **Input Monitoring** if only that is missing. Nimble restarts by itself once you allow it, then setup starts. If you allowed it and nothing happened, choose **Restart Nimble**. macOS starts Input Monitoring only when Nimble restarts, so after your last choice the dialog may offer **Restart Nimble** again. Setup then carries on from **Help improve Nimble**.
 
 Choose **Not now** to go on without them. **Review** on the last page or in **Workspaces → Keys** opens the list again, and **Settings → Permissions** shows the same. See [Settings and permissions](/nimble/settings/#permissions).

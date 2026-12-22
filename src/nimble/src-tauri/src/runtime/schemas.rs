@@ -521,6 +521,7 @@ mod tests {
             "menu",
             "hyper",
             "updateChannel",
+            "shareStatistics",
             "startAtLogin",
             "autosave",
             "keyboard",

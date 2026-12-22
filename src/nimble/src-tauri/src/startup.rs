@@ -19,7 +19,9 @@ pub fn state_before_windows<R: Runtime>(
 ) -> TauriPlugin<R> {
     Builder::new("startup-state")
         .setup(move |app, _| {
+            let first_run = crate::statistics::first_run(app);
             app.manage(open(app)?);
+            crate::statistics::prepare(app, &first_run);
             crate::appearance::prepare(app);
             crate::main_window::reload(app);
             crate::bar::prepare(app);

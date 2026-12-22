@@ -113,7 +113,7 @@ const url = new URL(base, Astro.site).href;
           <p>One command on macOS and Linux. It installs the latest Nimble and opens it.</p>
           <div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div>
           <ul class="dl"><li><a href={RELEASE_PAGE} data-file="msi"><b>Windows</b><span>.msi for Windows 10 and 11</span></a></li><li><a href={RELEASE_PAGE} data-choose="mac" aria-haspopup="dialog"><b>macOS</b><span>For Apple silicon</span></a></li><li><a href={RELEASE_PAGE} data-choose="linux" aria-haspopup="dialog"><b>Linux</b><span>.deb, .rpm and AppImage</span></a></li></ul>
-          <p class="small">No account. No analytics. <a href={docs}>Read the docs</a></p>
+          <p class="small">No account. One small usage summary a day, which <a href={`${base}privacy/#usage-statistics`}>you can turn off</a>. <a href={docs}>Read the docs</a></p>
         </div>
       </div>
     </section>

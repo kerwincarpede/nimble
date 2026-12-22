@@ -612,6 +612,10 @@ fn hold_recipe<D>(
     (!routing).then(crate::manager::reserve_recipe)
 }
 
+pub(crate) fn bench_count(store: &crate::runtime::config::ConfigStore) -> usize {
+    profiles::load(store).map_or(0, |saved| saved.config.profiles.len())
+}
+
 fn begin_activate(
     app: AppHandle,
     profile: Profile,
@@ -620,6 +624,7 @@ fn begin_activate(
 ) -> Result<activation::Activation, String> {
     let profile = profile.enabled()?;
     let (progress, generation) = ACTIVATIONS.start_activate_run(&profile)?;
+    crate::statistics::count(crate::statistics::Feature::BenchOpen);
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
@@ -794,6 +799,7 @@ fn begin_switch(
 ) -> Result<activation::Activation, String> {
     let profile = profile.enabled()?;
     let (progress, generation) = ACTIVATIONS.start_switch_run(&profile)?;
+    crate::statistics::count(crate::statistics::Feature::BenchOpen);
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
