@@ -1274,9 +1274,7 @@ const step = (d) => {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button, a');
   if (!b) return;
-  const d = b.dataset,
-    to = b.getAttribute('href');
-  if (to?.startsWith('#') && !e.metaKey && !e.ctrlKey && !e.shiftKey) scroller.head(to.slice(1));
+  const d = b.dataset;
   if ('tidy' in d) tidy();
   else if ('lead' in d) lead();
   else if (d.k) cut(d.k);
@@ -1790,10 +1788,10 @@ watch();
 addEventListener('scroll', watch, { passive: true });
 let rt;
 const re = () => {
+  scroller.keep();
+  measure(); // before the scroll event of keep(), or watch() compares it with the old places
   cancelAnimationFrame(rt);
   rt = requestAnimationFrame(() => {
-    scroller.keep();
-    measure();
     board.size();
     board.O.jump({ w: slots['leader-cuts'].w, h: slots['leader-cuts'].h });
     board.size();

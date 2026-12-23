@@ -230,7 +230,9 @@ export const makeBoard = ({ W, st, div, on, env }) => {
 
   /* Pointers act on the way down, so a second finger works while the first holds a key. */
   const mods = new Map();
+  let tap = null; // the key under a lone finger, which may turn out to be a swipe that scrolls the page
   el.addEventListener('pointerdown', (e) => {
+    tap = null;
     if (e.button) return;
     const o = e.target.closest('[data-offer]'),
       b = e.target.closest('.ky'),
@@ -254,6 +256,10 @@ export const makeBoard = ({ W, st, div, on, env }) => {
       return;
     }
     if (b.dataset.key) {
+      if (e.pointerType === 'touch' && !mods.size) {
+        tap = b;
+        return;
+      }
       e.preventDefault();
       down(b);
       on.key(b.dataset.key);
@@ -281,7 +287,7 @@ export const makeBoard = ({ W, st, div, on, env }) => {
       return;
     }
     const b = e.target.closest('.ky');
-    if (!b || e.detail) return;
+    if (!b || (e.detail && b !== tap)) return;
     if (b.dataset.mod || b.dataset.key === proxy()) on.toggle(mode === 'hyper' ? 'caps' : 'lead');
     else if (b.dataset.key) {
       down(b);

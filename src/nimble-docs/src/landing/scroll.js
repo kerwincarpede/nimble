@@ -27,10 +27,12 @@ export function makeScroll({ sections, mac, reduced, still }) {
   let timer,
     turned = -GAP,
     size = 0,
+    peak = 0, // the largest step of this gesture
     stepped = 0,
     swiping = false,
     firm = false, // at rest on a section
     rest = 0,
+    kept, // where keep() put the page
     target = null,
     to = null, // where a glide is going, as a stop
     y = 0,
@@ -112,6 +114,7 @@ export function makeScroll({ sections, mac, reduced, still }) {
         was = size;
       turned = now;
       size = Math.abs(e.deltaY);
+      peak = first ? size : Math.max(peak, size);
       // The first step of a gesture decides. A whole notch is 120, which a swipe can also pass through later on, and a
       // fast wheel sends the odd step that looks like a swipe.
       if (first) swiping = precise(e, mac) && e.wheelDeltaY % 120 !== 0;
@@ -130,7 +133,7 @@ export function makeScroll({ sections, mac, reduced, still }) {
       const since = now - stepped,
         back = to !== null && Math.sign(stops()[to] - scrollY) === -dir;
       // One turn of the wheel is one section. It goes on when the wheel keeps turning, but not while it only runs down.
-      const more = since > AGAIN && size > 3 && size >= was;
+      const more = since > AGAIN && size > 3 && size >= was && size > peak / 2;
       if (more || back || (first && (to === null || since > AGAIN / 2))) {
         target = null;
         step(dir);
@@ -152,6 +155,7 @@ export function makeScroll({ sections, mac, reduced, still }) {
   });
   addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'Home' || e.key === 'End') to = null; // the browser goes there itself
     const n = e.target,
       down = e.key === 'ArrowDown' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey),
       up = e.key === 'ArrowUp' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey);
@@ -162,7 +166,13 @@ export function makeScroll({ sections, mac, reduced, still }) {
     target = null;
     step(down ? 1 : -1);
   });
-  addEventListener('scroll', () => settled(GAP), { passive: true });
+  addEventListener(
+    'scroll',
+    () => {
+      if (!firm || scrollY !== kept) settled(GAP);
+    },
+    { passive: true },
+  );
   rest = nearest();
   firm = aligned();
   if (matchMedia('(hover: none)').matches) snap(true);
@@ -178,7 +188,12 @@ export function makeScroll({ sections, mac, reduced, still }) {
     },
     // After a resize the sections have moved, so a page at rest goes back to the one it was on.
     keep() {
-      if (firm && !reduced() && !root.classList.contains('snaps')) scrollTo({ top: stops()[rest], behavior: 'instant' });
+      if (!firm || reduced() || root.classList.contains('snaps')) return;
+      const at = stops()[rest];
+      // A page already there may be setting off for a link's section, which another scroll would cancel.
+      if (Math.abs(at - scrollY) < 1) return;
+      scrollTo({ top: at, behavior: 'instant' });
+      kept = scrollY;
     },
   };
 }
