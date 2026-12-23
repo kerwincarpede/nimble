@@ -3,6 +3,7 @@ import { APPS, makeWindow, wireApps } from './apps.js';
 import { Bar, THEMES, barSwatch, menuHTML } from './bar.js';
 import { CUTS, KEYS, makeBoard } from './board.js';
 import { RELEASE_PAGE, linkFiles } from './release.js';
+import { makeScroll } from './scroll.js';
 import { World } from './world.js';
 import { makeZones } from './zones.js';
 
@@ -92,7 +93,8 @@ let sets = {},
   small = false,
   GAP = 10,
   zones2 = null,
-  board = null;
+  board = null,
+  scroller = null;
 const env = {
   get small() {
     return small;
@@ -618,7 +620,8 @@ const watch = () => {
       best = id;
     }
   }
-  if (best !== st.ch) enter(best);
+  // On the way to a link's section, the ones it passes stay as they are.
+  if (best !== st.ch && (!scroller?.target || scroller.target === best)) enter(best);
   skyMove();
   W.view();
   W.run();
@@ -1243,6 +1246,7 @@ function setTheme(t) {
 $('.racks').innerHTML = THEMES.map(([t, n]) => `<button type="button" data-pick="${t}">${barSwatch(t)}<span>${n}</span></button>`).join('');
 const go = (id) => {
   const s = $(`#${id}`);
+  scroller.head(id);
   scrollTo({ top: id === 'home' ? 0 : s.offsetTop, behavior: W.reduced ? 'instant' : 'smooth' });
 };
 const step = (d) => {
@@ -1779,13 +1783,15 @@ if (!W.reduced && scrollY < 200)
         o: 0,
       });
 W.view();
+scroller = makeScroll({ sections: CH.map((id) => $(`#${id}`)), mac: KEYS.mac, reduced: () => W.reduced, still: () => !!grab?.on });
 watch();
 addEventListener('scroll', watch, { passive: true });
 let rt;
 const re = () => {
+  scroller.keep();
+  measure(); // before the scroll event of keep(), or watch() compares it with the old places
   cancelAnimationFrame(rt);
   rt = requestAnimationFrame(() => {
-    measure();
     board.size();
     board.O.jump({ w: slots['leader-cuts'].w, h: slots['leader-cuts'].h });
     board.size();

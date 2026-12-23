@@ -9,6 +9,14 @@ html { overflow-x: hidden; overflow-anchor: none; scroll-behavior: smooth; -webk
 body { margin: 0; position: relative; overflow-x: clip; background: #111214; color: var(--ink); font: 400 17px/1.5 var(--ui); -webkit-font-smoothing: antialiased; }
 h1, h2, p, ul { margin: 0; padding: 0; }
 a { color: inherit; }
+
+/* A swipe stops at the next section, so no heading goes past unseen. src/landing/scroll.js says when, and glides for wheels and keys. */
+.snaps { scroll-snap-type: y mandatory; }
+@media (max-height: 639px) {
+  .snaps { scroll-snap-type: none; } /* sections are taller than the display here, and a swipe must not skip their ends */
+}
+section { scroll-snap-align: start; scroll-snap-stop: always; }
+footer { scroll-snap-align: end; }
 button { font: inherit; color: inherit; }
 ::selection { background: #8297ff; color: #0d1020; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
@@ -355,8 +363,9 @@ footer a:hover { color: var(--ink); }
 .kd span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 3px; margin-right: 6px; background: var(--ty); }
 .kb { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .kr { flex: 1; min-height: 0; display: flex; gap: 6px; }
-.ky { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; padding: 0 3px; border: 0; border-radius: 8px; background: #2b2d33; box-shadow: 0 2px 0 #0b0c0e, inset 0 1px rgb(255 255 255 / 13%); color: var(--ink); font: inherit; touch-action: none; transition: transform 0.1s var(--ease), box-shadow 0.1s var(--ease), background 0.2s, opacity 0.2s; }
+.ky { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5px; padding: 0 3px; border: 0; border-radius: 8px; background: #2b2d33; box-shadow: 0 2px 0 #0b0c0e, inset 0 1px rgb(255 255 255 / 13%); color: var(--ink); font: inherit; touch-action: pan-y; transition: transform 0.1s var(--ease), box-shadow 0.1s var(--ease), background 0.2s, opacity 0.2s; }
 button.ky { cursor: pointer; }
+.ky:is([data-mod], .px) { touch-action: none; } /* held by a finger while another taps */
 .ky b { font-weight: 600; font-size: 15px; }
 .ky small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; font-weight: 500; }
 .ky small:empty { display: none; }
