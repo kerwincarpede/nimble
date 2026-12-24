@@ -5,6 +5,7 @@ import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent 
 import { keyLabel } from "../../app/keys";
 import type { Platform } from "../../runtime/types";
 import type { BarOverview, BarOverviewWorkspace } from "../api";
+import { FITTED_EVENT } from "../barMotion";
 import { silhouette } from "./silhouette";
 import "./overview.css";
 
@@ -178,8 +179,23 @@ export function Overview({ data, displayId, platform = "macos", onSwitch, onLayo
   useLayoutEffect(() => {
     if (!ready) return;
     const layout = focusLayout ? root.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']") : null;
-    reveal(layout ?? root.current?.querySelector<HTMLButtonElement>("button[aria-current]")
-      ?? root.current?.querySelector<HTMLButtonElement>("button"));
+    const card = layout ?? root.current?.querySelector<HTMLButtonElement>("button[aria-current]")
+      ?? root.current?.querySelector<HTMLButtonElement>("button");
+    card?.focus({ preventScroll: true });
+    // Scrolling the panel before it has grown to its content moves everything
+    // in it twice.
+    const panel = card?.closest(".bar-panel");
+    let frame = 0;
+    const fitted = () => {
+      frame = requestAnimationFrame(() => {
+        if (document.activeElement === card) reveal(card);
+      });
+    };
+    panel?.addEventListener(FITTED_EVENT, fitted);
+    return () => {
+      cancelAnimationFrame(frame);
+      panel?.removeEventListener(FITTED_EVENT, fitted);
+    };
   }, [ready, focusLayout]);
 
   if (!data) return <p role="status" className="bar-overview-status">Loading Workspaces…</p>;
