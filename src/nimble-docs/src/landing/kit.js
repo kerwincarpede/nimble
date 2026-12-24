@@ -52,7 +52,7 @@ export const PANELS = ['cpu', 'memory', 'battery', 'sound', 'clock', 'ai', 'gith
 APPS.panels = { title: 'Nimble', cap: true, body: PANELS.map((n) => panel(n, `pn-${n}`)).join('') };
 export const showPanel = (el, name) => $$('.shot', el).forEach((s) => s.classList.toggle('on', s.classList.contains(`pn-${name}`)));
 // Every shipped theme's bar above its leader menu, in one window, so only the theme changes. `all` stacks every bar.
-export const THEMES = ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid', 'folio'];
+export const THEMES = ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid', 'folio', 'transit'];
 APPS.themes = { title: 'Nimble', cap: true, body: `<div class="ap th" style="--n:${THEMES.length}">${THEMES.map((t, i) => `<div class="th-bar" data-t="${t}" style="--i:${i}">${pic(`bar-${t}`)}</div>`).join('')}${THEMES.map((t) => `<div class="th-menu" data-t="${t}">${pic(`menu-${t}`)}</div>`).join('')}</div>` };
 export const showTheme = (el, theme) => {
   $('.th', el).classList.toggle('all', theme === 'all');
@@ -70,6 +70,7 @@ const MENU = {
   overdrive: {"b":[43,52,40,24,34,44,170.5,40],"c":[43,92,40,24,34,84,170.5,40],"m":[43,132,40,24,34,124,170.5,40],"f":[43,172,40,24,34,164,170.5,40],"a":[228.5,52,40,24,219.5,44,170.5,40],"t":[228.5,92,40,24,219.5,84,170.5,40],"s":[228.5,132,40,24,219.5,124,170.5,40],"w":[228.5,172,40,24,219.5,164,170.5,40]},
   orchid: {"b":[43,52,30,24,34,44,164.5,40],"c":[43,92,30,24,34,84,164.5,40],"m":[43,132,30,24,34,124,164.5,40],"f":[43,172,30,24,34,164,164.5,40],"a":[234.5,52,30,24,225.5,44,164.5,40],"t":[234.5,92,30,24,225.5,84,164.5,40],"s":[234.5,132,30,24,225.5,124,164.5,40],"w":[234.5,172,30,24,225.5,164,164.5,40]},
   folio: {"b":[44,53.5,26,24,38,46.5,160,38],"c":[44,92.5,26,24,38,85.5,160,38],"m":[44,131.5,26,24,38,124.5,160,38],"f":[44,170.5,26,24,38,163.5,160,38],"a":[232,53.5,26,24,226,46.5,160,38],"t":[232,92.5,26,24,226,85.5,160,38],"s":[232,131.5,26,24,226,124.5,160,38],"w":[232,170.5,26,24,226,163.5,160,38]},
+  transit: {"b":[45,50,28,28,36,44,168.5,40],"c":[45,90,28,28,36,84,168.5,40],"m":[45,130,28,28,36,124,168.5,40],"f":[45,170,28,28,36,164,168.5,40],"a":[228.5,50,28,28,219.5,44,168.5,40],"t":[228.5,90,28,28,219.5,84,168.5,40],"s":[228.5,130,28,28,219.5,124,168.5,40],"w":[228.5,170,28,28,219.5,164,168.5,40]},
 };
 export const MENU_SIZE = [424, 248];
 export function leaderMenu(theme, onKey) {

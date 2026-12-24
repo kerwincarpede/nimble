@@ -45,6 +45,13 @@ const R = {
   ws: `<span class="ws" role="group" aria-label="Workspaces">${[1, 2, 3, 4].map((n) => `<button type="button" data-ws="${n}" aria-label="Workspace ${n}"><span>${n}</span></button>`).join('')}</span>`,
 };
 R.named = ['Code', 'Design', 'Plan', 'Chat'].reduce((ws, name, i) => ws.replace(`aria-label="Workspace ${i + 1}"><span>${i + 1}</span>`, `aria-label="Workspace ${i + 1}, ${name}"><span>${i + 1}</span><b>${name}</b>`), R.ws);
+const STOPS = {
+  1: 'M6.500 5.500 3 9l3.500 3.500M11.500 5.500 15 9l-3.500 3.500',
+  2: 'M3.500 4h7.500v7.500H3.500zM12.500 7.200a3.700 3.700 0 1 1-5.300 5.200',
+  3: 'M3.500 14.500 4.300 11 12 3.300l2.700 2.700L7 13.700zM10.300 5l2.700 2.700',
+  4: 'M3 4.500h12v7.500H8.500L5.500 14.500V12H3z',
+};
+const stations = R.ws.replace(/<span>(\d)<\/span>/g, (_, n) => `${s(p(STOPS[n]))}<span>${n}</span>`);
 const g = (cls, ...x) => `<div class="g ${cls}">${x.join('')}</div>`;
 const BUILD = {
   monolith: () =>
@@ -57,6 +64,8 @@ const BUILD = {
     `<div class="l">${g('cap', R.ws, R.app, R.ai)}</div><div class="m">${g('cap', IC.clock.replace('bi', 'bi ck'), R.clock)}</div><div class="e">${g('cap', R.github, R.cpu, R.memory, R.battery, R.sound)}</div>`,
   folio: () =>
     `<div class="l">${R.app}${R.ai}</div><div class="m">${R.named}</div><div class="e">${R.github}${R.cpu}${R.memory}${R.battery}${R.sound}${R.clock}</div>`,
+  transit: () =>
+    `<div class="l">${R.app}${R.ai}</div><div class="m">${stations}</div><div class="e">${R.github}${R.cpu}${R.memory}${R.battery}${R.sound}${R.clock}</div>`,
 };
 BUILD.ember = BUILD.monolith;
 
@@ -154,6 +163,7 @@ export const THEMES = [
   ['overdrive', 'Overdrive', 'A full-width band of slanted meters, for watching load at a glance.'],
   ['orchid', 'Orchid', 'Plump pastel islands, with the clock in the middle.'],
   ['folio', 'Folio', 'Ink on warm paper, with every Workspace called by its name.'],
+  ['transit', 'Transit', 'A metro line of stations. The one you’re on lights up, and every reading is a dial.'],
 ];
 
 class Bar {
@@ -281,7 +291,7 @@ class Bar {
 export { Bar };
 // A short length of a theme's bar, for choosing one.
 export const barSwatch = (t) =>
-  `<span class="nb sw" data-theme="${t}" aria-hidden="true"><span class="row">${(t === 'folio' ? R.named : R.ws).replace(/<(\/?)button/g, '<$1span').replace('data-ws="1"', 'class="on"')}${t === 'overdrive' ? `<span class="rd">${IC.cpu}${meter(3, 6)}</span>` : `<span class="rd">${IC.cpu}${t === 'halo' ? '' : `<span class="v">${pc(23)}</span>`}</span>`}</span></span>`;
+  `<span class="nb sw" data-theme="${t}" aria-hidden="true"><span class="row">${({ folio: R.named, transit: stations }[t] ?? R.ws).replace(/<(\/?)button/g, '<$1span').replace('data-ws="1"', 'class="on"')}${t === 'overdrive' ? `<span class="rd">${IC.cpu}${meter(3, 6)}</span>` : `<span class="rd">${IC.cpu}${t === 'halo' ? '' : `<span class="v">${pc(23)}</span>`}</span>`}</span></span>`;
 
 /* ---------- Leader menu ---------- */
 export const menuHTML = (node, trail) => {

@@ -140,6 +140,7 @@
 .sk-overdrive { --step-from: translateX(-9px); }
 .sk-orchid { --step-from: translateY(5px); }
 .sk-folio { --step-from: translateY(3px); }
+.sk-transit { --step-from: translateX(-8px); --route: color-mix(in oklab, var(--accent2) 76%, var(--solid)); }
 
 .sk-monolith .bench-ears { background: var(--accent); color: var(--onAccent); }
 .sk-monolith .bench-mode { color: inherit; opacity: .8; }
@@ -218,6 +219,34 @@
 .sk-folio .bench-meter { gap: 3px; }
 .sk-folio .bench-meter i { height: 4px; }
 
+.sk-transit[data-joined] .bench-card::before { height: 14px; background: none; }
+.sk-transit .bench-tab { border: 1px solid var(--line); border-top: 0; box-shadow: none; }
+.sk-transit[data-side="bottom"] .bench-tab { border-top: 1px solid var(--line); border-bottom: 0; }
+.sk-transit[data-joined] .bench-tab { top: max(var(--bench-top), 40px); }
+.sk-transit .bench-inside { box-shadow: inset 0 0 0 1px var(--line); }
+.sk-transit .bench-ears { position: relative; height: 40px; padding-left: 26px; }
+.sk-transit .bench-ears::before { position: absolute; top: calc(50% - 1.5px); left: 0; width: 24px; height: 3px; background: var(--route); content: ""; }
+.sk-transit .bench-name { gap: 9px; }
+.sk-transit .bench-plate { position: relative; border-radius: 50%; }
+.sk-transit .bench-name .bench-plate { width: 24px; height: 24px; }
+.sk-transit .bench-name .bench-plate svg { width: 18px; height: 18px; }
+.sk-transit .bench-step { gap: 12px; }
+.sk-transit .bench-symbol { box-sizing: border-box; border: 2px solid var(--tone); border-radius: 50%; background: none; }
+.sk-transit .bench-symbol svg { width: 17px; height: 17px; }
+.sk-transit .bench-symbol img { width: 19px; height: 19px; }
+.sk-transit .bench-step strong { font: 650 13px var(--font); }
+.sk-transit .bench-details { padding: 5px 11px; border-radius: 13px; background: var(--fill); font-weight: 600; }
+.sk-transit .bench-meter { gap: 0; padding-top: 6px; }
+.sk-transit .bench-meter::before { box-sizing: border-box; flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--tone); content: ""; }
+.sk-transit .bench-meter i { position: relative; box-sizing: border-box; height: 11px; border-radius: 0; background: none; }
+.sk-transit .bench-meter i::before { position: absolute; inset: 4px 9px 4px -1px; background: var(--track); transform-origin: left; content: ""; }
+.sk-transit .bench-meter i::after { position: absolute; top: 0; right: 0; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid color-mix(in oklab, var(--inkMuted) 70%, var(--solid)); border-radius: 50%; content: ""; }
+.sk-transit .bench-meter .lit { animation: none; }
+.sk-transit .bench-meter .lit::before { background: var(--tone); animation: bench-cell 165ms var(--ease); }
+.sk-transit .bench-meter .lit::after { border-color: var(--tone); background: var(--tone); animation: bench-stop 150ms var(--ease) 90ms backwards; }
+.sk-transit .bench-meter :is(.lit + i:not(.lit), i:first-child:not(.lit))::after { border-color: var(--tone); }
+@keyframes bench-stop { from { transform: scale(.4); opacity: 0; } }
+
 @container (max-width: 390px) {
   .sk-folio .bench-ears { margin-inline: 9px; }
   .bench-ears { gap: 6px; padding-inline: 9px; font-size: 11px; }
@@ -228,6 +257,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bench-run :is(.bench-flash, .bench-step, .bench-ears, .bench-progress, .bench-ears > *, .bench-meter, .bench-meter .lit) { animation: none !important; }
+  .sk-transit .bench-meter .lit::before, .sk-transit .bench-meter .lit::after { animation: none; }
   .bench-run .bench-tab { width: 78px; animation: bench-appear 90ms linear calc(48ms - var(--since, 0ms)) backwards; }
   .bench-run .bench-tab[data-phase="leaving"] { visibility: hidden; animation: none; }
   .bench-run .bench-card { animation: bench-dim 90ms linear; }

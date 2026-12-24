@@ -57,7 +57,7 @@ interface ThemeDefinition {
     usage: "banner" | "hero";
     segments?: boolean;
     /** What a Workspace shows along a horizontal bar: its number by default. */
-    slots?: "names" | "glyphs";
+    slots?: "names" | "glyphs" | "stations";
     /** Draws each reading's icon inside a ring of its value. */
     rings?: boolean;
   };
@@ -259,21 +259,21 @@ const DEFINITIONS = {
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
       dark: {
-        surface: "#0b2127", segment: "rgb(235 255 252 / 8%)", segmentHigh: "rgb(207 255 118 / 18%)", ink: "#ebfffc", inkMuted: "#91a6a7",
-        accent: "#cfff76", accent2: "#60eee3", onAccent: "#0b2127", ok: "#3fc2a2", warn: "#fdb02a", bad: "#ff5f50", panel: "#0b2127",
+        surface: "#0b2127", segment: "rgb(235 255 252 / 8%)", segmentHigh: "rgb(207 255 118 / 11%)", ink: "#ebfffc", inkMuted: "#91a6a7",
+        accent: "#cfff76", accent2: "#60eee3", onAccent: "#0b2127", ok: "#3fc2a2", warn: "#fdb02a", bad: "#fa735b", panel: "#0b2127",
         line: "rgb(235 255 252 / 14%)", track: "rgb(235 255 252 / 14%)", fill: "rgb(235 255 252 / 6%)",
         chart: "#cfff76", meter: "#cfff76", pace: "#ebfffc",
       },
       light: {
-        surface: "#ecfff6", segment: "rgb(11 41 45 / 8%)", segmentHigh: "rgb(51 104 9 / 18%)", ink: "#0b292d", inkMuted: "#587271",
-        accent: "#336809", accent2: "#006c6a", onAccent: "#ffffff", ok: "#236682", warn: "#8f5906", bad: "#8f0235", panel: "#ecfff6",
+        surface: "#ecfff6", segment: "rgb(11 41 45 / 8%)", segmentHigh: "rgb(51 104 9 / 11%)", ink: "#0b292d", inkMuted: "#526c6c",
+        accent: "#336809", accent2: "#006c6a", onAccent: "#ffffff", ok: "#1f5790", warn: "#8f5906", bad: "#8f0235", panel: "#ecfff6",
         line: "rgb(11 41 45 / 14%)", track: "rgb(11 41 45 / 14%)", fill: "rgb(11 41 45 / 6%)",
         chart: "#336809", meter: "#336809", pace: "#0b292d",
       },
     },
     panel: { radius: 18, blur: 0 },
     sample: { body: "route", markerRadius: 18 },
-    bar: { body: "surface", notch: "split", notice: { corner: 0, flare: 0 }, chartHead: true, usage: "banner", slots: "glyphs", rings: true },
+    bar: { body: "surface", notch: "split", notice: { corner: 0, flare: 0 }, chartHead: true, usage: "banner", slots: "stations", rings: true },
     wallpapers: [
       { id: "transit-night-line", name: "Night line", appearance: "dark", description: "Two bright lines cross a harbour after dark." },
       { id: "transit-first-train", name: "First train", appearance: "light", description: "The skyline cuts into a chartreuse morning." },

@@ -11,6 +11,7 @@ const THEMES = [
 	['overdrive', 'Overdrive', 'Slanted wedge and meters'],
 	['orchid', 'Orchid', 'Plump pastel islands'],
 	['folio', 'Folio', 'An ink tab on warm paper'],
+	['transit', 'Transit', 'A metro line of stations'],
 ] as const;
 const shots = import.meta.glob<ImageMetadata>('../shots/*.webp', { eager: true, import: 'default' });
 const shot = (name: string, theme: string) => {
