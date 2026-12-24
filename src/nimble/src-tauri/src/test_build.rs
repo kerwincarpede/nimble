@@ -307,6 +307,9 @@ mod probe {
                 status: document.querySelector('[role="status"]')?.textContent,
                 size: [innerWidth, innerHeight],
                 scale: devicePixelRatio,
+                moving: document.getAnimations().some(animation =>
+                    animation.playState === "running" &&
+                    Number.isFinite(animation.effect?.getComputedTiming().endTime)),
                 path: [...document.querySelectorAll(".ov-crumbs b")].map(name => name.textContent),
                 buttons: [...document.querySelectorAll('[role="dialog"] button')].map(button => {
                     const rect = button.getBoundingClientRect();
