@@ -296,6 +296,7 @@ impl Connected {
         let (partial, whole) = (self.atoms._NET_WM_STRUT_PARTIAL, self.atoms._NET_WM_STRUT);
         match strut {
             Some(strut) => {
+                x11_displays::remember_own_strut(&strut);
                 for (name, values) in [(partial, &strut[..]), (whole, &strut[..4])] {
                     self.conn
                         .change_property32(
