@@ -15,7 +15,7 @@ describe("a theme's thumbnail", () => {
       expect(picture, theme.name).toHaveAttribute("data-skin", theme.id);
       expect(picture, theme.name).toHaveAttribute("aria-hidden", "true");
       // Halo's island numbers only the current Workspace; the others are dots.
-      expect(picture, theme.name).toHaveTextContent(theme.sample.body === "island" ? "2" : "123");
+      expect(picture, theme.name).toHaveTextContent(theme.sample.body === "island" ? "2" : theme.sample.body === "names" ? "1Draft2Notes3Web" : "123");
       expect(picture, theme.name).toHaveTextContent("9:41");
       unmount();
     }

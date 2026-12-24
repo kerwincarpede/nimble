@@ -5,6 +5,9 @@ import { presetStyle } from "../../bar/presetStyle";
 import type { PaletteOption } from "../../bar/themes/paletteChoices";
 import { themeOf, type Appearance } from "../../bar/themes/themes";
 import { edgeOf } from "./miniature";
+import { FolioSample } from "./samples/FolioSample";
+import { TideSample } from "./samples/TideSample";
+import { TransitSample } from "./samples/TransitSample";
 import "./theme-sample.css";
 
 interface Sample {
@@ -116,10 +119,11 @@ function Picture({ bar, skin: named, palette, centred = false, appearance }: Sam
   const body = theme?.sample.body;
   const groups = body ? body === "groups" : !shape || shape.length === "islands";
   const wedge = body === "wedge" && !rail && !centred;
-  const full = body === "segments" || body === "wedge" || shape?.length === "full";
+  const full = body === "segments" || body === "wedge" || body === "names" || body === "route" || shape?.length === "full";
   const island = body === "island" && !rail && !centred;
   const capsule = body === "pill" && !rail && !centred;
   const islands = body === "islands" && !rail && !centred;
+  const own = rail || centred ? null : body === "names" ? <FolioSample /> : body === "route" ? <TransitSample /> : body === "discs" ? <TideSample rim={rim} /> : null;
   const pill = shape?.length === "fit";
   const active = sleeve ? "#fff" : theme || curFill === "accent" ? "var(--sample-accent)" : "var(--sample-ink)";
   const foreground = sleeve ? "#101218" : theme || curFill === "accent" ? "var(--sample-on)" : "var(--sample-inverse)";
@@ -129,10 +133,10 @@ function Picture({ bar, skin: named, palette, centred = false, appearance }: Sam
   return (
     <svg className="bp-sample" viewBox="0 0 240 96" aria-hidden="true" style={style} data-appearance={appearance}
       data-skin={theme?.id} data-glass={surface === "glass" || undefined} data-ink={ink} data-edge={side} data-marker={cur} data-centred={centred || undefined}>
-      {body === "island" && <defs>
+      {(body === "island" || body === "discs") && <defs>
         <linearGradient id={rim} x1="0" x2="1" y1="0" y2="0">
           <stop offset="0" stopColor="var(--sample-accent)" />
-          <stop offset="1" stopColor="var(--sample-accent-2)" />
+          <stop offset="1" stopColor={body === "discs" ? "var(--sample-accent-3)" : "var(--sample-accent-2)"} />
         </linearGradient>
       </defs>}
       <path fill="var(--sample-ridge)" d="M0 72 74 20l44 20 46-28 76 34v50H0Z" />
@@ -142,7 +146,8 @@ function Picture({ bar, skin: named, palette, centred = false, appearance }: Sam
         <rect width="180" height="94" rx="7" fill="var(--sample-surface)" opacity=".72" />
         <path d="M12 16h42M12 29h104M12 39h76M12 49h92" stroke="var(--sample-ink)" strokeWidth="4" strokeLinecap="round" opacity=".26" />
       </g>}
-      {capsule ? <g transform={side === "bottom" ? "translate(0 72)" : "translate(0 24)"}><CapsulePill /></g>
+      {own ? <g transform="translate(0 48)">{own}</g>
+      : capsule ? <g transform={side === "bottom" ? "translate(0 72)" : "translate(0 24)"}><CapsulePill /></g>
       : island ? <g transform={side === "bottom" ? "translate(0 72)" : "translate(0 24)"}><HaloIsland rim={rim} /></g>
       : islands ? <g transform={side === "bottom" ? "translate(0 72)" : "translate(0 24)"}><OrchidIslands /></g>
       : wedge ? <g transform="translate(0 48)"><OverdriveBand /></g>

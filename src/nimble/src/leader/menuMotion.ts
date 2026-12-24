@@ -18,6 +18,9 @@ const OPENINGS: Record<ThemeId, [number, string]> = {
   capsule: [212, "scale(.95)"],
   overdrive: [120, "translateX(-6px)"],
   orchid: [196, "translateY(6px)"],
+  folio: [150, "translateY(-4px)"],
+  transit: [190, "translateX(-8px)"],
+  tide: [204, "translateY(6px)"],
 };
 
 export function themeCurve(skin: ThemeId): string {

@@ -205,7 +205,7 @@ describe("NotchBenchProgress and useBenchNotch", () => {
   });
 
   const running = sample({ total: 5 });
-  it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid"] as const)("tells each outcome apart in %s, with the Bench's own plate", (skin) => {
+  it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid", "folio", "transit", "tide"] as const)("tells each outcome apart in %s, with the Bench's own plate", (skin) => {
     mockCommands({ bar_bench_expand: () => null });
     const tone = () => screen.getByRole("status").getAttribute("data-tone");
     const view = render(<Harness skin={skin} bench={{ ...running, id: 50, settled: 2 }} />);

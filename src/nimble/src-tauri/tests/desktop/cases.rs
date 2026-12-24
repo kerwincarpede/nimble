@@ -2586,6 +2586,9 @@ fn bar_settings_with_the_bar_off() -> Result<(), String> {
             "capsule",
             "overdrive",
             "orchid",
+            "folio",
+            "transit",
+            "tide",
         ] {
             if previews
                 .get(preset)

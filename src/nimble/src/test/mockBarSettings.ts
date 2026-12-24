@@ -102,6 +102,39 @@ const STYLES: Record<string, FakeStyle> = {
     across: { length: "islands", thickness: 34, margin: 10, radius: 17, finish: "plain" },
     down: { length: "islands", thickness: 46, margin: 10, radius: 18, finish: "plain" },
   },
+  folio: {
+    summary: shipped({
+      id: "folio", name: "Folio", blurb: "An ink tab on warm paper",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
+    }),
+    zone: HOME_ZONE,
+    focus: { ...FRAME, opacity: 85 },
+    look: { skin: "folio", theme: "black", tint: 100, cur: "pill", curFill: "accent", effects: "quiet", dividers: false },
+    across: { length: "full", thickness: 28, margin: 1, radius: 0, finish: "plain" },
+    down: { length: "full", thickness: 40, margin: 1, radius: 0, finish: "plain" },
+  },
+  transit: {
+    summary: shipped({
+      id: "transit", name: "Transit", blurb: "A metro line of stations",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
+    }),
+    zone: HOME_ZONE,
+    focus: { ...FRAME, opacity: 70 },
+    look: { skin: "transit", theme: "black", tint: 100, cur: "pill", curFill: "accent", effects: "slide", dividers: false },
+    across: { length: "full", thickness: 40, margin: 1, radius: 0, finish: "plain" },
+    down: { length: "full", thickness: 48, margin: 1, radius: 0, finish: "plain" },
+  },
+  tide: {
+    summary: shipped({
+      id: "tide", name: "Tide", blurb: "A deep-sea card with a bright rim",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
+    }),
+    zone: HOME_ZONE,
+    focus: { ...FRAME, opacity: 65 },
+    look: { skin: "tide", theme: "glass", tint: 90, cur: "pill", curFill: "accent", effects: "rise", dividers: false },
+    across: { length: "floating", thickness: 36, margin: 8, radius: 18, finish: "plain" },
+    down: { length: "floating", thickness: 48, margin: 8, radius: 24, finish: "plain" },
+  },
 };
 
 export interface FakeDisplay {

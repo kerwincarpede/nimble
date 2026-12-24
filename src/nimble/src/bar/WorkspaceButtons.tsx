@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../app/icons";
 import { barTooltip } from "./api";
+import { WorkspaceFace, type SlotFace } from "./WorkspaceFace";
 import type { WorkspaceSlot } from "./workspaces";
 
 export interface WorkspaceButtonProps {
@@ -8,12 +9,13 @@ export interface WorkspaceButtonProps {
   onSwitch: (name: string) => void;
   onOverview: (trigger: HTMLButtonElement) => void;
   overviewOpen: boolean;
+  face?: SlotFace;
   still?: boolean;
 }
 
-function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen }: Omit<WorkspaceButtonProps, "still">) {
+function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen, face = "number" }: Omit<WorkspaceButtonProps, "still">) {
   const descriptionId = useId();
-  const { current, showingElsewhere, workspace, number } = slot;
+  const { current, showingElsewhere, workspace } = slot;
   const label = `Workspace ${workspace.name}`;
   const position = current ? "Current on this display" : showingElsewhere ? "Showing on another display" : null;
   const windows = `${workspace.windows} ${workspace.windows === 1 ? "window" : "windows"}`;
@@ -33,16 +35,17 @@ function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen }: Omit<
       title={`${label} · ${description}`}
       data-showing-elsewhere={showingElsewhere || undefined}
       data-occupied={workspace.windows > 0 || undefined}
+      data-face={face === "number" ? undefined : face}
     >
       <span id={descriptionId} hidden>{description}</span>
-      <span>{number}</span>
+      <WorkspaceFace slot={slot} face={face} />
     </button>
   );
 }
 
 export function WorkspaceButton({ still = false, ...props }: WorkspaceButtonProps) {
   if (!still) return <LiveWorkspaceButton {...props} />;
-  const { current, showingElsewhere, workspace, number } = props.slot;
+  const { face = "number", slot: { current, showingElsewhere, workspace } } = props;
   return (
     <button
       type="button"
@@ -50,8 +53,9 @@ export function WorkspaceButton({ still = false, ...props }: WorkspaceButtonProp
       aria-current={current || undefined}
       data-showing-elsewhere={showingElsewhere || undefined}
       data-occupied={workspace.windows > 0 || undefined}
+      data-face={face === "number" ? undefined : face}
     >
-      <span>{number}</span>
+      <WorkspaceFace slot={props.slot} face={face} />
     </button>
   );
 }

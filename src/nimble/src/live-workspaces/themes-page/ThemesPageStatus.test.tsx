@@ -50,7 +50,8 @@ describe("the Themes page with the backend's status for a MacBook and an externa
     expect(themes.filter((card) => card.getAttribute("aria-checked") === "true")).toHaveLength(1);
     for (const card of themes) {
       // Halo's island numbers only the current Workspace; the others are dots.
-      const numbers = card.getAttribute("aria-label") === "Halo" ? "2" : "123";
+      // Folio's bar names every Workspace.
+      const numbers = { Halo: "2", Folio: "1Draft2Notes3Web" }[card.getAttribute("aria-label")!] ?? "123";
       expect(card.querySelector("svg"), card.getAttribute("aria-label")!).toHaveTextContent(numbers);
     }
 

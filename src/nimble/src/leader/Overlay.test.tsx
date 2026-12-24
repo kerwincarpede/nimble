@@ -497,7 +497,7 @@ describe("Overlay", () => {
       expect(columns(open(leaderWith("always", { items: many(count) })).menu)).toEqual(sizes);
     });
 
-    it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid"])("wears the %s bar's theme", (skin) => {
+    it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid", "folio", "transit", "tide"])("wears the %s bar's theme", (skin) => {
       const { menu } = open(leaderWith("always"), { look: { theme: { skin, dark: { accent: "#123456" } } } });
       expect(menu).toHaveClass(`sk-${skin}`);
       expect(menu.style.getPropertyValue("--theme-dark-accent")).toBe("#123456");

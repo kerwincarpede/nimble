@@ -25,9 +25,12 @@ const EDGES = {
   capsule: [{ thickness: 34, margin: 8, radius: 17 }, { thickness: 46, margin: 8, radius: 23 }],
   overdrive: [{ thickness: 30, margin: 1, radius: 0 }, { thickness: 46, margin: 1, radius: 0 }],
   orchid: [{ thickness: 34, margin: 10, radius: 17 }, { thickness: 46, margin: 10, radius: 18 }],
+  folio: [{ thickness: 28, margin: 1, radius: 0 }, { thickness: 40, margin: 1, radius: 0 }],
+  transit: [{ thickness: 40, margin: 1, radius: 0 }, { thickness: 48, margin: 1, radius: 0 }],
+  tide: [{ thickness: 36, margin: 8, radius: 18 }, { thickness: 48, margin: 8, radius: 24 }],
 } as const;
 
-const LENGTHS = { monolith: "floating", ember: "full", halo: "fit", capsule: "fit", overdrive: "full", orchid: "islands" } as const;
+const LENGTHS = { monolith: "floating", ember: "full", halo: "fit", capsule: "fit", overdrive: "full", orchid: "islands", folio: "full", transit: "full", tide: "floating" } as const;
 
 function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true): BarState {
   const vertical = side === "left" || side === "right";
@@ -183,7 +186,7 @@ describe("Workspace bar themes", () => {
     else expect(more).toBeNull();
   });
 
-  it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid"] as const)("hangs %s's Bench run from the camera, or under a bar without one", (skin) => {
+  it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid", "folio", "transit", "tide"] as const)("hangs %s's Bench run from the camera, or under a bar without one", (skin) => {
     const shown = {
       id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate" as const, state: "running" as const,
       settled: 1, total: 3, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
@@ -239,7 +242,7 @@ describe("Workspace bar themes", () => {
   });
 
   it.each([
-    ["monolith", "floating"], ["ember", "full"], ["halo", "fit"], ["capsule", "fit"], ["overdrive", "full"], ["orchid", "islands"],
+    ["monolith", "floating"], ["ember", "full"], ["halo", "fit"], ["capsule", "fit"], ["overdrive", "full"], ["orchid", "islands"], ["folio", "full"], ["transit", "full"], ["tide", "floating"],
   ] as const)("puts %s's centre either side of the camera, turning at the Workspaces", (skin, length) => {
     const state = themed("ember", "top", 4);
     state.display = {
@@ -562,7 +565,7 @@ describe("Workspace bar themes", () => {
   });
 
   it("declares every shipped theme's default tokens in CSS and only inlines overrides on the bar", () => {
-    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/capsule.css", "src/bar/themes/overdrive.css", "src/bar/themes/orchid.css");
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/capsule.css", "src/bar/themes/overdrive.css", "src/bar/themes/orchid.css", "src/bar/themes/folio.css", "src/bar/themes/transit.css", "src/bar/themes/tide.css");
     try {
       for (const id of Object.keys(THEMES) as ThemeId[]) {
         const bar = draw(themed(id, "top"));

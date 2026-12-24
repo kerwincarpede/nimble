@@ -128,6 +128,7 @@ const SteadyWorkspaceButton = memo(function SteadyWorkspaceButton(props: Workspa
   && previous.overviewOpen === next.overviewOpen
   && previous.onSwitch === next.onSwitch
   && previous.onOverview === next.onOverview
+  && previous.face === next.face
   && previous.still === next.still);
 
 export interface BarFaceProps {
@@ -172,6 +173,8 @@ export function BarFace({
   const iconFor = (id: CapsuleId) => glyphs || hiddenPercentages.includes(id);
   const stateIcons = glyphs || PERCENTAGE_WIDGETS.every((id) => hiddenPercentages.includes(id));
   const segments = theme?.bar.segments === true;
+  const rings = theme?.bar.rings === true;
+  const face = theme?.bar.slots === "glyphs" ? "glyph" : theme?.bar.slots === "names" && !rail ? "name" : "number";
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -180,7 +183,7 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={iconFor(id)} segments={segments} still={still} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow} glyph={iconFor(id)} segments={segments} ring={rings} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
@@ -192,7 +195,7 @@ export function BarFace({
     }
     if (id === "battery" || id === "volume" || id === "clock") {
       return <DeviceWidget key={id} kind={id} date={glyphs ? "none" : display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"}
-        stacked={rail && !glyphs} glyph={id !== "clock" ? iconFor(id) : stateIcons} expanded={panel?.id === id} onOpen={actions[id]} />;
+        stacked={rail && !glyphs} glyph={id !== "clock" ? iconFor(id) : stateIcons} ring={rings} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "network") {
       return <NetworkWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.network} />;
@@ -221,6 +224,7 @@ export function BarFace({
         onSwitch={actions.switchTo}
         onOverview={actions.toggleOverview}
         overviewOpen={panel?.id === "overview"}
+        face={face}
         still={still}
       />
     ));

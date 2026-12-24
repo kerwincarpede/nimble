@@ -9,7 +9,7 @@ import type { ThemeId } from "../themes/themes";
 const BAR = { left: 0, right: 1512, top: 0, bottom: 38 };
 const LEFT_HALF = { left: 550, right: 660, top: 4, bottom: 34 };
 const RIGHT_HALF = { left: 852, right: 962, top: 4, bottom: 34 };
-const LENGTHS = { monolith: "floating", ember: "full", halo: "fit", capsule: "fit", overdrive: "full", orchid: "islands" } as const;
+const LENGTHS = { monolith: "floating", ember: "full", halo: "fit", capsule: "fit", overdrive: "full", orchid: "islands", folio: "full", transit: "full", tide: "floating" } as const;
 const CARD_WIDTH = 572;
 
 const rect = ({ left, right, top, bottom }: typeof BAR) =>

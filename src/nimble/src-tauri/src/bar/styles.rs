@@ -306,6 +306,72 @@ fn orchid_look() -> Preset {
     }
 }
 
+fn folio_look() -> Preset {
+    Preset {
+        theme: "black".into(),
+        tint: 100,
+        ptint: 100,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: 0,
+        slot: h(36),
+        slot_h: h(28),
+        slot_r: h(2),
+        size: h(13),
+        weight: h(500),
+        panel_r: h(4),
+        bounce: 0,
+        dividers: false,
+        effects: "quiet".into(),
+        skin: "folio".into(),
+        ..Preset::default()
+    }
+}
+
+fn transit_look() -> Preset {
+    Preset {
+        theme: "black".into(),
+        tint: 100,
+        ptint: 100,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: h(13),
+        slot: h(36),
+        slot_h: h(30),
+        slot_r: h(15),
+        size: h(13),
+        weight: h(550),
+        panel_r: h(18),
+        dividers: false,
+        effects: "slide".into(),
+        skin: "transit".into(),
+        ..Preset::default()
+    }
+}
+
+fn tide_look() -> Preset {
+    Preset {
+        theme: "glass".into(),
+        tint: 90,
+        ptint: 94,
+        blur: h(24),
+        sat: 160,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: h(18),
+        slot: h(26),
+        slot_h: h(26),
+        slot_r: h(13),
+        size: h(13),
+        weight: h(500),
+        panel_r: h(16),
+        dividers: false,
+        effects: "rise".into(),
+        skin: "tide".into(),
+        ..Preset::default()
+    }
+}
+
 const fn h(whole: i32) -> i32 {
     whole * 100
 }
@@ -386,6 +452,44 @@ fn orchid_template(position: Edge) -> Bar {
             thickness: 30,
             margin: 4,
             radius: 15,
+        }),
+        ..Bar::default()
+    }
+}
+
+fn folio_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Full,
+        thickness: if side(position) { 40 } else { 28 },
+        margin: 1,
+        radius: 0,
+        ..Bar::default()
+    }
+}
+
+fn transit_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Full,
+        thickness: if side(position) { 48 } else { 40 },
+        margin: 1,
+        radius: 0,
+        ..Bar::default()
+    }
+}
+
+fn tide_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Floating,
+        thickness: if side(position) { 48 } else { 36 },
+        margin: 8,
+        radius: if side(position) { 24 } else { 18 },
+        beside_camera: Some(RowSize {
+            thickness: 28,
+            margin: 2,
+            radius: 14,
         }),
         ..Bar::default()
     }
@@ -474,7 +578,7 @@ const ORCHID_CAPSULES: [&str; 7] = [
     "volume",
 ];
 
-static SHIPPED: [Style; 6] = [
+static SHIPPED: [Style; 9] = [
     Style {
         id: DEFAULT,
         name: "Monolith",
@@ -577,6 +681,57 @@ static SHIPPED: [Style; 6] = [
         look: orchid_look,
         template: orchid_template,
     },
+    Style {
+        id: "folio",
+        name: "Folio",
+        blurb: "An ink tab on warm paper",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        aside_at_notch: &[],
+        workspace_tab: false,
+        accent: ("#f5f3ee", "#262522"),
+        focus: FocusStyle::themed(85),
+        look: folio_look,
+        template: folio_template,
+    },
+    Style {
+        id: "transit",
+        name: "Transit",
+        blurb: "A metro line of stations",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        aside_at_notch: &[],
+        workspace_tab: false,
+        accent: ("#cfff76", "#336809"),
+        focus: FocusStyle::themed(70),
+        look: transit_look,
+        template: transit_template,
+    },
+    Style {
+        id: "tide",
+        name: "Tide",
+        blurb: "A deep-sea card with a bright rim",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        aside_at_notch: &[],
+        workspace_tab: false,
+        accent: ("#2dd4bf", "#0b766a"),
+        focus: FocusStyle::themed(65),
+        look: tide_look,
+        template: tide_template,
+    },
 ];
 
 pub fn shipped() -> &'static [Style] {
@@ -591,6 +746,9 @@ pub fn get(id: &str) -> Option<&'static Style> {
         "capsule" => Some(&SHIPPED[3]),
         "overdrive" => Some(&SHIPPED[4]),
         "orchid" => Some(&SHIPPED[5]),
+        "folio" => Some(&SHIPPED[6]),
+        "transit" => Some(&SHIPPED[7]),
+        "tide" => Some(&SHIPPED[8]),
         _ => None,
     }
 }
@@ -721,7 +879,10 @@ mod tests {
                 "halo",
                 "capsule",
                 "overdrive",
-                "orchid"
+                "orchid",
+                "folio",
+                "transit",
+                "tide",
             ]
         );
         assert_eq!(default_style().id, "monolith");
@@ -798,6 +959,9 @@ mod tests {
             ("capsule", (34, 8, 17), (46, 8, 23)),
             ("overdrive", (30, 1, 0), (46, 1, 0)),
             ("orchid", (34, 10, 17), (46, 10, 18)),
+            ("folio", (28, 1, 0), (40, 1, 0)),
+            ("transit", (40, 1, 0), (48, 1, 0)),
+            ("tide", (36, 8, 18), (48, 8, 24)),
         ] {
             let style = get(id).unwrap();
             assert_eq!(style.look().skin, id, "{id} draws its own theme");

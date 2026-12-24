@@ -7,13 +7,16 @@ use crate::wayland::Session;
 
 const SCHEMA: u8 = 1;
 const OWN: &str = "custom";
-const THEMES: [&str; 6] = [
+const THEMES: [&str; 9] = [
     "monolith",
     "ember",
     "halo",
     "capsule",
     "overdrive",
     "orchid",
+    "folio",
+    "transit",
+    "tide",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
