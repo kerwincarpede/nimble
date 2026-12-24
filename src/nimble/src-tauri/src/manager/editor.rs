@@ -415,7 +415,7 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
     };
     let removed_ids = match edit {
         Edit::Remove { name, target } => {
-            id_of(name).map(|id| (id, target.as_deref().and_then(&id_of)))
+            id_of(name).map(|id| (id, target.as_deref().and_then(id_of)))
         }
         _ => None,
     };
