@@ -89,6 +89,7 @@ const SAY = {
 /* ---------- Measuring ---------- */
 let sets = {},
   slots = {},
+  words = {},
   K = 1,
   small = false,
   GAP = 10,
@@ -113,10 +114,45 @@ const measure = () => {
     const r = $(`#${id} .set`).getBoundingClientRect();
     sets[id] = { x: r.left, y: r.top + scrollY, w: r.width, h: r.height };
     const s = $(`#${id}`);
-    sets[id].mid = id === 'home' ? innerHeight * 0.45 : s.offsetTop + s.offsetHeight / 2;
+    sets[id].mid = s.offsetTop + s.offsetHeight * (id === 'home' ? 0.45 : 0.5);
+    sets[id].eye = s.offsetTop + s.offsetHeight * 0.46;
     const l = $(`#${id} .slot`)?.getBoundingClientRect();
     if (l) slots[id] = { x: l.left, y: l.top + scrollY, w: l.width, h: l.height };
+    words[id] = $$('h1, h2, p, button, .cmd, .dl', s).flatMap((n) => {
+      const g = document.createRange();
+      g.selectNodeContents(n);
+      const q = (n.matches('h1, h2, p:not(.note)') ? g : n).getBoundingClientRect(),
+        side = q.bottom <= r.top + 1 ? 'above' : q.top >= r.bottom - 1 ? 'below' : q.right <= r.left + 1 ? 'left' : 'right';
+      return q.width && q.height ? { side, l: q.left, r: q.right, t: q.top + scrollY, b: q.bottom + scrollY } : [];
+    });
   }
+};
+// Keeps a target off the section's words: it moves back toward the windows' own space, and shrinks when that is too small.
+const AIR = 14; // windows drift about this far
+const clear = (t) => {
+  if (!t.z && !t.rx && !t.ry && !t.rz) return t; // flat ones are laid out inside that space already
+  const lim = { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
+  for (let pass = 0; pass < 6; pass++) {
+    const b = W.box(t),
+      hit = words[st.ch].filter((q) => b.r > q.l - AIR + 1 && b.l < q.r + AIR - 1 && b.b > q.t - AIR + 1 && b.t < q.b + AIR - 1);
+    if (!hit.length) break;
+    for (const q of hit) {
+      if (q.side === 'above') lim.t = Math.max(lim.t, q.b + AIR);
+      else if (q.side === 'below') lim.b = Math.min(lim.b, q.t - AIR);
+      else if (q.side === 'left') lim.l = Math.max(lim.l, q.r + AIR);
+      else lim.r = Math.min(lim.r, q.l - AIR);
+    }
+    const f = W.clamp(Math.min((lim.b - lim.t) / (b.b - b.t), (lim.r - lim.l) / (b.r - b.l)), 0.1, 1),
+      k = W.P / (W.P - t.z);
+    if (f < 1) t = { ...t, w: t.w * f, h: t.h * f };
+    else
+      t = {
+        ...t,
+        x: t.x + (Math.max(0, lim.l - b.l) + Math.min(0, lim.r - b.r)) / k,
+        y: t.y + (Math.max(0, lim.t - b.t) + Math.min(0, lim.b - b.b)) / k,
+      };
+  }
+  return t;
 };
 const fitMenu = () => {
   menuO.v.w = menuO.t.w = menuEl.offsetWidth;
@@ -194,7 +230,7 @@ const mess = (S) => {
     if (!m[id]) return;
     const [x, y, z, rx, ry, rz] = m[id],
       j = st.seed >= MESS.length ? 1 : 0,
-      f = small ? 0.92 : 1;
+      f = small ? W.clamp(S.h / 440, 0.66, 0.92) : W.clamp(S.h / 560, 0.8, 1);
     out[id] = {
       x: S.x + S.w * (0.5 + x * (small ? 0.94 : 1) + rnd(i) * 0.03 * j),
       y: S.y + S.h * (0.5 + y) + rnd(i + 9) * 20 * j,
@@ -251,7 +287,8 @@ const keysOut = (S, up, slot, armed) => {
   const out = {},
     n = up.length;
   let i = 0;
-  const oy = sets[st.ch].mid - innerHeight * 0.04,
+  const oy = S.eye,
+    column = small && S.w < 560, // an unfolded phone has room for them side by side
     back = (Y, z) => oy + ((Y - oy) * (1500 - z)) / 1500; // where to hang it, to be seen at Y
   for (const id of IDS) {
     if (up.includes(id) || id === 'files') continue;
@@ -265,7 +302,7 @@ const keysOut = (S, up, slot, armed) => {
       rx: r ? 5 : -4,
       ry: -c * 9,
       rz: rnd(q, 4) * 2,
-      ...nat(id, small ? 0.8 : 1),
+      ...nat(id, small ? W.clamp(S.h / 300, 0.55, 0.8) : 1),
       e: 60,
       o: 1,
       s: (n ? 0.34 : 0.04) - (armed ? 0.16 : 0),
@@ -278,9 +315,9 @@ const keysOut = (S, up, slot, armed) => {
   const spec = [
     ,
     ['h', [1, 0]],
-    small ? ['v', [0.5, 0], [0.5, 1]] : ['h', [0.54, 0], [0.46, 1]],
-    small ? ['v', [0.54, 0], [0.46, ['h', [0.5, 1], [0.5, 2]]]] : ['h', [0.42, 0], [0.32, 1], [0.26, 2]],
-    small ? ['v', [0.5, ['h', [0.5, 0], [0.5, 1]]], [0.5, ['h', [0.5, 2], [0.5, 3]]]] : ['h', [0.33, 0], [0.25, 1], [0.21, 2], [0.21, 3]],
+    column ? ['v', [0.5, 0], [0.5, 1]] : ['h', [0.54, 0], [0.46, 1]],
+    column ? ['v', [0.54, 0], [0.46, ['h', [0.5, 1], [0.5, 2]]]] : ['h', [0.42, 0], [0.32, 1], [0.26, 2]],
+    column ? ['v', [0.5, ['h', [0.5, 0], [0.5, 1]]], [0.5, ['h', [0.5, 2], [0.5, 3]]]] : ['h', [0.33, 0], [0.25, 1], [0.21, 2], [0.21, 3]],
   ][n];
   if (n) place(out, up, W.split(R, spec, GAP));
   if (n === 1 && !small) {
@@ -447,7 +484,7 @@ const A = {
     // The desktop lies back like a table, and the bar comes forward.
     const out = {},
       w = S.w * 0.94,
-      h = w * (small ? 1.15 : Math.min(0.5, (S.h / w) * 0.92)),
+      h = small ? Math.min(w * 1.15, S.h * 0.86) : w * Math.min(0.5, (S.h / w) * 0.92),
       R = { x: S.x + (S.w - w) / 2, y: S.y + S.h * 0.3, w, h };
     W.split(
       R,
@@ -509,6 +546,7 @@ function arrange({ stagger = 0, hold } = {}) {
     shake(S, t);
     if (t.bar) t.bar = { ...t.bar, y: t.bar.y - 70, z: 200, rx: -24, o: 0 };
   }
+  for (const id of IDS) if (t[id]?.o > 0.1) t[id] = clear(t[id]);
   now = t;
   let i = 0;
   if (t.bar) {
@@ -578,6 +616,7 @@ const enter = (ch) => {
   clearTimeout(enter.t);
   if (!first) st.loose = false;
   root.dataset.ch = ch;
+  W.look(sets[ch].eye, first);
   if (st.menu) closeMenu(true);
   st.focus = {
     home: st.home[0],
@@ -623,15 +662,14 @@ const watch = () => {
   // On the way to a link's section, the ones it passes stay as they are.
   if (best !== st.ch && (!scroller?.target || scroller.target === best)) enter(best);
   skyMove();
-  W.view();
   W.run();
 };
 const canv = $$('.sky canvas'),
   skyMove = () => {
-    const m = Math.max(1, root.scrollHeight - innerHeight),
-      y = (-scrollY / m) * innerHeight * 0.42;
+    const m = Math.max(1, root.scrollHeight - root.clientHeight),
+      y = (-scrollY / m) * 29; // of its own height, which stays the same when a phone's toolbar comes and goes
     canv.forEach((c) => {
-      c.style.transform = `translateY(${y.toFixed(1)}px)`;
+      c.style.transform = `translateY(${y.toFixed(3)}%)`;
     });
   };
 
@@ -708,7 +746,8 @@ const renderMenu = () => {
 };
 const menuY = () => {
   const S = sets[st.ch];
-  return isKeys() ? S.y + S.h * (small ? 0.5 : 0.52) : st.ch === 'zones' ? S.y + S.h * 0.5 : scrollY + innerHeight * 0.56;
+  if (isKeys()) return clear({ x: innerWidth / 2, y: S.y + S.h * (small ? 0.5 : 0.52), z: 40, w: menuEl.offsetWidth, h: menuEl.offsetHeight }).y;
+  return st.ch === 'zones' ? S.y + S.h * 0.5 : scrollY + innerHeight * 0.56;
 };
 function openMenu(node = 'main') {
   if (st.ch === 'themes') {
@@ -716,9 +755,9 @@ function openMenu(node = 'main') {
     st.menu = true;
     return;
   }
-  const y = menuY();
   st.node = node;
   renderMenu();
+  const y = menuY();
   st.menu = true;
   menuEl.inert = false;
   menuO.jump({ x: innerWidth / 2, y: y + 26, z: 40, rx: 0, ry: 0, rz: 0, o: 0, n: 600, e: 0 });
@@ -1189,8 +1228,8 @@ function goSpace(n) {
   bar.sync();
   st.focus = st.spaces[n - 1][0];
   paint();
-  const T = A.workspaces(sets.workspaces);
   arrange();
+  const T = now;
   if (W.reduced) return;
   const fwd = d <= 2,
     S = sets.workspaces;
@@ -1782,27 +1821,39 @@ if (!W.reduced && scrollY < 200)
         rx: M0[id].rx + 14,
         o: 0,
       });
-W.view();
+W.look(S0.eye, true);
 scroller = makeScroll({ sections: CH.map((id) => $(`#${id}`)), mac: KEYS.mac, reduced: () => W.reduced, still: () => !!grab?.on });
 watch();
 addEventListener('scroll', watch, { passive: true });
-let rt;
+let rt,
+  placed = '',
+  keyed = '';
 const re = () => {
   scroller.keep();
   measure(); // before the scroll event of keep(), or watch() compares it with the old places
   cancelAnimationFrame(rt);
   rt = requestAnimationFrame(() => {
-    board.size();
-    board.O.jump({ w: slots['leader-cuts'].w, h: slots['leader-cuts'].h });
-    board.size();
-    watch();
-    arrange();
-    if (st.menu) {
-      st.menu = false;
-      openMenu();
+    // A phone's toolbar comes and goes as the page scrolls. It resizes the display and moves nothing on the page.
+    const at = JSON.stringify([innerWidth, sets, slots]);
+    if (at === placed) return;
+    placed = at;
+    const { w, h } = slots['leader-cuts'],
+      size = [innerWidth, w, h].join();
+    if (size !== keyed) {
+      keyed = size;
+      board.size();
+      board.O.jump({ w, h });
+      board.size();
     }
+    watch();
+    W.look(sets[st.ch].eye);
+    arrange();
+    if (st.menu && st.ch !== 'themes') menuO.to({ x: innerWidth / 2, y: menuY() });
   });
 };
 addEventListener('resize', re);
 document.fonts?.ready.then(re);
+// Notes under a heading can take another line, which moves the windows' space.
+const grown = new ResizeObserver(re);
+$$('.copy, .set').forEach((n) => grown.observe(n));
 setTimeout(() => $('.press').classList.add('nudge'), 1900);

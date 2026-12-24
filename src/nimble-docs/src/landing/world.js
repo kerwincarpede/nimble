@@ -21,7 +21,7 @@ const SPRING = {
 };
 const stage = document.querySelector('.stage'),
   casts = document.querySelector('.casts');
-const W = { P, objs: [], reduced: false, mx: 0, my: 0, cx: 0, cy: 0, clamp };
+const W = { P, objs: [], reduced: false, mx: 0, my: 0, cx: 0, cy: 0, eye: 0, clamp };
 
 class Obj {
   constructor(el, o = {}) {
@@ -186,14 +186,23 @@ W.Obj = Obj;
 let last = 0,
   live = false,
   px = 0,
-  py = 0;
+  py = 0,
+  eye = 0,
+  seen = '';
+// The eye is level with a place on the page, W.eye, and not with the scroll. Browsers scroll before scripts hear of it,
+// so an eye that followed the scroll would always be a frame behind, and every window with depth would shake.
 const view = () => {
-  const v = `${(innerWidth / 2 + px * innerWidth * 0.11).toFixed(1)}px ${(scrollY + innerHeight * 0.46 + py * innerHeight * 0.1).toFixed(1)}px`;
   W.ox = innerWidth / 2 + px * innerWidth * 0.11;
-  W.oy = scrollY + innerHeight * 0.46 + py * innerHeight * 0.1;
-  stage.style.perspectiveOrigin = casts.style.perspectiveOrigin = v;
+  W.oy = eye + py * innerHeight * 0.1;
+  const v = `${W.ox.toFixed(1)}px ${W.oy.toFixed(1)}px`;
+  if (v !== seen) stage.style.perspectiveOrigin = casts.style.perspectiveOrigin = seen = v;
 };
-W.view = view;
+W.look = (y, jump) => {
+  W.eye = y;
+  if (jump) eye = y;
+  view();
+  W.run();
+};
 const frame = (now) => {
   const dt = Math.min(0.034, Math.max(0.001, (now - last) / 1000));
   last = now;
@@ -205,6 +214,12 @@ const frame = (now) => {
     py += (W.my - py) * (1 - Math.exp(-dt * 5));
     if (Math.abs(W.mx - px) + Math.abs(W.my - py) > 0.002) busy = true;
   }
+  const far = W.eye - eye;
+  if (!W.reduced && Math.abs(far) > 0.3) {
+    if (Math.abs(far) > innerHeight * 1.6) eye = W.eye - Math.sign(far) * innerHeight * 1.6;
+    eye += (W.eye - eye) * (1 - Math.exp(-dt * 7));
+    busy = true;
+  } else eye = W.eye;
   view();
   for (const o of W.objs) {
     if (o.asleep) continue;
@@ -240,6 +255,32 @@ W.at = (cx, cy, z) => {
     X = cx + scrollX,
     Y = cy + scrollY;
   return [W.ox + (X - W.ox) * k, W.oy + (Y - W.oy) * k];
+};
+
+// The part of the page a target covers, with its tilt and depth.
+W.box = (t) => {
+  const [a, b, c] = [t.rx, t.ry, t.rz].map((d) => (d || 0) * RAD),
+    out = { l: 1e9, t: 1e9, r: -1e9, b: -1e9 };
+  for (const [i, j] of [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]) {
+    const u = (i * t.w) / 2,
+      v = (j * t.h) / 2,
+      x1 = u * Math.cos(c) - v * Math.sin(c),
+      y1 = u * Math.sin(c) + v * Math.cos(c),
+      z1 = -x1 * Math.sin(b),
+      k = P / (P - (t.z || 0) - y1 * Math.sin(a) - z1 * Math.cos(a)),
+      X = innerWidth / 2 + (t.x + x1 * Math.cos(b) - innerWidth / 2) * k,
+      Y = W.eye + (t.y + y1 * Math.cos(a) - z1 * Math.sin(a) - W.eye) * k;
+    out.l = Math.min(out.l, X);
+    out.r = Math.max(out.r, X);
+    out.t = Math.min(out.t, Y);
+    out.b = Math.max(out.b, Y);
+  }
+  return out;
 };
 
 /* ---------- Layouts ---------- */
