@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
 import type { BarShape, BarState, LayoutNotice } from "../api";
 import { BarFace } from "../BarFace";
@@ -145,5 +145,53 @@ describe("Tide", () => {
     for (const slot of screen.getAllByRole("button", { name: /^Workspace / })) expect(slot).not.toBeVisible();
     rerender(<SampleReadings><BarFace state={tide("top", { notch: 32 })} /></SampleReadings>);
     for (const slot of screen.getAllByRole("button", { name: /^Workspace / })) expect(slot).toBeVisible();
+  });
+
+  describe("when it runs short of room", () => {
+    let room = 0;
+    const size = (element: HTMLElement) => {
+      if (element.matches(".workspace-bar, .bar-preset-surface")) return room;
+      if (element.matches(".bar-cap")) return 160;
+      if (element.matches(".bar-device-date")) return 50;
+      if (element.matches(".bar-system-value, .bar-reading-ring + span")) return 35;
+      return 30;
+    };
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(this: HTMLElement) { return size(this); });
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function height(this: HTMLElement) { return size(this); });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const FIGURES = { CPU: ".bar-system-value", Memory: ".bar-system-value", Battery: ".bar-reading-ring + span", Volume: ".bar-reading-ring + span" };
+    const figures = () => Object.entries(FIGURES).filter(([name, figure]) => {
+      const drawn = screen.getByRole("button", { name: new RegExp(`^${name}`) }).querySelector(figure);
+      return drawn && getComputedStyle(drawn).visibility !== "hidden";
+    }).map(([name]) => name);
+
+    it.each([["top", 900], ["bottom", 900], ["left", 700], ["right", 700]] as const)("keeps every figure on a roomy bar on the %s, and lets them go together on a short one", (side, short) => {
+      room = 2000;
+      draw(tide(side));
+      expect(figures()).toEqual(["CPU", "Memory", "Battery", "Volume"]);
+      cleanup();
+      room = short;
+      draw(tide(side));
+      expect(figures()).toEqual([]);
+    });
+
+    it("keeps a low battery's figure when the ordinary ones have gone", () => {
+      room = 900;
+      battery(9, { kind: "discharging", minutes: 22 });
+      expect(figures()).toEqual(["Battery"]);
+    });
+
+    it("leaves nothing behind for the next theme", () => {
+      room = 900;
+      const state = tide("top");
+      const { container, rerender } = render(<SampleReadings><BarFace state={state} /></SampleReadings>);
+      expect(figures()).toEqual([]);
+      const preset = { ...state.display.preset!, skin: "folio" as const };
+      rerender(<SampleReadings><BarFace state={{ ...state, revision: 2, display: { ...state.display, preset } }} /></SampleReadings>);
+      expect(container.querySelector("main")).not.toHaveAttribute("data-gone");
+    });
   });
 });
