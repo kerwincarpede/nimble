@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
 import type { BarShape, BarState, LayoutNotice } from "../api";
@@ -8,6 +8,8 @@ import { BarFace } from "../BarFace";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { AiUsagePanelContext } from "../readings";
 import { SampleReadings } from "../SampleReadings";
+import { NetworkReadings } from "../network/NetworkWidget";
+import { WIDGET_SAMPLES } from "../widgets";
 
 const READINGS = ["cpu", "memory", "battery", "volume", "clock"];
 const NAMES = ["Code", "Design", "Plan", "Chat"];
@@ -112,6 +114,23 @@ describe("Folio", () => {
     it("names only the current Workspace when there is not", () => {
       zone = 90;
       expect(visible(draw(folio("top", { notch: 32 })))).toEqual(["Design"]);
+    });
+
+    it("fits the names again when a reading arrives late", async () => {
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(this: HTMLElement) {
+        if (this.matches(".bar-preset-start, .bar-preset-end")) return 440;
+        if (this.matches(".bar-cap")) return this.querySelector(".bar-network") ? 220 : 60;
+        return this.matches(".bar-device-date") ? 50 : 10;
+      });
+      const state = folio("top", { notch: 32 });
+      state.display.shape!.end = ["network", ...READINGS];
+      state.display.widgets.push({ id: "network", enabled: true });
+      const late = (value: typeof WIDGET_SAMPLES.network) => <SampleReadings><NetworkReadings value={value}><BarFace state={state} /></NetworkReadings></SampleReadings>;
+      const view = render(late({ ...WIDGET_SAMPLES.network, connection: null }));
+      const bar = view.container.querySelector("main")!;
+      expect(visible(bar)).toEqual(NAMES);
+      view.rerender(late(WIDGET_SAMPLES.network));
+      await waitFor(() => expect(visible(bar)).toEqual(["Design"]));
     });
 
     it("leaves no trace of the fit when the theme changes", () => {

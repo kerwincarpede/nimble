@@ -1,10 +1,11 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
 import type { BarShape, BarState, LayoutNotice } from "../api";
 import { BarFace } from "../BarFace";
 import { DeviceReadings } from "../device/deviceReadings";
 import { DeviceReadingsContext } from "../device/useDeviceReading";
+import { NetworkReadings } from "../network/NetworkWidget";
 import { PanelHero } from "../panels/PanelHero";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { SampleReadings } from "../SampleReadings";
@@ -182,6 +183,18 @@ describe("Tide", () => {
       room = 900;
       battery(9, { kind: "discharging", minutes: 22 });
       expect(figures()).toEqual(["Battery"]);
+    });
+
+    it("fits the readings again when one arrives late", async () => {
+      room = 1200;
+      const state = tide("top");
+      state.display.shape!.end = ["network", ...END];
+      state.display.widgets.push({ id: "network", enabled: true });
+      const late = (value: typeof WIDGET_SAMPLES.network) => <SampleReadings><NetworkReadings value={value}><BarFace state={state} /></NetworkReadings></SampleReadings>;
+      const { rerender } = render(late({ ...WIDGET_SAMPLES.network, connection: null }));
+      expect(figures()).toEqual(["CPU", "Memory", "Battery", "Volume"]);
+      rerender(late(WIDGET_SAMPLES.network));
+      await waitFor(() => expect(figures()).toEqual([]));
     });
 
     it("leaves nothing behind for the next theme", () => {

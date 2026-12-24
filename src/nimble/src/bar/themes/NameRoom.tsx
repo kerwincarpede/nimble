@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from "react";
+import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { nameRoom, type Dropped, type NameSide, type NamedSlot } from "./nameRoom";
+import { useRoom } from "./useRoom";
 
 const VALUES = ".bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > span, .bar-device-volume > span";
 const DOT = 5;
@@ -183,51 +184,11 @@ function fit(bar: HTMLElement) {
   settle(bar, least);
 }
 
-export function NameRoom({ state, problem, notice }: { state: BarState; problem: boolean; notice: LayoutNotice | null }) {
-  const mark = useRef<HTMLSpanElement>(null);
-  const watch = useRef<((bar: HTMLElement) => void) | null>(null);
-
-  useLayoutEffect(() => {
-    const bar = mark.current?.closest<HTMLElement>(".workspace-bar");
-    if (!bar) return;
-    let frame = 0;
-    const later = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => fit(bar));
-    };
-    const watched = new WeakSet<Element>();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(later) : null;
-    watch.current = () => {
-      for (const part of bar.querySelectorAll(".bar-preset-surface, .bar-cap:not(.bar-preset-workspaces, .bar-error-cap)")) {
-        if (watched.has(part)) continue;
-        watched.add(part);
-        observer?.observe(part);
-      }
-    };
-    document.fonts?.ready.then(later).catch(() => {});
-    return () => {
-      observer?.disconnect();
-      cancelAnimationFrame(frame);
-      watch.current = null;
-      delete bar.dataset.names;
-      delete bar.dataset.dropped;
-      delete bar.dataset.close;
-      delete bar.dataset.least;
-      delete bar.dataset.fitted;
-      delete bar.dataset.held;
-      bar.style.removeProperty("--folio-lead");
-      bar.style.removeProperty("--folio-front");
-      bar.style.removeProperty("--folio-notice");
-      for (const name of HELD) bar.style.removeProperty(name);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const bar = mark.current?.closest<HTMLElement>(".workspace-bar");
-    if (!bar) return;
-    fit(bar);
-    watch.current?.(bar);
-  }, [state, problem, notice]);
-
-  return <span ref={mark} hidden />;
+function clear(bar: HTMLElement) {
+  for (const name of ["names", "dropped", "close", "least", "fitted", "held"]) delete bar.dataset[name];
+  for (const name of ["--folio-lead", "--folio-front", "--folio-notice", ...HELD]) bar.style.removeProperty(name);
 }
+
+export const NameRoom = memo(function NameRoom(shown: { state: BarState; problem: boolean; notice: LayoutNotice | null }) {
+  return <span ref={useRoom(shown, fit, clear)} hidden />;
+});

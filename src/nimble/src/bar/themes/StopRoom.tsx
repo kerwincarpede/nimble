@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from "react";
+import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { placeMessage, stopRoom, type Gave, type MessagePlace, type StopFit, type StopSide } from "./stopRoom";
+import { useRoom } from "./useRoom";
 
 const READINGS = ":scope > .bar-cap:not(.bar-preset-workspaces, .bar-error-cap, :empty)";
 const SQUEEZABLE = ".bar-system-reading, .bar-device-widget, .bar-ai-reading, .bar-device-cup";
@@ -202,7 +203,13 @@ function placeNotice(bar: HTMLElement, step: boolean, reach: Reach): (MessagePla
   return null;
 }
 
-function fit(bar: HTMLElement, state: BarState, notice: LayoutNotice | null) {
+interface Shown {
+  state: BarState;
+  failure: string | null;
+  notice: LayoutNotice | null;
+}
+
+function fit(bar: HTMLElement, { state, notice }: Shown) {
   const surface = bar.querySelector<HTMLElement>(".bar-preset-surface");
   if (!surface?.offsetWidth) return;
   const upright = bar.classList.contains("bar-rail");
@@ -290,51 +297,6 @@ function fit(bar: HTMLElement, state: BarState, notice: LayoutNotice | null) {
   set(bar, "--transit-pinch", found.pinch ? `${found.pinch}px` : null);
 }
 
-export function StopRoom({ state, failure, notice }: { state: BarState; failure: string | null; notice: LayoutNotice | null }) {
-  const marker = useRef<HTMLSpanElement>(null);
-  const now = useRef({ state, notice });
-  const watch = useRef<() => void>(() => {});
-
-  useLayoutEffect(() => {
-    const bar = marker.current?.closest<HTMLElement>(".workspace-bar");
-    if (!bar) return;
-    let frame = 0;
-    const later = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        fit(bar, now.current.state, now.current.notice);
-        watch.current();
-      });
-    };
-    const watched = new WeakSet<Element>();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(later) : null;
-    const arrivals = new MutationObserver(later);
-    watch.current = () => {
-      for (const part of bar.querySelectorAll(`.bar-preset-surface, .bar-cap:not(.bar-preset-workspaces, .bar-error-cap), ${FIGURES}, .bar-device-date`)) {
-        if (watched.has(part)) continue;
-        watched.add(part);
-        observer?.observe(part);
-        if (part.matches(".bar-cap")) arrivals.observe(part, { childList: true });
-      }
-    };
-    for (const zone of bar.querySelectorAll(".bar-preset-zone")) arrivals.observe(zone, { childList: true });
-    document.fonts?.ready.then(later).catch(() => {});
-    return () => {
-      observer?.disconnect();
-      arrivals.disconnect();
-      cancelAnimationFrame(frame);
-      watch.current = () => {};
-      clear(bar);
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const bar = marker.current?.closest<HTMLElement>(".workspace-bar");
-    if (!bar) return;
-    now.current = { state, notice };
-    fit(bar, state, notice);
-    watch.current();
-  }, [state, failure, notice]);
-
-  return <span ref={marker} hidden />;
-}
+export const StopRoom = memo(function StopRoom(shown: Shown) {
+  return <span ref={useRoom(shown, fit, clear, `${FIGURES}, .bar-device-date`)} hidden />;
+});

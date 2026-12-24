@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from "react";
+import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { noticeRoom, tideRoom, TIGHTER, type Gone, type TideSide } from "./tideRoom";
+import { useRoom } from "./useRoom";
 
 const FIGURES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span";
 const ALERTS = ".bar-system-reading[data-level] > .bar-system-value";
@@ -124,43 +125,11 @@ function fit(bar: HTMLElement) {
   else if (bar.style.getPropertyValue("--tide-notice")) bar.style.removeProperty("--tide-notice");
 }
 
-export function TideRoom({ state, failure, notice }: { state: BarState; failure?: string | null; notice: LayoutNotice | null }) {
-  const mark = useRef<HTMLSpanElement>(null);
-  const watch = useRef<((bar: HTMLElement) => void) | null>(null);
-
-  useLayoutEffect(() => {
-    const bar = mark.current?.closest<HTMLElement>(".workspace-bar");
-    if (!bar) return;
-    let frame = 0;
-    const later = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => fit(bar));
-    };
-    const watched = new WeakSet<Element>();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(later) : null;
-    watch.current = () => {
-      for (const part of bar.querySelectorAll(".bar-preset-surface, .bar-cap:not(.bar-preset-workspaces, .bar-error-cap)")) {
-        if (watched.has(part)) continue;
-        watched.add(part);
-        observer?.observe(part);
-      }
-    };
-    document.fonts?.ready.then(later).catch(() => {});
-    return () => {
-      observer?.disconnect();
-      cancelAnimationFrame(frame);
-      watch.current = null;
-      delete bar.dataset.gone;
-      bar.style.removeProperty("--tide-notice");
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    const bar = mark.current?.closest<HTMLElement>(".workspace-bar");
-    if (!bar) return;
-    fit(bar);
-    watch.current?.(bar);
-  }, [state, failure, notice]);
-
-  return <span ref={mark} hidden />;
+function clear(bar: HTMLElement) {
+  delete bar.dataset.gone;
+  bar.style.removeProperty("--tide-notice");
 }
+
+export const TideRoom = memo(function TideRoom(shown: { state: BarState; failure?: string | null; notice: LayoutNotice | null }) {
+  return <span ref={useRoom(shown, fit, clear)} hidden />;
+});
