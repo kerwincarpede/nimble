@@ -7,7 +7,7 @@
   const display = o.display;
   const NAMES = ['Code', 'Design', 'Plan', 'Chat', 'Mail', 'Music', 'Browser', 'Notes', 'Photos', 'Games', 'Terminal', 'Reading', 'Finance', 'Travel'];
   const LONG = ['Client website relaunch', 'Quarterly planning and budgets', 'Übersetzungsprüfung', 'Research', 'Home'];
-  const names = has('long') ? LONG : has('many') ? NAMES : NAMES.slice(0, 5);
+  const names = has('long') ? LONG : has('many') ? NAMES : NAMES.slice(0, has('three') ? 3 : has('nine') ? 9 : 5);
   const rows = names.map((name, i) => ({ name, displayId: display.id, showing: i === (has('last') ? names.length - 1 : 1), windows: i === 3 ? 0 : (i % 4) + 1 }));
   if (has('displays')) rows.push({ name: 'Video', displayId: 'studio', showing: true, windows: 2 }, { name: 'Docs', displayId: 'studio', showing: false, windows: 1 });
   if (has('empty')) rows.forEach((row) => { row.windows = 0; });
