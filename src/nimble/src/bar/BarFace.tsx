@@ -21,6 +21,7 @@ import { PERCENTAGE_WIDGETS, widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { barPresetStyle, presetStyle } from "./presetStyle";
+import { NameRoom } from "./themes/NameRoom";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
@@ -361,6 +362,7 @@ export function BarFace({
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        {face === "name" && <NameRoom state={state} />}
         {layoutChange}
         {island && (
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />

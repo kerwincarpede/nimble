@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
 import type { BarShape, BarState } from "../api";
 import { AiUsagePanel } from "../ai-usage/AiUsagePanel";
@@ -85,6 +85,45 @@ describe("Folio", () => {
     const bar = draw(folio("top", { notch: 32 }));
     const half = (name: string) => faces(within(bar).getByRole("navigation", { name }));
     expect([...half("Workspaces, left of the camera"), ...half("Workspaces, right of the camera")]).toEqual(["1 Code", "2 Design", "3 Plan", "4 Chat"]);
+  });
+
+  describe("beside a camera", () => {
+    const NAME = 40;
+    let zone = 0;
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(this: HTMLElement) {
+        if (this.matches(".bar-preset-start, .bar-preset-end")) return zone;
+        if (this.matches(".bar-cap")) return 60;
+        return this.matches(".bar-device-date") ? 50 : 10;
+      });
+      vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(NAME);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const visible = (bar: HTMLElement) => within(bar).getAllByRole("button", { name: /^Workspace/ })
+      .filter((slot) => getComputedStyle(slot.querySelector(".bar-slot-name")!).visibility !== "hidden")
+      .map((slot) => slot.querySelector(".bar-slot-name")!.textContent);
+
+    it("names every Workspace while there is room", () => {
+      zone = 900;
+      expect(visible(draw(folio("top", { notch: 32 })))).toEqual(NAMES);
+    });
+
+    it("names only the current Workspace when there is not", () => {
+      zone = 90;
+      expect(visible(draw(folio("top", { notch: 32 })))).toEqual(["Design"]);
+    });
+
+    it("leaves no trace of the fit when the theme changes", () => {
+      zone = 90;
+      const state = folio("top", { notch: 32 });
+      const view = render(<SampleReadings><BarFace state={state} /></SampleReadings>);
+      const other = { ...state, display: { ...state.display, preset: { ...state.display.preset!, skin: "tide" as const } } };
+      view.rerender(<SampleReadings><BarFace state={other} /></SampleReadings>);
+      const bar = view.container.querySelector("main")!;
+      expect(bar.dataset.names).toBeUndefined();
+      expect(bar.style.getPropertyValue("--folio-lead")).toBe("");
+    });
   });
 
   it("gives a failure the date's place, so the Workspaces do not move under the pointer", () => {
