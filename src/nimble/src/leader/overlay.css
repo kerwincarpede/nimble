@@ -202,6 +202,28 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .sk-capsule .long:not(.waiting) .ov-wells { inset: 4px; }
 .sk-capsule .ov-wells i { border-radius: max(0px, calc(var(--round) - 5px)); background: var(--segment); }
 
+.sk-tide .ov-panel { --pad: 11px; --shadow: var(--tide-shade); letter-spacing: -.01em; }
+.sk-tide .ov-panel:not(.waiting)::before, .sk-tide :is(.ov-prompt, .ov-feedback:not(:empty))::before {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--tide-across);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  content: "";
+}
+.sk-tide .ov-panel .ov-tile { border-radius: 12px; }
+.sk-tide .ov-panel kbd { --face: var(--segment); --shine: transparent; --lip: rgb(from var(--ink) r g b / .1); min-width: 28px; border-radius: 9px; font-weight: 650; }
+.sk-tide .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) { background: rgb(from var(--accent) r g b / .12); }
+.sk-tide .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) kbd { --face: var(--tide-disc); }
+.sk-tide.m-lively .ov-panel .ov-tile.pressed kbd { box-shadow: 0 0 14px -2px rgb(from var(--accent) r g b / .6); }
+.sk-tide .ov-crumbs { font-weight: 600; }
+.sk-tide .ov-tile i, .sk-tide .ov-crumbs i { color: var(--accent); opacity: 1; }
+
 @container (max-width: 390px) {
   .ov-panel .ov-tile { gap: 9px; padding-inline: 6px; }
   .ov-panel .ov-keys { gap: 7px; }

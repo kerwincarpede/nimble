@@ -139,11 +139,13 @@ for (const theme of themes) for (const mode of modes) for (const palette of name
         await page.locator('.bar-panel').waitFor();
         await page.waitForTimeout(wait + 500);
       }
+      if (parts.includes('fail') && panel !== 'none') { await page.locator({ cpu: '.bar-system-footer button', memory: '.bar-system-footer button', aiUsage: '.bar-ai-panel .bar-btn', network: '.bar-network-settings', bluetooth: '.bar-bluetooth-settings', teams: '.bar-teams-open', volume: '.bar-device-output:last-child' }[panel] ?? '.bar-panel').last().click(); await page.waitForTimeout(wait); }
       if (parts.includes('error')) { await page.locator('.bar-workspace:not([aria-current])').first().click(); await page.waitForTimeout(wait); }
+      if (parts.includes('caught')) { await go(() => window.__scene.catchBench()); await page.waitForTimeout(320); }
       if (parts.some((part) => /^bench(fail|done)$/.test(part))) { await go(() => window.__scene.finishBench()); await page.waitForTimeout(400); }
-      const notice = parts.find((part) => /^notice(drop|bar|all|sent|step)$/.test(part))?.slice(6);
+      const notice = parts.find((part) => /^notice(drop|bar|all|sent|step|sentbar)$/.test(part))?.slice(6);
       if (notice) {
-        await go((style) => window.__scene.notice(['sent', 'step'].includes(style) ? 'drop' : style, style === 'sent' ? { sent: { window: 9, app: 'Browser', workspace: 'Plan' } } : style === 'step' ? { step: 'Undid Move left' } : {}), notice);
+        await go((style) => window.__scene.notice(['sent', 'step'].includes(style) ? 'drop' : style === 'sentbar' ? 'bar' : style, style.startsWith('sent') ? { sent: { window: 9, app: 'Browser', workspace: 'Plan' } } : style === 'step' ? { step: 'Undid Move left' } : {}), notice);
         await page.waitForTimeout(wait + 500);
       }
       if (parts.includes('hover')) { await page.locator('.bar-workspace:not([aria-current])').first().hover(); await page.waitForTimeout(wait); }
@@ -156,7 +158,7 @@ for (const theme of themes) for (const mode of modes) for (const palette of name
         return { x: left, y: top, width: right - left, height: bottom - top };
       }
       if (args.full === 'true' || edge === 'left' || edge === 'right') return undefined;
-      const deep = parts.some((part) => /^(bench|notice)/.test(part)) ? 150 : 70;
+      const deep = parts.some((part) => /^(bench|caught|notice)/.test(part)) ? 150 : 70;
       return { x: 0, y: edge === 'bottom' ? height - deep : 0, width, height: deep };
     });
   }

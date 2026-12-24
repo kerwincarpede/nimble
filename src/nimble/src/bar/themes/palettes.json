@@ -1382,7 +1382,7 @@
   "tide": {
     "Reef": {
       "dark": {
-        "surface": "rgb(29 15 32 / 90%)",
+        "surface": "rgb(29 15 32 / 94%)",
         "segment": "rgb(253 237 242 / 8%)",
         "segmentHigh": "rgb(255 154 139 / 18%)",
         "panel": "rgb(29 15 32 / 94%)",
@@ -1394,7 +1394,7 @@
         "onAccent": "#1d0f20",
         "ok": "#9eefa3",
         "warn": "#f9a410",
-        "bad": "#ff708f",
+        "bad": "#ff5573",
         "line": "rgb(253 237 242 / 14%)",
         "track": "rgb(253 237 242 / 14%)",
         "fill": "rgb(253 237 242 / 6%)",
@@ -1403,7 +1403,7 @@
         "pace": "#fdedf2"
       },
       "light": {
-        "surface": "rgb(255 248 247 / 92%)",
+        "surface": "rgb(255 248 247 / 96%)",
         "segment": "rgb(58 23 48 / 8%)",
         "segmentHigh": "rgb(196 71 47 / 18%)",
         "panel": "rgb(255 248 247 / 96%)",
@@ -1413,9 +1413,9 @@
         "accent2": "#b8327c",
         "accent3": "#7448c9",
         "onAccent": "#ffffff",
-        "ok": "#1a5c96",
-        "warn": "#865812",
-        "bad": "#7d0509",
+        "ok": "#005a3c",
+        "warn": "#946000",
+        "bad": "#b01464",
         "line": "rgb(58 23 48 / 14%)",
         "track": "rgb(58 23 48 / 14%)",
         "fill": "rgb(58 23 48 / 6%)",
@@ -1426,7 +1426,7 @@
     },
     "Kelp": {
       "dark": {
-        "surface": "rgb(11 26 20 / 90%)",
+        "surface": "rgb(11 26 20 / 94%)",
         "segment": "rgb(233 247 234 / 8%)",
         "segmentHigh": "rgb(181 220 106 / 18%)",
         "panel": "rgb(11 26 20 / 94%)",
@@ -1434,11 +1434,11 @@
         "inkMuted": "#909f94",
         "accent": "#b5dc6a",
         "accent2": "#4fd0a0",
-        "accent3": "#e3c25c",
+        "accent3": "#7cc4e8",
         "onAccent": "#0b1a14",
         "ok": "#72feb5",
-        "warn": "#f6c177",
-        "bad": "#eb6f92",
+        "warn": "#f99610",
+        "bad": "#ff5f82",
         "line": "rgb(233 247 234 / 14%)",
         "track": "rgb(233 247 234 / 14%)",
         "fill": "rgb(233 247 234 / 6%)",
@@ -1447,7 +1447,7 @@
         "pace": "#e9f7ea"
       },
       "light": {
-        "surface": "rgb(249 253 246 / 92%)",
+        "surface": "rgb(249 253 246 / 96%)",
         "segment": "rgb(20 48 31 / 8%)",
         "segmentHigh": "rgb(79 125 18 / 18%)",
         "panel": "rgb(249 253 246 / 96%)",
@@ -1455,11 +1455,11 @@
         "inkMuted": "#54695b",
         "accent": "#4f7d12",
         "accent2": "#13805d",
-        "accent3": "#8f6a08",
+        "accent3": "#1f7a96",
         "onAccent": "#ffffff",
-        "ok": "#1a5c96",
-        "warn": "#865812",
-        "bad": "#7d0509",
+        "ok": "#005a3c",
+        "warn": "#946000",
+        "bad": "#b01464",
         "line": "rgb(20 48 31 / 14%)",
         "track": "rgb(20 48 31 / 14%)",
         "fill": "rgb(20 48 31 / 6%)",
@@ -1470,7 +1470,7 @@
     },
     "Biolume": {
       "dark": {
-        "surface": "rgb(8 11 32 / 90%)",
+        "surface": "rgb(8 11 32 / 94%)",
         "segment": "rgb(232 236 255 / 8%)",
         "segmentHigh": "rgb(77 227 255 / 18%)",
         "panel": "rgb(8 11 32 / 94%)",
@@ -1491,7 +1491,7 @@
         "pace": "#e8ecff"
       },
       "light": {
-        "surface": "rgb(248 249 255 / 92%)",
+        "surface": "rgb(248 249 255 / 96%)",
         "segment": "rgb(18 25 64 / 8%)",
         "segmentHigh": "rgb(10 127 156 / 18%)",
         "panel": "rgb(248 249 255 / 96%)",
@@ -1501,9 +1501,9 @@
         "accent2": "#2f55d4",
         "accent3": "#a62fc4",
         "onAccent": "#ffffff",
-        "ok": "#0a6355",
-        "warn": "#8a5500",
-        "bad": "#b4185a",
+        "ok": "#005a3c",
+        "warn": "#946000",
+        "bad": "#b01464",
         "line": "rgb(18 25 64 / 14%)",
         "track": "rgb(18 25 64 / 14%)",
         "fill": "rgb(18 25 64 / 6%)",
@@ -1514,7 +1514,7 @@
     },
     "Sandbar": {
       "dark": {
-        "surface": "rgb(28 24 18 / 90%)",
+        "surface": "rgb(28 24 18 / 94%)",
         "segment": "rgb(251 243 228 / 8%)",
         "segmentHigh": "rgb(242 205 136 / 18%)",
         "panel": "rgb(28 24 18 / 94%)",
@@ -1535,30 +1535,30 @@
         "pace": "#fbf3e4"
       },
       "light": {
-        "surface": "rgb(255 251 243 / 92%)",
+        "surface": "rgb(255 251 243 / 96%)",
         "segment": "rgb(53 39 15 / 8%)",
-        "segmentHigh": "rgb(148 96 16 / 18%)",
+        "segmentHigh": "rgb(111 101 72 / 18%)",
         "panel": "rgb(255 251 243 / 96%)",
         "ink": "#35270f",
         "inkMuted": "#6e624f",
-        "accent": "#946010",
+        "accent": "#6f6548",
         "accent2": "#b2502b",
         "accent3": "#256f8c",
         "onAccent": "#ffffff",
-        "ok": "#1a5c96",
-        "warn": "#865812",
-        "bad": "#7d0509",
+        "ok": "#005a3c",
+        "warn": "#946000",
+        "bad": "#b01464",
         "line": "rgb(53 39 15 / 14%)",
         "track": "rgb(53 39 15 / 14%)",
         "fill": "rgb(53 39 15 / 6%)",
-        "chart": "#946010",
-        "meter": "#946010",
+        "chart": "#6f6548",
+        "meter": "#6f6548",
         "pace": "#35270f"
       }
     },
     "Polar": {
       "dark": {
-        "surface": "rgb(16 22 31 / 90%)",
+        "surface": "rgb(16 22 31 / 94%)",
         "segment": "rgb(238 244 251 / 8%)",
         "segmentHigh": "rgb(207 227 247 / 18%)",
         "panel": "rgb(16 22 31 / 94%)",
@@ -1579,7 +1579,7 @@
         "pace": "#eef4fb"
       },
       "light": {
-        "surface": "rgb(250 252 255 / 92%)",
+        "surface": "rgb(250 252 255 / 96%)",
         "segment": "rgb(23 38 58 / 8%)",
         "segmentHigh": "rgb(61 98 136 / 18%)",
         "panel": "rgb(250 252 255 / 96%)",
@@ -1589,9 +1589,9 @@
         "accent2": "#3d6fbd",
         "accent3": "#6a5bb8",
         "onAccent": "#ffffff",
-        "ok": "#014e42",
-        "warn": "#775b08",
-        "bad": "#840407",
+        "ok": "#005a3c",
+        "warn": "#946000",
+        "bad": "#b01464",
         "line": "rgb(23 38 58 / 14%)",
         "track": "rgb(23 38 58 / 14%)",
         "fill": "rgb(23 38 58 / 6%)",

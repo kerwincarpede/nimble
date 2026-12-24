@@ -193,6 +193,47 @@
 .sk-orchid .bench-card[data-phase="folding"] :is(.bench-ears, .bench-progress) > * { animation: bench-vanish 110ms var(--ease) forwards; }
 .sk-orchid .bench-card[data-phase="folding"]::before { animation: bench-vanish 60ms var(--ease) 248ms forwards; }
 
+.sk-tide { --step-from: translateY(6px); }
+.sk-tide .bench-card { --join-line: var(--accent2); --bench-flow: var(--tide-across); filter: none; border-radius: var(--radius); }
+.sk-tide .bench-card:is([data-tone="ok"], [data-tone="warn"], [data-tone="bad"]) { --bench-flow: var(--tone); }
+.sk-tide .bench-inside {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(110% 150px at 0 0, color-mix(in oklab, var(--tone) 12%, transparent), transparent) padding-box,
+    linear-gradient(var(--solid), var(--solid)) padding-box,
+    var(--tide-across) border-box;
+  box-shadow: var(--tide-shade);
+}
+.sk-tide .bench-card:is([data-tone="running"], [data-tone="switch"]) { --tone: var(--accent); }
+.sk-tide[data-joined] .bench-card::before { position: relative; z-index: 1; height: 11px; margin-bottom: -1px; }
+.sk-tide .bench-tab {
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-top-width: 0;
+  border-radius: 0 0 14px 14px;
+  background: linear-gradient(var(--solid), var(--solid)) padding-box, var(--tide-across) border-box;
+  box-shadow: var(--tide-shade);
+}
+.bench-run.sk-tide[data-side="bottom"] .bench-tab { border-width: 1px 1px 0; border-radius: 14px 14px 0 0; }
+.sk-tide .bench-flash { box-shadow: inset 0 -3px var(--ok); }
+.sk-tide .bench-ears { height: 40px; padding: 4px 13px 0; }
+.sk-tide .bench-plate { border-radius: 7px; }
+.sk-tide .bench-name { font-weight: 650; }
+.sk-tide .bench-ratio { font-weight: 650; }
+.sk-tide .bench-progress { padding: 0 13px 14px; }
+.sk-tide .bench-step { min-height: 52px; gap: 11px; }
+.sk-tide .bench-symbol { border-radius: 50%; background: color-mix(in oklab, var(--tone) 18%, transparent); }
+.sk-tide .bench-copy b { font-weight: 650; }
+.sk-tide .bench-copy small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
+.sk-tide .bench-step strong { font: 650 13px/1 var(--font); }
+.sk-tide .bench-details { padding: 6px 10px; border-radius: 10px; background: color-mix(in oklab, var(--tone) 14%, transparent); color: var(--ink); font-size: 12px; font-weight: 600; }
+.sk-tide .bench-details:hover { background: color-mix(in oklab, var(--tone) 24%, transparent); text-decoration: none; }
+.sk-tide .bench-details i { color: var(--tone); }
+.sk-tide .bench-meter { gap: 0; height: 6px; margin-top: 6px; padding: 0; overflow: hidden; border-radius: 3px; background: var(--bench-flow); }
+.sk-tide .bench-meter i { height: 6px; border-radius: 0; background: color-mix(in srgb, var(--ink) 16%, var(--solid)); transform-origin: right; }
+.sk-tide .bench-meter .lit { transform: scaleX(0); animation: bench-tide-fill 240ms var(--ease); }
+@keyframes bench-tide-fill { from { transform: scaleX(1); } }
+
 @container (max-width: 390px) {
   .bench-ears { gap: 6px; padding-inline: 9px; font-size: 11px; }
   .bench-mode { font-size: 10px; }

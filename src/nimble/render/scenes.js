@@ -52,8 +52,34 @@
     R.device_reading = () => ({ revision: 1, clock: null, battery: null, audio: null, displayAwake: null });
     R.network_reading = () => ({ revision: 1, wifiOn: null, connection: null, speed: null });
   }
+  if (has('hot') || has('crit')) R.system_reading = () => { const base = inner('system_reading'); return base.then((r) => ({ ...r, cpuPercent: has('crit') ? 96 : 78, cpuHistory: r.cpuHistory.map((v, i) => Math.min(100, v + i * (has('crit') ? 2.6 : 1.9) | 0)), detail: { ...r.detail, coreLoad: [98, 91, 72, 40, 64, 27, 55, 88, 21, 34], pressure: has('crit') ? 'critical' : 'warning' } })); };
+  if (has('full')) R.device_reading = () => ({ revision: 1, clock: { time: '09:41', minuteMs: NOW, offsetSeconds: 0, firstWeekday: 1 }, battery: { percent: 100, power: { kind: 'charged' } }, audio: { outputId: 1, name: 'Studio Display', volume: 100, volumeSettable: true, muted: false, muteSettable: true }, displayAwake: null });
+  if (has('worn')) { R.battery_health = () => ({ cycleCount: 912, maxCapacity: 74, condition: 'serviceRecommended', temperature: 34 }); R.battery_history = () => inner('battery_history').then((s) => s.map((x, i) => ({ ...x, percent: i < 5 ? 12 - i : x.percent }))); }
+  if (has('aistates') || has('aiwait') || has('ainone') || has('aichecking')) {
+    const at = (min) => Math.floor(Date.now() / 1000) + min * 60;
+    const lim = (name, remaining, mins, pace, tone = 'ok', behind = null, group = null) => ({ name, group, remaining, tone, resetsAt: mins === null ? null : at(mins), resetsInMinutes: mins, pace, behind });
+    const states = [
+      { id: 'claude', provider: 'claude', name: 'Claude', detail: 'Max 20x', status: 'fresh', ageMinutes: 1, message: null, limits: [lim('5-hour', 9, 42, 38, 'bad', 29), lim('Weekly', 34, 5200, 52, 'warn', 18), lim('Weekly · OAuth apps', 97, 5200, 99)], warning: { limit: 'Claude 5-hour', behind: 29, runsOutAt: at(18) } },
+      { id: 'codex', provider: 'codex', name: 'Codex', detail: 'Plus', status: 'stale', ageMinutes: 31, message: null, limits: [lim('5-hour', 94, 0, 0), lim('Weekly', 48, 4600, 56, 'ok', 8)], warning: { limit: 'Codex Weekly', behind: 8, runsOutAt: at(2600) }, resets: 2 },
+      { id: 'copilot', provider: 'copilot', name: 'Copilot', detail: 'Individual', status: 'fresh', ageMinutes: 3, message: null, limits: [lim('Premium requests', 81, 24500, 55), lim('Completions · Unlimited', 100, null, null), lim('Chat · Unlimited', 100, null, null)], warning: null },
+    ];
+    const waits = [
+      { ...states[0], retryAt: at(12), status: 'stale', ageMinutes: 14, message: 'Claude asked Nimble to wait.', warning: null, resets: 0 },
+      { id: 'agy', provider: 'antigravity', name: 'Antigravity', detail: null, status: 'fresh', ageMinutes: 2, message: null, limits: [lim('Weekly', 62, 3000, 40, 'ok', null, 'Gemini models'), lim('Weekly', 81, 3000, 40, 'ok', null, 'Claude and other models')], warning: null },
+      { id: 'codex', provider: 'codex', name: 'Codex', detail: null, status: 'none', ageMinutes: null, message: 'Sign in to Codex again to check this account.', limits: [], warning: null, signIn: true },
+    ];
+    R.ai_usage = async () => { const usage = await inner('ai_usage'); return { ...usage, display: 'byProvider', refresh: { configured: !has('ainone'), running: has('aichecking') }, summary: { ...usage.summary, percent: 9, tone: 'bad', balances: has('ainone') ? [] : usage.summary.balances.map((b, i) => (i === 0 ? { ...b, percent: 9, tone: 'bad' } : i === 1 ? { ...b, percent: 48, stale: true, ageMinutes: 31 } : b)) }, providers: has('ainone') ? [] : has('aiwait') ? waits : states }; };
+  }
+  if (has('ghstale') || has('ghempty') || has('ghout') || has('ghmissing') || has('ghbad')) {
+    const base = R.github_reading();
+    R.github_reading = () => has('ghempty') ? { revision: 1, status: 'empty', repositories: [] } : has('ghout') ? { revision: 1, status: 'signedOut', repositories: [] } : has('ghmissing') ? { revision: 1, status: 'missing', repositories: [] }
+      : { ...base, stale: has('ghstale'), retryAt: has("ghstale") ? Math.floor(Date.now() / 1000) + 720 : null, repositories: [{ name: 'octocat/website', card: { ...base.repositories[0].card, building: false, commits: base.repositories[0].card.commits.slice(0, 3), brokenSince: Math.floor(Date.now() / 1000) - 7200, failing: { name: 'Desktop tests on every platform', url: 'https://github.com' }, partial: true } }, { name: 'octocat/a-repository-with-a-very-long-name', card: null }] };
+  }
+  if (has('netask')) R.network_reading = () => ({ revision: 1, wifiOn: true, connection: { kind: 'wifi', name: null, strength: 1, address: '192.168.1.20', nameAccess: 'ask' }, speed: { download: 4200000, upload: 310000 } });
+  if (has('fail')) for (const name of ['open_activity_monitor', 'ai_usage_refresh', 'open_network_settings', 'open_bluetooth_settings', 'open_teams', 'set_audio_output', 'bluetooth_connect', 'bluetooth_set_connected']) R[name] = () => { throw 'This could not be done. Try again in a moment.'; };
   window.__scene = {
     push, open: (id) => R.bar_panel_open({ id }),
+    catchBench: () => emit('bar://bench-caught', { profileId: 'shop', color: 4, glyph: 'square', at: Date.now() }),
     finishBench: () => { window.__benchReady = true; push(); },
     notice: (style, extra) => emit('bar://layout-changed', { previous: 'tiles', layout: 'zones', zoneLayoutName: 'Wide left', cycle: ['tiles', 'accordion', 'scrolling', 'zones'], style, stayMs: 60000, ...extra }),
   };

@@ -50,7 +50,8 @@ interface ThemeDefinition {
   bar: {
     body: "capsules" | "surface" | "islands";
     notch: "sleeve" | "split" | "gate";
-    notice?: { corner: number; flare: number };
+    /** `floats` keeps every notice a card of its own beside the bar, never joined to its edge. */
+    notice?: { corner: number; flare: number; floats?: boolean };
     /** At the camera the bar is two pieces, each as wide as its content. */
     ears?: boolean;
     chartHead: boolean;
@@ -60,6 +61,8 @@ interface ThemeDefinition {
     slots?: "names" | "glyphs";
     /** Draws each reading's icon inside a ring of its value. */
     rings?: boolean;
+    /** Opens the CPU, Memory and Battery panels with the same ring, larger. */
+    heroRing?: boolean;
   };
   wallpapers: ThemeWallpaper[];
   /** "hover" draws each reading as an icon whose shape shows its state, the
@@ -285,21 +288,21 @@ const DEFINITIONS = {
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
       dark: {
-        surface: "rgb(8 18 31 / 90%)", segment: "rgb(230 243 251 / 8%)", segmentHigh: "rgb(45 212 191 / 18%)", ink: "#e6f3fb", inkMuted: "#8d99a3",
+        surface: "rgb(8 18 31 / 94%)", segment: "rgb(230 243 251 / 8%)", segmentHigh: "rgb(45 212 191 / 18%)", ink: "#e6f3fb", inkMuted: "#8d99a3",
         accent: "#2dd4bf", accent2: "#60a5fa", accent3: "#a78bfa", onAccent: "#08121f", ok: "#9eefa3", warn: "#f9a410", bad: "#ff708f", panel: "rgb(8 18 31 / 94%)",
         line: "rgb(230 243 251 / 14%)", track: "rgb(230 243 251 / 14%)", fill: "rgb(230 243 251 / 6%)",
         chart: "#2dd4bf", meter: "#2dd4bf", pace: "#e6f3fb",
       },
       light: {
-        surface: "rgb(255 255 255 / 92%)", segment: "rgb(12 33 54 / 8%)", segmentHigh: "rgb(11 118 106 / 18%)", ink: "#0c2136", inkMuted: "#5a6876",
-        accent: "#0b766a", accent2: "#2766c8", accent3: "#7c5ad9", onAccent: "#ffffff", ok: "#1a5c96", warn: "#865812", bad: "#7d0509", panel: "rgb(255 255 255 / 96%)",
+        surface: "rgb(255 255 255 / 96%)", segment: "rgb(12 33 54 / 8%)", segmentHigh: "rgb(11 118 106 / 18%)", ink: "#0c2136", inkMuted: "#5a6876",
+        accent: "#0b766a", accent2: "#2766c8", accent3: "#7c5ad9", onAccent: "#ffffff", ok: "#005a3c", warn: "#946000", bad: "#b01464", panel: "rgb(255 255 255 / 96%)",
         line: "rgb(12 33 54 / 14%)", track: "rgb(12 33 54 / 14%)", fill: "rgb(12 33 54 / 6%)",
         chart: "#0b766a", meter: "#0b766a", pace: "#0c2136",
       },
     },
-    panel: { radius: 16, blur: 24 },
+    panel: { radius: 16, blur: 0 },
     sample: { body: "discs", markerRadius: 13 },
-    bar: { body: "surface", notch: "split", ears: true, chartHead: true, usage: "hero", slots: "glyphs", rings: true },
+    bar: { body: "surface", notch: "split", notice: { corner: 14, flare: 0, floats: true }, ears: true, chartHead: true, usage: "hero", slots: "glyphs", rings: true, heroRing: true },
     wallpapers: [
       { id: "tide-abyss", name: "Abyss", appearance: "dark", description: "Light through deep water, teal to violet like the rim." },
       { id: "tide-shallows", name: "Shallows", appearance: "light", description: "Light on clear water over pale sand." },
