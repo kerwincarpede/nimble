@@ -661,17 +661,20 @@ const watch = () => {
   }
   // On the way to a link's section, the ones it passes stay as they are.
   if (best !== st.ch && (!scroller?.target || scroller.target === best)) enter(best);
-  skyMove();
-  W.run();
+  if (skyMove) skyMove();
+  if (!W.ahead) W.run();
 };
+// The wall slides with the scroll by itself where the browser can do that: see .sky canvas in page.css.
 const canv = $$('.sky canvas'),
-  skyMove = () => {
-    const m = Math.max(1, root.scrollHeight - root.clientHeight),
-      y = (-scrollY / m) * 29; // of its own height, which stays the same when a phone's toolbar comes and goes
-    canv.forEach((c) => {
-      c.style.transform = `translateY(${y.toFixed(3)}%)`;
+  skyMove =
+    !CSS.supports('animation-timeline: scroll()') &&
+    (() => {
+      const m = Math.max(1, root.scrollHeight - root.clientHeight),
+        y = (-scrollY / m) * 29; // of its own height, which stays the same when a phone's toolbar comes and goes
+      canv.forEach((c) => {
+        c.style.transform = `translateY(${y.toFixed(3)}%)`;
+      });
     });
-  };
 
 /* ---------- N: put them in place, or shake them loose ---------- */
 const live = (s) => {
@@ -722,7 +725,7 @@ const isKeys = () => st.ch === 'leader-cuts' || st.ch === 'hyper',
     if (st.ch === 'hyper') st.hyp = v;
     else st.called = v;
   };
-const touch = matchMedia('(hover: none)').matches;
+const touch = W.ahead;
 root.classList.toggle('touch', touch);
 const kb = (t) => `<kbd>${t}</kbd>`,
   HINT = () => ({
@@ -1825,9 +1828,28 @@ scroller = makeScroll({ sections: CH.map((id) => $(`#${id}`)), mac: KEYS.mac, re
 watch();
 addEventListener('scroll', watch, { passive: true });
 let rt,
+  moving = 0, // while a swipe is moving the page
+  owed = false,
+  wide = innerWidth,
   placed = '',
   keyed = '';
+if (touch)
+  addEventListener(
+    'scroll',
+    () => {
+      clearTimeout(moving);
+      moving = setTimeout(() => {
+        moving = 0;
+        if (owed) re();
+      }, 160);
+    },
+    { passive: true },
+  );
 const re = () => {
+  // A phone's toolbar slides as the page scrolls and resizes the display each time. Measuring waits for the page to rest.
+  owed = !!moving && innerWidth === wide;
+  if (owed) return;
+  wide = innerWidth;
   scroller.keep();
   measure(); // before the scroll event of keep(), or watch() compares it with the old places
   cancelAnimationFrame(rt);

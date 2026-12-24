@@ -21,7 +21,17 @@ const SPRING = {
 };
 const stage = document.querySelector('.stage'),
   casts = document.querySelector('.casts');
-const W = { P, objs: [], reduced: false, mx: 0, my: 0, cx: 0, cy: 0, eye: 0, clamp };
+// A phone scrolls the page apart from scripts, and often at twice their rate, so a window that a script moves shakes
+// against the page under a swipe. On a touch screen each flight is worked out ahead and handed to the browser, which
+// plays it in step with the scroll. Only what a finger is moving is still drawn frame by frame.
+const ahead = matchMedia('(hover: none)').matches;
+const W = { P, objs: [], reduced: false, ahead, mx: 0, my: 0, cx: 0, cy: 0, eye: 0, clamp };
+// Drifting repeats after this long, so that it can be handed over as one loop.
+const LOOP = 54,
+  wave = (n) => (n * 2 * Math.PI) / LOOP,
+  SWAY = { y: wave(6), rx: wave(5), ry: wave(4), rz: wave(3) };
+// Each sheet has its own perspective on a touch screen, or moving the eye would need a script in every frame.
+if (ahead) stage.style.perspective = casts.style.perspective = 'none';
 
 class Obj {
   constructor(el, o = {}) {
@@ -41,16 +51,18 @@ class Obj {
       bx: 0,
       by: 0,
       ph: W.objs.length * 1.7,
+      eye: null,
+      tape: null, // the flight being played: its animations, and the state at each moment of it
     });
-    this.v = {};
+    this.at = {};
     this.t = {};
-    this.p = {};
+    this.speed = {};
     KEYS.forEach((k) => {
-      this.v[k] = this.t[k] = 0;
-      this.p[k] = 0;
+      this.at[k] = this.t[k] = 0;
+      this.speed[k] = 0;
     });
-    this.v.w = this.t.w = o.w || 100;
-    this.v.h = this.t.h = o.h || 100;
+    this.at.w = this.t.w = o.w || 100;
+    this.at.h = this.t.h = o.h || 100;
     stage.append(el);
     if (this.light) {
       [this.edge, this.sheen, this.shade] = ['edge', 'sheen', 'shade'].map((c) => el.querySelector(`.${c}`));
@@ -63,11 +75,21 @@ class Obj {
     }
     W.objs.push(this);
   }
+  // Where it is and how fast it goes. Asking takes it out of a flight, so a push always starts from where it is seen.
+  get v() {
+    this.halt();
+    return this.at;
+  }
+  get p() {
+    this.halt();
+    return this.speed;
+  }
   // Head for a new place. Any earlier plan is dropped, and speed carries over.
   to(t, delay = 0) {
     clearTimeout(this.later);
     this.later = null;
     const go = () => {
+      this.later = null;
       const dist = Math.hypot(t.x - this.v.x, t.y - this.v.y);
       for (const k of KEYS) if (k in t) this.t[k] = t[k];
       this.mass = clamp(((t.w || 300) * (t.h || 300)) / 170000, 0.75, 1.5);
@@ -92,8 +114,9 @@ class Obj {
     this.asleep = false;
     W.run();
   }
-  step(dt, now) {
-    const { v, t, p } = this;
+  // Move the springs on. Says whether any is still going.
+  move(dt) {
+    const { at: v, t, speed: p } = this;
     let busy = this.held;
     const n = Math.ceil(dt / 0.006),
       h = dt / n;
@@ -124,60 +147,188 @@ class Obj {
     this.by += (clamp(p.y * 0.009, -16, 16) - this.by) * ease;
     if (Math.abs(this.bx) + Math.abs(this.by) > 0.02) busy = true;
     else this.bx = this.by = 0;
-    if (v.d > 0.01 && !W.reduced) busy = 'drift';
+    return busy;
+  }
+  step(dt, now) {
+    let busy = this.move(dt);
+    if (this.at.d > 0.01 && !W.reduced) busy = 'drift';
+    this.size(this.at);
     this.draw(now);
     return busy;
   }
-  draw(now) {
-    const v = this.v,
+  size({ w, h }) {
+    if (!this.sized) return;
+    w = Math.round(w);
+    h = Math.round(h);
+    if (w !== this.lw) this.el.style.width = `${(this.lw = w)}px`;
+    if (h !== this.lh) this.el.style.height = `${(this.lh = h)}px`;
+  }
+  // Nothing chases across the whole page: past a screen away, it joins from just out of sight.
+  near() {
+    const gap = this.t.y - this.at.y,
+      far = innerHeight * 1.6;
+    if (!this.held && Math.abs(gap) > far) this.at.y = this.t.y - Math.sign(gap) * far;
+  }
+  // Its place and its light at a moment, as styles. `full` spells a flat place out too, for a flight to end on.
+  pose(now, full, lit = this.light) {
+    const v = this.at,
+      p = this.speed,
       f = W.reduced ? 0 : v.d,
       a = now / 1000 + this.ph;
     const x = v.x,
-      y = v.y + Math.sin(a * 0.7) * 7 * f,
+      y = v.y + Math.sin(a * SWAY.y) * 7 * f,
       z = v.z,
-      rx = v.rx - this.by + Math.sin(a * 0.53) * 1.3 * f,
-      ry = v.ry + this.bx + Math.cos(a * 0.41) * 1.8 * f,
-      rz = v.rz + Math.sin(a * 0.37) * 0.6 * f;
-    const s = this.el.style;
-    let w = v.w,
-      h = v.h;
-    if (this.sized) {
-      w = Math.round(w);
-      h = Math.round(h);
-      if (w !== this.lw) s.width = `${(this.lw = w)}px`;
-      if (h !== this.lh) s.height = `${(this.lh = h)}px`;
-    }
-    const flat = !rx && !ry && !rz && !z,
-      X = x - w / 2,
-      Y = y - h / 2;
-    s.transform = flat
-      ? `translate3d(${this.p.x || this.p.y ? X : Math.round(X)}px,${this.p.x || this.p.y ? Y : Math.round(Y)}px,0)`
-      : `translate3d(${X.toFixed(2)}px,${Y.toFixed(2)}px,${z.toFixed(2)}px) rotateX(${rx.toFixed(3)}deg) rotateY(${ry.toFixed(3)}deg) rotateZ(${rz.toFixed(3)}deg)`;
-    const o = v.o < 0.004 ? 0 : v.o;
-    s.opacity = o;
-    s.visibility = o ? '' : 'hidden';
-    if (!this.light) return;
+      rx = v.rx - this.by + Math.sin(a * SWAY.rx) * 1.3 * f,
+      ry = v.ry + this.bx + Math.cos(a * SWAY.ry) * 1.8 * f,
+      rz = v.rz + Math.sin(a * SWAY.rz) * 0.6 * f;
+    const w = this.sized ? Math.round(v.w) : v.w,
+      h = this.sized ? Math.round(v.h) : v.h,
+      // In a flight the sheet has its final size from the start, and is scaled to the size it should look.
+      bw = this.sized ? this.lw : w,
+      bh = this.sized ? this.lh : h,
+      fit = full || bw !== w || bh !== h ? ` scale(${(v.w / bw).toFixed(4)},${(v.h / bh).toFixed(4)})` : '';
+    const flat = !full && !rx && !ry && !rz && !z,
+      X = x - bw / 2,
+      Y = y - bh / 2,
+      // From its own middle to the eye, and back.
+      ox = ahead ? W.ox - x : 0,
+      oy = ahead ? this.eye - y : 0,
+      from = (l, t, d) =>
+        ahead
+          ? `translate(${(l + ox).toFixed(2)}px,${(t + oy).toFixed(2)}px) perspective(${P}px) translate3d(${(-ox).toFixed(2)}px,${(-oy).toFixed(2)}px,${d.toFixed(2)}px)`
+          : `translate3d(${l.toFixed(2)}px,${t.toFixed(2)}px,${d.toFixed(2)}px)`;
+    const o = v.o < 0.004 ? 0 : v.o,
+      out = {
+        el: {
+          transform: flat
+            ? `translate3d(${p.x || p.y ? X : Math.round(X)}px,${p.x || p.y ? Y : Math.round(Y)}px,0)${fit}`
+            : `${from(X, Y, z)} rotateX(${rx.toFixed(3)}deg) rotateY(${ry.toFixed(3)}deg) rotateZ(${rz.toFixed(3)}deg)${fit}`,
+          opacity: o,
+        },
+      };
+    if (!lit) return out;
     const sx = Math.sin(rx * RAD),
       sy = Math.sin(ry * RAD);
     // Key light from the upper left, in front. Turning away from it darkens a sheet, and distance hazes it.
-    const lit = -0.5 * sy + 0.55 * sx + 0.67 * Math.cos(rx * RAD) * Math.cos(ry * RAD),
+    const key = -0.5 * sy + 0.55 * sx + 0.67 * Math.cos(rx * RAD) * Math.cos(ry * RAD),
       haze = z < -120 ? clamp((-z - 120) / 2700, 0, 0.7) : 0;
-    this.shade.style.opacity = clamp(v.s + haze + (0.67 - lit) * 0.72, 0, 0.93).toFixed(3);
+    out.shade = { opacity: clamp(v.s + haze + (0.67 - key) * 0.72, 0, 0.93).toFixed(3) };
     const t = ry - rx * 0.8 + rz * 0.5,
       turn = Math.min(1, Math.hypot(rx, ry) / 14);
-    this.sheen.style.opacity = (
-      turn *
-      (1 - haze) *
-      (0.22 + 0.78 * Math.min(1, (Math.abs(this.p.rx) + Math.abs(this.p.ry) + Math.abs(this.bx) * 4) / 70))
-    ).toFixed(3);
-    this.sheen.style.transform = `translate(${w * (0.5 + t * 0.032) - 60}px,${h / 2 - 60}px) rotate(18deg) scale(${(w / 90).toFixed(2)},${(h / 42).toFixed(2)})`;
-    this.edge.style.transform = `translate(${(-sy * 9).toFixed(2)}px,${(sx * 9).toFixed(2)}px)`;
+    out.sheen = {
+      opacity: (turn * (1 - haze) * (0.22 + 0.78 * Math.min(1, (Math.abs(p.rx) + Math.abs(p.ry) + Math.abs(this.bx) * 4) / 70))).toFixed(3),
+      transform: `translate(${w * (0.5 + t * 0.032) - 60}px,${h / 2 - 60}px) rotate(18deg) scale(${(w / 90).toFixed(2)},${(h / 42).toFixed(2)})`,
+    };
+    out.edge = { transform: `translate(${(-sy * 9).toFixed(2)}px,${(sx * 9).toFixed(2)}px)` };
     const e = v.e,
       back = Math.min(z, 0) - 2;
-    this.cast.style.transform = `translate3d(${(x + e * 0.42 - 60).toFixed(1)}px,${(y + e * 0.8 + 6 - 60).toFixed(1)}px,${back.toFixed(1)}px) rotateZ(${rz.toFixed(2)}deg) scale(${((w * Math.cos(ry * RAD) + e * 0.3) / 120).toFixed(3)},${((h * Math.cos(rx * RAD) + e * 0.3) / 120).toFixed(3)})`;
-    this.cast.style.opacity = (o * clamp(0.85 - e / 260, 0.16, 1) * (1 - haze)).toFixed(3);
-    this.spill.style.transform = `translate3d(${(x - sy * 160 - 60).toFixed(1)}px,${(y + h * 0.16 - 60).toFixed(1)}px,${back.toFixed(1)}px) scale(${((w * 1.7) / 120).toFixed(3)},${((h * 1.8) / 120).toFixed(3)})`;
-    this.spill.style.opacity = (o * (1 - haze) * (1 - v.s) * 0.9).toFixed(3);
+    const behind = (dx, dy) => {
+      const cx = x + dx,
+        cy = y + dy;
+      return ahead
+        ? `translate(${(W.ox - 60).toFixed(1)}px,${(this.eye - 60).toFixed(1)}px) perspective(${P}px) translate3d(${(cx - W.ox).toFixed(1)}px,${(cy - this.eye).toFixed(1)}px,${back.toFixed(1)}px)`
+        : `translate3d(${(cx - 60).toFixed(1)}px,${(cy - 60).toFixed(1)}px,${back.toFixed(1)}px)`;
+    };
+    out.cast = {
+      transform: `${behind(e * 0.42, e * 0.8 + 6)} rotateZ(${rz.toFixed(2)}deg) scale(${((w * Math.cos(ry * RAD) + e * 0.3) / 120).toFixed(3)},${((h * Math.cos(rx * RAD) + e * 0.3) / 120).toFixed(3)})`,
+      opacity: (o * clamp(0.85 - e / 260, 0.16, 1) * (1 - haze)).toFixed(3),
+    };
+    out.spill = {
+      transform: `${behind(-sy * 160, h * 0.16)} scale(${((w * 1.7) / 120).toFixed(3)},${((h * 1.8) / 120).toFixed(3)})`,
+      opacity: (o * (1 - haze) * (1 - v.s) * 0.9).toFixed(3),
+    };
+    return out;
+  }
+  draw(now) {
+    const s = this.pose(now);
+    for (const n in s) Object.assign(this[n].style, s[n]);
+    this.el.style.visibility = s.el.opacity ? '' : 'hidden';
+  }
+
+  /* ---------- Flights worked out ahead, for touch screens ---------- */
+  // Let go of the flight where it is now.
+  halt() {
+    const tape = this.tape;
+    if (!tape) return;
+    this.tape = null;
+    const ms = tape.anims[0].currentTime || 0,
+      { states } = tape,
+      j = states.findIndex((q) => q.ms > ms),
+      b = states.at(j),
+      a = states[j - 1] || b, // past the end, both are the last
+      f = j > 0 ? (ms - a.ms) / (b.ms - a.ms) : 1,
+      mix = (m, n) => m + (n - m) * f;
+    for (const k of KEYS) {
+      this.at[k] = mix(a.at[k], b.at[k]);
+      this.speed[k] = mix(a.speed[k], b.speed[k]);
+    }
+    for (const k of ['bx', 'by', 'eye']) this[k] = mix(a[k], b[k]);
+    this.draw(document.timeline.currentTime);
+    tape.anims.forEach((n) => n.cancel());
+    this.wake();
+  }
+  fly(now) {
+    this.halt();
+    this.asleep = true;
+    this.eye ??= W.eye;
+    this.near();
+    if (Math.abs(W.eye - this.eye) > innerHeight * 1.6) this.eye = W.eye - Math.sign(W.eye - this.eye) * innerHeight * 1.6;
+    const { at, t } = this;
+    if (at.o < 0.004) {
+      Object.assign(at, { w: t.w, h: t.h }); // nobody sees it change size
+      if (!t.o) {
+        Object.assign(at, t);
+        KEYS.forEach((k) => (this.speed[k] = 0));
+        this.bx = this.by = 0;
+        this.eye = W.eye;
+      }
+    }
+    this.size(t);
+    const states = [],
+      shots = [];
+    for (let ms = 0, busy = true; ;) {
+      states.push({ ms, at: { ...at }, speed: { ...this.speed }, bx: this.bx, by: this.by, eye: this.eye });
+      shots.push(this.pose(now + ms, true));
+      if (!busy || ms > 4000) break;
+      const dt = ms < 400 ? 1 / 60 : 1 / 30; // finer while it is quick
+      busy = this.move(dt);
+      const far = W.eye - this.eye;
+      if (!W.reduced && Math.abs(far) > 0.3) {
+        this.eye += far * (1 - Math.exp(-dt * 7));
+        busy = true;
+      } else this.eye = W.eye;
+      ms += dt * 1000;
+    }
+    const len = states.at(-1).ms;
+    this.draw(now + len); // where it ends, for when the flight is over
+    if (states.length < 3 || states.every((q) => !q.at.o)) return this.drift();
+    this.el.style.visibility = '';
+    const anims = ['el', 'shade', 'cast', 'spill']
+      .filter((n) => shots[0][n])
+      .map((n) =>
+        this[n].animate(
+          shots.map((q, i) => ({ ...q[n], offset: states[i].ms / len })),
+          len,
+        ),
+      );
+    this.tape = { anims, states };
+    anims[0].onfinish = () => {
+      if (this.tape?.anims !== anims) return;
+      this.tape = null;
+      this.el.style.visibility = at.o ? '' : 'hidden';
+      this.drift();
+    };
+  }
+  // Afloat, until it is sent somewhere else.
+  drift() {
+    if (!this.at.d || !this.at.o || W.reduced) return;
+    const n = 72,
+      loop = this.el.animate(
+        Array.from({ length: n + 1 }, (_, i) => ({ transform: this.pose((i / n) * LOOP * 1000, true, false).el.transform })),
+        { duration: LOOP * 1000, iterations: Infinity },
+      );
+    loop.startTime = 0; // the page's own clock, which pose() goes by
+    this.tape = { anims: [loop], states: [{ ms: 0, at: { ...this.at }, speed: { ...this.speed }, bx: 0, by: 0, eye: this.eye }] };
   }
 }
 W.Obj = Obj;
@@ -192,6 +343,11 @@ let last = 0,
 // The eye is level with a place on the page, W.eye, and not with the scroll. Browsers scroll before scripts hear of it,
 // so an eye that followed the scroll would always be a frame behind, and every window with depth would shake.
 const view = () => {
+  if (ahead) {
+    W.ox = innerWidth / 2;
+    W.oy = W.eye;
+    return;
+  }
   W.ox = innerWidth / 2 + px * innerWidth * 0.11;
   W.oy = eye + py * innerHeight * 0.1;
   const v = `${W.ox.toFixed(1)}px ${W.oy.toFixed(1)}px`;
@@ -200,6 +356,7 @@ const view = () => {
 W.look = (y, jump) => {
   W.eye = y;
   if (jump) eye = y;
+  if (ahead) for (const o of W.objs) o.asleep = false; // each follows the eye in its own flight
   view();
   W.run();
 };
@@ -207,6 +364,29 @@ const frame = (now) => {
   const dt = Math.min(0.034, Math.max(0.001, (now - last) / 1000));
   last = now;
   let busy = false;
+  if (ahead) {
+    view();
+    const began = performance.now();
+    for (const o of W.objs) {
+      if (o.asleep) continue;
+      // The rest leave a frame later, so that working flights out never holds up a tap.
+      if (performance.now() - began > 6) {
+        busy = true;
+        break;
+      }
+      if (o.held || o.calm) {
+        o.halt();
+        o.eye = W.eye;
+        const b = o.step(dt, now);
+        if (b) busy = true;
+        else o.asleep = true;
+      } else if (!o.later || !o.tape) o.fly(now); // one about to leave keeps its flight until then
+    }
+    W.after?.(now);
+    if (busy && !document.hidden) requestAnimationFrame(frame);
+    else live = false;
+    return;
+  }
   const top = scrollY - innerHeight,
     bot = scrollY + innerHeight * 2;
   if (!W.reduced) {
@@ -223,9 +403,7 @@ const frame = (now) => {
   view();
   for (const o of W.objs) {
     if (o.asleep) continue;
-    // Nothing chases across the whole page: past a screen away, it joins from just out of sight.
-    const gap = o.t.y - o.v.y;
-    if (!o.held && Math.abs(gap) > innerHeight * 1.6) o.v.y = o.t.y - Math.sign(gap) * innerHeight * 1.6;
+    o.near();
     const b = o.step(dt, now);
     if (!b) o.asleep = true;
     else if (b !== 'drift' || (o.v.y > top && o.v.y < bot)) busy = true;
@@ -241,7 +419,7 @@ W.run = () => {
   requestAnimationFrame(frame);
 };
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) {
+  if (!document.hidden && !ahead) {
     W.objs.forEach((o) => {
       o.asleep = false;
     });
