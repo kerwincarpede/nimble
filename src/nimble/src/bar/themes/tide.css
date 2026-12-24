@@ -353,7 +353,7 @@
 .bar-preset[data-skin="tide"] :is(.bar-system-reading[data-level], .bar-device-battery[data-power="low"]) { --reading: var(--alert); --reading-to: var(--alert); --ring-icon-ink: var(--alert-ink); color: var(--alert-ink); }
 .bar-preset[data-skin="tide"] .bar-device-battery[data-power="low"] .bar-battery-level { fill: currentColor; }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-cap .bar-slot:is(.bar-system-reading[data-level], .bar-device-battery[data-power="low"], .bar-ai-reading[data-state="live"]:is([data-tone="warn"], [data-tone="bad"])) { background: color-mix(in oklab, var(--alert) var(--alert-tint), transparent) padding-box; }
-.bar-preset[data-skin="tide"] .bar-ai-provider-balance[data-state="live"]:is([data-tone="warn"], [data-tone="bad"]) { padding: 4px 7px 4px 4px; border-radius: 12px; background: color-mix(in oklab, var(--alert) var(--alert-tint), transparent); }
+.bar-preset[data-skin="tide"] .bar-ai-provider-balance[data-state="live"]:is([data-tone="warn"], [data-tone="bad"]) { padding: 3px 8px 3px 3px; border-radius: 13px; background: color-mix(in oklab, var(--alert) var(--alert-tint), transparent); }
 .bar-preset[data-skin="tide"] :is(.bar-system-reading[data-level], .bar-device-battery[data-power="low"]) :is(.bar-system-value, .bar-system-value > :last-child, .bar-device-unit) { color: inherit; }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-cap .bar-slot:is([data-level="bad"], [data-power="low"]) { font-weight: 700; }
 .workspace-bar.bar-preset[data-skin="tide"]:not(.bar-rail) .bar-cap .bar-slot[data-level] + .bar-slot:is([data-level], [data-power="low"]) { margin-inline-start: 4px; }
@@ -455,6 +455,7 @@
   max-width: calc(50% - var(--bar-camera-offset) - var(--camera-clear));
 }
 .workspace-bar.bar-preset[data-skin="tide"][data-notch] .bar-preset-surface > .bar-preset-zone:not(:has(> .bar-cap:not(:empty))) { display: none; }
+.workspace-bar.bar-preset[data-skin="tide"][data-notch]:not(.bar-rail) .bar-ai-provider-balance[data-state="live"]:is([data-tone="warn"], [data-tone="bad"]) { padding-block: 1px; }
 .workspace-bar.bar-preset[data-skin="tide"][data-notch] .bar-front-app { height: 22px; font-size: 12.5px; }
 .workspace-bar.bar-preset[data-skin="tide"][data-notch] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-ai-reading) { font-size: 12.5px; }
 .workspace-bar.bar-preset[data-skin="tide"][data-notch] .bar-slot-glyph { width: 14px; height: 14px; }
@@ -568,6 +569,7 @@
   letter-spacing: .06em;
   text-transform: uppercase;
 }
+.bar-preset[data-skin="tide"] .bar-panel .bar-chip::before { background: var(--chip-dot, var(--tide-charge)); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-chip { height: 24px; padding-inline: 10px; border-radius: 12px; font-weight: 600; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-btn { height: 28px; padding-inline: 11px; border-color: transparent; border-radius: 10px; background: var(--p-fill-2); color: var(--p-ink); font-weight: 600; box-shadow: none; transition: background-color 120ms; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-btn:hover:not(:disabled, [aria-disabled="true"]) { background: color-mix(in oklab, var(--tide-teal) 26%, transparent); }
@@ -753,7 +755,7 @@
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-card[aria-current]:not([data-empty]) .bar-overview-silhouette rect { fill: color-mix(in oklab, var(--tide-teal) 45%, transparent); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-card[aria-current]:not([data-empty]) .bar-overview-silhouette rect[data-main] { fill: color-mix(in oklab, var(--tide-teal) 85%, transparent); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-card[aria-current][data-empty] .bar-overview-silhouette rect { fill: color-mix(in oklab, var(--tide-teal) 12%, transparent); stroke: var(--tide-teal); }
-.bar-preset[data-skin="tide"] .bar-panel .bar-overview-name { font-size: 13px; font-weight: 650; }
+.bar-preset[data-skin="tide"] .bar-panel .bar-overview-name { font-size: 13px; line-height: 19px; font-weight: 650; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-badge { font-weight: 650; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-card[aria-current] .bar-overview-badge { background: var(--tide-disc); color: var(--p-on-accent); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-status { display: grid; place-items: center; min-height: 120px; margin: 0; border-radius: 12px; background: var(--p-fill); font-size: 13px; }

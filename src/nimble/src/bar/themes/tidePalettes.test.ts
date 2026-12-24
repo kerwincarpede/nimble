@@ -83,6 +83,12 @@ describe("Tide's palettes", () => {
     }
   });
 
+  it.each(PALETTES)("keeps the brightest charging green at 3:1 in %s", (_, palette) => {
+    const green = parse(darkCard(palette) ? palette.ok : "#1fa346").rgb;
+    const lit = parse(palette.surface).rgb;
+    expect(contrast(green, lit)).toBeGreaterThanOrEqual(3);
+  });
+
   it.each(PALETTES)("keeps good, warning and bad words at 4.5:1 on their own tint in %s", (_, palette) => {
     for (const key of ["ok", "warn", "bad"] as const) {
       for (const below of [[0, 0, 0], [1, 1, 1]]) {
