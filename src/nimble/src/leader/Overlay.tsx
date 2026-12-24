@@ -229,8 +229,12 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     // A resize in progress already ends in the right place, and its size is not the panel's own.
     if (before.current?.depth !== path.length) stopResize(surface);
     if (!resizing(surface)) settle();
-    window.addEventListener("resize", settle);
-    return () => window.removeEventListener("resize", settle);
+    const resettle = () => {
+      stopResize(surface);
+      settle();
+    };
+    window.addEventListener("resize", resettle);
+    return () => window.removeEventListener("resize", resettle);
   });
 
   useLayoutEffect(() => {
