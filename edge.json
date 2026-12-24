@@ -1,42 +1,49 @@
 {
-  "version": "0.97.2",
-  "notes": "- Stop X11 clicks, the bar and menus going astray, and wait less for CI",
-  "pub_date": "2026-12-24T11:28:48Z",
+  "version": "0.97.4",
+  "notes": "- Update domutils and serde_json past their security advisories\n- Get the main build passing on Rust 1.101",
+  "pub_date": "2026-12-24T17:59:19Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajVlNThhSERwNkQ2SGNLd0VOQjM3N0NDNC9LTk11eFduVHJ0S3hmTHV4b0dkNmNxREFybitKVS9EUkpVWVNUaUs5MmUyUDBXUGtQdjlmZjVMRGJGQndNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4OTU3CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk3LjIKSWY0aXR6TmlsVlM4cFdKbzJUdE1ZRitqb0g0aGlZalJNZTdJc2hTeFF4MFY3T3RHaHRPS1JzTC9zV1lsRUxYWTdGeTBJaEUxY1UzekxJamFpM2NKQ0E9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9UT2hmaWhoaWRvNkFPK2lZbDMrLzlpdzJaWi9IT3R1UER1QkE2Q1U3bHBUS2U0ZmM3djVWVEE0M3huTmVrc1ExUkp5bEJHT2NmNWpHcHptRkZHUHc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTM1MTAyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk3LjQKREVlTjlsYWR0S29QTWRFN1ZlRE5HditlUzJXdy8zdWRWTFUrcEs0U0liRnpsdzBNZTgxL3BxU21FcC9JRUVGRnIwTWZuYmMrRjEvTXNTa3BtSFVPQmc9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble_aarch64.app.tar.gz"
     },
     "darwin-aarch64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajVlNThhSERwNkQ2SGNLd0VOQjM3N0NDNC9LTk11eFduVHJ0S3hmTHV4b0dkNmNxREFybitKVS9EUkpVWVNUaUs5MmUyUDBXUGtQdjlmZjVMRGJGQndNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4OTU3CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk3LjIKSWY0aXR6TmlsVlM4cFdKbzJUdE1ZRitqb0g0aGlZalJNZTdJc2hTeFF4MFY3T3RHaHRPS1JzTC9zV1lsRUxYWTdGeTBJaEUxY1UzekxJamFpM2NKQ0E9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9UT2hmaWhoaWRvNkFPK2lZbDMrLzlpdzJaWi9IT3R1UER1QkE2Q1U3bHBUS2U0ZmM3djVWVEE0M3huTmVrc1ExUkp5bEJHT2NmNWpHcHptRkZHUHc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTM1MTAyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk3LjQKREVlTjlsYWR0S29QTWRFN1ZlRE5HditlUzJXdy8zdWRWTFUrcEs0U0liRnpsdzBNZTgxL3BxU21FcC9JRUVGRnIwTWZuYmMrRjEvTXNTa3BtSFVPQmc9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble_aarch64.app.tar.gz"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhBdG1vc0VHS2NpbmhWWGtnMHlpdTYvYUtCL3BBY2hlaktpV3JaWU5OZGhqUHFPK1hyYlNwdzRER1dQa1hYTnMzVUhPeDBTUitOdlhIUUl0NHZpS0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4Mjc1CWZpbGU6TmltYmxlXzAuOTcuMl9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTcuMgpyZnZRenJ6cWcvVnFPNkhjb3hQTlROK3JsNkRXL1huaEpqTXJZbk5PaldBRU5kOUovbmQ4RUNuaVhRNW5CVWpXb3hCRE8vR0lWSkJWMnd4YjdMVG5BQT09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble_0.97.2_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajI1bTc4Tktub0hsaFpJdHNTaVBVNnJlR2Z3cFI0Y3VYQW9xckFMTlZJWk0yUzQ5Y2tYRjVxVThWanNNcEQ0azF6ZjZNSXNpR1l6ZEdvQkgzZUs2WGdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI5ODg3CWZpbGU6TmltYmxlXzAuOTcuNF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTcuNApMeDNLaVZNSWdIYWFFVGZPRWRpMnUrK29SMlR2KzZaVmxsTXY0MTE5QlBhYWJsMHQ4SmRNdFQ1U3I5anMvY1EwK1dWRDQ1dXMwaTBoQlU3TVRSTmxEZz09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble_0.97.4_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhBdG1vc0VHS2NpbmhWWGtnMHlpdTYvYUtCL3BBY2hlaktpV3JaWU5OZGhqUHFPK1hyYlNwdzRER1dQa1hYTnMzVUhPeDBTUitOdlhIUUl0NHZpS0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4Mjc1CWZpbGU6TmltYmxlXzAuOTcuMl9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTcuMgpyZnZRenJ6cWcvVnFPNkhjb3hQTlROK3JsNkRXL1huaEpqTXJZbk5PaldBRU5kOUovbmQ4RUNuaVhRNW5CVWpXb3hCRE8vR0lWSkJWMnd4YjdMVG5BQT09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble_0.97.2_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajI1bTc4Tktub0hsaFpJdHNTaVBVNnJlR2Z3cFI0Y3VYQW9xckFMTlZJWk0yUzQ5Y2tYRjVxVThWanNNcEQ0azF6ZjZNSXNpR1l6ZEdvQkgzZUs2WGdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI5ODg3CWZpbGU6TmltYmxlXzAuOTcuNF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTcuNApMeDNLaVZNSWdIYWFFVGZPRWRpMnUrK29SMlR2KzZaVmxsTXY0MTE5QlBhYWJsMHQ4SmRNdFQ1U3I5anMvY1EwK1dWRDQ1dXMwaTBoQlU3TVRSTmxEZz09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble_0.97.4_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIaitzdUFhaHFaUnI3SGxzMFVrbktUVDZHQWp1MU9qS2xiS3NhOGppamhsMUZUNmcvaVhkUVBaeng1L2gxa2FobE03c0dOalFjalV4dCtya1FjVmVCYmdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4Mjc1CWZpbGU6TmltYmxlXzAuOTcuMl9hbWQ2NC5kZWIJdmVyc2lvbjowLjk3LjIKbTh6ZzJQV1VlMHJPWksrbWtrc3V0Y29EUDBBRjB3Y2JxZWhOUXhVM1JScHpJLzVJUzBzVWhxQm4rdGowQWVpaThlWnlUSk9SaS91d093ZkNzTzNtQVE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble_0.97.2_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajYzTUNXeVJmQklnaTRDYndJWVNpNUg0eEczbnB6ZUtSSjZ4c05NRUlKNlcvRkhUREdPYjRtSGdwdktnbXprLzNsdHhvMzBvT2JUTWVjM1drQkVFbmdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI5ODg3CWZpbGU6TmltYmxlXzAuOTcuNF9hbWQ2NC5kZWIJdmVyc2lvbjowLjk3LjQKYkZlZFJyZlVSR0N2K3Q3MTVGaHcyOUpuQTFTbnByWk1GMlYyOU9XZWV1ZlZrbFVDZG1pM3FWTm4zNU1OSlJMMDNmbTdCR1I0MUNoZWk1K0U0Z0JLQUE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble_0.97.4_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIait2cjMxWjVxY3N1NysrRVB2eGN1QkJ4TWcxbW5Gem12QUtEQXhNSnllczVwSC82cThSdHhlMUNHUXlES3lKSDFLNTZWOCtneHpiZ1k2V3VzaHBzaGdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4Mjc1CWZpbGU6TmltYmxlLTAuOTcuMi0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjk3LjIKb3hkdWY5dUpxN2Y5akZ4K3lvVEwyQUV1Rm5WbXpmdkhSQkNKajZITEZUVnlrMU80cjV2VnlRVVZZWHM0Ym1ZQTBKWXdCbndWZmdmS3UzRVRGMkRJQXc9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble-0.97.2-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai80L2FKMktVVlNQTGRNQnRlMWFSczhBMkROUThkazd1S0FldVVTMnZGbFhTZ21zeVl0UDF5R1YyQktGc2pPQzdtWTNzcWxmVjAyVzFUc3JMajEwWUFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI5ODg3CWZpbGU6TmltYmxlLTAuOTcuNC0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjk3LjQKYVloKzVWYXIra1JOVEV2aXViRFVWdVZTL01LTXRxQUlFWEZzZUhjWHhOczZjOTFvalJobEFNa09Wd0F4MGRleWZhRW12Z3lBb2lMYXdwMjg3Tko4Q2c9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble-0.97.4-1.x86_64.rpm"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanlSdCtDQjVwUno1MTlVem40RTdTQ29YQzd1NVdWdGQ1MHVyek92MnlnVnNCeG02clhWMnVhUytKRHUvQ21JNDF0b1Qwb0oxQVJjenFNNWRUQlBBR2dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4MjUyCWZpbGU6TmltYmxlXzAuOTcuMl94NjRfZW4tVVMubXNpCXZlcnNpb246MC45Ny4yCnBXSjRxTkpZMTdjNWt3TUdWelJIZkFiKy9GTm9UWkY4Kzc4NWU0Qjh1ZlFwS25Bd3ROOFRIdVZkeDBobGxzSkxBK3RhNnJ3aTNRVmtHWWxjVFc5TkFnPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble_0.97.2_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanpucGRuNFo0Z0ZHQVRVTWRiNkJkcUp1NkFPaWNsR3VoOVFQS2tnRkZxSStheWsxelRHZHp2L1BmTEtsbUFrelRKeUtTaXZCK29ESE53ZjZ2c0dmOUFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI5ODQxCWZpbGU6TmltYmxlXzAuOTcuNF94NjRfZW4tVVMubXNpCXZlcnNpb246MC45Ny40Ck05YXRIWFgrVzNuN2tCdURuSXE5OWZOOFZMUlRINndkVHlaSEJPWEU5ZTBLT1FoWGFZZGlQQm8rU0g1WjNMcXF6S09ma1hYZHJQVURBYnRUNnBaa0RBPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble_0.97.4_x64_en-US.msi"
     },
     "windows-x86_64-msi": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanlSdCtDQjVwUno1MTlVem40RTdTQ29YQzd1NVdWdGQ1MHVyek92MnlnVnNCeG02clhWMnVhUytKRHUvQ21JNDF0b1Qwb0oxQVJjenFNNWRUQlBBR2dvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTA4MjUyCWZpbGU6TmltYmxlXzAuOTcuMl94NjRfZW4tVVMubXNpCXZlcnNpb246MC45Ny4yCnBXSjRxTkpZMTdjNWt3TUdWelJIZkFiKy9GTm9UWkY4Kzc4NWU0Qjh1ZlFwS25Bd3ROOFRIdVZkeDBobGxzSkxBK3RhNnJ3aTNRVmtHWWxjVFc5TkFnPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.2/Nimble_0.97.2_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanpucGRuNFo0Z0ZHQVRVTWRiNkJkcUp1NkFPaWNsR3VoOVFQS2tnRkZxSStheWsxelRHZHp2L1BmTEtsbUFrelRKeUtTaXZCK29ESE53ZjZ2c0dmOUFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI5ODQxCWZpbGU6TmltYmxlXzAuOTcuNF94NjRfZW4tVVMubXNpCXZlcnNpb246MC45Ny40Ck05YXRIWFgrVzNuN2tCdURuSXE5OWZOOFZMUlRINndkVHlaSEJPWEU5ZTBLT1FoWGFZZGlQQm8rU0g1WjNMcXF6S09ma1hYZHJQVURBYnRUNnBaa0RBPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.97.4/Nimble_0.97.4_x64_en-US.msi"
     }
   },
   "changes": [
+    {
+      "version": "0.97.4",
+      "items": [
+        "Update domutils and serde_json past their security advisories",
+        "Get the main build passing on Rust 1.101"
+      ]
+    },
     {
       "version": "0.97.2",
       "items": [
@@ -346,12 +353,6 @@
       "items": [
         "Speed up Workspace and cross-Workspace window switching",
         "Add a GitHub widget to the Workspace bar"
-      ]
-    },
-    {
-      "version": "0.76.7",
-      "items": [
-        "Show each paired Bluetooth device once on macOS"
       ]
     }
   ]
