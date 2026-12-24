@@ -21,6 +21,8 @@ def performance_command(checkout: Path, args: list[str]) -> None:
     subprocess.run(
         ["node", "scripts/agent-check.mjs", "perf", *args],
         cwd=checkout / "src/nimble",
+        # Each comparison is a second opinion, so it never reuses a run.
+        env={**os.environ, "NIMBLE_PERF_CACHE": "off"},
         check=True,
     )
 

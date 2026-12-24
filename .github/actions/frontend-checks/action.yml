@@ -1,0 +1,46 @@
+name: Frontend checks
+description: >-
+  The frontend and script checks on Linux, with coverage. They compile no Rust
+  and need no native packages, so run them in a job of their own: sharing a
+  runner with a Rust build pushes UI tests past their time limits.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: package-lock.json
+
+    - name: Install frontend dependencies
+      shell: bash
+      run: npm ci
+
+    # ESLint, TypeScript and the production build.
+    - name: Lint and build the frontend
+      shell: bash
+      working-directory: src/nimble
+      run: npm run verify:frontend
+
+    # The steps below run after a failure above too, so one run reports every
+    # check.
+    - name: Test the CI scripts
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python3 -m unittest discover .github/scripts
+
+    # Fails below the floors in vitest.config.ts.
+    - name: Test the frontend with coverage
+      if: ${{ !cancelled() }}
+      shell: bash
+      working-directory: src/nimble
+      run: npm run test:coverage
+
+    # Uploaded even when a test or a floor fails, to show what dropped.
+    - name: Upload the coverage report
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-frontend
+        if-no-files-found: ignore
+        path: src/nimble/coverage/

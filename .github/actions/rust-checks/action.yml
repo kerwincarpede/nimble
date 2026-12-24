@@ -1,6 +1,6 @@
-name: Checks
+name: Rust checks
 description: >-
-  The frontend, script and Rust checks on Linux, with coverage. Run
+  Rust formatting, Clippy and the Rust tests on Linux, with coverage. Run
   setup-native-build first with the rustfmt, clippy and llvm-tools-preview
   components.
 runs:
@@ -10,24 +10,12 @@ runs:
       with:
         tool: cargo-llvm-cov@0.9.1
 
-    # ESLint, TypeScript and the production build. The build produces dist/,
-    # which the Rust build embeds.
-    - name: Lint and build the frontend
+    # Produces dist/, which the Rust build embeds. The frontend checks lint and
+    # type-check it.
+    - name: Build the frontend
       shell: bash
       working-directory: src/nimble
-      run: npm run verify:frontend
-
-    - name: Test the CI scripts
-      shell: bash
-      run: python3 -m unittest discover .github/scripts
-
-    # Fails below the floors in vitest.config.ts. It runs before the Rust
-    # steps, not beside them: sharing the runner with a Rust build pushes UI
-    # tests past their time limits.
-    - name: Test the frontend with coverage
-      shell: bash
-      working-directory: src/nimble
-      run: npm run test:coverage
+      run: npx vite build
 
     - name: Check the Rust formatting
       # Runs after a failure above too, so one run reports every check.
@@ -71,13 +59,12 @@ runs:
         cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only --fail-under-lines 59
 
     # Uploaded even when a test or a floor fails, to show what dropped.
-    - name: Upload the coverage reports
+    - name: Upload the coverage report
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@v7
       with:
-        name: coverage
+        name: coverage-rust
         if-no-files-found: ignore
         path: |
-          src/nimble/coverage/
           src/nimble/src-tauri/target/llvm-cov/html/
           src/nimble/src-tauri/target/llvm-cov/lcov.info

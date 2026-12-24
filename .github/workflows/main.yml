@@ -12,7 +12,9 @@ name: Main build
 # To force a bump: Actions → Main build → Run workflow, or
 #   gh workflow run main.yml -f bump=minor
 # To try suites on a branch before merging (publishes nothing, saves no cache):
-#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows or macos
+#   gh workflow run main.yml --ref <branch> -f suites=windows,macos
+# Give all, or any of linux, windows and macos separated by commas. Runs with
+# different suites go side by side.
 on:
   push:
     branches: [main]
@@ -24,9 +26,8 @@ on:
         options: [auto, patch, minor, major]
         default: auto
       suites:
-        description: What to run on a branch. Main always runs everything.
-        type: choice
-        options: [all, linux, windows, macos]
+        description: What to run on a branch, all or any of linux, windows and macos, such as "linux,macos". Main always runs everything.
+        type: string
         default: all
       macos_layout_negative_control:
         description: Prove the macOS layout check rejects overlapping tiles (with macos).
@@ -34,10 +35,10 @@ on:
         default: false
 
 # Main builds never cancel each other: a newer push waits, and replaces any
-# run still waiting, including a re-run. A newer run on a branch cancels the
-# older one.
+# run still waiting, including a re-run. A newer run on a branch cancels only
+# an older one with the same suites.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'main-build' || format('main-build-{0}', github.ref) }}
+  group: ${{ github.ref == 'refs/heads/main' && 'main-build' || format('main-build-{0}-{1}', github.ref, inputs.suites) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -91,7 +92,19 @@ jobs:
             fi
           else
             main=false
-            suites=$SUITES
+            suites=$(echo "$SUITES" | tr ',' ' ')
+            if [ -z "${suites// /}" ]; then
+              suites=none
+            fi
+            for suite in $suites; do
+              case "$suite" in
+                all | linux | windows | macos) ;;
+                *)
+                  echo "::error::There are no suites named \"$suite\". Use all, or any of linux, windows and macos."
+                  exit 1
+                  ;;
+              esac
+            done
             base=$(git merge-base HEAD origin/main)
             if [ "$base" = "$(git rev-parse HEAD)" ]; then
               base=$(git rev-parse HEAD^)
@@ -129,7 +142,17 @@ jobs:
             docs=true
           fi
 
-          is() { [ "$app" = true ] && case " $* " in *" $suites "*) true ;; *) false ;; esac && echo true || echo false; }
+          is() {
+            for suite in "$@"; do
+              case " $suites " in
+                *" $suite "*)
+                  echo "$app"
+                  return
+                  ;;
+              esac
+            done
+            echo false
+          }
           {
             echo "release=$([ "$main" = true ] && [ "$app" = true ] && echo true || echo false)"
             echo "checks=$(is all)"
@@ -262,9 +285,20 @@ jobs:
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
 
   # The pull request checks again, on the merged commit: two merges can pass
-  # alone and fail together. Saves the linux cache pull requests read.
-  checks:
-    name: Checks
+  # alone and fail together.
+  checks-frontend:
+    name: Checks (frontend)
+    needs: changes
+    if: needs.changes.outputs.checks == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/frontend-checks
+
+  # Saves the linux cache pull requests read.
+  checks-rust:
+    name: Checks (Rust)
     needs: changes
     if: needs.changes.outputs.checks == 'true'
     runs-on: ubuntu-24.04
@@ -276,7 +310,7 @@ jobs:
           cache: linux
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           components: rustfmt, clippy, llvm-tools-preview
-      - uses: ./.github/actions/checks
+      - uses: ./.github/actions/rust-checks
 
   # Opens, places, focuses and minimises real windows with a test build of
   # Nimble on each Linux desktop. Each suite runs even when one before it
@@ -592,12 +626,21 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [changes, version, checks, desktop-linux, rust-windows, desktop-windows, macos, gnome-shell, installers]
-    # Skipped jobs (such as GNOME Shell when the extension did not change)
-    # don't block it; a failed or cancelled one does.
+    needs: [changes, version, checks-frontend, checks-rust, desktop-linux, rust-windows, desktop-windows, macos, gnome-shell, installers]
+    # Every job must succeed, by name: a job that GitHub never finds a runner
+    # for is not reliably reported as failed or cancelled here. Only GNOME
+    # Shell may be skipped, when the extension did not change.
     if: >-
-      ${{ !cancelled() && needs.version.result == 'success' &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      ${{ !cancelled() &&
+      needs.version.result == 'success' &&
+      needs.checks-frontend.result == 'success' &&
+      needs.checks-rust.result == 'success' &&
+      needs.desktop-linux.result == 'success' &&
+      needs.rust-windows.result == 'success' &&
+      needs.desktop-windows.result == 'success' &&
+      needs.macos.result == 'success' &&
+      needs.installers.result == 'success' &&
+      (needs.gnome-shell.result == 'success' || needs.changes.outputs.gnome-shell != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release

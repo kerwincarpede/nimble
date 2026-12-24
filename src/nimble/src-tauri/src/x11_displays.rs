@@ -133,7 +133,23 @@ static UNLISTED: Mutex<Unlisted> = Mutex::new(Unlisted {
     own: BTreeSet::new(),
 });
 
+pub(crate) fn remember_own_strut(strut: &Strut) {
+    UNLISTED
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .remember_own(strut);
+}
+
 impl Unlisted {
+    fn remember_own(&mut self, strut: &Strut) {
+        for (edge, thickness) in strut[..4].iter().enumerate() {
+            if *thickness > 0 {
+                self.own
+                    .insert((edge, i32::try_from(*thickness).unwrap_or(i32::MAX)));
+            }
+        }
+    }
+
     fn update(&mut self, work_area: Option<Rect>, size: (i32, i32), panels: &[Panel]) -> [i32; 4] {
         let Some(area) = work_area else {
             return self.edges;
@@ -145,19 +161,13 @@ impl Unlisted {
             size.1 - area.y - area.height,
         ];
         for (edge, taken) in taken.into_iter().enumerate() {
-            let thickest = |own: bool| {
-                panels
-                    .iter()
-                    .filter(|panel| panel.own == own)
-                    .map(|panel| i32::try_from(panel.strut[edge]).unwrap_or(i32::MAX))
-                    .max()
-                    .unwrap_or(0)
-            };
-            let own = thickest(true);
-            if own > 0 {
-                self.own.insert((edge, own));
-            }
-            if taken <= thickest(false) {
+            let thickest_listed = panels
+                .iter()
+                .filter(|panel| !panel.own)
+                .map(|panel| i32::try_from(panel.strut[edge]).unwrap_or(i32::MAX))
+                .max()
+                .unwrap_or(0);
+            if taken <= thickest_listed {
                 self.edges[edge] = 0;
             } else if !self.own.contains(&(edge, taken)) {
                 self.edges[edge] = taken;
@@ -498,9 +508,17 @@ mod tests {
     #[test]
     fn the_bars_own_space_is_never_taken_for_another_panel() {
         let mut unlisted = Unlisted::default();
-        let bar = [panel(top(44, 0, 4479), true)];
+        let strut = top(44, 0, 4479);
+        unlisted.remember_own(&strut);
+        let bar = [panel(strut, true)];
         assert_eq!(unlisted.update(area(0, 0, 0, 0), DESKTOP, &bar), [0; 4]);
         assert_eq!(unlisted.update(area(0, 44, 0, 0), DESKTOP, &bar), [0; 4]);
+    }
+
+    #[test]
+    fn the_work_area_can_count_the_bar_before_the_window_manager_lists_its_window() {
+        let mut unlisted = Unlisted::default();
+        unlisted.remember_own(&top(44, 0, 4479));
         assert_eq!(unlisted.update(area(0, 44, 0, 0), DESKTOP, &[]), [0; 4]);
     }
 
@@ -508,7 +526,9 @@ mod tests {
     fn a_panel_found_before_the_bar_still_counts_once_the_bar_sits_below_it() {
         let mut unlisted = Unlisted::default();
         unlisted.update(area(0, 32, 0, 0), DESKTOP, &[]);
-        let bar = [panel(top(76, 0, 4479), true)];
+        let strut = top(76, 0, 4479);
+        unlisted.remember_own(&strut);
+        let bar = [panel(strut, true)];
         assert_eq!(
             unlisted.update(area(0, 32, 0, 0), DESKTOP, &bar),
             [0, 0, 32, 0]

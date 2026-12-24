@@ -130,3 +130,32 @@ it.each([
   if (!status) expect(screen.getByRole("status")).toBeEmptyDOMElement();
   expect(screen.queryByRole("button", { name: "Use default layout" }) !== null).toBe(restore);
 });
+
+it("shows the Overview from its top while the window grows to fit it, then reveals the current Workspace", async () => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    disconnect() {}
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(900);
+  const scroll = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scroll;
+  let fit = () => {};
+  const calls = mockCommands({ bar_panel_fit: () => new Promise<null>((resolve) => { fit = () => resolve(null); }) });
+  const overview = {
+    displays: [{ id: "local", name: "Retina", workspaces: [
+      { name: "Code", showing: true, windows: 1, chord: null, layout: "tiles" as const },
+    ] }],
+  };
+  try {
+    render(<PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" trigger={null} onSwitch={() => {}} />);
+    const card = await screen.findByRole("button", { name: "Code" });
+    expect(card).toHaveFocus();
+    await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("bar_panel_fit"));
+    expect(scroll).not.toHaveBeenCalled();
+    fit();
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" }));
+    expect(scroll.mock.contexts).toEqual([card]);
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+});

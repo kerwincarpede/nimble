@@ -108,6 +108,14 @@ The Rust benchmarks are in `src/nimble/src-tauri/benches/performance.rs` and use
 ./build.sh perf compare before after
 ```
 
+`perf save` keeps a full run of a clean commit for every worktree on the machine. The next `perf save` of that commit with the same tools and settings reuses it and says so, and a comparison marks it. A checkout with changes, `--only` and a different number of rounds never reuse one. When the machine was busier or slower at the time, measure again:
+
+```sh
+./build.sh perf save before --fresh
+```
+
+The shared runs are in `nimble-perf` in your cache folder. `NIMBLE_PERF_CACHE` names another folder, and `off` neither keeps nor reuses runs, as in CI.
+
 A benchmark counts as slower or faster when it changes by at least 10% and by more than both runs' measured noise. `./build.sh perf help` lists every option.
 
 `./build.sh perf` alone compares with the platform's committed baseline in `src/nimble/benchmarks/baselines/`. CI does not read baselines. Refresh one with `./build.sh perf baseline` and commit it.
@@ -151,7 +159,7 @@ To start the test build by hand, run `src-tauri/target/debug/nimble` with `HOME`
 
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
-| [`ci.yml`](../.github/workflows/ci.yml) | Pull requests that change more than docs | Checks on Linux; Clippy and the Rust tests on Windows and macOS; the X11 desktop tests |
+| [`ci.yml`](../.github/workflows/ci.yml) | Pull requests that change more than docs | The frontend checks; the Rust checks on Linux; Clippy and the Rust tests on Windows and macOS; the X11 desktop tests |
 | [`main.yml`](../.github/workflows/main.yml) | Every push to `main` | The checks again, every desktop suite, signed installers, then the [release](#releases) |
 | [`performance.yml`](../.github/workflows/performance.yml) | By hand | Compares speed with Stable or another version |
 | [`installers.yml`](../.github/workflows/installers.yml) | From the main build, or by hand | Builds installers |
@@ -160,13 +168,15 @@ To start the test build by hand, run `src-tauri/target/debug/nimble` with `HOME`
 
 ### Main build
 
-One build runs at a time and is never cancelled. Merges that land meanwhile are built and released together. When a job fails, fix the cause, or use **Re-run failed jobs** for a flaky one. Re-run only while no newer build is running or waiting, because a re-run replaces a waiting build.
+One build runs at a time and is never cancelled. Merges that land meanwhile are built and released together. It publishes only when every job succeeded, so a job that GitHub never found a runner for blocks the release too. When a job fails, fix the cause, or use **Re-run failed jobs** for a flaky one. Re-run only while no newer build is running or waiting, because a re-run replaces a waiting build.
 
 To run its jobs on a branch without publishing, choose the suites:
 
 ```sh
-gh workflow run main.yml --ref my-branch -f suites=windows   # all, linux, windows or macos
+gh workflow run main.yml --ref my-branch -f suites=windows,macos
 ```
+
+Give `all`, or any of `linux`, `windows` and `macos` separated by commas. Only `all` adds the checks and installers. Runs with different suites go side by side, and a newer run with the same suites replaces the older one.
 
 With `macos`, **Prove the macOS layout check rejects overlapping tiles** checks that the layout assertion can fail.
 

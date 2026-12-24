@@ -148,6 +148,9 @@ function announce(element: HTMLElement) {
 
 export const MOTION_EVENT = "bar:motion";
 
+/** Sent by a panel once its window has taken the size of its content. */
+export const FITTED_EVENT = "bar:fitted";
+
 /** The inset a closing panel shrinks to: back towards the bar on its edge. */
 const CLOSED: Record<string, string> = { top: "0 0 70% 0", bottom: "70% 0 0 0", left: "0 70% 0 0", right: "0 0 0 70%" };
 

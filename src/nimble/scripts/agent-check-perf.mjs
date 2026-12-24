@@ -1,7 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { arch, cpus, platform, release, totalmem } from 'node:os';
+import { arch, cpus, homedir, platform, release, totalmem } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -284,6 +285,78 @@ async function rounds(label, count, once) {
 /** How many rounds a run makes unless --rounds says otherwise. */
 export const DEFAULT_ROUNDS = 3;
 
+const roundsOf = ({ quick = false, rounds = null } = {}) => rounds ?? (quick ? 1 : DEFAULT_ROUNDS);
+
+const CRITERION_ARGS = ['--warm-up-time', '1', '--measurement-time', '2'];
+
+/** Where this user's worktrees share full runs, or null with NIMBLE_PERF_CACHE=off. */
+function sharedRuns() {
+  const chosen = process.env.NIMBLE_PERF_CACHE;
+  if (chosen === 'off') return null;
+  if (chosen) return resolve(chosen);
+  const caches = {
+    darwin: join(homedir(), 'Library', 'Caches'),
+    win32: process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'),
+  }[platform()] ?? process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache');
+  return join(caches, 'nimble-perf');
+}
+
+function digest(path) {
+  return existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : null;
+}
+
+/**
+ * Everything that decides a full run's result: the commit, the machine and its
+ * tools, and the settings. Null when the run must not be shared, because it is
+ * partial or the checkout has changes, untracked files included.
+ */
+function sharedConditions(options) {
+  if (options.only || !sharedRuns()) return null;
+  const commit = quiet('git', ['rev-parse', 'HEAD']);
+  if (!commit || quiet('git', ['status', '--porcelain', '--untracked-files=all']) !== '') return null;
+  const cargoHome = process.env.CARGO_HOME ?? join(homedir(), '.cargo');
+  return {
+    commit,
+    machine: { ...machineInfo(), rustc: quiet('rustc', ['--version', '--verbose']) },
+    rounds: roundsOf(options),
+    criterion: CRITERION_ARGS,
+    packages: digest(join(repo, 'node_modules', '.package-lock.json')),
+    cargoConfig: ['config.toml', 'config'].map((name) => digest(join(cargoHome, name))),
+    environment: Object.fromEntries(Object.entries(process.env)
+      .filter(([name]) => /^(?:RUST(?!UP_|_LOG$|_BACKTRACE$)|CARGO_(?:PROFILE|BUILD|TARGET|ENCODED|INCREMENTAL)|NODE_OPTIONS$|NIMBLE_(?!PERF_CACHE$))/.test(name))
+      .sort(([a], [b]) => a.localeCompare(b))),
+  };
+}
+
+function sharedPath(conditions) {
+  const key = createHash('sha256').update(JSON.stringify(conditions)).digest('hex').slice(0, 16);
+  return join(sharedRuns(), `${conditions.commit.slice(0, 10)}-${key}.json`);
+}
+
+/** A full run already made under the same conditions, in this or another worktree. */
+function findShared(options) {
+  const conditions = sharedConditions(options);
+  if (!conditions || !existsSync(sharedPath(conditions))) return null;
+  try {
+    const { conditions: kept, ...snapshot } = readJson(sharedPath(conditions));
+    if (JSON.stringify(kept) !== JSON.stringify(conditions)) return null;
+    measurements(snapshot.benchmarks, sharedPath(conditions));
+    return snapshot;
+  } catch {
+    return null;
+  }
+}
+
+/** Measures, and keeps a full run of a clean commit for this user's other worktrees. */
+async function measureAndShare(options) {
+  const before = sharedConditions(options);
+  const snapshot = await measure(options);
+  if (before && JSON.stringify(before) === JSON.stringify(sharedConditions(options))) {
+    store(sharedPath(before), { ...snapshot, conditions: before });
+  }
+  return snapshot;
+}
+
 /**
  * Runs the benchmarks and returns a snapshot. `only` limits the run to `rust`
  * or `frontend`. Each suite runs `rounds` times, one after the other, so one
@@ -291,7 +364,7 @@ export const DEFAULT_ROUNDS = 3;
  */
 export async function measure({ only = null, quick = false, verbose = false, rounds: count = null } = {}) {
   if (only !== null && only !== 'rust' && only !== 'frontend') throw new Error('Use --only rust or --only frontend.');
-  const total = count ?? (quick ? 1 : DEFAULT_ROUNDS);
+  const total = roundsOf({ quick, rounds: count });
   mkdirSync(output, { recursive: true });
   const scratch = mkdtempSync(join(output, 'run-'));
   try {
@@ -301,7 +374,7 @@ export async function measure({ only = null, quick = false, verbose = false, rou
         const criterion = join(scratch, `criterion-${round}`);
         await run('Rust', 'cargo', [
           'bench', '--manifest-path', join('src-tauri', 'Cargo.toml'), '--bench', 'performance', '--',
-          '--warm-up-time', '1', '--measurement-time', '2',
+          ...CRITERION_ARGS,
         ], { env: { ...process.env, CRITERION_HOME: criterion }, verbose, pick: criterionProgress({ results: false }) });
         return criterionMeasurements(criterion);
       }));
@@ -312,7 +385,8 @@ export async function measure({ only = null, quick = false, verbose = false, rou
         try {
           await run('frontend', process.execPath, [
             join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs'),
-            'bench', '--run', '--reporter=json', `--outputFile=${vitest}`,
+            // A process for each file, as in older versions, so runs stay comparable.
+            'bench', '--run', '--pool=forks', '--reporter=json', `--outputFile=${vitest}`,
           ], { verbose });
         } catch (error) {
           // The JSON reporter writes a failing benchmark's error to the report, not the console.
@@ -353,8 +427,14 @@ export function saveSnapshot(snapshot, name = null) {
   return name ? snapshotPath(name) : latest;
 }
 
+/** Saves a run under `name`, reusing one made under the same conditions unless `fresh` is set. */
 export async function savePerformance(name, options = {}) {
-  const path = saveSnapshot(await measure(options), name);
+  const shared = options.fresh ? null : findShared(options);
+  if (shared) {
+    console.log(`Reusing the run from ${localTime(shared.createdAt)}: commit ${shared.source.commit}, ${shared.rounds} round${shared.rounds === 1 ? '' : 's'}, on this machine.`);
+    console.log('Nothing was measured now. Add --fresh to measure again.');
+  }
+  const path = saveSnapshot(shared ? { ...shared, reused: true } : await measureAndShare(options), name);
   console.log(`Saved the benchmark medians to ${relative(process.cwd(), path)}`);
 }
 
@@ -362,7 +442,7 @@ export async function savePerformance(name, options = {}) {
 export function saveBaseline(snapshot) {
   if (snapshot.partial) throw new Error('A baseline needs every benchmark. Run without --only.');
   const path = baselinePath(snapshot.machine?.platform);
-  store(path, { ...snapshot, name: 'baseline' });
+  store(path, { ...snapshot, name: 'baseline', reused: undefined });
   return path;
 }
 
@@ -490,6 +570,9 @@ export function formatTable(rows, { before, after, previous = null, threshold = 
     lines.push(`${c(1, pad(label, widths[0]))}  ${middle}  ${c(2, rest[3])}`);
   }
   if (runs.some(([, run]) => run.snapshot.source?.dirty)) lines.push(c(2, '* with uncommitted changes'));
+  for (const [label, run] of runs) {
+    if (run.snapshot.reused) lines.push(c(33, `⚠ ${label} is a reused run, measured on ${localTime(run.snapshot.createdAt)}. Save it again with --fresh if a change looks wrong.`));
+  }
   if (!sameMachine(before.snapshot.machine, after.snapshot.machine)) {
     lines.push(c(33, '⚠ The runs come from different machines, so read the changes as a rough guide only.'));
   }
@@ -543,6 +626,9 @@ export function formatMarkdown(rows, { before, after, threshold = DEFAULT_THRESH
     `Now: \`${a.path}\` (${a.commit}, ${a.when}, ${a.where})`,
     '',
   ];
+  for (const [label, run] of [[runTitle(before), before], ['Now', after]]) {
+    if (run.snapshot.reused) lines.push(`> ${label} is a reused run, measured on ${localTime(run.snapshot.createdAt)}.`, '');
+  }
   if (!sameMachine(before.snapshot.machine, after.snapshot.machine)) {
     lines.push('> The runs come from different machines, so read the changes as a rough guide only.', '');
   }
@@ -583,7 +669,9 @@ Commands:
   run                    Run the benchmarks, save them as "latest" and compare
                          them with this platform's baseline (the default)
   check                  Like run, but exit with an error when anything is slower
-  save <name>            Run the benchmarks and save them as <name>
+  save <name>            Run the benchmarks and save them as <name>. A clean
+                         commit already measured in full on this machine is
+                         reused, from any worktree
   compare <before> <after>
                          Compare two saved runs
   baseline               Run the benchmarks and record them as the committed
@@ -600,13 +688,14 @@ Options:
   --only rust|frontend   Run only the Rust or only the frontend benchmarks
   --rounds <count>       How many times to run each suite (default ${DEFAULT_ROUNDS})
   --quick                One round, for a first look
+  --fresh                With save: measure again instead of reusing a run
   --verbose              Show the full Cargo, Criterion and Vitest output
   --threshold <percent>  Smallest change that counts (default ${DEFAULT_THRESHOLD})
   --fail                 With compare: exit with an error when anything is slower
   --markdown             Print the Markdown report instead of the table`;
 
 export function parsePerfArgs(args) {
-  const options = { command: 'run', names: [], threshold: DEFAULT_THRESHOLD, quick: false, verbose: false, rounds: null, markdown: false, fail: false, only: null, against: null, save: null, from: null };
+  const options = { command: 'run', names: [], threshold: DEFAULT_THRESHOLD, quick: false, verbose: false, rounds: null, markdown: false, fail: false, fresh: false, only: null, against: null, save: null, from: null };
   const rest = [...args];
   if (rest[0] === '--save' || rest[0] === '--compare') {
     // The original flags: perf --save <name> and perf --compare <before> <after>.
@@ -627,6 +716,7 @@ export function parsePerfArgs(args) {
       if (!Number.isInteger(options.rounds) || options.rounds < 1 || options.rounds > 20) throw new Error('Use from 1 to 20 rounds.');
     }
     else if (arg === '--fail') options.fail = true;
+    else if (arg === '--fresh') options.fresh = true;
     else if (arg === '--markdown') options.markdown = true;
     else if (arg === '--only') options.only = value();
     else if (arg === '--against') options.against = value();
@@ -695,7 +785,7 @@ export async function perfCommand(args) {
     return 0;
   }
   if (command === 'baseline') {
-    const snapshot = options.from ? readJson(resolveRun(options.from)) : await measure(options);
+    const snapshot = options.from ? readJson(resolveRun(options.from)) : await measureAndShare(options);
     if (!options.from) saveSnapshot(snapshot, options.save);
     const path = saveBaseline(snapshot);
     console.log(`\nRecorded the baseline for ${snapshot.machine.platform} in ${relative(repo, path)}. Commit it with your change.`);
@@ -703,7 +793,7 @@ export async function perfCommand(args) {
   }
   // run and check
   const against = options.against ?? (existsSync(baselinePath()) ? 'baseline' : 'previous');
-  saveSnapshot(await measure(options), options.save);
+  saveSnapshot(await measureAndShare(options), options.save);
   console.log('');
   if (!existsSync(resolveRun(against))) {
     console.log(`Saved this run as "latest". There is nothing to compare it with yet: record a baseline with ./build.sh perf baseline.`);

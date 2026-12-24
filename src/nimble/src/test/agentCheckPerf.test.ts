@@ -1,9 +1,9 @@
 /// <reference types="node" />
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 
@@ -247,4 +247,123 @@ it("shows only the build and errors from Criterion when rounds report the result
     "  Building the optimised benchmarks (the first build takes a few minutes)",
     "error: could not compile `nimble`",
   ]);
+});
+
+const scriptsFolder = join(dirname(fileURLToPath(import.meta.url)), "../../scripts");
+
+/** A repository with two worktrees, whose stand-in cargo and Vitest count their runs. */
+function worktrees() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "nimble-perf-shared-")));
+  const [first, second, bin, cache] = ["first", "second", "bin", "cache"].map((name) => join(root, name));
+  const counter = join(root, "runs");
+  const git = (cwd: string, ...args: string[]) => {
+    const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    expect(result.stderr + result.status).toMatch(/0$/);
+  };
+  const scripts = join(first, "src/nimble/scripts");
+  const vitest = join(first, "src/nimble/node_modules/vitest");
+  for (const folder of [scripts, vitest, bin]) mkdirSync(folder, { recursive: true });
+  for (const file of ["agent-check.mjs", "agent-check-perf.mjs"]) copyFileSync(join(scriptsFolder, file), join(scripts, file));
+  writeFileSync(join(first, ".gitignore"), ".agent-check/\n");
+  writeFileSync(join(vitest, "package.json"), "{}");
+  writeFileSync(join(vitest, "vitest.mjs"), `
+    import { appendFileSync, writeFileSync } from "node:fs";
+    appendFileSync(${JSON.stringify(counter)}, "vitest\\n");
+    const output = process.argv.find((arg) => arg.startsWith("--outputFile=")).slice("--outputFile=".length);
+    const tasks = [{ name: "bar/200", latency: { p50: 1.5, mad: 0.1 } }];
+    writeFileSync(output, JSON.stringify({ testResults: [{ assertionResults: [{ benchmarks: [{ tasks }] }] }] }));
+  `);
+  writeFileSync(join(bin, "cargo"), `#!${process.execPath}
+    const { appendFileSync, mkdirSync, writeFileSync } = require("node:fs");
+    appendFileSync(${JSON.stringify(counter)}, "cargo\\n");
+    const run = process.env.CRITERION_HOME + "/tiling-step/50/new";
+    mkdirSync(run, { recursive: true });
+    writeFileSync(run + "/benchmark.json", JSON.stringify({ full_id: "tiling-step/50" }));
+    writeFileSync(run + "/estimates.json", JSON.stringify({ median: { point_estimate: 5000, confidence_interval: { lower_bound: 4990, upper_bound: 5010 } } }));
+  `);
+  writeFileSync(join(bin, "rustc"), "#!/bin/sh\necho rustc ${TEST_RUSTC:-1.0.0}\n");
+  for (const program of ["cargo", "rustc"]) chmodSync(join(bin, program), 0o755);
+  git(first, "init", "--quiet");
+  git(first, "add", "--all");
+  git(first, "commit", "--quiet", "--message", "first");
+  git(first, "worktree", "add", "--quiet", "--detach", second);
+  const save = (worktree: string, args: string[] = [], env: NodeJS.ProcessEnv = {}) => {
+    const before = runs();
+    const result = spawnSync(process.execPath, ["scripts/agent-check.mjs", "perf", "save", "before", ...args], {
+      cwd: join(worktree, "src/nimble"), encoding: "utf8",
+      env: { ...process.env, NO_COLOR: "1", NIMBLE_PERF_CACHE: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, ...env },
+    });
+    expect(result.stderr).toBe("");
+    return { measured: runs() - before, output: result.stdout };
+  };
+  const runs = () => existsSync(counter) ? readFileSync(counter, "utf8").split("\n").length - 1 : 0;
+  const saved = (worktree: string) => JSON.parse(readFileSync(join(worktree, "src/nimble/.agent-check/snapshot-before.json"), "utf8"));
+  return { root, first, second, git, save, saved };
+}
+
+const FULL_RUN = 6;
+// Each save starts a dozen processes.
+const PROCESSES = { timeout: 60_000 };
+
+it.skipIf(process.platform === "win32")("reuses a full run of a clean commit in another worktree, and says so", PROCESSES, () => {
+  const { root, first, second, save, saved } = worktrees();
+  try {
+    expect(save(first).measured).toBe(FULL_RUN);
+
+    const reused = save(second);
+    expect(reused.measured).toBe(0);
+    expect(reused.output).toMatch(/Reusing the run from .+: commit [0-9a-f]{10}, 3 rounds, on this machine\./);
+    expect(reused.output).toContain("Add --fresh to measure again.");
+    expect(saved(second)).toMatchObject({ reused: true, createdAt: saved(first).createdAt, benchmarks: saved(first).benchmarks });
+
+    const fresh = save(second, ["--fresh"]);
+    expect(fresh.measured).toBe(FULL_RUN);
+    expect(fresh.output).not.toContain("Reusing");
+    expect(saved(second)).not.toHaveProperty("reused");
+    expect(save(first).measured).toBe(0);
+    expect(saved(first).createdAt).toBe(saved(second).createdAt);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === "win32")("measures again when the commit, tools or settings differ, and never shares changed or partial runs", PROCESSES, () => {
+  const { root, first, second, git, save } = worktrees();
+  try {
+    expect(save(first, ["--only", "rust"]).measured).toBe(3);
+    writeFileSync(join(first, "untracked.txt"), "");
+    expect(save(first).measured).toBe(FULL_RUN);
+    rmSync(join(first, "untracked.txt"));
+    writeFileSync(join(first, ".gitignore"), ".agent-check/\n*.log\n");
+    expect(save(first).measured).toBe(FULL_RUN);
+
+    expect(save(second).measured).toBe(FULL_RUN);
+    expect(save(second).measured).toBe(0);
+    expect(save(first).measured).toBe(FULL_RUN);
+    expect(save(second, ["--only", "rust"]).measured).toBe(3);
+    expect(save(second, ["--quick"]).measured).toBe(2);
+    expect(save(second, [], { RUSTFLAGS: "-C target-cpu=native" }).measured).toBe(FULL_RUN);
+    expect(save(second, [], { TEST_RUSTC: "2.0.0" }).measured).toBe(FULL_RUN);
+    expect(save(second, [], { NIMBLE_PERF_CACHE: "off" }).measured).toBe(FULL_RUN);
+
+    git(first, "commit", "--quiet", "--all", "--message", "second");
+    expect(save(first).measured).toBe(FULL_RUN);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("marks a reused run in a comparison", () => {
+  const { app, output, cli } = sandbox();
+  try {
+    const rows = [{ benchmark: "rust/tiling-step/50", medianMs: 0.1, noiseMs: 0.0001 }];
+    writeFileSync(join(output, "snapshot-before.json"), snapshot("before", rows, { reused: true }));
+    writeFileSync(join(output, "snapshot-after.json"), snapshot("after", rows));
+    expect(cli("compare", "before", "after").stdout).toMatch(/⚠ Before is a reused run, measured on .+\. Save it again with --fresh/);
+    const markdown = cli("compare", "before", "after", "--markdown").stdout;
+    expect(markdown).toContain("> Before is a reused run, measured on ");
+    expect(markdown).not.toContain("Now is a reused run");
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+  }
 });

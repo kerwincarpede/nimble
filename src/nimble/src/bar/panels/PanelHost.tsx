@@ -4,7 +4,7 @@ import { Suspense, lazy, useId, useLayoutEffect, useRef, useState, type ReactNod
 import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPanelId } from "../api";
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
-import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
+import { FITTED_EVENT, MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
 import { panelTriggerFor } from "../hover";
 import { islandOf, nextMeasure, type Island } from "../island";
 import type { ThemeId } from "../themes/themes";
@@ -145,9 +145,12 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
         .reduce((total, size) => total + (Number.parseFloat(size) || 0), 0);
       return 1 + Math.ceil(content.offsetHeight + frame);
     };
+    const fitted = () => {
+      if (!gone) host.dispatchEvent(new Event(FITTED_EVENT));
+    };
     const send = (height: number) => {
       last = height;
-      void barPanelFit(session, height).catch(() => {});
+      void barPanelFit(session, height).then(fitted, () => {});
     };
     const fitIsland = (island: Island) => {
       if (island.closingFor(host)) return;
@@ -162,7 +165,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
         settling = false;
         if (gone || content.offsetHeight <= 0 || island.closingFor(host)) return;
         last = natural();
-        void barPanelFit(session, last, "settled", nextMeasure()).catch(() => {});
+        void barPanelFit(session, last, "settled", nextMeasure()).then(fitted, () => {});
       });
     };
     const fit = () => {

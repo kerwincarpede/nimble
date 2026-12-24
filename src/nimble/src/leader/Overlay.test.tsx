@@ -168,6 +168,36 @@ describe("Overlay", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
+  it("stays centred when its window changes size while the next level opens", () => {
+    const wide = 600;
+    const narrow = 200;
+    let resizing = false;
+    const size = (name: "clientWidth" | "offsetWidth", value: (element: HTMLElement) => number) =>
+      vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(function (this: HTMLElement) { return value(this); });
+    const canvas = size("clientWidth", () => 1000);
+    const panel = size("offsetWidth", () => resizing || !pathShown() ? wide : narrow);
+    const animate = vi.fn((frames: Keyframe[]) => {
+      const changesSize = "width" in frames[0];
+      if (changesSize) resizing = true;
+      const move = { playState: "running", cancel: () => { move.playState = "idle"; if (changesSize) resizing = false; } };
+      return move;
+    });
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
+    try {
+      const { press } = open(leaderWith("always"));
+      const surface = document.querySelector<HTMLElement>(".ov-panel")!;
+      expect(surface.style.left).toBe(`${(1000 - wide) / 2}px`);
+      press("m");
+      expect(resizing).toBe(true);
+      fireEvent(window, new Event("resize"));
+      expect(surface.style.left).toBe(`${(1000 - narrow) / 2}px`);
+    } finally {
+      canvas.mockRestore();
+      panel.mockRestore();
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
+  });
+
   it("shakes on an unknown key where it can animate", () => {
     const animate = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });

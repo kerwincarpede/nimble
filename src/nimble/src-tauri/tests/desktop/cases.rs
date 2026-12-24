@@ -3185,7 +3185,7 @@ fn click_choice(system: &System, nimble: &mut Nimble, choice: &str) -> Result<()
                 (f64::from(window) - page.as_f64().unwrap_or_default() * scale).abs() <= 2.0
             });
         let now = Some((system.client_fraction(LEADER_MENU, x, y)?, origin, far));
-        if fills && now == last {
+        if fills && view["moving"] == json!(false) && now == last {
             target = now;
             return Ok(true);
         }
