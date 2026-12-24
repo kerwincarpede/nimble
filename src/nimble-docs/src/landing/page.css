@@ -31,6 +31,10 @@ button { font: inherit; color: inherit; }
 .sky { position: fixed; inset: 0 0 auto; height: 100vh; height: 100lvh; z-index: -1; overflow: hidden; background: #111214; }
 .sky canvas { position: absolute; inset: 0; width: 100%; height: 145%; opacity: 0; transition: opacity 1.1s ease; will-change: transform, opacity; }
 .sky .on { opacity: 1; }
+@supports (animation-timeline: scroll()) {
+  .sky canvas { animation: slide linear both; animation-timeline: scroll(root); }
+  @keyframes slide { to { transform: translateY(-29%); } }
+}
 .sky::after { content: ''; position: absolute; inset: 0; background: #08090a; opacity: 0; transition: opacity 0.5s ease; }
 .dim .sky::after { opacity: 0.78; }
 .stage::after { content: ''; position: absolute; inset: 0; z-index: 62; background: #050607; opacity: 0; transition: opacity 0.5s ease; pointer-events: none; }
@@ -49,6 +53,7 @@ main :is(a, button, code) { pointer-events: auto; }
 .cast::before { content: ''; position: absolute; inset: 24px; border-radius: 10px; background: #050506; box-shadow: 0 0 24px 13px #050506; }
 .spill { background: radial-gradient(closest-side, rgb(var(--tint) / 30%), rgb(var(--tint) / 11%) 50%, transparent); opacity: 0; }
 .obj { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+.touch .win :is(.edge, .sheen) { will-change: auto; } /* a phone has memory for fewer layers, and world.js sets these once a flight there */
 .nav { position: fixed; z-index: 20; inset: 0 0 auto; height: var(--nav); padding: 0 var(--pad); display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .nav::before { content: ''; position: absolute; inset: 0 0 -26px; background: linear-gradient(rgb(17 18 20 / 92%) 40%, transparent); opacity: 0; transition: opacity 0.25s; }
 .scrolled .nav::before { opacity: 1; }

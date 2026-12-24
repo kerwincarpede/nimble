@@ -45,6 +45,7 @@ export function makeScroll({ sections, mac, reduced, still }) {
     // Sections taller than the display need free scrolling, or their ends could never be read.
     fits = () => !reduced() && sections.every((s) => s.offsetHeight <= innerHeight + 1);
   const snap = (on) => {
+    if (on === root.classList.contains('snaps')) return;
     if (on && (reduced() || !aligned())) return;
     root.classList.toggle('snaps', on);
   };
