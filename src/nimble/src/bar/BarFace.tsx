@@ -23,6 +23,7 @@ import { capsuleRow, presetValues } from "./preset";
 import { barPresetStyle, presetStyle } from "./presetStyle";
 import { NameRoom } from "./themes/NameRoom";
 import { TideRoom } from "./themes/TideRoom";
+import { StopRoom } from "./themes/StopRoom";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
@@ -366,6 +367,7 @@ export function BarFace({
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {theme?.bar.slots === "names" && <NameRoom state={state} problem={Boolean(themedProblem)} notice={notice.shown} />}
         {theme?.bar.slots === "glyphs" && <TideRoom state={state} failure={failure} notice={notice.shown} />}
+        {theme?.bar.slots === "stations" && <StopRoom state={state} failure={failure} notice={notice.shown} />}
         {layoutChange}
         {island && (
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
