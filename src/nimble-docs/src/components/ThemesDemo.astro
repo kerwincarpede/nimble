@@ -88,7 +88,7 @@ const shot = (name: string, theme: string) => {
 	themes-demo { display: block; }
 	.seg { width: auto; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 24px); margin: 0 auto; }
 	.seg button { flex-basis: 18%; padding-inline: 4px; white-space: nowrap; }
-	@media (max-width: 600px) { .seg { display: grid; grid-template-columns: repeat(3, auto); } .seg button { padding-inline: 2px; font-size: 13px; } }
+	@media (max-width: 600px) { .seg { display: grid; grid-template-columns: repeat(3, 1fr); } .seg button { padding-inline: 2px; font-size: 13px; } }
 	.stage { display: grid; padding: 14px 12px 6px; overflow: hidden; }
 	figure { grid-area: 1 / 1; display: grid; gap: 18px; justify-items: center; margin: 0; opacity: 0; visibility: hidden; transition: opacity 260ms var(--ease), visibility 0s 260ms; }
 	figure[data-shown] { opacity: 1; visibility: visible; transition: opacity 260ms var(--ease); }
