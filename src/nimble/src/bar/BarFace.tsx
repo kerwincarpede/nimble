@@ -186,7 +186,7 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={iconFor(id)} segments={segments} ring={rings} still={still} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow && theme?.bar.slots !== "names"} glyph={iconFor(id)} segments={segments} ring={rings} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
@@ -362,7 +362,7 @@ export function BarFace({
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        {face === "name" && <NameRoom state={state} />}
+        {theme?.bar.slots === "names" && <NameRoom state={state} problem={Boolean(themedProblem)} notice={notice.shown} />}
         {layoutChange}
         {island && (
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />

@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
-import type { BarShape, BarState } from "../api";
+import type { BarShape, BarState, LayoutNotice } from "../api";
 import { AiUsagePanel } from "../ai-usage/AiUsagePanel";
 import { limit, provider, usage } from "../ai-usage/fixtures";
 import { BarFace } from "../BarFace";
@@ -123,6 +123,62 @@ describe("Folio", () => {
       const bar = view.container.querySelector("main")!;
       expect(bar.dataset.names).toBeUndefined();
       expect(bar.style.getPropertyValue("--folio-lead")).toBe("");
+    });
+  });
+
+  describe("when the readings run short of room", () => {
+    const FAILURE = "Window management is off.";
+    const rect = (left: number, width: number, top = 0, height = 28) => ({ left, right: left + width, top, bottom: top + height, width, height, x: left, y: top }) as DOMRect;
+    const figures = (bar: HTMLElement) => ["cpu", "memory", "battery", "volume"].filter((kind) => {
+      const figure = bar.querySelector(`.bar-system-${kind} .bar-system-value, .bar-device-${kind} > span`);
+      return figure !== null && getComputedStyle(figure).visibility !== "hidden";
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const roomy = () => vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(this: HTMLElement) {
+      return this.matches(".bar-preset-surface, .bar-preset-zone") ? 1500 : 10;
+    });
+
+    function measureMessage(room: number) {
+      roomy();
+      vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function width(this: Element) {
+        return this.matches(".bar-error-text") ? 160 : 10;
+      });
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(room);
+    }
+
+    it("lets every percentage give way to a failure that would be cut", () => {
+      measureMessage(80);
+      expect(figures(draw(folio("top"), FAILURE))).toEqual([]);
+    });
+
+    it("keeps the percentages beside a failure that fits", () => {
+      measureMessage(200);
+      expect(figures(draw(folio("top"), FAILURE))).toEqual(["cpu", "memory", "battery", "volume"]);
+    });
+
+    it("shows memory's percentage with the others on a narrow display", () => {
+      const state = folio("top");
+      expect(figures(draw({ ...state, display: { ...state.display, narrow: true } }))).toEqual(["cpu", "memory", "battery", "volume"]);
+    });
+
+    it.each([[640, []], [900, ["cpu", "memory", "battery", "volume"]]])("clears the way for a notice beside the camera when the readings start at %i", (start, left) => {
+      roomy();
+      vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(140);
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function box(this: Element) {
+        if (this.matches("main")) return rect(0, 1000);
+        return this.matches(".bar-preset-end .bar-cap") ? rect(start, 60) : rect(0, 60);
+      });
+      const notice: LayoutNotice = { previous: "tiles", layout: "tiles", zoneLayoutName: null, cycle: [], style: "bar", stayMs: 2000, sent: { window: 9, app: "Browser", workspace: "Plan" } };
+      const bar = render(<SampleReadings><BarFace state={folio("top", { notch: 32 })} notice={{ shown: notice, open: true }} /></SampleReadings>).container.querySelector("main")!;
+      expect(figures(bar)).toEqual(left);
+    });
+
+    it.each([[500, ["cpu", "memory", "battery", "volume"]], [300, []]])("drops the percentages down a side only when the readings reach the Workspaces, at %i", (start, left) => {
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function box(this: Element) {
+        return this.matches(".bar-preset-end") ? rect(0, 40, start, 400) : rect(0, 40, 0, 400);
+      });
+      expect(figures(draw(folio("left")))).toEqual(left);
     });
   });
 
