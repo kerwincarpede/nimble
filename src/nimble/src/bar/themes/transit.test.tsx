@@ -64,6 +64,17 @@ const joined = (station: Element) => {
 };
 
 describe("Transit", () => {
+  it("fills the current stop in full on the first frame of a switch", () => {
+    removeCss = applyCss(...CSS);
+    const current = within(draw(transit("top"))).getByRole("button", { name: "Workspace Design" });
+    const motions = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule): rule is CSSStyleRule => "selectorText" in rule && !/(?<!:not\()\[data-intro\]/.test((rule as CSSStyleRule).selectorText))
+      .filter(({ selectorText }) => selectorText.includes('data-skin="transit"') && selectorText.includes("::after") && current.matches(selectorText.split("::after").join("")))
+      .flatMap(({ style }) => [style.animation, style.transition])
+      .filter((motion) => motion && motion !== "none");
+    expect(motions.filter((motion) => !/^transform [^,]*(\([^)]*\))?$/.test(motion))).toEqual([]);
+  });
+
   it.each(["top", "bottom", "left", "right"] as const)("numbers every station on the %s edge, with a picture or the name's first letter", (side) => {
     const nav = within(draw(transit(side))).getByRole("navigation", { name: "Workspaces" });
     const faces = stations(nav).map((station) => ({

@@ -165,7 +165,7 @@
   border-radius: 50%;
   background: transparent;
   content: "";
-  transition: background-color 140ms, box-shadow 140ms, transform 180ms var(--tide-out);
+  transition: transform 180ms var(--tide-out);
 }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-workspace::after { content: none; }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-workspace:is([data-occupied], [data-showing-elsewhere]) { color: var(--bar-ink); }

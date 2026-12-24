@@ -117,19 +117,13 @@
 .workspace-bar.bar-preset[data-skin="folio"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   border: 0;
   border-radius: 0;
-  background: linear-gradient(var(--bar-accent), var(--bar-accent)) 0 0 / 100% 100% no-repeat;
+  background: var(--bar-accent);
   box-shadow: none;
   color: var(--bar-on-accent);
   font-weight: 550;
-  animation: folio-ink 160ms cubic-bezier(.2, .7, .2, 1);
 }
-.workspace-bar.bar-preset[data-skin="folio"][data-side="bottom"][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) { background-position: 0 100%; }
-.workspace-bar.bar-preset[data-skin="folio"]:is([data-side="left"], [data-side="right"])[data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) { animation-name: folio-ink-side; }
-.workspace-bar.bar-preset[data-skin="folio"][data-side="right"][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) { background-position: 100% 0; }
 .workspace-bar.bar-preset[data-skin="folio"][data-side][data-marker] .bar-slot[aria-current]::before { content: none; }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-slot[aria-current] .bar-slot-number { color: color-mix(in srgb, var(--bar-on-accent) 78%, var(--bar-accent)); }
-@keyframes folio-ink { from { background-size: 100% 0; } }
-@keyframes folio-ink-side { from { background-size: 0 100%; } }
 
 .workspace-bar.bar-preset[data-skin="folio"] .bar-overflow {
   min-width: 34px;
@@ -628,7 +622,3 @@
 .workspace-bar.bar-preset[data-skin="folio"] .bar-notice:is([data-style="drop"], [data-style="all"]) .bar-notice-skin { box-shadow: inset 1px 0 var(--folio-hair), inset -1px 0 var(--folio-hair), inset 0 -1px var(--folio-hair); }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-notice-mini rect { rx: 0; }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-notice-marker { border-radius: 0; background: var(--notice-accent); }
-
-@media (prefers-reduced-motion: reduce) {
-  .workspace-bar.bar-preset[data-skin="folio"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) { animation: none; }
-}

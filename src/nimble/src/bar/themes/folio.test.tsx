@@ -45,6 +45,12 @@ beforeEach(() => { removeCss = applyCss("src/bar/bar.css", "src/bar/themes/theme
 afterEach(() => { cleanup(); removeCss(); });
 
 describe("Folio", () => {
+  it("prints the ink tab in full on the first frame of a switch", () => {
+    const current = within(draw(folio("top"))).getByRole("button", { name: "Workspace Design" });
+    const { animation, transition } = getComputedStyle(current);
+    expect([animation, transition].filter((motion) => motion && motion !== "none")).toEqual([]);
+  });
+
   it.each(["top", "bottom"] as const)("names every Workspace beside its number on the %s edge", (side) => {
     const nav = within(draw(folio(side))).getByRole("navigation", { name: "Workspaces" });
     const slots = within(nav).getAllByRole("button");

@@ -60,6 +60,16 @@ function battery(percent: number, power: Battery["power"]) {
 }
 
 describe("Tide", () => {
+  it("fills the current disc in full on the first frame of a switch", () => {
+    const current = within(draw(tide("top"))).getByRole("button", { name: "Workspace Design" });
+    const motions = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule): rule is CSSStyleRule => "selectorText" in rule && !/(?<!:not\()\[data-intro\]/.test((rule as CSSStyleRule).selectorText))
+      .filter(({ selectorText }) => selectorText.includes('data-skin="tide"') && selectorText.includes("::before") && current.matches(selectorText.split("::before").join("")))
+      .flatMap(({ style }) => [style.animation, style.transition])
+      .filter((motion) => motion && motion !== "none");
+    expect(motions.filter((motion) => !/^transform [^,]*(\([^)]*\))?$/.test(motion))).toEqual([]);
+  });
+
   it.each(["top", "bottom", "left", "right"] as const)("draws one card with everything on it on the %s edge", (side) => {
     const bar = draw(tide(side));
     expect(bar.querySelectorAll(".bar-preset-surface")).toHaveLength(1);

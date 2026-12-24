@@ -105,7 +105,7 @@
   background: var(--theme-surface);
   opacity: 1;
   content: "";
-  transition: background-color 180ms var(--transit-ease), border-color 180ms var(--transit-ease), transform 180ms var(--transit-ease);
+  transition: transform 180ms var(--transit-ease);
 }
 .workspace-bar.bar-preset[data-skin="transit"][data-side] .bar-cap .bar-workspace::before {
   position: absolute;
@@ -469,7 +469,6 @@
 .bar-preset[data-skin="transit"] .bar-workspace:nth-child(4) { --transit-order: 3; }
 .bar-preset[data-skin="transit"] .bar-workspace:nth-child(5) { --transit-order: 4; }
 .bar-preset[data-skin="transit"] .bar-workspace:nth-child(n + 6) { --transit-order: 5; }
-.bar-preset[data-skin="transit"]:not([data-intro]) .bar-workspace[aria-current]:not(.bar-leaving)::after { animation: transit-board 220ms var(--transit-ease); }
 
 @keyframes transit-arrive-top { from { transform: translateY(-100%); } }
 @keyframes transit-arrive-bottom { from { transform: translateY(100%); } }
@@ -477,10 +476,6 @@
 @keyframes transit-appear { from { opacity: 0; } }
 @keyframes transit-track-across { from { transform: scaleX(0); } }
 @keyframes transit-track-down { from { transform: scaleY(0); } }
-@keyframes transit-board {
-  from { transform: scale(.72); }
-  55% { transform: scale(1.07); }
-}
 @media (prefers-reduced-motion: reduce) {
   .bar-preset[data-skin="transit"] :is(.bar-workspace, .bar-overflow, .bar-slot),
   .bar-preset[data-skin="transit"] :is(.bar-workspace, .bar-overflow, .bar-slot)::before,
