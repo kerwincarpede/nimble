@@ -60,6 +60,7 @@
 .themed:is(.sk-ember, .sk-overdrive) { --font: var(--mono); --cap: 3px; }
 .themed.sk-overdrive { --cap: 0px; }
 .themed.sk-orchid { --cap: 14px; }
+.themed.sk-folio { --cap: 0px; --folio-line: color-mix(in srgb, var(--ink) 14%, transparent); --folio-key: color-mix(in srgb, var(--ink) 42%, transparent); }
 
 /* WebKit before 16.4 has no relative colours, so surfaces keep the theme's own panel. */
 @supports not (color: rgb(from red r g b)) {

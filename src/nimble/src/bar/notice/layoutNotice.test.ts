@@ -72,14 +72,14 @@ it("squares a notice off under a bar without corners", () => {
 });
 
 it("draws each tiny window on its 32 by 21 display, with the right one in Scrolling running off it", () => {
-  expect(miniClip("tiles", 0)).toBe("inset(0px 17px 0px 0px round 2.5px)");
-  expect(miniClip("accordion", 2)).toBe("inset(0px 10px 0px 0px round 2.5px)");
-  expect(miniClip("accordion", 2, true)).toBe("inset(-1.5px 8.5px -1.5px -1.5px round 4px)");
-  expect(miniClip("scrolling", 0)).toBe("inset(0px 5px 0px 5px round 2.5px)");
-  expect(miniClip("scrolling", 0, true)).toBe("inset(-1.5px 3.5px -1.5px 3.5px round 4px)");
-  expect(miniClip("scrolling", 1)).toBe("inset(0px -18.5px 0px 28.5px round 2.5px)");
+  expect(miniClip("tiles", 0)).toBe("inset(0px 17px 0px 0px round var(--notice-pane-r, 2.5px))");
+  expect(miniClip("accordion", 2)).toBe("inset(0px 10px 0px 0px round var(--notice-pane-r, 2.5px))");
+  expect(miniClip("accordion", 2, true)).toBe("inset(-1.5px 8.5px -1.5px -1.5px round var(--notice-pane-r, 4px))");
+  expect(miniClip("scrolling", 0)).toBe("inset(0px 5px 0px 5px round var(--notice-pane-r, 2.5px))");
+  expect(miniClip("scrolling", 0, true)).toBe("inset(-1.5px 3.5px -1.5px 3.5px round var(--notice-pane-r, 4px))");
+  expect(miniClip("scrolling", 1)).toBe("inset(0px -18.5px 0px 28.5px round var(--notice-pane-r, 2.5px))");
   expect(miniClip("scrolling", 2)).toBe(miniClip("accordion", 2));
-  expect(miniClip("zones", 2)).toBe("inset(2px 2px 2px 24.4px round 1.2px)");
+  expect(miniClip("zones", 2)).toBe("inset(2px 2px 2px 24.4px round var(--notice-pane-r, 1.2px))");
 });
 
 it("follows the bar's speed", () => {

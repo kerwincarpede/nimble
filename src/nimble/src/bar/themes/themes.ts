@@ -233,21 +233,21 @@ const DEFINITIONS = {
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
       dark: {
-        surface: "#262522", segment: "rgb(245 243 238 / 8%)", segmentHigh: "rgb(245 243 238 / 18%)", ink: "#f5f3ee", inkMuted: "#a2a19c",
+        surface: "#262522", segment: "rgb(245 243 238 / 8%)", segmentHigh: "rgb(245 243 238 / 18%)", ink: "#f5f3ee", inkMuted: "#a8a7a2",
         accent: "#f5f3ee", accent2: "#cfc9bd", onAccent: "#262522", ok: "#9eefa3", warn: "#f9a410", bad: "#ff708f", panel: "#262522",
         line: "rgb(245 243 238 / 14%)", track: "rgb(245 243 238 / 14%)", fill: "rgb(245 243 238 / 6%)",
         chart: "#f5f3ee", meter: "#f5f3ee", pace: "#f5f3ee",
       },
       light: {
-        surface: "#f5f3ee", segment: "rgb(38 37 34 / 8%)", segmentHigh: "rgb(38 37 34 / 18%)", ink: "#262522", inkMuted: "#6c6b67",
-        accent: "#262522", accent2: "#5a5752", onAccent: "#ffffff", ok: "#236682", warn: "#8f5906", bad: "#8f0235", panel: "#f5f3ee",
+        surface: "#f5f3ee", segment: "rgb(38 37 34 / 8%)", segmentHigh: "rgb(38 37 34 / 18%)", ink: "#262522", inkMuted: "#62605d",
+        accent: "#262522", accent2: "#5a5752", onAccent: "#ffffff", ok: "#236682", warn: "#895506", bad: "#8f0235", panel: "#f5f3ee",
         line: "rgb(38 37 34 / 14%)", track: "rgb(38 37 34 / 14%)", fill: "rgb(38 37 34 / 6%)",
         chart: "#262522", meter: "#262522", pace: "#262522",
       },
     },
-    panel: { radius: 4, blur: 0 },
+    panel: { radius: 0, blur: 0 },
     sample: { body: "names", markerRadius: 0 },
-    bar: { body: "surface", notch: "split", notice: { corner: 0, flare: 0 }, chartHead: true, usage: "banner", slots: "names" },
+    bar: { body: "surface", notch: "split", notice: { corner: 0, flare: 0 }, chartHead: true, usage: "hero", slots: "names" },
     wallpapers: [
       { id: "folio-carbon", name: "Carbon", appearance: "dark", description: "Amber light settles between charcoal ridges." },
       { id: "folio-ochre", name: "Ochre", appearance: "light", description: "A white sun rises over folds of parchment." },

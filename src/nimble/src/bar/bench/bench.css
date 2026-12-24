@@ -139,6 +139,7 @@
 .sk-capsule { --step-from: translateY(-4px); }
 .sk-overdrive { --step-from: translateX(-9px); }
 .sk-orchid { --step-from: translateY(5px); }
+.sk-folio { --step-from: translateY(3px); }
 
 .sk-monolith .bench-ears { background: var(--accent); color: var(--onAccent); }
 .sk-monolith .bench-mode { color: inherit; opacity: .8; }
@@ -193,7 +194,32 @@
 .sk-orchid .bench-card[data-phase="folding"] :is(.bench-ears, .bench-progress) > * { animation: bench-vanish 110ms var(--ease) forwards; }
 .sk-orchid .bench-card[data-phase="folding"]::before { animation: bench-vanish 60ms var(--ease) 248ms forwards; }
 
+.bench-run.sk-folio {
+  --seam: inset(0 calc(50% - 73px) calc(100% - 30px));
+  --shut: inset(0 calc(50% - 39px) calc(100% - 10px));
+  --open: inset(0 0% 0%);
+}
+.bench-run.sk-folio[data-side="bottom"] {
+  --seam: inset(calc(100% - 30px) calc(50% - 73px) 0);
+  --shut: inset(calc(100% - 10px) calc(50% - 39px) 0);
+  --open: inset(0% 0% 0);
+}
+.sk-folio :is(.bench-flash, .bench-tab, .bench-plate) { border-radius: 0; }
+.sk-folio .bench-tab { box-shadow: inset 0 0 0 1px var(--folio-line), inset 0 -2px var(--accent); }
+.sk-folio[data-side="bottom"] .bench-tab { border-radius: 0; box-shadow: inset 0 0 0 1px var(--folio-line), inset 0 2px var(--accent); }
+.sk-folio .bench-card { filter: drop-shadow(0 7px 10px #00000024); }
+.sk-folio .bench-card[data-tone="switch"] { --tone: var(--accent); }
+.bench-run.sk-folio[data-joined] .bench-card::before { width: 80px; height: 11px; margin-top: -1px; background: var(--solid); box-shadow: inset 1px 0 var(--folio-line), inset -1px 0 var(--folio-line); }
+.sk-folio .bench-inside { border-top: 2px solid var(--tone); box-shadow: inset 0 0 0 1px var(--folio-line); }
+.sk-folio .bench-ears { height: 38px; margin-inline: 14px; padding: 0; border-bottom: 1px solid var(--folio-line); }
+.sk-folio .bench-name { font: 500 15px/1.2 "Folio Serif", Georgia, serif; }
+.sk-folio .bench-ratio { font: 550 16px/1 "Folio Serif", Georgia, serif; font-variant-numeric: lining-nums tabular-nums; }
+.sk-folio .bench-symbol { width: 30px; height: 30px; }
+.sk-folio .bench-meter { gap: 3px; }
+.sk-folio .bench-meter i { height: 4px; }
+
 @container (max-width: 390px) {
+  .sk-folio .bench-ears { margin-inline: 9px; }
   .bench-ears { gap: 6px; padding-inline: 9px; font-size: 11px; }
   .bench-mode { font-size: 10px; }
   .bench-progress { padding-inline: 9px; }

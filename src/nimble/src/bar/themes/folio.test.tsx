@@ -1,0 +1,116 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { applyCss } from "../../test/css";
+import type { BarShape, BarState } from "../api";
+import { AiUsagePanel } from "../ai-usage/AiUsagePanel";
+import { limit, provider, usage } from "../ai-usage/fixtures";
+import { BarFace } from "../BarFace";
+import { DEFAULT_PRESET, storedPreset } from "../preset";
+import { AiUsagePanelContext } from "../readings";
+import { SampleReadings } from "../SampleReadings";
+
+const READINGS = ["cpu", "memory", "battery", "volume", "clock"];
+const NAMES = ["Code", "Design", "Plan", "Chat"];
+
+function folio(side: BarShape["side"], { notch = 0, names = NAMES, managing = true }: { notch?: number; names?: string[]; managing?: boolean } = {}): BarState {
+  const vertical = side === "left" || side === "right";
+  const shape: BarShape = {
+    side, length: "full", align: "centre", finish: "plain", thickness: vertical ? 40 : 28, margin: 0, radius: 0,
+    start: ["frontApp"], centre: ["workspaces"], end: READINGS,
+  };
+  return {
+    revision: 1, platform: "macos", panel: null,
+    frontApp: { pid: 7, name: "Ghostty", bundleId: "com.mitchellh.ghostty", icon: null },
+    display: {
+      id: "local", notchWidth: notch ? 185 : 0, notchHeight: notch, notchOffset: 0, narrow: false, shape,
+      layout: vertical ? (side === "left" ? "rail-left" : "rail-right") : side === "bottom" ? "bottom" : "capsules",
+      widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
+      preset: { ...storedPreset({ ...DEFAULT_PRESET, cur: "pill", curFill: "accent", effects: "quiet", dividers: false }), skin: "folio" },
+    },
+    workspaces: {
+      managing,
+      rows: names.map((name, index) => ({
+        name, label: String(index + 1), displayId: "local", showing: index === 1, windows: name === "Chat" ? 0 : 1,
+      })),
+    },
+  };
+}
+
+const draw = (state: BarState, failure?: string) => render(<SampleReadings><BarFace state={state} failure={failure} /></SampleReadings>).container.querySelector("main")!;
+const faces = (nav: HTMLElement) => within(nav).getAllByRole("button").map((slot) => [...slot.querySelectorAll(".bar-slot-number, .bar-slot-name")].map((part) => part.textContent).join(" "));
+const shown = (element: Element | null) => element !== null && getComputedStyle(element).display !== "none";
+
+let removeCss: () => void;
+beforeEach(() => { removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/folio.css"); });
+afterEach(() => { cleanup(); removeCss(); });
+
+describe("Folio", () => {
+  it.each(["top", "bottom"] as const)("names every Workspace beside its number on the %s edge", (side) => {
+    const nav = within(draw(folio(side))).getByRole("navigation", { name: "Workspaces" });
+    const slots = within(nav).getAllByRole("button");
+    expect(faces(nav)).toEqual(["1 Code", "2 Design", "3 Plan", "4 Chat"]);
+    for (const [index, slot] of slots.entries()) expect(shown(within(slot).getByText(NAMES[index]))).toBe(true);
+  });
+
+  it.each(["left", "right"] as const)("shows numbers alone on the %s rail, with the name still spoken", (side) => {
+    const nav = within(draw(folio(side))).getByRole("navigation", { name: "Workspaces" });
+    expect(within(nav).queryByText("Design")).toBeNull();
+    for (const number of ["1", "2", "3", "4"]) expect(within(nav).getByText(number)).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: /Design/, current: true })).toBeInTheDocument();
+  });
+
+  it("prints only the current Workspace on the ink tab", () => {
+    const nav = within(draw(folio("top"))).getByRole("navigation", { name: "Workspaces" });
+    const inked = within(nav).getAllByRole("button").filter((slot) => {
+      const style = getComputedStyle(slot);
+      return (style.background || style.backgroundColor).includes("var(--bar-accent)");
+    });
+    expect(inked).toEqual([within(nav).getByRole("button", { current: true })]);
+  });
+
+  it("keeps a long name whole in its tooltip", () => {
+    const long = "Quarterly planning and budget review";
+    const slot = within(draw(folio("top", { names: ["Code", long] }))).getByRole("button", { current: true });
+    expect(slot.title).toContain(long);
+    expect(getComputedStyle(within(slot).getByText(long)).textOverflow).toBe("ellipsis");
+  });
+
+  it("splits the Workspaces either side of a camera", () => {
+    const bar = draw(folio("top", { notch: 32 }));
+    const half = (name: string) => faces(within(bar).getByRole("navigation", { name }));
+    expect([...half("Workspaces, left of the camera"), ...half("Workspaces, right of the camera")]).toEqual(["1 Code", "2 Design", "3 Plan", "4 Chat"]);
+  });
+
+  it("gives a failure the date's place, so the Workspaces do not move under the pointer", () => {
+    const calm = draw(folio("top"));
+    expect(shown(calm.querySelector(".bar-device-date"))).toBe(true);
+    cleanup();
+    const failed = draw(folio("top"), "Window management is off.");
+    expect(within(failed).getByRole("alert")).toHaveTextContent("Window management is off.");
+    expect(shown(failed.querySelector(".bar-device-date"))).toBe(false);
+    expect(within(failed).getByRole("button", { name: /^Clock/ })).toBeInTheDocument();
+  });
+
+  it("says when windows are not managed instead of drawing tabs", () => {
+    draw(folio("top", { managing: false }));
+    expect(screen.queryByRole("button", { name: /Design/ })).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Workspaces" })).not.toBeEmptyDOMElement();
+  });
+
+  it("says which AI limit is closest to running out, not only how far behind it is", () => {
+    const spent = limit({ name: "Weekly", remaining: 7, tone: "bad", behind: 30, pace: 37 });
+    const providers = [
+      provider(),
+      provider({ id: "codex", name: "Codex", limits: [spent], warning: { limit: "Weekly", behind: 30, runsOutAt: null } }),
+    ];
+    render(
+      <div className="workspace-bar bar-preset" data-skin="folio">
+        <AiUsagePanelContext value={usage({ providers })}><AiUsagePanel /></AiUsagePanelContext>
+      </div>,
+    );
+    const closest = within(screen.getByRole("region", { name: "Closest to its limit" }));
+    expect(closest.getByText(/Codex · Weekly/)).toBeInTheDocument();
+    expect(closest.getByText(/^7%/)).toBeInTheDocument();
+    expect(closest.getByText("30% behind pace")).toBeInTheDocument();
+  });
+});
