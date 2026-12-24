@@ -64,7 +64,7 @@ export function miniClip(layout: WorkspaceLayout, index: number, edge = false): 
   const grow = edge && OVERLAPS.includes(layout) ? 1.5 : 0;
   const radius = (layout === "zones" ? 1.2 : 2.5) + grow;
   const inset = [y, MINI.width - x - width, MINI.height - y - height, x].map((side) => `${+(side - grow).toFixed(2)}px`);
-  return `inset(${inset.join(" ")} round ${radius}px)`;
+  return `inset(${inset.join(" ")} round var(--notice-pane-r, ${radius}px))`;
 }
 
 export interface NoticeSpace {

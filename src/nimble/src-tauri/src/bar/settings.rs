@@ -2248,7 +2248,7 @@ mod tests {
         assert_eq!(written["enabled"], false);
         assert_eq!(
             bar.accept(
-                change(json!({ "theme": "folio" })),
+                change(json!({ "theme": "nonexistent" })),
                 &connected(),
                 &catalogue
             )
@@ -2400,10 +2400,13 @@ mod tests {
             [
                 "capsule",
                 "ember",
+                "folio",
                 "halo",
                 "monolith",
                 "orchid",
-                "overdrive"
+                "overdrive",
+                "tide",
+                "transit"
             ]
         );
         assert_eq!(focus["ember"]["defaults"]["opacity"], 55);
@@ -2456,6 +2459,9 @@ mod tests {
                 "capsule",
                 "overdrive",
                 "orchid",
+                "folio",
+                "transit",
+                "tide",
                 "studio"
             ]
         );
@@ -2496,7 +2502,7 @@ mod tests {
             (orchid["name"].as_str(), orchid["source"].as_str()),
             (Some("Orchid"), Some("shipped"))
         );
-        let studio = serde_json::to_value(&all[6]).unwrap();
+        let studio = serde_json::to_value(&all[9]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -2510,7 +2516,7 @@ mod tests {
         let gnome = preset_summaries(&catalogue, true);
         assert!(gnome[0].placeable["top"].ok);
         assert!(!gnome[0].placeable["left"].ok);
-        assert!(gnome[6].placeable["left"].reason.is_some());
+        assert!(gnome[9].placeable["left"].reason.is_some());
     }
 
     #[test]
@@ -2563,10 +2569,13 @@ mod tests {
                 "halo",
                 "capsule",
                 "overdrive",
-                "orchid"
+                "orchid",
+                "folio",
+                "transit",
+                "tide",
             ]
         );
-        assert_eq!(status["focus"].as_object().unwrap().len(), 6);
+        assert_eq!(status["focus"].as_object().unwrap().len(), 9);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { useHost } from "../../app/platform";
 import { BatteryGlyph, VolumeGlyph } from "../glyphs/Glyphs";
+import { ReadingRing } from "../glyphs/ReadingRing";
 import { batteryPower } from "./batteryPower";
 import { batteryStatus, clockDate, clockShortDate, stackedTime } from "./format";
 import { useDeviceReading } from "./useDeviceReading";
@@ -37,12 +38,13 @@ export function SpeakerIcon({ muted }: { muted: boolean }) {
   return muted ? SPEAKER_MUTED : SPEAKER_UNMUTED;
 }
 
-export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength, stacked = false, glyph = false, expanded, onOpen }: {
+export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength, stacked = false, glyph = false, ring = false, expanded, onOpen }: {
   kind: DeviceWidgetId;
   date: "full" | "short" | "none";
   /** Stacks the clock for a side bar. */
   stacked?: boolean;
   glyph?: boolean;
+  ring?: boolean;
   expanded: boolean;
   onOpen: (trigger: HTMLButtonElement) => void;
 }) {
@@ -50,6 +52,7 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength,
   const { platform } = useHost();
   if (!reading) return null;
   const { clock, battery, audio } = reading;
+  const ringed = (percent: number | null, icon: React.ReactNode) => ring ? <ReadingRing percent={percent}>{icon}</ReadingRing> : icon;
   let title: string;
   let content: React.ReactNode;
   let power: string | undefined;
@@ -72,8 +75,8 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength,
       if (!battery) return null;
       title = `Battery: ${battery.percent}%. ${batteryStatus(battery, platform)}`;
       power = batteryPower(battery);
-      content = glyph ? <BatteryGlyph battery={battery} />
-        : <><BatteryIcon percent={battery.percent} charging={battery.power.kind === "charging"} /><span>{battery.percent}<span className="bar-device-unit">%</span></span></>;
+      content = glyph ? ringed(battery.percent, <BatteryGlyph battery={battery} />)
+        : <>{ringed(battery.percent, <BatteryIcon percent={battery.percent} charging={battery.power.kind === "charging"} />)}<span>{battery.percent}<span className="bar-device-unit">%</span></span></>;
       break;
     }
     case "volume": {
@@ -82,16 +85,16 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength,
       title = `${volume == null ? "Volume unavailable" : `Volume: ${volume}%`}${audio?.muted ? ", muted" : ""}`;
       if (glyph) {
         title = !audio ? "Volume: no sound output" : audio.volume == null ? `Volume: level unavailable${audio.muted ? ", muted" : ""}` : title;
-        content = <VolumeGlyph audio={audio} />;
+        content = ringed(volume ?? null, <VolumeGlyph audio={audio} />);
         break;
       }
-      content = <><SpeakerIcon muted={audio?.muted === true} /><span>{volume == null ? "—" : <>{volume}<span className="bar-device-unit">%</span></>}</span></>;
+      content = <>{ringed(volume ?? null, <SpeakerIcon muted={audio?.muted === true} />)}<span>{volume == null ? "—" : <>{volume}<span className="bar-device-unit">%</span></>}</span></>;
       break;
     }
   }
   return (
     <button type="button" className={`bar-slot bar-device-widget bar-device-${kind}`} aria-label={title}
-      title={glyph ? title : undefined} data-glyph={glyph || undefined}
+      title={glyph ? title : undefined} data-glyph={glyph || undefined} data-muted={kind === "volume" && audio?.muted || undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-power={power} data-panel-trigger onClick={(event) => onOpen(event.currentTarget)}>
       {content}
     </button>

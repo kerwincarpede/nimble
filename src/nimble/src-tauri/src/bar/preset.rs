@@ -63,7 +63,7 @@ pub struct Preset {
     pub effects: String,
     /// The theme whose palettes, per-edge sizes and panel tokens the bar
     /// draws over this look: `monolith`, `ember`, `halo`, `capsule`,
-    /// `overdrive`, `orchid`, or empty for the look alone.
+    /// `overdrive`, `orchid`, `folio`, `transit`, `tide`, or empty for the look alone.
     /// Older files leave it out, and any value Nimble does not know draws as
     /// empty.
     #[serde(skip_serializing_if = "String::is_empty")]

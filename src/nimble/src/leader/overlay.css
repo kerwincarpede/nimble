@@ -192,6 +192,30 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .sk-orchid .long { --pad: 10px; }
 .sk-orchid .ov-panel kbd { --face: var(--segmentHigh); --lip: rgb(from var(--accent) r g b / .28); border-radius: 16px; }
 
+.sk-transit { --route: color-mix(in oklab, var(--accent2) 76%, var(--solid)); }
+.sk-transit .ov-panel { --shadow: inset 0 0 0 1px var(--line), 0 16px 38px -12px #0008; }
+.sk-transit .ov-panel kbd { min-width: 28px; height: 28px; border-radius: 14px; font: 650 13px/1 var(--font); }
+.sk-transit .ov-panel kbd::before { inset: 0; box-sizing: border-box; border: 2px solid var(--route); background: var(--solid); box-shadow: none; }
+.sk-transit .ov-column > div + div .ov-tile > kbd::after { position: absolute; bottom: 100%; left: calc(50% - 1.5px); z-index: -1; width: 3px; height: 12px; background: var(--route); content: ""; }
+.sk-transit .ov-panel .ov-tile { border-radius: 12px; }
+.sk-transit .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) { background: none; }
+.sk-transit .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) > kbd::before { border-color: var(--accent); background: var(--accent); }
+.sk-transit .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) > span { color: var(--accent); }
+.sk-transit .ov-panel .ov-tile[aria-haspopup]:not(:hover, :focus-visible, .pressed) > kbd::before { border-color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--solid), inset 0 0 0 3px var(--route); }
+.sk-transit .ov-panel :is(.pressed, :active) > kbd { transform: scale(.92); }
+.sk-transit .ov-panel :is(.pressed, :active) > kbd::before { bottom: 0; box-shadow: none; }
+.sk-transit .ov-tile i { margin: -2px 0 0 auto; color: var(--inkMuted); }
+.sk-transit .ov-panel .ov-path { position: relative; padding: 10px 12px 2px 0; }
+.sk-transit .ov-crumbs { gap: 0; }
+.sk-transit .ov-crumbs::before { flex: none; width: 15px; height: 3px; background: var(--route); content: ""; }
+.sk-transit .ov-panel.single { width: min(304px, 100% - 20px); }
+.sk-transit .ov-crumbs b { position: relative; flex: 0 1 auto; min-width: 26px; padding-left: 16px; color: var(--ink); line-height: 16px; }
+.sk-transit .ov-crumbs b::before { position: absolute; top: calc(50% - 6px); left: 0; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid var(--route); border-radius: 50%; content: ""; }
+.sk-transit .ov-crumbs b:last-child { font-weight: 650; }
+.sk-transit .ov-crumbs b:last-child::before { border: 3px solid var(--accent); }
+.sk-transit .ov-crumbs i { flex: none; width: 11px; height: 3px; margin-left: 6px; background: var(--route); font-size: 0; opacity: 1; }
+.sk-transit .ov-panel .ov-column:has(.ov-wide):not(:has(.ov-widest)) kbd { width: 54px; min-width: 54px; }
+
 /* A scrolling menu's wells and islands stay put behind its moving rows. */
 :is(.sk-orchid, .sk-capsule) .long .ov-keys { padding-block: 0; }
 :is(.sk-orchid, .sk-capsule) .long .ov-column { padding-block: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -201,6 +225,48 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .sk-orchid .ov-wells i { -webkit-backdrop-filter: var(--lens); backdrop-filter: var(--lens); }
 .sk-capsule .long:not(.waiting) .ov-wells { inset: 4px; }
 .sk-capsule .ov-wells i { border-radius: max(0px, calc(var(--round) - 5px)); background: var(--segment); }
+
+.sk-folio .ov-panel { --pad: 14px; --shadow: inset 0 2px var(--accent), inset 0 0 0 1px var(--folio-line), 0 14px 30px -14px #0007; font-size: 13.5px; letter-spacing: -.005em; }
+.sk-folio .ov-keys { gap: 14px; }
+.sk-folio .ov-column + .ov-column { padding-left: 14px; box-shadow: inset 1px 0 var(--folio-line); }
+.sk-folio .ov-panel .ov-tile { height: 38px; padding: 0 6px; }
+.sk-folio .ov-column > * + * { border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.sk-folio .ov-tile i { margin: -3px 0 0 auto; color: var(--inkMuted); font-size: 18px; }
+.sk-folio .ov-panel kbd { min-width: 26px; height: 24px; font-size: 12px; }
+.sk-folio .ov-panel kbd::before { inset: 0; background: none; box-shadow: inset 0 0 0 1px var(--folio-key); }
+.sk-folio .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) kbd::before { background: var(--accent); box-shadow: none; }
+.sk-folio .ov-panel :is(.pressed, :active) > kbd { transform: none; }
+.sk-folio .ov-panel .ov-tile:is(.pressed, :active) { background: var(--accent); color: var(--onAccent); }
+.sk-folio .ov-panel .ov-tile:is(.pressed, :active) i { color: inherit; }
+.sk-folio .ov-panel .ov-path { gap: 2px; padding: 10px 14px 0 20px; }
+.sk-folio .ov-crumbs { display: grid; flex: 1; gap: 5px; grid-auto-flow: column; grid-auto-columns: minmax(0, max-content); justify-content: start; }
+.sk-folio .ov-crumbs b:last-child { color: var(--ink); font: 500 16.5px/1.2 "Folio Serif", Georgia, serif; }
+.ov.sk-folio .ov-path button { border-radius: 0; }
+.sk-folio .ov-message b { font: 500 17px/1.2 "Folio Serif", Georgia, serif; }
+.sk-folio .ov-panel .ov-feedback:not(:empty) { box-shadow: inset 0 0 0 1px var(--folio-line), 0 10px 22px -12px #0007; }
+
+.sk-tide .ov-panel { --pad: 11px; --shadow: var(--tide-shade); letter-spacing: -.01em; }
+.sk-tide .ov-panel:not(.waiting)::before, .sk-tide :is(.ov-prompt, .ov-feedback:not(:empty))::before {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--tide-across);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  content: "";
+}
+.sk-tide .ov-panel .ov-tile { border-radius: 12px; }
+.sk-tide .ov-panel kbd { --face: var(--segment); --shine: transparent; --lip: rgb(from var(--ink) r g b / .1); min-width: 28px; border-radius: 9px; font-weight: 650; }
+.sk-tide .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) { background: rgb(from var(--accent) r g b / .12); }
+.sk-tide .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) kbd { --face: var(--tide-disc); }
+.sk-tide.m-lively .ov-panel .ov-tile.pressed kbd { box-shadow: 0 0 14px -2px rgb(from var(--accent) r g b / .6); }
+.sk-tide .ov-crumbs { font-weight: 600; }
+.sk-tide .ov-crumbs b:last-child { color: var(--ink); font-weight: 700; }
+.sk-tide .ov-tile i, .sk-tide .ov-crumbs i { color: var(--accent); opacity: 1; }
 
 @container (max-width: 390px) {
   .ov-panel .ov-tile { gap: 9px; padding-inline: 6px; }

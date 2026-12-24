@@ -89,15 +89,15 @@ palettes = { ember = "Garnet" }
 
 | Key | Values | Starts as |
 | --- | --- | --- |
-| `id` | The theme every display uses: `"monolith"`, `"ember"`, `"halo"`, `"capsule"`, `"overdrive"`, `"orchid"` or the ID of [your own theme file](/nimble/config-files/#theme-files). Nimble uses Monolith when that file is gone. | `"monolith"` |
-| `palettes.<theme>` | For `monolith`: `"Lagoon"`, `"Iris"`, `"Glacier"`, `"Orchid"` or `"Lichen"`. For `ember`: `"Saffron"`, `"Garnet"`, `"Copper"`, `"Juniper"`, `"Damson"` or `"Carbon"`. For `halo`: `"Orchid"`, `"Dusk"`, `"Frost"`, `"Moss"` or `"Graphite"`. For `capsule`: `"Mauve"`, `"Rosewood"`, `"Fern"`, `"Fjord"` or `"Neon"`. For `overdrive`: `"Gulf"`, `"Paddock"`, `"Volt"`, `"Afterglow"` or `"Chrome"`. For `orchid`: `"Sakura"`, `"Hydrangea"`, `"Eucalyptus"`, `"Marigold"` or `"Anemone"`. `""` is the original colours. A theme file that sets `skin` can use the palettes of the theme it draws, under the file's own ID. | The theme's original colours |
+| `id` | The theme every display uses: `"monolith"`, `"ember"`, `"halo"`, `"capsule"`, `"overdrive"`, `"orchid"`, `"folio"`, `"transit"`, `"tide"` or the ID of [your own theme file](/nimble/config-files/#theme-files). Nimble uses Monolith when that file is gone. | `"monolith"` |
+| `palettes.<theme>` | For `monolith`: `"Lagoon"`, `"Iris"`, `"Glacier"`, `"Orchid"` or `"Lichen"`. For `ember`: `"Saffron"`, `"Garnet"`, `"Copper"`, `"Juniper"`, `"Damson"` or `"Carbon"`. For `halo`: `"Orchid"`, `"Dusk"`, `"Frost"`, `"Moss"` or `"Graphite"`. For `capsule`: `"Mauve"`, `"Rosewood"`, `"Fern"`, `"Fjord"` or `"Neon"`. For `overdrive`: `"Gulf"`, `"Paddock"`, `"Volt"`, `"Afterglow"` or `"Chrome"`. For `orchid`: `"Sakura"`, `"Hydrangea"`, `"Eucalyptus"`, `"Marigold"` or `"Anemone"`. For `folio`: `"Prussian"`, `"Oxblood"`, `"Verdigris"`, `"Sepia"` or `"Aubergine"`. For `transit`: `"Harbour"`, `"Crosstown"`, `"Airport"`, `"Tramway"` or `"Depot"`. For `tide`: `"Reef"`, `"Kelp"`, `"Biolume"`, `"Sandbar"` or `"Polar"`. `""` is the original colours. A theme file that sets `skin` can use the palettes of the theme it draws, under the file's own ID. | The theme's original colours |
 | `dark`, `light` | [Single colours](#your-own-colours) that replace the theme's in that appearance | None |
 
 <span id="bar-colours-and-window-focus"></span>
 
 #### Your own colours
 
-`[settings.bar.theme.dark]` and `[settings.bar.theme.light]` work with Monolith, Ember, Halo, Dynamic Capsule, Overdrive, Orchid and any theme file that draws one of them. Each colour replaces the same one in the theme and its palette. Use six hex digits after `#`, and remove a colour to use the palette's in that appearance.
+`[settings.bar.theme.dark]` and `[settings.bar.theme.light]` work with Monolith, Ember, Halo, Dynamic Capsule, Overdrive, Orchid, Folio, Transit, Tide and any theme file that draws one of them. Each colour replaces the same one in the theme and its palette. Use six hex digits after `#`, and remove a colour to use the palette's in that appearance.
 
 ```toml
 [settings.bar.theme.dark]
@@ -114,7 +114,7 @@ panel = "#fff5ee"
 ```
 
 - `accent` colours the selected Workspace, charts and meters, and the mark on the focused window while its `color` is `"theme"`. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own.
-- Halo blends `accent` into `accent2` along its pill and rim, Dynamic Capsule draws its bottom rim line in `accent2`, and Orchid colours its icons with `accent`, `accent2` and `accent3`. Under the other themes, `accent2` follows `accent`.
+- Halo blends `accent` into `accent2` along its pill and rim, Dynamic Capsule draws its bottom rim line in `accent2`, and Orchid colours its icons with `accent`, `accent2` and `accent3`. Transit draws its line and rings in `accent2`, and Tide blends `accent`, `accent2` and `accent3` round its rim, discs and rings. Under Monolith, Ember and Overdrive, `accent2` follows `accent`.
 - You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
 
 <span id="focus-highlight"></span>
@@ -135,16 +135,16 @@ ignore = ["com.example.videos"]
 
 `[settings.bar.theme.focus.<theme>]` holds your changes to one theme's style. A key you leave out keeps the theme's own value:
 
-| Key | Values | Monolith | Ember | Halo | Dynamic Capsule | Overdrive | Orchid |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `mark` | `"frame"` or `"aura"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` |
-| `color` | `"theme"` for the palette's accent, `"accent"` for Nimble's, `"system"`, `"desk"` for the Workspace's colour, or a colour such as `"#1f9d72"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` |
-| `opacity` | 10 to 100 | `90` | `55` | `60` | `80` | `70` | `60` |
-| `blend` | 0 to 100 | `0` | `0` | `0` | `0` | `0` | `0` |
-| `width` | 1 to 12 | `2` | `2` | `2` | `2` | `2` | `2` |
-| `roundness` | 0 to 24, or `"auto"` to match the window | `16` | `16` | `16` | `16` | `16` | `16` |
-| `placement` | `"outside"`, `"center"` or `"inside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` |
-| `motion` | `"jump"` or `"glide"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` |
+| Key | Values | Monolith | Ember | Halo | Dynamic Capsule | Overdrive | Orchid | Folio | Transit | Tide |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `mark` | `"frame"` or `"aura"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` | `"frame"` |
+| `color` | `"theme"` for the palette's accent, `"accent"` for Nimble's, `"system"`, `"desk"` for the Workspace's colour, or a colour such as `"#1f9d72"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` | `"theme"` |
+| `opacity` | 10 to 100 | `90` | `55` | `60` | `80` | `70` | `60` | `85` | `70` | `65` |
+| `blend` | 0 to 100 | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| `width` | 1 to 12 | `2` | `2` | `2` | `2` | `2` | `2` | `2` | `2` | `2` |
+| `roundness` | 0 to 24, or `"auto"` to match the window | `16` | `16` | `16` | `16` | `16` | `16` | `16` | `16` | `16` |
+| `placement` | `"outside"`, `"center"` or `"inside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` |
+| `motion` | `"jump"` or `"glide"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` |
 
 `color = "theme"` is light or dark to match your system, and an `accent` in [your own colours](#your-own-colours) replaces it. A theme file starts with the values of the theme in its `skin`. Without one, it starts with `color = "accent"` and `opacity = 100`, and the rest as above.
 
@@ -205,7 +205,7 @@ Nimble finds real notches only on macOS. On a display without one, `"notch"` dra
 | `enabled` | `false` hides the widget | `true` |
 | `zone` | `"start"`, `"centre"` or `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar | The theme's own place |
 
-On a bar laid round a notch, `"centre"` is the space on either side of the notch. Widgets listed before `workspaces` sit to its left and the rest to its right. Monolith, Ember, Halo, Dynamic Capsule and Orchid always draw the Workspaces there. Without Workspaces in the centre, the first half of the widgets sit to the left.
+On a bar laid round a notch, `"centre"` is the space on either side of the notch. Widgets listed before `workspaces` sit to its left and the rest to its right. Every theme except Overdrive always draws the Workspaces there. Without Workspaces in the centre, the first half of the widgets sit to the left.
 
 <span id="widget-displays"></span>
 

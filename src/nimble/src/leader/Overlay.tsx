@@ -12,6 +12,7 @@ import { breadcrumbs, isModifierKey, itemsAt, step } from "./navigation";
 import PairsPanel from "./PairsPanel";
 import { leaderName, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
 import { useMenuGlass } from "./useMenuGlass";
+import "../bar/themes/folio-font.css";
 import "../bar/themes/themed.css";
 import "./overlay.css";
 

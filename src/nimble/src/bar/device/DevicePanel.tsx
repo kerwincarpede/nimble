@@ -4,10 +4,11 @@ import { useHost } from "../../app/platform";
 import { audioOutputs, batteryHealth, batteryHistory, setAudioOutput, type DeviceAudio,type DeviceBatteryHealth, type DeviceBatterySample, type DeviceOutputChoice } from "./api";
 import { historyBars } from "./batteryHistory";
 import { batteryPower } from "./batteryPower";
-import { SpeakerIcon } from "./DeviceWidget";
+import { BatteryIcon, SpeakerIcon } from "./DeviceWidget";
 import { CupIcon } from "./DisplayAwake";
 import { awakeDuration, batteryStatus, monthCalendar, orderedChord, todayLabel, weekNumber } from "./format";
 import { PanelHeader } from "../panels/PanelHeader";
+import { PanelHero } from "../panels/PanelHero";
 import { PanelTitleContext } from "../panels/titleContext";
 import "./device-panel.css";
 import { useDeviceReading, useDeviceReadings } from "./useDeviceReading";
@@ -154,10 +155,10 @@ export function BatteryPanel() {
         {chip && <span className="bar-chip bar-device-chip" data-power={power}>{chip}</span>}
       </PanelHeader>
       {battery ? <section className="bar-device-battery-card" aria-label="Battery" data-power={power}>
-        <div className="bar-hero">
+        <PanelHero percent={battery.percent} icon={<BatteryIcon percent={battery.percent} charging={battery.power.kind === "charging"} />}>
           <strong>{battery.percent}<small className="bar-device-unit">%</small></strong>
           <span>{batteryStatus(battery, platform)}</span>
-        </div>
+        </PanelHero>
         <div className="bar-device-gauge" aria-hidden="true"><i style={{ width: `${battery.percent}%`, "--v": battery.percent } as CSSProperties} /></div>
       </section> : <p className="bar-device-card-note">No battery</p>}
       {battery && <BatteryHistory />}

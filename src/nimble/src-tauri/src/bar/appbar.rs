@@ -1360,13 +1360,16 @@ mod tests {
         assert!(!leftover_reservation(MONITOR, deeper, Some(bar), &[joined]));
     }
 
-    const THEMES: [&str; 6] = [
+    const THEMES: [&str; 9] = [
         "monolith",
         "ember",
         "halo",
         "capsule",
         "overdrive",
         "orchid",
+        "folio",
+        "transit",
+        "tide",
     ];
 
     fn themed(theme: &str) -> (Place, Room) {

@@ -2,10 +2,12 @@ import { useContext, useId, useState, type CSSProperties } from "react";
 import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import { PanelHeader } from "../panels/PanelHeader";
+import { PanelHero } from "../panels/PanelHero";
 import { openActivityMonitor, type SystemBusyApp, type SystemMemoryApp, type SystemPressure, type SystemReading } from "./api";
 import { cpuHistoryPlot } from "./history";
 import { HistoryChart } from "./HistoryChart";
 import { SystemPanelReading } from "../readings";
+import { CPU_ICON, MEMORY_ICON } from "./systemIcons";
 import "./system-panel.css";
 
 function loadLevel(percent: number): SystemPressure {
@@ -36,13 +38,13 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
       <PanelHeader title="CPU" subtitle="Last minute, every 2 s">
         {percent !== null && <span className="bar-chip bar-system-pressure" data-level={loadLevel(percent)}>{loadLabel[loadLevel(percent)]}</span>}
       </PanelHeader>
-      <div className="bar-hero">
+      <PanelHero percent={percent} icon={CPU_ICON}>
         <strong>{percent === null ? "—" : <>{percent}<small>%</small></>}</strong>
         <span>
           {cores > 0 ? `${cores} ${cores === 1 ? "core" : "cores"}` : "Per-core load"}
           {coreCounts && <><br />{coreCounts.performance} performance · {coreCounts.efficiency} efficiency</>}
         </span>
-      </div>
+      </PanelHero>
       <HistoryChart label="CPU use over the last minute" samples={history} scale={["100%", "50%"]}
         describe={(value) => `${value}%`} marks caption={plot ? `average ${plot.average}%` : undefined} />
       {coreLoad.length > 0 && (
@@ -107,7 +109,7 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
           </span>
         )}
       </PanelHeader>
-      <div className="bar-hero">
+      <PanelHero percent={memory ? used : null} icon={MEMORY_ICON}>
         <strong>{memory ? <>{decimal.format(memory.usedBytes / BYTES_PER_GB)}<small>GB</small></> : "—"}</strong>
         <span>
           {memory ? `of ${gb.format(memory.totalBytes / BYTES_PER_GB)} GB` : "Installed memory unavailable"}
@@ -119,7 +121,7 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
             </>
           )}
         </span>
-      </div>
+      </PanelHero>
       {showTrack && (
         <div className="bar-system-memory-track" aria-hidden="true">
           {memory && breakdown && memoryParts.map(({ key, tone }) => (

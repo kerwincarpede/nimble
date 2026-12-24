@@ -39,7 +39,7 @@ describe("choosing a theme", () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());
     const view = open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Dynamic Capsule", "Overdrive", "Orchid"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Dynamic Capsule", "Overdrive", "Orchid", "Folio", "Transit", "Tide"]);
     expect(await theme("Monolith")).toBeChecked();
     expect(await theme("Ember")).toHaveAccessibleDescription("Warm slanted segments");
     await user.click(await theme("Ember"));
@@ -134,7 +134,7 @@ describe("choosing a theme", () => {
       problems: [{ file: "broken.toml", message: "line 12, edge must be top, bottom, left, right or outer." }],
     });
     open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Dynamic Capsule", "Overdrive", "Orchid", "Night", "broken.toml, can’t be read"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Dynamic Capsule", "Overdrive", "Orchid", "Folio", "Transit", "Tide", "Night", "broken.toml, can’t be read"]);
     expect(await theme("Night")).toHaveAccessibleDescription("presets/night.toml Yours");
     expect(await theme("broken.toml, can’t be read")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText(/Nimble skipped/)).toHaveTextContent("Nimble skipped presets/broken.toml: line 12, edge must be top, bottom, left, right or outer.");
@@ -238,11 +238,11 @@ describe("a shelf with more themes than fit", () => {
   });
 
   it("opens with the chosen theme in view", async () => {
-    backend({ ...ownerSetup(), more: TWELVE, theme: "theme-9" });
+    backend({ ...ownerSetup(), more: TWELVE, theme: "theme-10" });
     open();
-    expect(await theme("Theme 9")).toBeChecked();
+    expect(await theme("Theme 10")).toBeChecked();
     await settle();
-    expect(screen.getByText("6–9 of 12")).toBeInTheDocument();
+    expect(screen.getByText("7–10 of 12")).toBeInTheDocument();
   });
 
   it("hides the buttons and count when every card fits", async () => {

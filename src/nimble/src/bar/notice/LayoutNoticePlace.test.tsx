@@ -9,7 +9,7 @@ import type { ThemeId } from "../themes/themes";
 const BAR = { left: 0, right: 1512, top: 0, bottom: 38 };
 const LEFT_HALF = { left: 550, right: 660, top: 4, bottom: 34 };
 const RIGHT_HALF = { left: 852, right: 962, top: 4, bottom: 34 };
-const LENGTHS = { monolith: "floating", ember: "full", halo: "fit", capsule: "fit", overdrive: "full", orchid: "islands" } as const;
+const LENGTHS = { monolith: "floating", ember: "full", halo: "fit", capsule: "fit", overdrive: "full", orchid: "islands", folio: "full", transit: "full", tide: "floating" } as const;
 const CARD_WIDTH = 572;
 
 const rect = ({ left, right, top, bottom }: typeof BAR) =>
@@ -81,6 +81,13 @@ describe("where a layout notice sits", () => {
     const bottom = draw(skin, { side: "bottom" });
     expect(bottom).toHaveAttribute("data-edge", "bottom");
     expect(bottom.style.getPropertyValue("--notice-top")).toBe("40px");
+  });
+
+  it.each(["top", "bottom"] as const)("floats clear of Tide's card on the %s edge even where it is wide enough to hang from", (side) => {
+    layOut({ left: 6, right: 1506, top: 4, bottom: 34 });
+    const notice = draw("tide", { side });
+    expect(notice).toHaveAttribute("data-join", "island");
+    expect(notice.style.getPropertyValue("--notice-top")).toBe("40px");
   });
 
   it("floats above Monolith's bottom bar when its Workspaces are at the camera", () => {

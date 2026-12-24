@@ -15,11 +15,15 @@ import { TeamsWidget } from "./teams/TeamsWidget";
 import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
+import { repeatedGlyphs } from "./workspaceGlyphs";
 import { limitSlots, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
 import { PERCENTAGE_WIDGETS, widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { barPresetStyle, presetStyle } from "./presetStyle";
+import { NameRoom } from "./themes/NameRoom";
+import { TideRoom } from "./themes/TideRoom";
+import { StopRoom } from "./themes/StopRoom";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
@@ -128,6 +132,8 @@ const SteadyWorkspaceButton = memo(function SteadyWorkspaceButton(props: Workspa
   && previous.overviewOpen === next.overviewOpen
   && previous.onSwitch === next.onSwitch
   && previous.onOverview === next.onOverview
+  && previous.face === next.face
+  && previous.repeated === next.repeated
   && previous.still === next.still);
 
 export interface BarFaceProps {
@@ -172,6 +178,9 @@ export function BarFace({
   const iconFor = (id: CapsuleId) => glyphs || hiddenPercentages.includes(id);
   const stateIcons = glyphs || PERCENTAGE_WIDGETS.every((id) => hiddenPercentages.includes(id));
   const segments = theme?.bar.segments === true;
+  const rings = theme?.bar.rings === true;
+  const face = theme?.bar.slots === "stations" ? "station" : theme?.bar.slots === "glyphs" ? "glyph" : theme?.bar.slots === "names" && !rail ? "name" : "number";
+  const measured = theme?.bar.slots !== undefined;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -180,7 +189,7 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={iconFor(id)} segments={segments} still={still} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow && !measured} glyph={iconFor(id)} segments={segments} ring={rings} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
@@ -192,7 +201,7 @@ export function BarFace({
     }
     if (id === "battery" || id === "volume" || id === "clock") {
       return <DeviceWidget key={id} kind={id} date={glyphs ? "none" : display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"}
-        stacked={rail && !glyphs} glyph={id !== "clock" ? iconFor(id) : stateIcons} expanded={panel?.id === id} onOpen={actions[id]} />;
+        stacked={rail && !glyphs} glyph={id !== "clock" ? iconFor(id) : stateIcons} ring={rings} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "network") {
       return <NetworkWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.network} />;
@@ -214,6 +223,7 @@ export function BarFace({
   const buildButtons = (slots: ReturnType<typeof workspaceSlots>) => {
     const visible = limitSlots(slots);
     const overflow = slots.length - visible.length;
+    const repeated = face === "glyph" ? repeatedGlyphs(visible.map((slot) => slot.workspace.name)) : null;
     const items = visible.map((slot) => (
       <SteadyWorkspaceButton
         key={`workspace:${slot.workspace.name}`}
@@ -221,6 +231,8 @@ export function BarFace({
         onSwitch={actions.switchTo}
         onOverview={actions.toggleOverview}
         overviewOpen={panel?.id === "overview"}
+        face={face}
+        repeated={repeated?.has(slot.workspace.name)}
         still={still}
       />
     ));
@@ -345,6 +357,7 @@ export function BarFace({
         fullBar={display.layout === "full"}
         capsules={theme?.bar.body === "capsules"}
         ears={theme?.bar.ears}
+        floats={themeNotice?.floats}
       />}
     </> : null;
     return (
@@ -352,6 +365,9 @@ export function BarFace({
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        {theme?.bar.slots === "names" && <NameRoom state={state} problem={Boolean(themedProblem)} notice={notice.shown} />}
+        {theme?.bar.slots === "glyphs" && <TideRoom state={state} failure={failure} notice={notice.shown} />}
+        {theme?.bar.slots === "stations" && <StopRoom state={state} failure={failure} notice={notice.shown} />}
         {layoutChange}
         {island && (
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />

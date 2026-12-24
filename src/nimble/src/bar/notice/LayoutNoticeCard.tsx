@@ -18,6 +18,7 @@ interface Props {
   fullBar: boolean;
   capsules?: boolean;
   ears?: boolean;
+  floats?: boolean;
 }
 
 const HANG_OVERLAP = 1;
@@ -152,7 +153,7 @@ function readingsWithin(bar: HTMLElement, left: number, right: number) {
   });
 }
 
-function floatingSpace(bar: HTMLElement, need: number, { notice, camera, capsules, ears }: Props): IslandNoticeSpace | null {
+function floatingSpace(bar: HTMLElement, need: number, { notice, camera, capsules, ears, floats }: Props): IslandNoticeSpace | null {
   const surface = bar.querySelector(".bar-preset-surface")?.getBoundingClientRect();
   const rows = [...bar.querySelectorAll(".bar-preset-workspaces")];
   if (notice.style === "bar" || !surface) return null;
@@ -171,7 +172,7 @@ function floatingSpace(bar: HTMLElement, need: number, { notice, camera, capsule
   const fits = capsules && camera.width
     ? !readingsWithin(bar, box.left + middle - reach, box.left + middle + reach)
     : (rows.length > 0 || !capsules) && (bar.dataset.length === "full" || (middle - need / 2 >= holder.left + curve && middle + need / 2 <= holder.right - curve));
-  if (fits) return null;
+  if (fits && !floats) return null;
   const edge = bar.dataset.side === "bottom" ? "bottom" : "top";
   return {
     bar: { width: box.width, height: box.height },

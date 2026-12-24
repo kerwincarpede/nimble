@@ -46,16 +46,23 @@ interface ThemeDefinition {
    * radius on each edge come from the backend's bar shape, so they have one
    * source. */
   panel: { radius: number; blur: number };
-  sample: { body: "groups" | "segments" | "island" | "pill" | "wedge" | "islands"; markerRadius: number };
+  sample: { body: "groups" | "segments" | "island" | "pill" | "wedge" | "islands" | "names" | "route" | "discs"; markerRadius: number };
   bar: {
     body: "capsules" | "surface" | "islands";
     notch: "sleeve" | "split" | "gate";
-    notice?: { corner: number; flare: number };
+    /** `floats` keeps every notice a card of its own beside the bar, never joined to its edge. */
+    notice?: { corner: number; flare: number; floats?: boolean };
     /** At the camera the bar is two pieces, each as wide as its content. */
     ears?: boolean;
     chartHead: boolean;
     usage: "banner" | "hero";
     segments?: boolean;
+    /** What a Workspace shows along a horizontal bar: its number by default. */
+    slots?: "names" | "glyphs" | "stations";
+    /** Draws each reading's icon inside a ring of its value. */
+    rings?: boolean;
+    /** Opens the CPU, Memory and Battery panels with the same ring, larger. */
+    heroRing?: boolean;
   };
   wallpapers: ThemeWallpaper[];
   /** "hover" draws each reading as an icon whose shape shows its state, the
@@ -221,6 +228,84 @@ const DEFINITIONS = {
     wallpapers: [
       { id: "orchid-moonrise", name: "Moonrise", appearance: "dark", description: "A peach moon low over violet hills, clear of every island." },
       { id: "orchid-petal", name: "Petal", appearance: "light", description: "Overlapping petals in lilac, rose and peach on warm paper." },
+    ],
+    capsuleValues: "text",
+  },
+  folio: {
+    name: "Folio",
+    font: '"Geist Variable", system-ui, sans-serif',
+    palettes: {
+      dark: {
+        surface: "#262522", segment: "rgb(245 243 238 / 8%)", segmentHigh: "rgb(245 243 238 / 18%)", ink: "#f5f3ee", inkMuted: "#a8a7a2",
+        accent: "#f5f3ee", accent2: "#cfc9bd", onAccent: "#262522", ok: "#9eefa3", warn: "#f9a410", bad: "#ff708f", panel: "#262522",
+        line: "rgb(245 243 238 / 14%)", track: "rgb(245 243 238 / 14%)", fill: "rgb(245 243 238 / 6%)",
+        chart: "#f5f3ee", meter: "#f5f3ee", pace: "#f5f3ee",
+      },
+      light: {
+        surface: "#f5f3ee", segment: "rgb(38 37 34 / 8%)", segmentHigh: "rgb(38 37 34 / 18%)", ink: "#262522", inkMuted: "#62605d",
+        accent: "#262522", accent2: "#5a5752", onAccent: "#ffffff", ok: "#236682", warn: "#895506", bad: "#8f0235", panel: "#f5f3ee",
+        line: "rgb(38 37 34 / 14%)", track: "rgb(38 37 34 / 14%)", fill: "rgb(38 37 34 / 6%)",
+        chart: "#262522", meter: "#262522", pace: "#262522",
+      },
+    },
+    panel: { radius: 0, blur: 0 },
+    sample: { body: "names", markerRadius: 0 },
+    bar: { body: "surface", notch: "split", notice: { corner: 0, flare: 0 }, chartHead: true, usage: "hero", slots: "names" },
+    wallpapers: [
+      { id: "folio-carbon", name: "Carbon", appearance: "dark", description: "Amber light settles between charcoal ridges." },
+      { id: "folio-ochre", name: "Ochre", appearance: "light", description: "A white sun rises over folds of parchment." },
+    ],
+    capsuleValues: "text",
+  },
+  transit: {
+    name: "Transit",
+    font: '"Geist Variable", system-ui, sans-serif',
+    palettes: {
+      dark: {
+        surface: "#0b2127", segment: "rgb(235 255 252 / 8%)", segmentHigh: "rgb(207 255 118 / 11%)", ink: "#ebfffc", inkMuted: "#91a6a7",
+        accent: "#cfff76", accent2: "#60eee3", onAccent: "#0b2127", ok: "#3fc2a2", warn: "#fdb02a", bad: "#fa735b", panel: "#0b2127",
+        line: "rgb(235 255 252 / 14%)", track: "rgb(235 255 252 / 14%)", fill: "rgb(235 255 252 / 6%)",
+        chart: "#cfff76", meter: "#cfff76", pace: "#ebfffc",
+      },
+      light: {
+        surface: "#ecfff6", segment: "rgb(11 41 45 / 8%)", segmentHigh: "rgb(51 104 9 / 11%)", ink: "#0b292d", inkMuted: "#526c6c",
+        accent: "#336809", accent2: "#006c6a", onAccent: "#ffffff", ok: "#1f5790", warn: "#8f5906", bad: "#8f0235", panel: "#ecfff6",
+        line: "rgb(11 41 45 / 14%)", track: "rgb(11 41 45 / 14%)", fill: "rgb(11 41 45 / 6%)",
+        chart: "#336809", meter: "#336809", pace: "#0b292d",
+      },
+    },
+    panel: { radius: 18, blur: 0 },
+    sample: { body: "route", markerRadius: 18 },
+    bar: { body: "surface", notch: "split", notice: { corner: 0, flare: 0 }, chartHead: true, usage: "banner", slots: "stations", rings: true },
+    wallpapers: [
+      { id: "transit-night-line", name: "Night line", appearance: "dark", description: "Two bright lines cross a harbour after dark." },
+      { id: "transit-first-train", name: "First train", appearance: "light", description: "The skyline cuts into a chartreuse morning." },
+    ],
+    capsuleValues: "text",
+  },
+  tide: {
+    name: "Tide",
+    font: '"Geist Variable", system-ui, sans-serif',
+    palettes: {
+      dark: {
+        surface: "rgb(8 18 31 / 94%)", segment: "rgb(230 243 251 / 8%)", segmentHigh: "rgb(45 212 191 / 18%)", ink: "#e6f3fb", inkMuted: "#8d99a3",
+        accent: "#2dd4bf", accent2: "#60a5fa", accent3: "#a78bfa", onAccent: "#08121f", ok: "#9eefa3", warn: "#f9a410", bad: "#ff708f", panel: "rgb(8 18 31 / 94%)",
+        line: "rgb(230 243 251 / 14%)", track: "rgb(230 243 251 / 14%)", fill: "rgb(230 243 251 / 6%)",
+        chart: "#2dd4bf", meter: "#2dd4bf", pace: "#e6f3fb",
+      },
+      light: {
+        surface: "rgb(255 255 255 / 96%)", segment: "rgb(12 33 54 / 8%)", segmentHigh: "rgb(11 118 106 / 18%)", ink: "#0c2136", inkMuted: "#5a6876",
+        accent: "#0b766a", accent2: "#2766c8", accent3: "#7c5ad9", onAccent: "#ffffff", ok: "#004b1e", warn: "#925512", bad: "#b8196f", panel: "rgb(255 255 255 / 96%)",
+        line: "rgb(12 33 54 / 14%)", track: "rgb(12 33 54 / 14%)", fill: "rgb(12 33 54 / 6%)",
+        chart: "#0b766a", meter: "#0b766a", pace: "#0c2136",
+      },
+    },
+    panel: { radius: 16, blur: 0 },
+    sample: { body: "discs", markerRadius: 13 },
+    bar: { body: "surface", notch: "split", notice: { corner: 14, flare: 0, floats: true }, ears: true, chartHead: true, usage: "hero", slots: "glyphs", rings: true, heroRing: true },
+    wallpapers: [
+      { id: "tide-abyss", name: "Abyss", appearance: "dark", description: "Light through deep water, teal to violet like the rim." },
+      { id: "tide-shallows", name: "Shallows", appearance: "light", description: "Light on clear water over pale sand." },
     ],
     capsuleValues: "text",
   },

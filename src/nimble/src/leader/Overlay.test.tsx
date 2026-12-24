@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unavailableTargets, type Platform } from "../runtime/types";
+import { applyCss } from "../test/css";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { ACTIVATE_EVENT, ERROR_EVENT } from "./api";
 import { type MenuLook, type MenuSettings } from "./menuSettings";
@@ -452,6 +453,13 @@ describe("Overlay", () => {
     expect(pathShown()).not.toBeInTheDocument();
   });
 
+  it.each([["Comma", "54px"], ["Backquote", "82px"], ["NumpadEnter", "82px"]])("fits %s in its stop in Transit", (key, width) => {
+    const removeCss = applyCss("src/leader/overlay.css");
+    const { menu } = open(leaderWith("always", { items: [slack, { ...slack, key }] }), { platform: "windows", look: { theme: { skin: "transit" } } as MenuLook });
+    expect([...menu.querySelectorAll("kbd")].map((cap) => getComputedStyle(cap).width)).toEqual([width, width]);
+    removeCss();
+  });
+
   describe("glass", () => {
     const glass = (changes: Partial<MenuSettings>): MenuSettings => ({ place: "center", screen: "pointer", seeThrough: 30, roundness: 16, motion: "lively", ...changes });
 
@@ -497,7 +505,7 @@ describe("Overlay", () => {
       expect(columns(open(leaderWith("always", { items: many(count) })).menu)).toEqual(sizes);
     });
 
-    it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid"])("wears the %s bar's theme", (skin) => {
+    it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid", "folio", "transit", "tide"])("wears the %s bar's theme", (skin) => {
       const { menu } = open(leaderWith("always"), { look: { theme: { skin, dark: { accent: "#123456" } } } });
       expect(menu).toHaveClass(`sk-${skin}`);
       expect(menu.style.getPropertyValue("--theme-dark-accent")).toBe("#123456");

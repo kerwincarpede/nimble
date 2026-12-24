@@ -1,9 +1,11 @@
 import { createContext, memo, useContext, type MouseEventHandler, type ReactNode } from "react";
 import { CpuGlyph, MemoryGlyph } from "../glyphs/Glyphs";
+import { ReadingRing } from "../glyphs/ReadingRing";
 import { cpuLook, memoryLook } from "../glyphs/glyphState";
 import { SYSTEM_SOURCE, SystemPanelReading } from "../readings";
 import { useBarReading } from "../useBarReading";
 import type { SystemPressure, SystemReading } from "./api";
+import { CPU_ICON, MEMORY_ICON } from "./systemIcons";
 import { SegmentMeter } from "./SegmentMeter";
 import "./system.css";
 
@@ -83,26 +85,12 @@ function glyphWords(kind: "cpu" | "memory", percent: number | null, pressure: Sy
   return percent === null || !word ? "" : `, ${word}`;
 }
 
-const CPU_ICON = (
-  <svg className="i bar-cpu-chip" viewBox="0 0 16 16" aria-hidden="true">
-    <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
-    <rect x="6" y="6" width="4" height="4" rx="0.5" />
-    <path d="M6 1.5v2m4-2v2M6 12.5v2m4-2v2M1.5 6h2m-2 4h2M12.5 6h2m-2 4h2" />
-  </svg>
-);
-
-const MEMORY_ICON = (
-  <svg className="i bar-memory-stick" viewBox="0 0 16 16" aria-hidden="true">
-    <rect x="1.5" y="4" width="13" height="6.5" rx="1" />
-    <path d="M4 6.5v1.5m2.67-1.5v1.5m2.66-1.5v1.5M12 6.5v1.5M3 10.5V12m2.5-1.5V12m5-1.5V12m2.5-1.5V12" />
-  </svg>
-);
-
-export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph = false, segments = false, still = false, expanded, onClick }: {
+export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph = false, segments = false, ring = false, still = false, expanded, onClick }: {
   kind: "cpu" | "memory";
   iconOnly: boolean;
   glyph?: boolean;
   segments?: boolean;
+  ring?: boolean;
   still?: boolean;
   expanded: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
@@ -111,12 +99,16 @@ export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph =
   const pressure = useContext(MemoryPressure);
   const label = kind === "cpu" ? "CPU" : "Memory";
   const reading = percent === null ? `${label} unavailable` : `${label}: ${percent}%`;
+  const state = glyph && !segments;
+  const picture = kind === "cpu"
+    ? state ? <CpuGlyph percent={percent} /> : CPU_ICON
+    : state ? <MemoryGlyph percent={percent} pressure={pressure} /> : MEMORY_ICON;
   const description = glyph ? reading + glyphWords(kind, percent, pressure) : reading;
   return (
     <button type="button" className={`bar-slot bar-system-reading bar-system-${kind}`} aria-label={description}
       title={glyph ? description : undefined} data-level={levelOf(kind, percent, pressure)} data-glyph={glyph || undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
-      {glyph && !segments ? (kind === "cpu" ? <CpuGlyph percent={percent} /> : <MemoryGlyph percent={percent} pressure={pressure} />) : kind === "cpu" ? CPU_ICON : MEMORY_ICON}
+      {ring ? <ReadingRing percent={percent}>{picture}</ReadingRing> : picture}
       {segments && <SegmentMeter percent={percent} level={kind === "cpu" ? loadLevel(percent) : pressure} />}
       {!iconOnly && !glyph && (still ? <StaticPercent percent={percent} /> : <PercentGlyphs percent={percent} />)}
     </button>

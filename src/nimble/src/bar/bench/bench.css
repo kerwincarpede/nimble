@@ -139,6 +139,8 @@
 .sk-capsule { --step-from: translateY(-4px); }
 .sk-overdrive { --step-from: translateX(-9px); }
 .sk-orchid { --step-from: translateY(5px); }
+.sk-folio { --step-from: translateY(3px); }
+.sk-transit { --step-from: translateX(-8px); --route: color-mix(in oklab, var(--accent2) 76%, var(--solid)); }
 
 .sk-monolith .bench-ears { background: var(--accent); color: var(--onAccent); }
 .sk-monolith .bench-mode { color: inherit; opacity: .8; }
@@ -193,7 +195,101 @@
 .sk-orchid .bench-card[data-phase="folding"] :is(.bench-ears, .bench-progress) > * { animation: bench-vanish 110ms var(--ease) forwards; }
 .sk-orchid .bench-card[data-phase="folding"]::before { animation: bench-vanish 60ms var(--ease) 248ms forwards; }
 
+.bench-run.sk-folio {
+  --seam: inset(0 calc(50% - 73px) calc(100% - 30px));
+  --shut: inset(0 calc(50% - 39px) calc(100% - 10px));
+  --open: inset(0 0% 0%);
+}
+.bench-run.sk-folio[data-side="bottom"] {
+  --seam: inset(calc(100% - 30px) calc(50% - 73px) 0);
+  --shut: inset(calc(100% - 10px) calc(50% - 39px) 0);
+  --open: inset(0% 0% 0);
+}
+.sk-folio :is(.bench-flash, .bench-tab, .bench-plate) { border-radius: 0; }
+.sk-folio .bench-tab { box-shadow: inset 0 0 0 1px var(--folio-line), inset 0 -2px var(--accent); }
+.sk-folio[data-side="bottom"] .bench-tab { border-radius: 0; box-shadow: inset 0 0 0 1px var(--folio-line), inset 0 2px var(--accent); }
+.sk-folio .bench-card { filter: drop-shadow(0 7px 10px #00000024); }
+.sk-folio .bench-card[data-tone="switch"] { --tone: var(--accent); }
+.bench-run.sk-folio[data-joined] .bench-card::before { width: 80px; height: 11px; margin-top: -1px; background: var(--solid); box-shadow: inset 1px 0 var(--folio-line), inset -1px 0 var(--folio-line); }
+.sk-folio .bench-inside { border-top: 2px solid var(--tone); box-shadow: inset 0 0 0 1px var(--folio-line); }
+.sk-folio .bench-ears { height: 38px; margin-inline: 14px; padding: 0; border-bottom: 1px solid var(--folio-line); }
+.sk-folio .bench-name { font: 500 15px/1.2 "Folio Serif", Georgia, serif; }
+.sk-folio .bench-ratio { font: 550 16px/1 "Folio Serif", Georgia, serif; font-variant-numeric: lining-nums tabular-nums; }
+.sk-folio .bench-symbol { width: 30px; height: 30px; }
+.sk-folio .bench-meter { gap: 3px; }
+.sk-folio .bench-meter i { height: 4px; }
+
+.sk-transit[data-joined] .bench-card::before { height: 14px; background: none; }
+.sk-transit .bench-tab { border: 1px solid var(--line); border-top: 0; box-shadow: none; }
+.sk-transit[data-side="bottom"] .bench-tab { border-top: 1px solid var(--line); border-bottom: 0; }
+.sk-transit[data-joined] .bench-tab { top: max(var(--bench-top), 40px); }
+.sk-transit .bench-inside { box-shadow: inset 0 0 0 1px var(--line); }
+.sk-transit .bench-ears { position: relative; height: 40px; padding-left: 26px; }
+.sk-transit .bench-ears::before { position: absolute; top: calc(50% - 1.5px); left: 0; width: 24px; height: 3px; background: var(--route); content: ""; }
+.sk-transit .bench-name { gap: 9px; }
+.sk-transit .bench-plate { position: relative; border-radius: 50%; }
+.sk-transit .bench-name .bench-plate { width: 24px; height: 24px; }
+.sk-transit .bench-name .bench-plate svg { width: 18px; height: 18px; }
+.sk-transit .bench-step { gap: 12px; }
+.sk-transit .bench-symbol { box-sizing: border-box; border: 2px solid var(--tone); border-radius: 50%; background: none; }
+.sk-transit .bench-symbol svg { width: 17px; height: 17px; }
+.sk-transit .bench-symbol img { width: 19px; height: 19px; }
+.sk-transit .bench-step strong { font: 650 13px var(--font); }
+.sk-transit .bench-details { padding: 5px 11px; border-radius: 13px; background: var(--fill); font-weight: 600; }
+.sk-transit .bench-meter { gap: 0; padding-top: 6px; }
+.sk-transit .bench-meter::before { box-sizing: border-box; flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--tone); content: ""; }
+.sk-transit .bench-meter i { position: relative; box-sizing: border-box; height: 11px; border-radius: 0; background: none; }
+.sk-transit .bench-meter i::before { position: absolute; inset: 4px 9px 4px -1px; background: var(--track); transform-origin: left; content: ""; }
+.sk-transit .bench-meter i::after { position: absolute; top: 0; right: 0; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid color-mix(in oklab, var(--inkMuted) 70%, var(--solid)); border-radius: 50%; content: ""; }
+.sk-transit .bench-meter .lit { animation: none; }
+.sk-transit .bench-meter .lit::before { background: var(--tone); animation: bench-cell 165ms var(--ease); }
+.sk-transit .bench-meter .lit::after { border-color: var(--tone); background: var(--tone); animation: bench-stop 150ms var(--ease) 90ms backwards; }
+.sk-transit .bench-meter :is(.lit + i:not(.lit), i:first-child:not(.lit))::after { border-color: var(--tone); }
+@keyframes bench-stop { from { transform: scale(.4); opacity: 0; } }
+
+.sk-tide { --step-from: translateY(6px); }
+.sk-tide .bench-card { --join-line: var(--accent2); --bench-flow: var(--tide-across); filter: none; border-radius: var(--radius); }
+.sk-tide .bench-card:is([data-tone="ok"], [data-tone="warn"], [data-tone="bad"]) { --bench-flow: var(--tone); }
+.sk-tide .bench-inside {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(110% 150px at 0 0, color-mix(in oklab, var(--tone) 12%, transparent), transparent) padding-box,
+    linear-gradient(var(--solid), var(--solid)) padding-box,
+    var(--tide-across) border-box;
+  box-shadow: var(--tide-shade);
+}
+.sk-tide .bench-card:is([data-tone="running"], [data-tone="switch"]) { --tone: var(--accent); }
+.sk-tide[data-joined] .bench-card::before { position: relative; z-index: 1; height: 11px; margin-bottom: -1px; }
+.sk-tide .bench-tab {
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-top-width: 0;
+  border-radius: 0 0 14px 14px;
+  background: linear-gradient(var(--solid), var(--solid)) padding-box, var(--tide-across) border-box;
+  box-shadow: var(--tide-shade);
+}
+.bench-run.sk-tide[data-side="bottom"] .bench-tab { border-width: 1px 1px 0; border-radius: 14px 14px 0 0; }
+.sk-tide .bench-flash { box-shadow: inset 0 -3px var(--ok); }
+.sk-tide .bench-ears { height: 40px; padding: 4px 13px 0; }
+.sk-tide .bench-plate { border-radius: 7px; }
+.sk-tide .bench-name { font-weight: 650; }
+.sk-tide .bench-ratio { font-weight: 650; }
+.sk-tide .bench-progress { padding: 0 13px 14px; }
+.sk-tide .bench-step { min-height: 52px; gap: 11px; }
+.sk-tide .bench-symbol { border-radius: 50%; background: color-mix(in oklab, var(--tone) 18%, transparent); }
+.sk-tide .bench-copy b { font-weight: 650; }
+.sk-tide .bench-copy small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
+.sk-tide .bench-step strong { font: 650 13px/1 var(--font); }
+.sk-tide .bench-details { padding: 6px 10px; border-radius: 10px; background: color-mix(in oklab, var(--tone) 14%, transparent); color: var(--ink); font-size: 12px; font-weight: 600; }
+.sk-tide .bench-details:hover { background: color-mix(in oklab, var(--tone) 24%, transparent); text-decoration: none; }
+.sk-tide .bench-details i { color: var(--tone); }
+.sk-tide .bench-meter { gap: 0; height: 6px; margin-top: 6px; padding: 0; overflow: hidden; border-radius: 3px; background: var(--bench-flow); }
+.sk-tide .bench-meter i { height: 6px; border-radius: 0; background: color-mix(in srgb, var(--ink) 16%, var(--solid)); transform-origin: right; }
+.sk-tide .bench-meter .lit { transform: scaleX(0); animation: bench-tide-fill 240ms var(--ease); }
+@keyframes bench-tide-fill { from { transform: scaleX(1); } }
+
 @container (max-width: 390px) {
+  .sk-folio .bench-ears { margin-inline: 9px; }
   .bench-ears { gap: 6px; padding-inline: 9px; font-size: 11px; }
   .bench-mode { font-size: 10px; }
   .bench-progress { padding-inline: 9px; }
@@ -202,6 +298,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bench-run :is(.bench-flash, .bench-step, .bench-ears, .bench-progress, .bench-ears > *, .bench-meter, .bench-meter .lit) { animation: none !important; }
+  .sk-transit .bench-meter .lit::before, .sk-transit .bench-meter .lit::after { animation: none; }
   .bench-run .bench-tab { width: 78px; animation: bench-appear 90ms linear calc(48ms - var(--since, 0ms)) backwards; }
   .bench-run .bench-tab[data-phase="leaving"] { visibility: hidden; animation: none; }
   .bench-run .bench-card { animation: bench-dim 90ms linear; }
