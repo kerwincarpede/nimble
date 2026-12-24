@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { WorkspaceSlot } from "./workspaces";
 import { workspaceGlyph, type WorkspaceGlyphName } from "./workspaceGlyphs";
 
-export type SlotFace = "number" | "name" | "glyph";
+export type SlotFace = "number" | "name" | "glyph" | "station";
 
 const PICTURES: Record<WorkspaceGlyphName, ReactNode> = {
   code: <path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5" />,
@@ -31,10 +31,17 @@ export function WorkspaceFace({ slot, face }: { slot: WorkspaceSlot; face: SlotF
   if (face === "name" && name !== number) {
     return <><small className="bar-slot-number">{number}</small><span className="bar-slot-name">{name}</span></>;
   }
-  const glyph = face === "glyph" ? workspaceGlyph(name) : null;
+  const glyph = face === "glyph" || face === "station" ? workspaceGlyph(name) : null;
   if (glyph) {
     return <>
       <svg className="bar-slot-glyph" viewBox="0 0 24 24" aria-hidden="true" data-glyph={glyph}>{PICTURES[glyph]}</svg>
+      <small className="bar-slot-number">{number}</small>
+    </>;
+  }
+  const initial = face === "station" ? name.match(/\p{L}/u)?.[0] : null;
+  if (initial) {
+    return <>
+      <span className="bar-slot-initial" aria-hidden="true">{initial.toLocaleUpperCase()}</span>
       <small className="bar-slot-number">{number}</small>
     </>;
   }

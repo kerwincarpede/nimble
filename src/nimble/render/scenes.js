@@ -47,6 +47,33 @@
     const base = inner('ai_usage');
     R.ai_usage = async () => { const usage = await base; return { ...usage, display: has('ailowest') ? 'lowest' : 'byProvider', summary: { ...usage.summary, percent: bad ? 7 : usage.summary.percent, tone: bad ? 'bad' : 'ok', balances: usage.summary.balances.map((b, i) => (bad && i === 1 ? { ...b, percent: 7, tone: 'bad' } : bad && i === 2 ? { ...b, stale: true, ageMinutes: 31 } : b)) } }; };
   } else R.ai_usage = async () => ({ ...(await inner('ai_usage')), display: 'byProvider' });
+  if (has('aistates') || has('aialert')) {
+    const base = inner('ai_usage');
+    const cap = (name, remaining, minutes, pace, tone = 'ok', behind = null, group = null) => ({ name, group, remaining, tone, resetsAt: NOW + minutes * 60000, resetsInMinutes: minutes, pace, behind });
+    const seat = (id, provider, name, detail, limits, rest) => ({ id, provider, name, detail, status: 'fresh', ageMinutes: 1, message: null, limits, warning: null, ...rest });
+    const providers = has('aialert') ? [
+      seat('a', 'claude', 'Claude', 'Max', [cap('5 hours', 4, 40, 30, 'bad', 26), cap('Weekly', 22, 5200, 51, 'warn', 29)], { warning: { limit: '5 hours', behind: 26, runsOutAt: NOW + 12 * 60000 } }),
+      seat('b', 'codex', 'Codex', 'Plus', [cap('5 hours', 91, 190, 63)], { status: 'stale', ageMinutes: 31, message: 'Codex took too long to answer.' }),
+      seat('c', 'copilot', 'Copilot', null, [], { status: 'none', ageMinutes: null, message: 'Sign in to Copilot again to see its limits.', signIn: true }),
+    ] : [
+      seat('a', 'claude', 'Claude', 'Team research account with a long name', [cap('5 hours', 64, 140, 47), cap('Weekly', 30, 5200, 51, 'warn', 21), cap('Weekly', 88, 5200, 51, 'ok', null, 'Large models')], { warning: { limit: 'Weekly', behind: 21, runsOutAt: null } }),
+      seat('b', 'codex', 'Codex', 'Plus', [cap('5 hours', 91, 190, 63), cap('Weekly', 58, 7000, 70)], { resets: 2 }),
+      seat('c', 'copilot', 'Copilot', null, [], { message: null }),
+      seat('d', 'antigravity', 'Antigravity', null, [], { status: 'none', ageMinutes: null, message: 'Antigravity is not signed in.' }),
+    ];
+    const lowest = { a: has('aialert') ? 4 : 30, b: 58, c: null, d: null };
+    R.ai_usage = async () => { const usage = await base; return { ...usage, display: has('ailowest') ? 'lowest' : 'byProvider', refresh: { configured: true, running: has('aistates') }, providers, summary: { ...usage.summary, percent: lowest.a, tone: lowest.a < 10 ? 'bad' : 'warn', provider: 'Claude', limit: 'Weekly', balances: providers.map((entry) => ({ id: entry.id, provider: entry.provider, name: entry.name, percent: entry.status === 'none' ? null : lowest[entry.id], tone: entry.limits.some(({ tone }) => tone === 'bad') ? 'bad' : entry.warning ? 'warn' : 'ok', stale: entry.status === 'stale', ageMinutes: entry.ageMinutes, limit: 'Weekly' })) } }; };
+  }
+  if (has('critical')) {
+    const base = inner('system_reading');
+    R.system_reading = async () => { const reading = await base; const GB = 1024 ** 3; return { ...reading, cpuPercent: 97, cpuHistory: Array.from({ length: 30 }, (_, i) => Math.min(100, 30 + i * 3)), memory: { usedBytes: 23.1 * GB, totalBytes: 24 * GB, usedPercent: 96 }, memoryHistory: Array.from({ length: 30 }, (_, i) => Math.min(96, 60 + i * 2)), detail: { ...reading.detail, coreLoad: [100, 98, 100, 96, 91, 88, 95, 74, 82, 69], pressure: 'critical', swap: { usedBytes: 3.4 * GB, totalBytes: 4 * GB } } }; };
+  }
+  const github = ['empty', 'missing', 'signedOut'].find((status) => has(`gh${status.toLowerCase()}`));
+  if (github) R.github_reading = () => ({ revision: 1, status: github, login: null, checkedAt: null, count: 'needsYou', repositories: [] });
+  if (has('ghlimit')) {
+    const base = R.github_reading();
+    R.github_reading = () => ({ ...base, stale: true, checkedAt: Date.now() - 1560000, retryAt: Date.now() + 840000, repositories: [...base.repositories, { name: 'octocat/a-repository-with-a-very-long-name-indeed', card: null }] });
+  }
   if (has('noreading')) {
     R.system_reading = () => ({ revision: 1, cpuPercent: null, cpuHistory: [], memory: null, memoryHistory: [], detail: null });
     R.device_reading = () => ({ revision: 1, clock: null, battery: null, audio: null, displayAwake: null });

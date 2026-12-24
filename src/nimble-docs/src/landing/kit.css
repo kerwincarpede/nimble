@@ -113,7 +113,7 @@ a:hover > .mark .mt, .logo:hover .mt { transform: translate(2px, -2px) rotate(-5
 .lm button { position: absolute; border: 0; padding: 0; background: none; border-radius: 6px; }
 .lm button:hover { background: light-dark(rgb(16 24 40 / 6%), rgb(255 255 255 / 7%)); }
 .lm button i { position: absolute; border-radius: 6px; transition: box-shadow .12s, background .12s; }
-.lm:is([data-theme="halo"], [data-theme="orchid"]) button i { border-radius: 16px; }
+.lm:is([data-theme="halo"], [data-theme="orchid"], [data-theme="transit"]) button i { border-radius: 16px; }
 .lm button.fire i { background: rgb(242 163 15 / 42%); box-shadow: 0 0 0 2.5px var(--signal), 0 0 24px var(--signal); }
 .shot.end { background-position: right top; }
 [class*="pn-"] { opacity: 0; transition: opacity .28s; } [class*="pn-"].on { opacity: 1; z-index: 1; }

@@ -108,14 +108,23 @@ const named = (theme) => palettes[0] === 'all' ? ['Original', ...choices.names(t
 
 for (const theme of themes) for (const mode of modes) for (const palette of named(theme)) {
   const { colours } = choices.option(theme, palette);
-  if (what === 'menu') {
-    add(slug('menu', theme, palette, mode), mode, { width: 520, height: 330 }, '?window=overlay', { overlay: true, look: { theme: { skin: theme, ...(colours && { dark: colours.dark, light: colours.light }) } } }, null, async (page) => {
+  if (what === 'menu') for (const scene of scenesAsked) {
+    const parts = scene.split('+');
+    const open = (key, label) => ({ type: 'action', key, action: { id: `go-${label}`, label, targets: { macos: { type: 'url', url: 'https://example.com' }, windows: { type: 'none' }, linux: { type: 'none' } } } });
+    const group = { type: 'submenu', key: 'g', label: 'Go to', items: [open('m', 'Mail'), { type: 'submenu', key: 'w', label: 'Work projects', items: [open('a', 'Agenda'), open('s', 'Server'), open('d', 'Design files')] }, open('n', 'Notes')] };
+    const items = parts.includes('long') ? Array.from({ length: 22 }, (_, i) => open('abcdefghijklmnopqrstuvwxyz'[i], i === 3 ? 'A command with a very long name' : `Command ${i + 1}`))
+      : parts.includes('caps') ? [open('Space', 'Search'), open('ArrowLeft', 'Previous'), open('ArrowRight', 'Next'), group, open('Backquote', 'Terminal'), open('F12', 'Tools'), open('PageDown', 'Last page'), open('Comma', 'Settings')]
+        : [open('b', 'Browser'), open('c', 'Code'), group, open('p', 'Photos')];
+    const leader = scene === 'none' ? undefined : { id: 'main', name: 'Main', trigger: { key: 'MetaRight', mode: 'tap', holdMs: 300 }, helpMode: 'always', helpDelayMs: 0, items };
+    add(slug('menu', theme, palette, scene, mode), mode, { width: 520, height: parts.includes('long') ? 480 : 330 }, '?window=overlay', { overlay: true, ...(leader && { leader }), look: { theme: { skin: theme, ...(colours && { dark: colours.dark, light: colours.light }) } } }, null, async (page) => {
       await page.addStyleTag({ content: `html { background: url("${picture(mode === 'light')}") center / cover !important; }` });
       await page.locator('.ov-tile').first().waitFor();
       await page.waitForTimeout(wait);
+      for (const label of ['Go to', 'Work projects'].slice(0, parts.includes('nested') ? 2 : parts.includes('group') ? 1 : 0)) { await page.getByRole('button', { name: label }).click(); await page.waitForTimeout(wait); }
+      if (parts.includes('hover')) { await page.locator('.ov-tile').nth(1).hover(); await page.waitForTimeout(wait); } else await page.mouse.move(2, 2);
     });
-    continue;
   }
+  if (what === 'menu') continue;
   if (what === 'page') {
     const status = { ...fitted, theme, palettes: palette === 'Original' ? {} : { [theme]: palette }, displays: fitted.displays.map((entry) => ({ ...entry, bars: entry.previews[theme] })) };
     add(slug('page', theme, palette, mode), mode, { width: 1440, height: 1000 }, '', { view: 'live-workspaces', barStatus: status }, null, async (page) => {
@@ -156,7 +165,7 @@ for (const theme of themes) for (const mode of modes) for (const palette of name
         return { x: left, y: top, width: right - left, height: bottom - top };
       }
       if (args.full === 'true' || edge === 'left' || edge === 'right') return undefined;
-      const deep = parts.some((part) => /^(bench|notice)/.test(part)) ? 150 : 70;
+      const deep = parts.some((part) => /^(bench|notice)/.test(part)) ? 190 : 70;
       return { x: 0, y: edge === 'bottom' ? height - deep : 0, width, height: deep };
     });
   }

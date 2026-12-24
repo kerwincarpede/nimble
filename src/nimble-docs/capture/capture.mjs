@@ -48,7 +48,7 @@ await shot('setup', { view: 'live-workspaces', fresh: true }, app);
 await shot('setup-keys', { view: 'live-workspaces', fresh: true }, app, '', (p) => onward(/^Set it up my way/)(p).then(() => onward(/^Continue/)(p)));
 // The menu in each bar theme, and where its keys are.
 const keys = {};
-for (const skin of ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid']) {
+for (const skin of ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid', 'transit']) {
   await shot('menu-' + skin, { overlay: true, look: { theme: { skin } } }, { width: 424, height: 248 }, '?window=overlay', async (p) => {
     keys[skin] = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.ov-tile')].map((b) => { const r = b.querySelector('kbd').getBoundingClientRect(), t = b.getBoundingClientRect(), n = (v) => Math.round(v * 10) / 10; return [b.textContent[0].toLowerCase(), [r.x, r.y, r.width, r.height, t.x, t.y, t.width, t.height].map(n)]; })));
   });
