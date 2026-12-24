@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameRoom, type NameSide } from "./nameRoom";
+import { nameRoom, type NameSide } from "./nameFit";
 
 const BARE = 34;
 

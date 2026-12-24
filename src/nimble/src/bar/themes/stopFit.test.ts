@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeMessage, stopRoom, type StopSide } from "./stopRoom";
+import { placeMessage, stopRoom, type StopSide } from "./stopFit";
 
 const side = (room: number, extra: Partial<StopSide> = {}): StopSide => ({ room, bare: 200, date: 60, figures: 90, hot: 30, low: 30, squeezed: 10, pinched: 4, ...extra });
 const gave = (room: number) => stopRoom([side(room)], 3).fits[0].gave;

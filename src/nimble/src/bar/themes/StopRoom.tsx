@@ -1,6 +1,6 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
-import { placeMessage, stopRoom, type Gave, type MessagePlace, type StopFit, type StopSide } from "./stopRoom";
+import { placeMessage, stopRoom, type Gave, type MessagePlace, type StopFit, type StopSide } from "./stopFit";
 import { useRoom } from "./useRoom";
 
 const READINGS = ":scope > .bar-cap:not(.bar-preset-workspaces, .bar-error-cap, :empty)";

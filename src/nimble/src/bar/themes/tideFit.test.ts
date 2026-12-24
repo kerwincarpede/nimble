@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noticeRoom, tideRoom, TIGHTER, type TideSide } from "./tideRoom";
+import { noticeRoom, tideRoom, TIGHTER, type TideSide } from "./tideFit";
 
 const side = (room: number, over: Partial<TideSide> = {}): TideSide => ({
   room, width: 400, date: 50, figures: 120, alerts: 40, battery: 30, dividers: 2, slots: 0, message: 0, ...over,

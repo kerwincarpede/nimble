@@ -1,6 +1,6 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
-import { nameRoom, type Dropped, type NameSide, type NamedSlot } from "./nameRoom";
+import { nameRoom, type Dropped, type NameSide, type NamedSlot } from "./nameFit";
 import { useRoom } from "./useRoom";
 
 const VALUES = ".bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > span, .bar-device-volume > span";

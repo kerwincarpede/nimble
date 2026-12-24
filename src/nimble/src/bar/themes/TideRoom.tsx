@@ -1,6 +1,6 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
-import { noticeRoom, tideRoom, TIGHTER, type Gone, type TideSide } from "./tideRoom";
+import { noticeRoom, tideRoom, TIGHTER, type Gone, type TideSide } from "./tideFit";
 import { useRoom } from "./useRoom";
 
 const FIGURES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span";
