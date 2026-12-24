@@ -645,7 +645,8 @@
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: var(--tide-violet); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink-2) 70%, var(--p-surface)); }
 
-.bar-preset[data-skin="tide"] .bar-panel .bar-device-time { font: 650 42px/.95 var(--theme-font); letter-spacing: -.045em; }
+.bar-preset[data-skin="tide"] .bar-panel .bar-device-time { font: 650 40px/.95 var(--theme-font); letter-spacing: -.045em; white-space: nowrap; }
+.bar-preset[data-skin="tide"] .bar-panel .bar-device-today-date strong { text-wrap: balance; }
 .bar-preset[data-skin="tide"] .bar-panel :is(.bar-device-month-header h3, .bar-network-name, .bar-teams-status) { font-family: var(--theme-font); font-weight: 650; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-month-grid th { font: 600 10px/1 var(--theme-font); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-month-grid td { height: 30px; }

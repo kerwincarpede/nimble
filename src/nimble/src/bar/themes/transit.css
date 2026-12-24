@@ -594,7 +594,8 @@
 .workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: color-mix(in oklab, var(--p-ink) 82%, var(--p-surface)); }
 .workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink-2) 62%, var(--p-surface)); }
 
-.workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-device-time { color: var(--p-accent); font: 560 44px/.9 var(--theme-font); letter-spacing: -.045em; }
+.workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-device-time { color: var(--p-accent); font: 560 40px/.9 var(--theme-font); letter-spacing: -.045em; white-space: nowrap; }
+.workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-device-today-date strong { text-wrap: balance; }
 .workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-device-month-header h3 { font: 650 14px/1.2 var(--theme-font); }
 .workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-device-month-header .bar-btn { background: var(--p-soft); box-shadow: none; }
 .workspace-bar.bar-preset[data-skin="transit"] .bar-panel .bar-device-month-header .bar-btn:hover:not([aria-disabled="true"]) { background: var(--p-softer); }

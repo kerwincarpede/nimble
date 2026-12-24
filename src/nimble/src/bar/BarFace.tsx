@@ -180,7 +180,7 @@ export function BarFace({
   const segments = theme?.bar.segments === true;
   const rings = theme?.bar.rings === true;
   const face = theme?.bar.slots === "stations" ? "station" : theme?.bar.slots === "glyphs" ? "glyph" : theme?.bar.slots === "names" && !rail ? "name" : "number";
-  const measured = theme?.bar.slots === "names" || theme?.bar.slots === "glyphs";
+  const measured = theme?.bar.slots !== undefined;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );

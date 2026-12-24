@@ -164,6 +164,11 @@ describe("Transit", () => {
       expect(looks).toEqual([[true, 4], [false, 4], [false, 0], [false, 0]]);
     });
 
+    it("shows memory's percentage with the others on a narrow display", () => {
+      const state = transit("top", { notch: 32 });
+      expect(shown(draw({ ...state, display: { ...state.display, narrow: true } }))).toHaveLength(4);
+    });
+
     it("keeps a low battery's figure when the others have gone", () => {
       width = 1000;
       const state = transit("top", { notch: 32 });
