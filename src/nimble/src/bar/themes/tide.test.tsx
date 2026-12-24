@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyCss } from "../../test/css";
-import type { BarShape, BarState } from "../api";
+import type { BarShape, BarState, LayoutNotice } from "../api";
 import { BarFace } from "../BarFace";
 import { DeviceReadings } from "../device/deviceReadings";
 import { DeviceReadingsContext } from "../device/useDeviceReading";
@@ -20,7 +20,7 @@ afterEach(() => {
 const END = ["cpu", "memory", "battery", "volume", "clock"];
 const NAMES = ["Code", "Design", "Notes", "Mail"];
 
-function tide(side: BarShape["side"], { notch = 0, names = NAMES }: { notch?: number; names?: string[] } = {}): BarState {
+function tide(side: BarShape["side"], { notch = 0, names = NAMES, narrow = false }: { notch?: number; names?: string[]; narrow?: boolean } = {}): BarState {
   const vertical = side === "left" || side === "right";
   const shape: BarShape = {
     side, length: "floating", align: "centre", finish: "plain",
@@ -31,7 +31,7 @@ function tide(side: BarShape["side"], { notch = 0, names = NAMES }: { notch?: nu
     revision: 1, platform: "macos", panel: null,
     frontApp: { pid: 7, name: "Ghostty", bundleId: "com.mitchellh.ghostty", icon: null },
     display: {
-      id: "local", notchWidth: notch ? 185 : 0, notchHeight: notch, notchOffset: 0, narrow: false, shape,
+      id: "local", notchWidth: notch ? 185 : 0, notchHeight: notch, notchOffset: 0, narrow, shape,
       layout: vertical ? (side === "left" ? "rail-left" : "rail-right") : side === "bottom" ? "bottom" : "capsules",
       widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
       preset: { ...storedPreset({ ...DEFAULT_PRESET, cur: "pill", curFill: "accent", effects: "rise" }), skin: "tide" },
@@ -125,5 +125,25 @@ describe("Tide", () => {
     cleanup();
     render(<SampleReadings><BarFace state={tide("bottom")} failure="Window management is off." /></SampleReadings>);
     expect(screen.getByRole("alert").closest(".bar-preset-surface")).not.toBeNull();
+  });
+
+  it.each([
+    ["a wide bar", tide("top")],
+    ["a narrow bar", tide("top", { narrow: true })],
+    ["a card beside a camera", tide("top", { notch: 32 })],
+    ["a narrow card beside a camera", tide("top", { notch: 32, narrow: true })],
+  ])("says what failed on %s", (_, state) => {
+    render(<SampleReadings><BarFace state={state} failure="Window management is off." /></SampleReadings>);
+    expect(within(screen.getByRole("alert")).getByText("Window management is off.")).toBeVisible();
+  });
+
+  it("keeps every reading in view while an in-bar notice takes the Workspaces' place beside a camera", () => {
+    const shown: LayoutNotice = { previous: "tiles", layout: "zones", zoneLayoutName: "Wide left", cycle: ["tiles", "zones"], style: "bar", stayMs: 1500 };
+    const { rerender } = render(<SampleReadings><BarFace state={tide("top", { notch: 32 })} notice={{ shown, open: true }} /></SampleReadings>);
+    expect(screen.getByRole("img", { name: "Layout: Zones, Wide left" })).toBeInTheDocument();
+    for (const name of [/^CPU/, /^Memory/, /^Battery/, /^Volume/, /^Clock/]) expect(screen.getByRole("button", { name })).toBeVisible();
+    for (const slot of screen.getAllByRole("button", { name: /^Workspace / })) expect(slot).not.toBeVisible();
+    rerender(<SampleReadings><BarFace state={tide("top", { notch: 32 })} /></SampleReadings>);
+    for (const slot of screen.getAllByRole("button", { name: /^Workspace / })) expect(slot).toBeVisible();
   });
 });
