@@ -117,18 +117,41 @@ describe("Transit", () => {
     expect(new Set(rings).size).toBe(3);
   });
 
-  it("makes room for a failure on a crowded bar only, and keeps a low battery's figure", () => {
+  it("keeps a low battery's figure after every other figure and the date have gone", () => {
     removeCss = applyCss(...CSS);
-    const shown = (bar: HTMLElement, name: RegExp, figure: string) => getComputedStyle(within(bar).getByRole("button", { name }).querySelector(figure)!).display !== "none";
-    const roomy = draw(transit("top", { notch: 32 }), "Window management is off.");
-    expect(shown(roomy, /^CPU/, ".bar-system-value")).toBe(true);
-    cleanup();
-    const crowded = draw(transit("top", { notch: 32, extra: ["network", "bluetooth"] }), "Window management is off.");
-    expect(within(crowded).getByRole("alert")).toHaveTextContent("Window management is off.");
-    expect(shown(crowded, /^CPU/, ".bar-system-value")).toBe(false);
-    expect(shown(crowded, /^Battery/, ":scope > span + span")).toBe(false);
-    within(crowded).getByRole("button", { name: /^Battery/ }).dataset.power = "low";
-    expect(shown(crowded, /^Battery/, ":scope > span + span")).toBe(true);
+    const bar = draw(transit("top", { notch: 32 }));
+    const room = (name: RegExp) => getComputedStyle(within(bar).getByRole("button", { name })).getPropertyValue("--transit-show");
+    const battery = within(bar).getByRole("button", { name: /^Battery/ });
+    expect(new Set([room(/^CPU/), room(/^Memory/), room(/^Battery/), room(/^Volume/)])).toEqual(new Set(["var(--transit-figure)"]));
+    battery.dataset.power = "low";
+    expect(room(/^Battery/)).toBe("var(--transit-low-figure)");
+    expect(room(/^CPU/)).toBe("var(--transit-figure)");
+    within(bar).getByRole("button", { name: /^CPU/ }).dataset.level = "critical";
+    expect(room(/^CPU/)).toBe("var(--transit-hot-figure)");
+  });
+
+  it("sets aside room for a failure, so the figures give way to it", () => {
+    removeCss = applyCss(...CSS);
+    const kept = (failure?: string) => {
+      const bar = draw(transit("top", { notch: 32, extra: ["network", "bluetooth"] }), failure);
+      const room = getComputedStyle(bar.querySelector(".bar-preset-end")!).getPropertyValue("--transit-pill");
+      cleanup();
+      return room;
+    };
+    expect(kept()).toBe("");
+    expect(kept("Window management is off.")).toBe("190px");
+  });
+
+  it("keeps the readings at the far edge when no station sits past the camera", () => {
+    removeCss = applyCss(...CSS);
+    const end = (rows: Row[]) => {
+      const bar = draw(transit("top", { notch: 32, rows }));
+      const place = getComputedStyle(bar.querySelector(".bar-preset-end")!).justifyContent;
+      cleanup();
+      return place;
+    };
+    expect(end([row("Code", { showing: true })])).toBe("flex-end");
+    expect(end(ROWS)).not.toBe("flex-end");
   });
 
   it.each(["left", "right"] as const)("puts a failure where the front app was on the %s edge, so no station moves under the pointer", (side) => {

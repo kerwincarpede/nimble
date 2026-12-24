@@ -113,6 +113,8 @@ for (const theme of themes) for (const mode of modes) for (const palette of name
     const open = (key, label) => ({ type: 'action', key, action: { id: `go-${label}`, label, targets: { macos: { type: 'url', url: 'https://example.com' }, windows: { type: 'none' }, linux: { type: 'none' } } } });
     const group = { type: 'submenu', key: 'g', label: 'Go to', items: [open('m', 'Mail'), { type: 'submenu', key: 'w', label: 'Work projects', items: [open('a', 'Agenda'), open('s', 'Server'), open('d', 'Design files')] }, open('n', 'Notes')] };
     const items = parts.includes('long') ? Array.from({ length: 22 }, (_, i) => open('abcdefghijklmnopqrstuvwxyz'[i], i === 3 ? 'A command with a very long name' : `Command ${i + 1}`))
+      : parts.includes('widest') ? ['NumpadEnter', 'PageUp', 'Insert', 'NumpadMultiply', 'F12', 'Space'].map((key) => open(key, 'Settings')).concat(group, open('Home', 'Browser'))
+      : parts.includes('three') ? [open('F10', 'Browser'), open('F11', 'Code'), group, open('p', 'Photos'), open('F12', 'Tools'), open('Tab', 'Mail'), open('n', 'Notes')]
       : parts.includes('caps') ? [open('Space', 'Search'), open('ArrowLeft', 'Previous'), open('ArrowRight', 'Next'), group, open('Backquote', 'Terminal'), open('F12', 'Tools'), open('PageDown', 'Last page'), open('Comma', 'Settings')]
         : [open('b', 'Browser'), open('c', 'Code'), group, open('p', 'Photos')];
     const leader = scene === 'none' ? undefined : { id: 'main', name: 'Main', trigger: { key: 'MetaRight', mode: 'tap', holdMs: 300 }, helpMode: 'always', helpDelayMs: 0, items };

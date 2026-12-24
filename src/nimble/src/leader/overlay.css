@@ -214,7 +214,7 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .sk-transit .ov-crumbs b:last-child { font-weight: 650; }
 .sk-transit .ov-crumbs b:last-child::before { border: 3px solid var(--accent); }
 .sk-transit .ov-crumbs i { flex: none; width: 11px; height: 3px; margin-left: 6px; background: var(--route); font-size: 0; opacity: 1; }
-.sk-transit .ov-panel .ov-column:has(.ov-wide) kbd { width: 54px; min-width: 54px; }
+.sk-transit .ov-panel .ov-column:has(.ov-wide):not(:has(.ov-widest)) kbd { width: 54px; min-width: 54px; }
 
 /* A scrolling menu's wells and islands stay put behind its moving rows. */
 :is(.sk-orchid, .sk-capsule) .long .ov-keys { padding-block: 0; }
