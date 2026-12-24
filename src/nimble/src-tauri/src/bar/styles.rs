@@ -718,7 +718,7 @@ static SHIPPED: [Style; 9] = [
     Style {
         id: "tide",
         name: "Tide",
-        blurb: "A deep-sea card with a bright rim",
+        blurb: "Deep water with a bright rim",
         positions: &EVERY_EDGE,
         default_position: Edge::Top,
         default_capsules: &DEFAULT_CAPSULES,

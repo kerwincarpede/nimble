@@ -107,7 +107,7 @@ for (const theme of only === 'bars' ? [] : ['dark', 'light']) {
 
 // The Workspace bar in each theme, on a display without a notch.
 const studio = barStatus.displays[1];
-for (const skin of only === 'page' ? [] : ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid', 'folio', 'transit']) {
+for (const skin of only === 'page' ? [] : ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid', 'folio', 'transit', 'tide']) {
   for (const theme of ['dark', 'light']) {
     const { context, page } = await open(theme, { width: 1200, height: 720 }, { bar: true, display: { ...studio.previews[skin][0].display, id: 'built-in' } }, { deviceScaleFactor: 2, reducedMotion: 'reduce' });
     await page.goto(ORIGIN + '/?window=bar');

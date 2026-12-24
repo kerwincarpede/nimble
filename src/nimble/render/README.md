@@ -8,8 +8,12 @@ Run it from `src/nimble`. It starts its own Vite server on a free port and close
 node render/render.mjs --theme=folio --mode=dark,light --palette=all
 node render/render.mjs --theme=folio --edge=top,bottom,left,right --notch=none,camera,drawn
 node render/render.mjs --theme=folio --panel=overview,cpu,memory,aiUsage,battery,volume,clock,network,bluetooth,teams,github --widgets=all --width=1728
-node render/render.mjs --theme=folio --scene=many,long,long+many,displays,empty,labels,off,error,bench,benchdone,benchfail,noticedrop,noticebar,noticeall,noticesent,noticestep
+node render/render.mjs --theme=folio --scene=many,long,long+many,displays,empty,labels,off,error,bench,benchdone,benchfail,caught,noticedrop,noticebar,noticeall,noticesent,noticestep
 node render/render.mjs --theme=folio --scene=low,charging,muted,awake,ailowest,noreading,nofront,hover,focus,last,ampm
+node render/render.mjs --theme=folio --panel=aiUsage --scene=aistates,aiwait,ainone,aichecking,fail
+node render/render.mjs --theme=folio --panel=cpu,memory --scene=hot,crit,fail
+node render/render.mjs --theme=folio --widgets=all --panel=github --scene=ghstale,ghempty,ghout,ghmissing,ghbad
+node render/render.mjs --theme=folio --panel=battery --scene=full,worn
 node render/render.mjs --what=menu --theme=folio --palette=all
 node render/render.mjs --what=page --theme=folio
 ```

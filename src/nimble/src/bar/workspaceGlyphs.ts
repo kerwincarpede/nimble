@@ -32,3 +32,12 @@ export function workspaceGlyph(name: string): WorkspaceGlyphName | null {
   }
   return null;
 }
+
+export function repeatedGlyphs(names: string[]): Set<string> {
+  const byGlyph = new Map<WorkspaceGlyphName, string[]>();
+  for (const name of names) {
+    const glyph = workspaceGlyph(name);
+    if (glyph) byGlyph.set(glyph, [...(byGlyph.get(glyph) ?? []), name]);
+  }
+  return new Set([...byGlyph.values()].filter((sharing) => sharing.length > 1).flat());
+}

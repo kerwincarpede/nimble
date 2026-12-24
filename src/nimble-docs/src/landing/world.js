@@ -565,6 +565,7 @@ const SKY = {
   orchid: ['#1d1922', '#100e13', '216,180,232'],
   folio: ['#1c1b19', '#0f0f0e', '245,240,228'],
   transit: ['#13201f', '#0a1011', '190,236,190'],
+  tide: ['#111c26', '#090f16', '120,214,226'],
 };
 const skies = [...document.querySelectorAll('.sky canvas')];
 let cur = 0;

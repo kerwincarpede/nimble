@@ -15,6 +15,7 @@ import { TeamsWidget } from "./teams/TeamsWidget";
 import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
+import { repeatedGlyphs } from "./workspaceGlyphs";
 import { limitSlots, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
 import { PERCENTAGE_WIDGETS, widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
@@ -129,6 +130,7 @@ const SteadyWorkspaceButton = memo(function SteadyWorkspaceButton(props: Workspa
   && previous.onSwitch === next.onSwitch
   && previous.onOverview === next.onOverview
   && previous.face === next.face
+  && previous.repeated === next.repeated
   && previous.still === next.still);
 
 export interface BarFaceProps {
@@ -217,6 +219,7 @@ export function BarFace({
   const buildButtons = (slots: ReturnType<typeof workspaceSlots>) => {
     const visible = limitSlots(slots);
     const overflow = slots.length - visible.length;
+    const repeated = face === "glyph" ? repeatedGlyphs(visible.map((slot) => slot.workspace.name)) : null;
     const items = visible.map((slot) => (
       <SteadyWorkspaceButton
         key={`workspace:${slot.workspace.name}`}
@@ -225,6 +228,7 @@ export function BarFace({
         onOverview={actions.toggleOverview}
         overviewOpen={panel?.id === "overview"}
         face={face}
+        repeated={repeated?.has(slot.workspace.name)}
         still={still}
       />
     ));
@@ -349,6 +353,7 @@ export function BarFace({
         fullBar={display.layout === "full"}
         capsules={theme?.bar.body === "capsules"}
         ears={theme?.bar.ears}
+        floats={themeNotice?.floats}
       />}
     </> : null;
     return (

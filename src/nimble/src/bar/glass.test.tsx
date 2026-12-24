@@ -48,6 +48,15 @@ it("gives each of Orchid's islands glass and its opaque panels none", () => {
   expect(selector).not.toContain(".bar-panel");
 });
 
+it("gives Tide's card glass, or each of its two cards beside a camera, and its opaque panels none", () => {
+  const root = document.createElement("main");
+  const bar = '<div class="bar-preset-surface"><div class="bar-preset-zone"></div><div class="bar-preset-zone"></div></div><section class="bar-panel"></section>';
+  root.innerHTML = `<div class="bar-preset">${bar}</div><div class="bar-preset" data-notch>${bar}</div>`;
+  const glazed = [...root.querySelectorAll(glassSelector("glass", "black", "tide"))];
+  const [plain, split] = root.querySelectorAll(".bar-preset-surface");
+  expect(glazed).toEqual([plain, ...split.children]);
+});
+
 it("reports each visible capsule's rect with its top and bottom corner radii", () => {
   const root = document.createElement("main");
   root.innerHTML = '<div class="bar-cap" style="border-bottom-left-radius: 10px; border-top-left-radius: 0px"></div><div class="bar-cap"></div>';

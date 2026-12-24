@@ -61,6 +61,20 @@
 .themed.sk-overdrive { --cap: 0px; }
 .themed.sk-orchid { --cap: 14px; }
 .themed.sk-folio { --cap: 0px; --folio-line: color-mix(in srgb, var(--ink) 14%, transparent); --folio-key: color-mix(in srgb, var(--ink) 42%, transparent); }
+.themed.sk-tide {
+  --cap: 10px;
+  --mono: var(--sans);
+  --violet: var(--theme-dark-accent-3);
+  --tide-shade: 0 22px 46px -18px rgb(2 10 20 / 90%), 0 0 26px -12px color-mix(in oklab, var(--accent) 55%, transparent);
+  --tide-across: linear-gradient(90deg, var(--accent), var(--accent2) 55%, var(--violet));
+  --tide-disc: linear-gradient(135deg, var(--accent), var(--accent2));
+}
+@media (prefers-color-scheme: light) {
+  .themed.sk-tide {
+    --violet: var(--theme-light-accent-3);
+    --tide-shade: 0 20px 40px -20px rgb(12 33 54 / 42%), 0 3px 10px -5px rgb(12 33 54 / 22%);
+  }
+}
 
 /* WebKit before 16.4 has no relative colours, so surfaces keep the theme's own panel. */
 @supports not (color: rgb(from red r g b)) {

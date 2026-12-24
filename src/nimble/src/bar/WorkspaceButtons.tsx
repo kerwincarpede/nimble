@@ -10,10 +10,11 @@ export interface WorkspaceButtonProps {
   onOverview: (trigger: HTMLButtonElement) => void;
   overviewOpen: boolean;
   face?: SlotFace;
+  repeated?: boolean;
   still?: boolean;
 }
 
-function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen, face = "number" }: Omit<WorkspaceButtonProps, "still">) {
+function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen, face = "number", repeated = false }: Omit<WorkspaceButtonProps, "still">) {
   const descriptionId = useId();
   const { current, showingElsewhere, workspace } = slot;
   const label = `Workspace ${workspace.name}`;
@@ -36,6 +37,7 @@ function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen, face = 
       data-showing-elsewhere={showingElsewhere || undefined}
       data-occupied={workspace.windows > 0 || undefined}
       data-face={face === "number" ? undefined : face}
+      data-repeated={repeated || undefined}
     >
       <span id={descriptionId} hidden>{description}</span>
       <WorkspaceFace slot={slot} face={face} />
@@ -45,7 +47,7 @@ function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen, face = 
 
 export function WorkspaceButton({ still = false, ...props }: WorkspaceButtonProps) {
   if (!still) return <LiveWorkspaceButton {...props} />;
-  const { face = "number", slot: { current, showingElsewhere, workspace } } = props;
+  const { face = "number", repeated = false, slot: { current, showingElsewhere, workspace } } = props;
   return (
     <button
       type="button"
@@ -54,6 +56,7 @@ export function WorkspaceButton({ still = false, ...props }: WorkspaceButtonProp
       data-showing-elsewhere={showingElsewhere || undefined}
       data-occupied={workspace.windows > 0 || undefined}
       data-face={face === "number" ? undefined : face}
+      data-repeated={repeated || undefined}
     >
       <WorkspaceFace slot={props.slot} face={face} />
     </button>

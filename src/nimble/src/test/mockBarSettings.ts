@@ -126,7 +126,7 @@ const STYLES: Record<string, FakeStyle> = {
   },
   tide: {
     summary: shipped({
-      id: "tide", name: "Tide", blurb: "A deep-sea card with a bright rim",
+      id: "tide", name: "Tide", blurb: "Deep water with a bright rim",
       positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
     }),
     zone: HOME_ZONE,
