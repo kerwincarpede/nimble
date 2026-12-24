@@ -3,7 +3,7 @@ description: Install native and frontend dependencies and restore the Rust build
 inputs:
   cache:
     description: >-
-      Rust cache to use. main.yml's jobs save them: linux (Checks),
+      Rust cache to use. main.yml's jobs save them: linux (Rust checks),
       linux-desktop (the Linux desktop jobs), windows (Rust tests),
       windows-desktop, macos and installers. performance.yml saves bench.
     required: true

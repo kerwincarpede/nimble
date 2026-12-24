@@ -26,7 +26,7 @@ From `src/nimble/`, run `node scripts/agent-check.mjs changed` for related tests
 Window management, focus moves, the focus highlight and the Workspace bar run on every keypress and focus change, so keep them fast. Neither pull requests nor the main build run performance tests. `.github/workflows/performance.yml` compares the benchmarks and the macOS Workspace switch with Stable, or with another tag or commit, only when someone starts it.
 
 1. Run `gh workflow run performance.yml` now and again, and before promoting a release to Stable. Fix a slowdown in a follow-up PR before the promotion, and check the fix with `gh workflow run performance.yml --ref <branch>`.
-2. Local benchmarks are optional. Run them when a change is likely to be slow or the work is about speed: `./build.sh perf save before`, make the change, `./build.sh perf save after`, then `./build.sh perf compare before after`. To compare a branch with one commit instead of Stable, add `-f against=<tag or commit>` to the workflow run.
+2. Local benchmarks are optional. Run them when a change is likely to be slow or the work is about speed: `./build.sh perf save before`, make the change, `./build.sh perf save after`, then `./build.sh perf compare before after`. A clean commit already measured on this machine is reused, from any worktree; add `--fresh` to measure again. To compare a branch with one commit instead of Stable, add `-f against=<tag or commit>` to the workflow run.
 3. A new hot path gets a benchmark: Rust in `src/nimble/src-tauri/benches/performance.rs`, frontend in `src/nimble/benchmarks/`.
 
 See the [performance checks](docs/development.md#performance-checks).
@@ -52,16 +52,16 @@ cargo test --manifest-path src-tauri/Cargo.toml
 Pull requests run the desktop tests on X11 only; the main build runs them on every desktop before it publishes. Before you push a change to window, highlight, leader or Workspace bar code:
 
 - On Linux, run `npm run test:desktop` from `src/nimble`, and the matching `.github/desktops/<desktop>/run.sh` for Sway, KDE Plasma, Hyprland or GNOME code.
-- For Windows or macOS code, which you cannot test on your own desktop, run that platform's suite on your branch: `gh workflow run main.yml --ref <branch> -f suites=windows` (or `macos`). It publishes nothing.
+- For Windows or macOS code, which you cannot test on your own desktop, run that platform's suite on your branch: `gh workflow run main.yml --ref <branch> -f suites=windows` (or `macos`, or `windows,macos` for both at once). It publishes nothing.
 - For the GNOME extension, run the GNOME Shell container check the main build runs.
 
 See [docs/development.md](docs/development.md#desktop-tests).
 
 ## CI
 
-`.github/workflows/ci.yml` runs on each pull request that changes more than docs: Checks on Linux (lint, the CI script tests, the frontend tests with coverage, rustfmt, Clippy and the Rust tests with coverage), Clippy and the Rust tests on Windows and on macOS, and the X11 desktop tests in two halves. Each Clippy run also lints the desktop tests. Push once per finished change: every push starts the run again.
+`.github/workflows/ci.yml` runs on each pull request that changes more than docs: Checks (frontend) (lint, the CI script tests and the frontend tests with coverage), Checks (Rust) (rustfmt, Clippy and the Rust tests with coverage, on Linux), Clippy and the Rust tests on Windows and on macOS, and the X11 desktop tests in two halves. Each Clippy run also lints the desktop tests. Push once per finished change: every push starts the run again.
 
-`.github/workflows/main.yml` is the one build after a merge to `main`. It runs Checks again, the desktop tests on X11, Sway, KDE Plasma, GNOME and Hyprland (`.github/desktops/`), Windows and macOS, the GNOME extension in headless GNOME Shell 50, 50.1 and 51 containers (`.github/scripts/gnome_shell_check.py` and `gnome_shell_bar_check.py`) when the extension changed, and signed installers; then it publishes the release. One build runs at a time; merges that land meanwhile are built together. On a branch, `gh workflow run main.yml --ref <branch> -f suites=<suites>` (`all`, `linux`, `windows` or `macos`) runs the same jobs without publishing. When one job fails on `main`, fix the cause, or use **Re-run failed jobs** for a flaky one while no newer build is running or waiting: a re-run replaces a waiting build. Otherwise the next build releases the same commits.
+`.github/workflows/main.yml` is the one build after a merge to `main`. It runs both Checks jobs again, the desktop tests on X11, Sway, KDE Plasma, GNOME and Hyprland (`.github/desktops/`), Windows and macOS, the GNOME extension in headless GNOME Shell 50, 50.1 and 51 containers (`.github/scripts/gnome_shell_check.py` and `gnome_shell_bar_check.py`) when the extension changed, and signed installers; then it publishes the release, only when every one of those jobs succeeded. One build runs at a time; merges that land meanwhile are built together. On a branch, `gh workflow run main.yml --ref <branch> -f suites=<suites>` (`all`, or any of `linux`, `windows` and `macos` separated by commas) runs the same jobs without publishing. Runs with different suites go side by side; a newer run with the same suites replaces the older one. When one job fails on `main`, fix the cause, or use **Re-run failed jobs** for a flaky one while no newer build is running or waiting: a re-run replaces a waiting build. Otherwise the next build releases the same commits.
 
 GitHub runs at most five macOS jobs at a time per account, so run one CI probe at a time, name its workflow `Probe`, give it `timeout-minutes: 20`, and cancel it once it has answered the question.
 

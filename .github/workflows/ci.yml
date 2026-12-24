@@ -1,11 +1,11 @@
 name: CI
 
-# The pull request checks: one job per platform, and the X11 desktop suite in
-# two halves beside them. The other desktop suites and installers run once per
-# build in main.yml after a merge, and the speed comparison (performance.yml)
-# only on demand.
-# To run a suite on a branch before merging:
-#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows or macos
+# The pull request checks: the frontend checks, the Rust checks on each
+# platform and the X11 desktop suite in two halves, all side by side. The other
+# desktop suites and installers run once per build in main.yml after a merge,
+# and the speed comparison (performance.yml) only on demand.
+# To run suites on a branch before merging:
+#   gh workflow run main.yml --ref <branch> -f suites=windows,macos   # all, or any of linux, windows and macos
 on:
   pull_request:
     # Kept in step with the docs-only paths in main.yml's changes job and
@@ -38,10 +38,18 @@ env:
   GIT_CONFIG_VALUE_0: main
 
 jobs:
-  # Lint, the CI script tests, the frontend tests with coverage, rustfmt,
-  # Clippy and the Rust tests with coverage, on Linux.
-  checks:
-    name: Checks
+  # Lint, the CI script tests and the frontend tests with coverage.
+  checks-frontend:
+    name: Checks (frontend)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/frontend-checks
+
+  # Rustfmt, Clippy and the Rust tests with coverage, on Linux.
+  checks-rust:
+    name: Checks (Rust)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -50,10 +58,10 @@ jobs:
         with:
           cache: linux
           components: rustfmt, clippy, llvm-tools-preview
-      - uses: ./.github/actions/checks
+      - uses: ./.github/actions/rust-checks
 
   # The X11 suite catches most of what breaks the desktop suites in main.yml.
-  # Each half takes less time than Checks, so it adds no waiting.
+  # Two halves take about as long as the slowest of the other checks.
   desktop-x11:
     name: Desktop tests (X11, ${{ matrix.shard }})
     strategy:

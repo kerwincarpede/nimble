@@ -1,0 +1,70 @@
+name: Rust checks
+description: >-
+  Rust formatting, Clippy and the Rust tests on Linux, with coverage. Run
+  setup-native-build first with the rustfmt, clippy and llvm-tools-preview
+  components.
+runs:
+  using: composite
+  steps:
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-llvm-cov@0.9.1
+
+    # Produces dist/, which the Rust build embeds. The frontend checks lint and
+    # type-check it.
+    - name: Build the frontend
+      shell: bash
+      working-directory: src/nimble
+      run: npx vite build
+
+    - name: Check the Rust formatting
+      # Runs after a failure above too, so one run reports every check.
+      if: ${{ !cancelled() }}
+      shell: bash
+      working-directory: src/nimble
+      run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+    - name: Lint the Rust code
+      if: ${{ !cancelled() }}
+      shell: bash
+      working-directory: src/nimble
+      run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+    # The desktop tests need the desktop-tests feature, so --all-targets
+    # skips them and the code behind that feature.
+    - name: Lint the desktop tests
+      if: ${{ !cancelled() }}
+      shell: bash
+      working-directory: src/nimble
+      run: |
+        cargo clippy --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+          --bin nimble --example test-windows --test desktop -- -D warnings
+
+    # Runs the Rust tests once, instrumented, then writes the reports from
+    # that run. Branch coverage needs nightly Rust, so only lines count.
+    # The line floor sits 1 point below the 60.98% measured when it was set,
+    # and never above 68%.
+    - name: Test Rust with coverage
+      if: ${{ !cancelled() }}
+      shell: bash
+      working-directory: src/nimble
+      run: cargo llvm-cov --manifest-path src-tauri/Cargo.toml --no-report
+
+    - name: Write the Rust coverage reports
+      shell: bash
+      working-directory: src/nimble
+      run: |
+        cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --html
+        cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path src-tauri/target/llvm-cov/lcov.info
+        cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only --fail-under-lines 59
+
+    # Uploaded even when a test or a floor fails, to show what dropped.
+    - name: Upload the coverage report
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: coverage-rust
+        if-no-files-found: ignore
+        path: |
+          src/nimble/src-tauri/target/llvm-cov/html/
+          src/nimble/src-tauri/target/llvm-cov/lcov.info
