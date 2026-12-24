@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import compare_benchmarks
 
@@ -34,6 +35,11 @@ class CompareBenchmarksTests(unittest.TestCase):
 
             slower = compare_benchmarks.compare(root / "base", root / "head", root / "out", perf)
             return slower, (root / "out/report.md").read_text()
+
+    def test_never_reuses_a_saved_run(self):
+        with mock.patch("compare_benchmarks.subprocess.run") as run:
+            compare_benchmarks.performance_command(Path("base"), ["save", "base"])
+        self.assertEqual(run.call_args.kwargs["env"]["NIMBLE_PERF_CACHE"], "off")
 
     def test_one_comparison_is_enough_when_nothing_is_slower(self):
         slower, report = self.compare([])
