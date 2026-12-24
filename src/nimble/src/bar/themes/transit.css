@@ -368,6 +368,13 @@
 .workspace-bar.bar-preset[data-skin="transit"] .bar-preset-end > .bar-error-cap { order: -1; }
 .workspace-bar.bar-preset[data-skin="transit"][data-problem] .bar-preset-end > .bar-preset-workspaces { order: -2; margin-inline-end: 12px; }
 .bar-preset[data-skin="transit"][data-problem]:has(.bar-network, .bar-bluetooth, .bar-teams, .bar-github):not(.bar-rail) :is(.bar-system-value, .bar-device-battery:not([data-power="low"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span, .bar-device-date) { display: none; }
+@media (max-width: 1600px) {
+  .bar-preset[data-skin="transit"][data-notch]:not(.bar-rail):has(.bar-overflow) .bar-device-date,
+  .bar-preset[data-skin="transit"][data-notch]:not(.bar-rail):has(.bar-overflow):has(.bar-network, .bar-bluetooth, .bar-teams, .bar-github) :is(.bar-system-value, .bar-device-battery:not([data-power="low"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span) { display: none; }
+}
+@media (max-width: 1880px) {
+  .bar-preset[data-skin="transit"][data-notch]:not(.bar-rail):has(.bar-overflow):has(.bar-network, .bar-bluetooth, .bar-teams, .bar-github) .bar-device-date { display: none; }
+}
 @media (max-width: 1700px) {
   .bar-preset[data-skin="transit"][data-problem]:not(.bar-rail) .bar-device-date { display: none; }
   .bar-preset[data-skin="transit"][data-problem][data-notch]:not(.bar-rail) :is(.bar-system-value, .bar-device-battery:not([data-power="low"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span) { display: none; }
