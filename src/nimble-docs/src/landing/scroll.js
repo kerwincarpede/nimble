@@ -176,7 +176,7 @@ export function makeScroll({ sections, mac, reduced, still }) {
   );
   rest = nearest();
   firm = aligned();
-  if (matchMedia('(hover: none)').matches) snap(true);
+  if (matchMedia('(hover: none), (pointer: coarse)').matches) snap(true);
   return {
     // The section a link is heading for, until the page arrives or someone scrolls.
     get target() {
