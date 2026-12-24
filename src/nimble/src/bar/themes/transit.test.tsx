@@ -1,10 +1,12 @@
-import { cleanup, render, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
-import type { BarShape, BarState } from "../api";
+import type { BarShape, BarState, LayoutNotice } from "../api";
 import { BarFace } from "../BarFace";
+import { NetworkReadings } from "../network/NetworkWidget";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { SampleReadings } from "../SampleReadings";
+import { WIDGET_SAMPLES } from "../widgets";
 
 const CSS = ["src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/transit.css"];
 let removeCss = () => undefined as void;
@@ -117,29 +119,116 @@ describe("Transit", () => {
     expect(new Set(rings).size).toBe(3);
   });
 
-  it("keeps a low battery's figure after every other figure and the date have gone", () => {
-    removeCss = applyCss(...CSS);
-    const bar = draw(transit("top", { notch: 32 }));
-    const room = (name: RegExp) => getComputedStyle(within(bar).getByRole("button", { name })).getPropertyValue("--transit-show");
-    const battery = within(bar).getByRole("button", { name: /^Battery/ });
-    expect(new Set([room(/^CPU/), room(/^Memory/), room(/^Battery/), room(/^Volume/)])).toEqual(new Set(["var(--transit-figure)"]));
-    battery.dataset.power = "low";
-    expect(room(/^Battery/)).toBe("var(--transit-low-figure)");
-    expect(room(/^CPU/)).toBe("var(--transit-figure)");
-    within(bar).getByRole("button", { name: /^CPU/ }).dataset.level = "critical";
-    expect(room(/^CPU/)).toBe("var(--transit-hot-figure)");
+  describe("on a bar with a size", () => {
+    const FIGURE = ".bar-system-value, .bar-reading-ring + span";
+    let width = 1512;
+    const seen = (part: Element) => getComputedStyle(part).visibility !== "hidden";
+    const widthOf = (part: HTMLElement): number => {
+      if (part.matches(".bar-preset-surface")) return width;
+      if (part.matches(".bar-preset-start, .bar-preset-end")) return width / 2 - 120;
+      if (part.matches(".bar-preset-workspaces")) return 44 * part.childElementCount;
+      if (part.matches(".bar-device-date")) return 80;
+      if (part.matches(FIGURE)) return 30;
+      if (part.matches(".bar-cap")) return 34 * part.childElementCount + [...part.querySelectorAll<HTMLElement>(`${FIGURE}, .bar-device-date`)].filter(seen).reduce((sum, value) => sum + widthOf(value), 0);
+      return 32;
+    };
+    beforeEach(() => {
+      width = 1512;
+      removeCss = applyCss(...CSS);
+      vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function get(this: HTMLElement) { return widthOf(this); });
+      vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function get(this: HTMLElement) {
+        if (!this.closest(".bar-preset-end")) return 10;
+        const caps = [...this.parentElement!.children] as HTMLElement[];
+        return width - 8 - caps.slice(caps.indexOf(this)).reduce((sum, cap) => sum + widthOf(cap) + 10, -10);
+      });
+      vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(150);
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function get(this: Element) {
+        const half = (this as HTMLElement).dataset.half;
+        return half === "left" ? new DOMRect(width / 2 - 234, 0, 132, 40) : half === "right" ? new DOMRect(width / 2 + 102, 0, 88, 40) : new DOMRect(0, 0, 0, 0);
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const scene = (state: BarState, failure?: string) => <SampleReadings><BarFace state={state} failure={failure} /></SampleReadings>;
+    const shown = (bar: HTMLElement) => [/^CPU/, /^Memory/, /^Battery/, /^Volume/].filter((name) => seen(within(bar).getByRole("button", { name }).querySelector(".bar-reading-ring + span")!)).map(String);
+    const dated = (bar: HTMLElement) => seen(bar.querySelector(".bar-device-date")!);
+
+    it("gives up the date before any figure, and never brings it back as the bar narrows", () => {
+      const looks = [1512, 1200, 1000, 800].map((size) => {
+        width = size;
+        const bar = draw(transit("top", { notch: 32 }));
+        const look = [dated(bar), shown(bar).length];
+        cleanup();
+        return look;
+      });
+      expect(looks).toEqual([[true, 4], [false, 4], [false, 0], [false, 0]]);
+    });
+
+    it("keeps a low battery's figure when the others have gone", () => {
+      width = 1000;
+      const state = transit("top", { notch: 32 });
+      const view = render(scene(state));
+      const bar = view.container.querySelector("main")!;
+      within(bar).getByRole("button", { name: /^Battery/ }).dataset.power = "low";
+      view.rerender(scene({ ...state, revision: 2 }));
+      expect(shown(bar)).toEqual([String(/^Battery/)]);
+      expect(dated(bar)).toBe(false);
+    });
+
+    it("fits the readings again when one arrives late", async () => {
+      width = 1260;
+      const state = transit("top", { notch: 32, extra: ["network"] });
+      const late = (value: typeof WIDGET_SAMPLES.network) => <SampleReadings><NetworkReadings value={value}><BarFace state={state} /></NetworkReadings></SampleReadings>;
+      const view = render(late({ ...WIDGET_SAMPLES.network, connection: null }));
+      const bar = view.container.querySelector("main")!;
+      expect(dated(bar)).toBe(true);
+      view.rerender(late(WIDGET_SAMPLES.network));
+      await waitFor(() => expect(dated(bar)).toBe(false));
+    });
+
+    it("shows a whole failure where it fits, and as much as fits where it does not", () => {
+      const look = (size: number, extra: BarShape["end"] = []) => {
+        width = size;
+        const bar = draw(transit("top", { notch: 32, extra }), "Window management is off.");
+        expect(within(bar).getByRole("alert")).toHaveTextContent("Window management is off.");
+        const { alert } = bar.dataset;
+        cleanup();
+        return alert;
+      };
+      expect(look(1512)).toBe("words");
+      expect(look(860, ["network", "bluetooth"])).toBe("lines");
+    });
+
+    it("moves a notice to the other side of the camera when the readings leave it no room", () => {
+      const notice = { previous: "tiles", layout: "tiles", zoneLayoutName: null, cycle: [], style: "bar", stayMs: 1, sent: { window: 9, app: "Browser", workspace: "Plan" } } as LayoutNotice;
+      const leans = (size: number) => {
+        width = size;
+        const { container } = render(<SampleReadings><BarFace state={transit("top", { notch: 32 })} notice={{ shown: notice, open: true }} /></SampleReadings>);
+        const { lean } = container.querySelector("main")!.dataset;
+        cleanup();
+        return lean;
+      };
+      expect(leans(1512)).toBeUndefined();
+      expect(leans(1100)).toBe("left");
+    });
+
+    it("leaves no trace of the fit when the theme changes", () => {
+      width = 800;
+      const state = transit("top", { notch: 32 });
+      const view = render(scene(state));
+      const other = { ...state, display: { ...state.display, preset: { ...state.display.preset!, skin: "tide" as const } } };
+      expect(view.container.querySelector("[data-gave]")).not.toBeNull();
+      view.rerender(scene(other));
+      expect(view.container.querySelector("[data-gave]")).toBeNull();
+      expect(view.container.innerHTML).not.toContain("--transit-");
+    });
   });
 
-  it("sets aside room for a failure, so the figures give way to it", () => {
+  it.each(["left", "right"] as const)("puts AM on its own line in the %s edge's clock", (side) => {
     removeCss = applyCss(...CSS);
-    const kept = (failure?: string) => {
-      const bar = draw(transit("top", { notch: 32, extra: ["network", "bluetooth"] }), failure);
-      const room = getComputedStyle(bar.querySelector(".bar-preset-end")!).getPropertyValue("--transit-pill");
-      cleanup();
-      return room;
-    };
-    expect(kept()).toBe("");
-    expect(kept("Window management is off.")).toBe("190px");
+    const minutes = draw(transit(side)).querySelector(".bar-device-stack > span:last-child")!;
+    expect(getComputedStyle(minutes).whiteSpace).toBe("normal");
+    expect(getComputedStyle(minutes).width).toBe("min-content");
   });
 
   it("keeps the readings at the far edge when no station sits past the camera", () => {

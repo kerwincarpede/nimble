@@ -41,7 +41,7 @@
       { name: 'octocat/api', card: { name: 'octocat/api', url: 'https://github.com', pushedAt: Date.now() - 86400000, branch: 'main', commits: ['failed', 'failed', 'passed'].map((check, i) => ({ oid: 'd4e5f6' + i, url: 'https://github.com', check })), brokenSince: Date.now() - 7200000, brokenAtLeast: false, failing: { name: 'Tests', url: 'https://github.com' }, pullRequests: 0, drafts: 0, reviews: [], yours: [], partial: false, issues: 0, assigned: 0 } }] }),
   };
   if (has('awake') || bad || has('muted') || has('charging')) {
-    R.device_reading = () => ({ revision: 1, clock: { time: has('ampm') ? '9:41 AM' : '09:41', minuteMs: NOW, offsetSeconds: 0, firstWeekday: 1 }, battery: { percent: bad ? 9 : 84, power: has('charging') ? { kind: 'charging', minutes: 48 } : { kind: 'discharging', minutes: bad ? 22 : 402 } }, audio: { outputId: 1, name: 'Studio Display', volume: 46, volumeSettable: true, muted: has('muted') || bad, muteSettable: true }, displayAwake: has('awake') ? { sinceMs: NOW - 3600000, stopChord: 'Alt+Shift+D' } : null });
+    R.device_reading = () => ({ revision: 1, clock: { time: has('ampm') ? '12:59 PM' : '09:41', minuteMs: NOW, offsetSeconds: 0, firstWeekday: 1 }, battery: { percent: bad ? 9 : 84, power: has('charging') ? { kind: 'charging', minutes: 48 } : { kind: 'discharging', minutes: bad ? 22 : 402 } }, audio: { outputId: 1, name: 'Studio Display', volume: 46, volumeSettable: true, muted: has('muted') || bad, muteSettable: true }, displayAwake: has('awake') ? { sinceMs: NOW - 3600000, stopChord: 'Alt+Shift+D' } : null });
   }
   if (has('ailowest') || bad) {
     const base = inner('ai_usage');

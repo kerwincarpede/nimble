@@ -235,6 +235,40 @@ test("Folio fits its Workspace names through a Workspace switch", async ({ bench
   }
 });
 
+function transitState(revision = 1, focused = 0): BarState {
+  const state = folioState(revision, focused);
+  return { ...state, display: { ...state.display, preset: { ...state.display.preset!, skin: "transit" } } };
+}
+
+test("Transit fits its readings through a Workspace switch", async ({ bench }) => {
+  const sizes = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get() { return this.classList.contains("bar-preset-zone") ? 460 : this.classList.contains("bar-cap") ? 300 : 40; } });
+  mockWindows("bar-main");
+  mockCommands({
+    bar_state: () => transitState(),
+    system_reading: () => systemReading,
+    device_reading: () => deviceReading,
+  });
+  await mount();
+  let revision = 1;
+  const switchAndBack = async () => {
+    for (const focused of [1, 0]) {
+      revision += 1;
+      await act(() => emit(BAR_STATE_EVENT, transitState(revision, focused)));
+    }
+  };
+  await switchAndBack();
+  expect(current()).toContain("Workspace Workspace 1");
+  expect(document.querySelector("[data-gave]")).not.toBeNull();
+
+  try {
+    await bench("bar/transit-switch", switchAndBack).run();
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", sizes);
+    await unmount();
+  }
+});
+
 test("Workspace bar finds the reading nearest the pointer in a capsule", async ({ bench }) => {
   const capsule = document.createElement("div");
   capsule.className = "bar-cap";
