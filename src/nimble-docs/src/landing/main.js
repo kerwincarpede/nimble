@@ -1821,7 +1821,6 @@ if (!W.reduced && scrollY < 200)
         rx: M0[id].rx + 14,
         o: 0,
       });
-W.look(S0.eye, true);
 scroller = makeScroll({ sections: CH.map((id) => $(`#${id}`)), mac: KEYS.mac, reduced: () => W.reduced, still: () => !!grab?.on });
 watch();
 addEventListener('scroll', watch, { passive: true });
