@@ -1,4 +1,4 @@
-// The Workspace bar in its six themes, the panels its readings open, and the leader menu. Sample readings, a real clock.
+// The Workspace bar in each theme, the panels its readings open, and the leader menu. Sample readings, a real clock.
 import { ICONS } from './apps.js';
 
 const s = (d, x = '') => `<svg class="bi ${x}" viewBox="0 0 18 18" aria-hidden="true">${d}</svg>`,
@@ -44,6 +44,7 @@ const R = {
   clock: rd('clock', '<small class="dt" data-date></small> <b data-time></b>'),
   ws: `<span class="ws" role="group" aria-label="Workspaces">${[1, 2, 3, 4].map((n) => `<button type="button" data-ws="${n}" aria-label="Workspace ${n}"><span>${n}</span></button>`).join('')}</span>`,
 };
+R.named = ['Code', 'Design', 'Plan', 'Chat'].reduce((ws, name, i) => ws.replace(`aria-label="Workspace ${i + 1}"><span>${i + 1}</span>`, `aria-label="Workspace ${i + 1}, ${name}"><span>${i + 1}</span><b>${name}</b>`), R.ws);
 const g = (cls, ...x) => `<div class="g ${cls}">${x.join('')}</div>`;
 const BUILD = {
   monolith: () =>
@@ -54,6 +55,8 @@ const BUILD = {
     `<div class="l">${R.ws}${R.aiM}</div><div class="m">${R.app}</div><div class="e">${R.github}${R.cpuM}${R.memM}${R.battery}${R.sound}${R.clock}</div>`,
   orchid: () =>
     `<div class="l">${g('cap', R.ws, R.app, R.ai)}</div><div class="m">${g('cap', IC.clock.replace('bi', 'bi ck'), R.clock)}</div><div class="e">${g('cap', R.github, R.cpu, R.memory, R.battery, R.sound)}</div>`,
+  folio: () =>
+    `<div class="l">${R.app}${R.ai}</div><div class="m">${R.named}</div><div class="e">${R.github}${R.cpu}${R.memory}${R.battery}${R.sound}${R.clock}</div>`,
 };
 BUILD.ember = BUILD.monolith;
 
@@ -150,6 +153,7 @@ export const THEMES = [
   ['capsule', 'Dynamic Capsule', 'One crystal pill in the middle, with a glowing disc for the Workspace you’re on.'],
   ['overdrive', 'Overdrive', 'A full-width band of slanted meters, for watching load at a glance.'],
   ['orchid', 'Orchid', 'Plump pastel islands, with the clock in the middle.'],
+  ['folio', 'Folio', 'Ink on warm paper, with every Workspace called by its name.'],
 ];
 
 class Bar {
@@ -277,7 +281,7 @@ class Bar {
 export { Bar };
 // A short length of a theme's bar, for choosing one.
 export const barSwatch = (t) =>
-  `<span class="nb sw" data-theme="${t}" aria-hidden="true"><span class="row">${R.ws.replace(/<(\/?)button/g, '<$1span').replace('data-ws="1"', 'class="on"')}${t === 'overdrive' ? `<span class="rd">${IC.cpu}${meter(3, 6)}</span>` : `<span class="rd">${IC.cpu}${t === 'halo' ? '' : `<span class="v">${pc(23)}</span>`}</span>`}</span></span>`;
+  `<span class="nb sw" data-theme="${t}" aria-hidden="true"><span class="row">${(t === 'folio' ? R.named : R.ws).replace(/<(\/?)button/g, '<$1span').replace('data-ws="1"', 'class="on"')}${t === 'overdrive' ? `<span class="rd">${IC.cpu}${meter(3, 6)}</span>` : `<span class="rd">${IC.cpu}${t === 'halo' ? '' : `<span class="v">${pc(23)}</span>`}</span>`}</span></span>`;
 
 /* ---------- Leader menu ---------- */
 export const menuHTML = (node, trail) => {

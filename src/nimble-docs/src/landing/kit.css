@@ -109,6 +109,7 @@ a:hover > .mark .mt, .logo:hover .mt { transform: translate(2px, -2px) rotate(-5
 .cap-w .w-bar { position: absolute; z-index: 2; inset: 0 0 auto; opacity: 0; }
 .lm { position: relative; }
 /* The panel inside the screenshot's clear edge. The page's blur stands in for the desktop's. */
+.lm[data-theme="folio"] button i { border-radius: 0; }
 .lm:not([data-theme="orchid"])::before { position: absolute; inset: 32px 24px; z-index: -1; border-radius: 8px; backdrop-filter: blur(22px) saturate(1.16); content: ""; }
 .lm button { position: absolute; border: 0; padding: 0; background: none; border-radius: 6px; }
 .lm button:hover { background: light-dark(rgb(16 24 40 / 6%), rgb(255 255 255 / 7%)); }
@@ -127,6 +128,6 @@ a:hover > .mark .mt, .logo:hover .mt { transform: translate(2px, -2px) rotate(-5
 .th-bar.on { translate: 0 0; }
 .th-menu { left: 50%; top: 54%; width: min(424px, 86%); aspect-ratio: 424 / 248; translate: -50% calc(-50% + 14px); }
 .th-menu.on { translate: -50% -50%; }
-.th.all .th-bar { top: calc(9% + var(--i) * 15%); }
+.th.all .th-bar { top: calc(9% + var(--i) * 75% / (var(--n) - 1)); }
 [data-theme-button] { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; }
 [data-theme-button]:hover { background: rgb(128 132 145 / 22%); }
