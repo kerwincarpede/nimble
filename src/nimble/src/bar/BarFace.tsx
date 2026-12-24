@@ -22,6 +22,7 @@ import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { barPresetStyle, presetStyle } from "./presetStyle";
 import { NameRoom } from "./themes/NameRoom";
+import { TideRoom } from "./themes/TideRoom";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
@@ -178,6 +179,7 @@ export function BarFace({
   const segments = theme?.bar.segments === true;
   const rings = theme?.bar.rings === true;
   const face = theme?.bar.slots === "stations" ? "station" : theme?.bar.slots === "glyphs" ? "glyph" : theme?.bar.slots === "names" && !rail ? "name" : "number";
+  const measured = theme?.id === "tide";
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -186,7 +188,7 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={iconFor(id)} segments={segments} ring={rings} still={still} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow && !measured} glyph={iconFor(id)} segments={segments} ring={rings} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
@@ -363,6 +365,7 @@ export function BarFace({
         data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {face === "name" && <NameRoom state={state} />}
+        {measured && <TideRoom state={state} failure={failure} notice={notice.shown} />}
         {layoutChange}
         {island && (
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />

@@ -265,6 +265,7 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .sk-tide .ov-panel .ov-tile:is(:hover, :focus-visible, .pressed) kbd { --face: var(--tide-disc); }
 .sk-tide.m-lively .ov-panel .ov-tile.pressed kbd { box-shadow: 0 0 14px -2px rgb(from var(--accent) r g b / .6); }
 .sk-tide .ov-crumbs { font-weight: 600; }
+.sk-tide .ov-crumbs b:last-child { color: var(--ink); font-weight: 700; }
 .sk-tide .ov-tile i, .sk-tide .ov-crumbs i { color: var(--accent); opacity: 1; }
 
 @container (max-width: 390px) {

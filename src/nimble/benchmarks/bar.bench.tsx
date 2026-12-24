@@ -184,8 +184,8 @@ test("Pill preset slides its dot through a Workspace switch", async ({ bench }) 
   }
 });
 
-/** Folio at the top of a display with a camera, where it fits the Workspace names to the room on each side. */
-function folioState(revision = 1, focused = 0): BarState {
+/** A theme that fits itself to the room on each side, at the top of a display with a camera. */
+function fittedState(skin: "folio" | "tide", revision = 1, focused = 0): BarState {
   const state = barState(revision, focused);
   const shape: BarShape = {
     side: "top", length: "full", thickness: 32, margin: 0, radius: 0, align: "centre", finish: "plain",
@@ -196,15 +196,15 @@ function folioState(revision = 1, focused = 0): BarState {
     display: {
       ...state.display, layout: "capsules", notchWidth: 185, notchHeight: 32, shape,
       widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
-      preset: { ...storedPreset({ ...DEFAULT_PRESET, cur: "pill", curFill: "accent", effects: "quiet" }), skin: "folio" },
+      preset: { ...storedPreset({ ...DEFAULT_PRESET, cur: "pill", curFill: "accent", effects: "quiet" }), skin },
     },
   };
 }
 
-function mockFolio() {
+function mockFitted(skin: "folio" | "tide") {
   mockWindows("bar-main");
   mockCommands({
-    bar_state: () => folioState(),
+    bar_state: () => fittedState(skin),
     system_reading: () => systemReading,
     device_reading: () => deviceReading,
   });
@@ -214,13 +214,13 @@ function mockFolio() {
 test("Folio fits its Workspace names through a Workspace switch", async ({ bench }) => {
   const sizes = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get() { return this.classList.contains("bar-preset-zone") ? 660 : 40; } });
-  mockFolio();
+  mockFitted("folio");
   await mount();
   let revision = 1;
   const switchAndBack = async () => {
     for (const focused of [1, 0]) {
       revision += 1;
-      await act(() => emit(BAR_STATE_EVENT, folioState(revision, focused)));
+      await act(() => emit(BAR_STATE_EVENT, fittedState("folio", revision, focused)));
     }
   };
   await switchAndBack();
@@ -229,6 +229,30 @@ test("Folio fits its Workspace names through a Workspace switch", async ({ bench
 
   try {
     await bench("bar/folio-switch", switchAndBack).run();
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", sizes);
+    await unmount();
+  }
+});
+
+test("Tide fits its readings through a Workspace switch", async ({ bench }) => {
+  const sizes = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get() { return this.classList.contains("bar-preset-surface") ? 400 : 40; } });
+  mockFitted("tide");
+  await mount();
+  let revision = 1;
+  const switchAndBack = async () => {
+    for (const focused of [1, 0]) {
+      revision += 1;
+      await act(() => emit(BAR_STATE_EVENT, fittedState("tide", revision, focused)));
+    }
+  };
+  await switchAndBack();
+  expect(current()).toContain("Workspace Workspace 1");
+  expect(document.querySelector("[data-gone]")).toHaveAttribute("data-gone", expect.stringContaining("figures"));
+
+  try {
+    await bench("bar/tide-switch", switchAndBack).run();
   } finally {
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", sizes);
     await unmount();
