@@ -53,7 +53,7 @@ main :is(a, button, code) { pointer-events: auto; }
 .cast::before { content: ''; position: absolute; inset: 24px; border-radius: 10px; background: #050506; box-shadow: 0 0 24px 13px #050506; }
 .spill { background: radial-gradient(closest-side, rgb(var(--tint) / 30%), rgb(var(--tint) / 11%) 50%, transparent); opacity: 0; }
 .obj { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
-.touch .win :is(.edge, .sheen) { will-change: auto; } /* a phone has memory for fewer layers, and world.js sets these once a flight there */
+.ahead .win .edge { will-change: auto; } /* a phone has memory for fewer layers, and world.js sets this once a flight there */
 .nav { position: fixed; z-index: 20; inset: 0 0 auto; height: var(--nav); padding: 0 var(--pad); display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .nav::before { content: ''; position: absolute; inset: 0 0 -26px; background: linear-gradient(rgb(17 18 20 / 92%) 40%, transparent); opacity: 0; transition: opacity 0.25s; }
 .scrolled .nav::before { opacity: 1; }

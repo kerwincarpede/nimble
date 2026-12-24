@@ -24,14 +24,14 @@ const stage = document.querySelector('.stage'),
 // A phone scrolls the page apart from scripts, and often at twice their rate, so a window that a script moves shakes
 // against the page under a swipe. On a touch screen each flight is worked out ahead and handed to the browser, which
 // plays it in step with the scroll. Only what a finger is moving is still drawn frame by frame.
-const ahead = matchMedia('(hover: none)').matches;
-const W = { P, objs: [], reduced: false, ahead, mx: 0, my: 0, cx: 0, cy: 0, eye: 0, clamp };
+// Samsung's phones call their screens touchpads that can hover, so the first touch settles it whatever a device says.
+const touch = matchMedia('(hover: none), (pointer: coarse)').matches;
+let ahead = false;
+const W = { P, objs: [], reduced: false, touch, mx: 0, my: 0, cx: 0, cy: 0, eye: 0, clamp };
 // Drifting repeats after this long, so that it can be handed over as one loop.
 const LOOP = 54,
   wave = (n) => (n * 2 * Math.PI) / LOOP,
   SWAY = { y: wave(6), rx: wave(5), ry: wave(4), rz: wave(3) };
-// Each sheet has its own perspective on a touch screen, or moving the eye would need a script in every frame.
-if (ahead) stage.style.perspective = casts.style.perspective = 'none';
 
 class Obj {
   constructor(el, o = {}) {
@@ -53,6 +53,7 @@ class Obj {
       ph: W.objs.length * 1.7,
       eye: null,
       tape: null, // the flight being played: its animations, and the state at each moment of it
+      cut: null, // when a flight was cut short, for the next to go on from
     });
     this.at = {};
     this.t = {};
@@ -90,11 +91,19 @@ class Obj {
     this.later = null;
     const go = () => {
       this.later = null;
+      if (t.n !== undefined && t.n !== this.zi) this.el.style.zIndex = this.zi = t.n;
+      // Already on its way there: starting again would only make it stumble.
+      if (
+        ahead &&
+        !this.held &&
+        !this.calm &&
+        KEYS.every((k) => !(k in t) || Math.abs(t[k] - this.t[k]) < 0.5 / (k === 'o' || k === 's' || k === 'd' ? 500 : 1))
+      )
+        return;
       const dist = Math.hypot(t.x - this.v.x, t.y - this.v.y);
       for (const k of KEYS) if (k in t) this.t[k] = t[k];
       this.mass = clamp(((t.w || 300) * (t.h || 300)) / 170000, 0.75, 1.5);
       if (this.light && !W.reduced && dist > 40 && !this.held && !this.calm) this.p.z += Math.min(dist, 700) * 1.1; // lift off before travelling
-      if (t.n !== undefined && t.n !== this.zi) this.el.style.zIndex = this.zi = t.n;
       this.wake();
     };
     if (W.reduced || !delay) go();
@@ -201,7 +210,7 @@ class Obj {
       out = {
         el: {
           transform: flat
-            ? `translate3d(${p.x || p.y ? X : Math.round(X)}px,${p.x || p.y ? Y : Math.round(Y)}px,0)${fit}`
+            ? `translate3d(${ahead || p.x || p.y ? X : Math.round(X)}px,${ahead || p.x || p.y ? Y : Math.round(Y)}px,0)${fit}`
             : `${from(X, Y, z)} rotateX(${rx.toFixed(3)}deg) rotateY(${ry.toFixed(3)}deg) rotateZ(${rz.toFixed(3)}deg)${fit}`,
           opacity: o,
         },
@@ -241,6 +250,7 @@ class Obj {
   }
   draw(now) {
     const s = this.pose(now);
+    if (this.cut !== null) delete s.edge; // it paints the whole sheet again, so it waits for the end of the next flight
     for (const n in s) Object.assign(this[n].style, s[n]);
     this.el.style.visibility = s.el.opacity ? '' : 'hidden';
   }
@@ -251,8 +261,9 @@ class Obj {
     const tape = this.tape;
     if (!tape) return;
     this.tape = null;
-    const ms = tape.anims[0].currentTime || 0,
-      { states } = tape,
+    const ms = tape.anims[0].currentTime || 0;
+    if (tape.states.length > 1) this.cut = document.timeline.currentTime;
+    const { states } = tape,
       j = states.findIndex((q) => q.ms > ms),
       b = states.at(j),
       a = states[j - 1] || b, // past the end, both are the last
@@ -273,7 +284,16 @@ class Obj {
     this.eye ??= W.eye;
     this.near();
     if (Math.abs(W.eye - this.eye) > innerHeight * 1.6) this.eye = W.eye - Math.sign(W.eye - this.eye) * innerHeight * 1.6;
-    const { at, t } = this;
+    const { at, t } = this,
+      { cut } = this;
+    this.cut = null;
+    // A flat sheet lands on whole pixels of the display, so nothing shifts when the flight is over.
+    if (!t.z && !t.rx && !t.ry && !t.rz) {
+      const dot = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
+      if (this.sized) Object.assign(t, { w: Math.round(t.w), h: Math.round(t.h) });
+      t.x = dot(t.x - t.w / 2) + t.w / 2;
+      t.y = dot(t.y - t.h / 2) + t.h / 2;
+    }
     if (at.o < 0.004) {
       Object.assign(at, { w: t.w, h: t.h }); // nobody sees it change size
       if (!t.o) {
@@ -303,7 +323,7 @@ class Obj {
     this.draw(now + len); // where it ends, for when the flight is over
     if (states.length < 3 || states.every((q) => !q.at.o)) return this.drift();
     this.el.style.visibility = '';
-    const anims = ['el', 'shade', 'cast', 'spill']
+    const anims = ['el', 'shade', 'sheen', 'cast', 'spill']
       .filter((n) => shots[0][n])
       .map((n) =>
         this[n].animate(
@@ -311,6 +331,8 @@ class Obj {
           len,
         ),
       );
+    // Cut short, it goes on from that very moment. Otherwise the browser starts it when it is ready to show it.
+    if (cut !== null) anims.forEach((n) => (n.startTime = cut));
     this.tape = { anims, states };
     anims[0].onfinish = () => {
       if (this.tape?.anims !== anims) return;
@@ -354,9 +376,10 @@ const view = () => {
   if (v !== seen) stage.style.perspectiveOrigin = casts.style.perspectiveOrigin = seen = v;
 };
 W.look = (y, jump) => {
+  const same = Math.abs(W.eye - y) < 0.5;
   W.eye = y;
   if (jump) eye = y;
-  if (ahead) for (const o of W.objs) o.asleep = false; // each follows the eye in its own flight
+  if (ahead && !same) for (const o of W.objs) o.asleep = false; // each follows the eye in its own flight
   view();
   W.run();
 };
@@ -364,29 +387,6 @@ const frame = (now) => {
   const dt = Math.min(0.034, Math.max(0.001, (now - last) / 1000));
   last = now;
   let busy = false;
-  if (ahead) {
-    view();
-    const began = performance.now();
-    for (const o of W.objs) {
-      if (o.asleep) continue;
-      // The rest leave a frame later, so that working flights out never holds up a tap.
-      if (performance.now() - began > 6) {
-        busy = true;
-        break;
-      }
-      if (o.held || o.calm) {
-        o.halt();
-        o.eye = W.eye;
-        const b = o.step(dt, now);
-        if (b) busy = true;
-        else o.asleep = true;
-      } else if (!o.later || !o.tape) o.fly(now); // one about to leave keeps its flight until then
-    }
-    W.after?.(now);
-    if (busy && !document.hidden) requestAnimationFrame(frame);
-    else live = false;
-    return;
-  }
   const top = scrollY - innerHeight,
     bot = scrollY + innerHeight * 2;
   if (!W.reduced) {
@@ -409,20 +409,81 @@ const frame = (now) => {
     else if (b !== 'drift' || (o.v.y > top && o.v.y < bot)) busy = true;
   }
   W.after?.(now);
-  if (busy && !document.hidden) requestAnimationFrame(frame);
+  if (busy && !document.hidden && !ahead) requestAnimationFrame(frame);
   else live = false;
 };
 W.run = () => {
+  if (ahead) {
+    // Before the next frame is drawn, but after whoever is asking has finished.
+    if (!asked) queueMicrotask(() => send(document.timeline.currentTime));
+    asked = true;
+    return;
+  }
   if (live) return;
   live = true;
   last = performance.now();
   requestAnimationFrame(frame);
 };
+
+/* ---------- On a touch screen: send off what has somewhere new to go, and draw only what a finger holds ---------- */
+let asked = false,
+  beating = false;
+const send = (now, dt) => {
+  asked = false;
+  view();
+  let busy = false;
+  const began = performance.now(),
+    up = W.objs.filter((o) => !o.asleep);
+  // The ones cut short go first, or they would hang in the air.
+  for (const o of [...up.filter((o) => o.cut !== null), ...up.filter((o) => o.cut === null)]) {
+    if (o.held || o.calm) {
+      if (!dt) {
+        busy = true;
+        continue;
+      }
+      o.halt();
+      o.cut = null;
+      o.eye = W.eye;
+      if (o.step(dt, now)) busy = true;
+      else o.asleep = true;
+    } else if (o.later && o.tape)
+      continue; // about to leave: it keeps its flight until then
+    // The rest can leave a frame later, so that working flights out never holds up a tap.
+    else if (o.cut === null && performance.now() - began > 6) busy = true;
+    else o.fly(now);
+  }
+  if (!busy || beating || document.hidden) return;
+  beating = true;
+  if (!dt) last = now;
+  requestAnimationFrame(beat);
+};
+const beat = (now) => {
+  const dt = Math.min(0.034, Math.max(0.001, (now - last) / 1000));
+  last = now;
+  beating = false;
+  send(now, dt);
+  W.after?.(now);
+};
+// Each sheet has its own perspective here, or moving the eye would need a script in every frame.
+const lead = () => {
+  if (ahead) return;
+  W.ahead = ahead = true;
+  document.documentElement.classList.add('ahead');
+  stage.style.perspective = casts.style.perspective = 'none';
+  for (const o of W.objs) {
+    o.eye = eye;
+    o.asleep = false;
+  }
+  if (W.objs.length) W.run();
+};
+if (touch) lead();
+else addEventListener('touchstart', lead, { passive: true, once: true, capture: true });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !ahead) {
-    W.objs.forEach((o) => {
-      o.asleep = false;
-    });
+  if (!document.hidden) {
+    if (!ahead)
+      W.objs.forEach((o) => {
+        o.asleep = false;
+      });
     W.run();
   }
 });

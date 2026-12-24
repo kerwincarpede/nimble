@@ -97,7 +97,7 @@ export const makeZones = ({ W, O, els, st, div, arrange, marks, live, waiting, b
     if (told === k) return;
     told = k;
     const t = NOTE[k] ?? k;
-    $('[data-znote]').textContent = matchMedia('(hover: none)').matches ? t.replace('Click', 'Tap') : t;
+    $('[data-znote]').textContent = W.touch ? t.replace('Click', 'Tap') : t;
   };
 
   /* Where everything goes */

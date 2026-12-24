@@ -725,7 +725,7 @@ const isKeys = () => st.ch === 'leader-cuts' || st.ch === 'hyper',
     if (st.ch === 'hyper') st.hyp = v;
     else st.called = v;
   };
-const touch = W.ahead;
+const touch = W.touch;
 root.classList.toggle('touch', touch);
 const kb = (t) => `<kbd>${t}</kbd>`,
   HINT = () => ({
@@ -1705,7 +1705,7 @@ function pick(id, type) {
     O[id].to({ z: 140, n: 170 + (drop.n = (drop.n || 0) + 1) });
     return;
   }
-  focusOn(id, type && matchMedia('(hover: hover)').matches);
+  focusOn(id, type && !W.ahead); // a tap must not bring up a phone's keyboard
 }
 IDS.forEach((id) =>
   els[id].addEventListener('focusin', () => {
@@ -1833,18 +1833,18 @@ let rt,
   wide = innerWidth,
   placed = '',
   keyed = '';
-if (touch)
-  addEventListener(
-    'scroll',
-    () => {
-      clearTimeout(moving);
-      moving = setTimeout(() => {
-        moving = 0;
-        if (owed) re();
-      }, 160);
-    },
-    { passive: true },
-  );
+addEventListener(
+  'scroll',
+  () => {
+    if (!W.ahead) return;
+    clearTimeout(moving);
+    moving = setTimeout(() => {
+      moving = 0;
+      if (owed) re();
+    }, 160);
+  },
+  { passive: true },
+);
 const re = () => {
   // A phone's toolbar slides as the page scrolls and resizes the display each time. Measuring waits for the page to rest.
   owed = !!moving && innerWidth === wide;
@@ -1855,7 +1855,7 @@ const re = () => {
   cancelAnimationFrame(rt);
   rt = requestAnimationFrame(() => {
     // A phone's toolbar comes and goes as the page scrolls. It resizes the display and moves nothing on the page.
-    const at = JSON.stringify([innerWidth, sets, slots]);
+    const at = JSON.stringify([innerWidth, sets, slots], (_, v) => (typeof v === 'number' ? Math.round(v) : v)); // a fraction is only where the scroll was
     if (at === placed) return;
     placed = at;
     const { w, h } = slots['leader-cuts'],
