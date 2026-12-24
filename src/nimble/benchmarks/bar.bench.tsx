@@ -184,6 +184,57 @@ test("Pill preset slides its dot through a Workspace switch", async ({ bench }) 
   }
 });
 
+/** Folio at the top of a display with a camera, where it fits the Workspace names to the room on each side. */
+function folioState(revision = 1, focused = 0): BarState {
+  const state = barState(revision, focused);
+  const shape: BarShape = {
+    side: "top", length: "full", thickness: 32, margin: 0, radius: 0, align: "centre", finish: "plain",
+    start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"],
+  };
+  return {
+    ...state,
+    display: {
+      ...state.display, layout: "capsules", notchWidth: 185, notchHeight: 32, shape,
+      widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
+      preset: { ...storedPreset({ ...DEFAULT_PRESET, cur: "pill", curFill: "accent", effects: "quiet" }), skin: "folio" },
+    },
+  };
+}
+
+function mockFolio() {
+  mockWindows("bar-main");
+  mockCommands({
+    bar_state: () => folioState(),
+    system_reading: () => systemReading,
+    device_reading: () => deviceReading,
+  });
+}
+
+// jsdom has no layout, so every width is given; the cost measured is reading them and choosing what fits.
+test("Folio fits its Workspace names through a Workspace switch", async ({ bench }) => {
+  const sizes = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get() { return this.classList.contains("bar-preset-zone") ? 660 : 40; } });
+  mockFolio();
+  await mount();
+  let revision = 1;
+  const switchAndBack = async () => {
+    for (const focused of [1, 0]) {
+      revision += 1;
+      await act(() => emit(BAR_STATE_EVENT, folioState(revision, focused)));
+    }
+  };
+  await switchAndBack();
+  expect(current()).toContain("Workspace Workspace 1");
+  expect(document.querySelector("[data-names]")).toHaveAttribute("data-names", "all");
+
+  try {
+    await bench("bar/folio-switch", switchAndBack).run();
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", sizes);
+    await unmount();
+  }
+});
+
 test("Workspace bar finds the reading nearest the pointer in a capsule", async ({ bench }) => {
   const capsule = document.createElement("div");
   capsule.className = "bar-cap";
