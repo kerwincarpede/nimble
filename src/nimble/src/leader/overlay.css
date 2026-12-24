@@ -238,8 +238,8 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .sk-folio .ov-panel :is(.pressed, :active) > kbd { transform: none; }
 .sk-folio .ov-panel .ov-tile:is(.pressed, :active) { background: var(--accent); color: var(--onAccent); }
 .sk-folio .ov-panel .ov-tile:is(.pressed, :active) i { color: inherit; }
-.sk-folio .ov-panel .ov-path { padding: 10px 14px 0 20px; }
-.sk-folio .ov-crumbs b:not(:last-child) { flex: none; max-width: 72px; }
+.sk-folio .ov-panel .ov-path { gap: 2px; padding: 10px 14px 0 20px; }
+.sk-folio .ov-crumbs { display: grid; flex: 1; gap: 5px; grid-auto-flow: column; grid-auto-columns: minmax(0, max-content); justify-content: start; }
 .sk-folio .ov-crumbs b:last-child { color: var(--ink); font: 500 16.5px/1.2 "Folio Serif", Georgia, serif; }
 .ov.sk-folio .ov-path button { border-radius: 0; }
 .sk-folio .ov-message b { font: 500 17px/1.2 "Folio Serif", Georgia, serif; }
