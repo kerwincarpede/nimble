@@ -295,7 +295,7 @@ const DEFINITIONS = {
       },
       light: {
         surface: "rgb(255 255 255 / 96%)", segment: "rgb(12 33 54 / 8%)", segmentHigh: "rgb(11 118 106 / 18%)", ink: "#0c2136", inkMuted: "#5a6876",
-        accent: "#0b766a", accent2: "#2766c8", accent3: "#7c5ad9", onAccent: "#ffffff", ok: "#005a3c", warn: "#946000", bad: "#b01464", panel: "rgb(255 255 255 / 96%)",
+        accent: "#0b766a", accent2: "#2766c8", accent3: "#7c5ad9", onAccent: "#ffffff", ok: "#004b1e", warn: "#925512", bad: "#b8196f", panel: "rgb(255 255 255 / 96%)",
         line: "rgb(12 33 54 / 14%)", track: "rgb(12 33 54 / 14%)", fill: "rgb(12 33 54 / 6%)",
         chart: "#0b766a", meter: "#0b766a", pace: "#0c2136",
       },

@@ -14,8 +14,9 @@ describe("a theme's thumbnail", () => {
       const [picture] = pictures(container);
       expect(picture, theme.name).toHaveAttribute("data-skin", theme.id);
       expect(picture, theme.name).toHaveAttribute("aria-hidden", "true");
-      // Halo's island numbers only the current Workspace; the others are dots.
-      expect(picture, theme.name).toHaveTextContent(theme.sample.body === "island" ? "2" : theme.sample.body === "names" ? "1Draft2Notes3Web" : "123");
+      // Halo's island numbers only the current Workspace; the others are dots. Tide's discs show pictures.
+      const shown = { island: "2", names: "1Draft2Notes3Web", discs: /^9:41$/ }[theme.sample.body as string] ?? "123";
+      expect(picture, theme.name).toHaveTextContent(shown);
       expect(picture, theme.name).toHaveTextContent("9:41");
       unmount();
     }

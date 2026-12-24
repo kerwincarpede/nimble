@@ -7,7 +7,7 @@ import { openActivityMonitor, type SystemBusyApp, type SystemMemoryApp, type Sys
 import { cpuHistoryPlot } from "./history";
 import { HistoryChart } from "./HistoryChart";
 import { SystemPanelReading } from "../readings";
-import { CPU_ICON, MEMORY_ICON } from "./SystemWidget";
+import { CPU_ICON, MEMORY_ICON } from "./systemIcons";
 import "./system-panel.css";
 
 function loadLevel(percent: number): SystemPressure {

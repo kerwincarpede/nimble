@@ -83,6 +83,13 @@ describe("where a layout notice sits", () => {
     expect(bottom.style.getPropertyValue("--notice-top")).toBe("40px");
   });
 
+  it.each(["top", "bottom"] as const)("floats clear of Tide's card on the %s edge even where it is wide enough to hang from", (side) => {
+    layOut({ left: 6, right: 1506, top: 4, bottom: 34 });
+    const notice = draw("tide", { side });
+    expect(notice).toHaveAttribute("data-join", "island");
+    expect(notice.style.getPropertyValue("--notice-top")).toBe("40px");
+  });
+
   it("floats above Monolith's bottom bar when its Workspaces are at the camera", () => {
     layOut({ left: 6, right: 1506, top: 4, bottom: 34 });
     const notice = draw("monolith", { side: "bottom", notch: 38 });

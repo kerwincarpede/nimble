@@ -1,4 +1,4 @@
-// The Workspace bar in its six themes, the panels its readings open, and the leader menu. Sample readings, a real clock.
+// The Workspace bar in its themes, the panels its readings open, and the leader menu. Sample readings, a real clock.
 import { ICONS } from './apps.js';
 
 const s = (d, x = '') => `<svg class="bi ${x}" viewBox="0 0 18 18" aria-hidden="true">${d}</svg>`,
@@ -56,6 +56,26 @@ const BUILD = {
     `<div class="l">${g('cap', R.ws, R.app, R.ai)}</div><div class="m">${g('cap', IC.clock.replace('bi', 'bi ck'), R.clock)}</div><div class="e">${g('cap', R.github, R.cpu, R.memory, R.battery, R.sound)}</div>`,
 };
 BUILD.ember = BUILD.monolith;
+
+// Tide draws a Workspace as its picture and a reading as a ring around its icon.
+const PICTURES = [
+  '<path d="M6.500 5.500 3 9l3.500 3.500M11.500 5.500 15 9l-3.500 3.500"/>',
+  '<circle cx="7" cy="7" r="3.800"/><path d="M12.200 8h2.300v6.500H8v-2.300"/>',
+  '<path d="m3.500 14.500.9-3.600 7.500-7.500a1.800 1.800 0 0 1 2.700 2.700l-7.500 7.500z"/>',
+  '<path d="M3 4h12v8.500H9l-3 2.800v-2.800H3z"/>',
+];
+const ringed = (html, value) =>
+  html.replace(/<svg class="bi[^]*?<\/svg>/, (icon) => `<span class="ring" style="--v:${value}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.500"/><circle class="arc" cx="12" cy="12" r="10.500" pathLength="100"/></svg>${icon}</span>`);
+const tideSpaces = R.ws.replace(/<span>(\d)<\/span>/g, (_, n) => `<span>${s(PICTURES[n - 1])}</span>`);
+const tide = {
+  cpu: ringed(R.cpu, 23),
+  memory: ringed(R.memory, 59),
+  battery: ringed(R.battery, 84),
+  sound: ringed(R.sound, 'var(--vol, 46)'),
+  ai: ringed(R.ai, 58),
+};
+BUILD.tide = () =>
+  `<div class="l">${R.app}${tide.ai}</div><div class="m">${tideSpaces}</div><div class="e">${R.github}${tide.cpu}${tide.memory}${tide.battery}${tide.sound}<i class="rule"></i>${R.clock}</div>`;
 
 /* ---------- Panels ---------- */
 const head = (t, sub, x = '') => `<header><div><h3>${t}</h3><span>${sub}</span></div>${x}</header>`;
@@ -150,6 +170,7 @@ export const THEMES = [
   ['capsule', 'Dynamic Capsule', 'One crystal pill in the middle, with a glowing disc for the Workspace you’re on.'],
   ['overdrive', 'Overdrive', 'A full-width band of slanted meters, for watching load at a glance.'],
   ['orchid', 'Orchid', 'Plump pastel islands, with the clock in the middle.'],
+  ['tide', 'Tide', 'A floating deep-sea card with a gradient rim, a picture for each Workspace and a ring around each reading.'],
 ];
 
 class Bar {
@@ -185,6 +206,7 @@ class Bar {
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', on);
     });
+    this.el.style.setProperty('--vol', this.vol);
     this.el.querySelectorAll('[data-vol]').forEach((v) => {
       v.textContent = this.vol;
     });
@@ -277,7 +299,7 @@ class Bar {
 export { Bar };
 // A short length of a theme's bar, for choosing one.
 export const barSwatch = (t) =>
-  `<span class="nb sw" data-theme="${t}" aria-hidden="true"><span class="row">${R.ws.replace(/<(\/?)button/g, '<$1span').replace('data-ws="1"', 'class="on"')}${t === 'overdrive' ? `<span class="rd">${IC.cpu}${meter(3, 6)}</span>` : `<span class="rd">${IC.cpu}${t === 'halo' ? '' : `<span class="v">${pc(23)}</span>`}</span>`}</span></span>`;
+  `<span class="nb sw" data-theme="${t}" aria-hidden="true"><span class="row">${(t === 'tide' ? tideSpaces : R.ws).replace(/<(\/?)button/g, '<$1span').replace('data-ws="1"', 'class="on"')}${t === 'overdrive' ? `<span class="rd">${IC.cpu}${meter(3, 6)}</span>` : `<span class="rd">${t === 'tide' ? ringed(IC.cpu, 23) : IC.cpu}${t === 'halo' ? '' : `<span class="v">${pc(23)}</span>`}</span>`}</span></span>`;
 
 /* ---------- Leader menu ---------- */
 export const menuHTML = (node, trail) => {

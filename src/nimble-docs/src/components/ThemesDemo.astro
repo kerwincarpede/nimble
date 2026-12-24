@@ -10,6 +10,7 @@ const THEMES = [
 	['capsule', 'Dynamic Capsule', 'One crystal pill in the middle'],
 	['overdrive', 'Overdrive', 'Slanted wedge and meters'],
 	['orchid', 'Orchid', 'Plump pastel islands'],
+	['tide', 'Tide', 'A deep-sea card with a gradient rim'],
 ] as const;
 const shots = import.meta.glob<ImageMetadata>('../shots/*.webp', { eager: true, import: 'default' });
 const shot = (name: string, theme: string) => {
