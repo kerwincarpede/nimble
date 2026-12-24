@@ -240,6 +240,46 @@ pub(crate) fn cut<R: Runtime>(
 }
 
 pub(super) fn cut_xid(xid: Window, rectangles: Option<&[(i32, i32, u32, u32)]>) {
+    shape(|conn| {
+        match rectangles {
+            Some(rectangles) => {
+                let rectangles: Vec<Rectangle> = rectangles
+                    .iter()
+                    .map(|&(x, y, width, height)| Rectangle {
+                        x: clamp_i16(x),
+                        y: clamp_i16(y),
+                        width: clamp_u16(width),
+                        height: clamp_u16(height),
+                    })
+                    .collect();
+                conn.shape_rectangles(
+                    SO::SET,
+                    SK::BOUNDING,
+                    ClipOrdering::UNSORTED,
+                    xid,
+                    0,
+                    0,
+                    &rectangles,
+                )?;
+            }
+            None => {
+                conn.shape_mask(SO::SET, SK::BOUNDING, xid, 0, 0, NONE)?;
+            }
+        }
+        take_no_clicks(conn, xid)
+    });
+}
+
+pub(super) fn take_no_clicks_once_managed(xid: Window) {
+    shape(|conn| take_no_clicks(conn, xid));
+}
+
+fn take_no_clicks(conn: &RustConnection, xid: Window) -> Result<()> {
+    conn.shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, xid, 0, 0, &[])?;
+    Ok(())
+}
+
+fn shape(change: impl FnOnce(&RustConnection) -> Result<()>) {
     let Some(display) = display() else {
         return;
     };
@@ -252,35 +292,7 @@ pub(super) fn cut_xid(xid: Window, rectangles: Option<&[(i32, i32, u32, u32)]>) 
     let Some(conn) = shared.as_ref() else {
         return;
     };
-    let visible = match rectangles {
-        Some(rectangles) => {
-            let rectangles: Vec<Rectangle> = rectangles
-                .iter()
-                .map(|&(x, y, width, height)| Rectangle {
-                    x: clamp_i16(x),
-                    y: clamp_i16(y),
-                    width: clamp_u16(width),
-                    height: clamp_u16(height),
-                })
-                .collect();
-            conn.shape_rectangles(
-                SO::SET,
-                SK::BOUNDING,
-                ClipOrdering::UNSORTED,
-                xid,
-                0,
-                0,
-                &rectangles,
-            )
-        }
-        None => conn.shape_mask(SO::SET, SK::BOUNDING, xid, 0, 0, NONE),
-    };
-    let sent = visible
-        .and_then(|_| {
-            conn.shape_rectangles(SO::SET, SK::INPUT, ClipOrdering::UNSORTED, xid, 0, 0, &[])
-        })
-        .and_then(|_| conn.flush());
-    if sent.is_err() {
+    if change(conn).is_err() || conn.flush().is_err() {
         *shared = None;
     }
 }

@@ -311,6 +311,10 @@ pub(super) fn sync<R: Runtime>(app: &AppHandle<R>, displays: &[MonitorSpec], dar
                 xid = gtk_xid(&window);
                 if let Some(id) = xid {
                     x11::cut_xid(id, Some(&[]));
+                    window.connect_map_event(move |_, _| {
+                        x11::take_no_clicks_once_managed(id);
+                        gtk::glib::Propagation::Proceed
+                    });
                 }
                 window.move_(lx, ly);
                 window.resize(lw, lh);
