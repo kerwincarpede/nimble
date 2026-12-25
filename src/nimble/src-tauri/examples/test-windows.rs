@@ -22,6 +22,8 @@ use text_fields::TextFields;
 const WIDTH: f64 = 400.0;
 const HEIGHT: f64 = 280.0;
 const COLUMNS: usize = 2;
+const SMALLEST_WIDTH: f64 = 320.0;
+const SMALLEST_HEIGHT: f64 = 220.0;
 
 enum Command {
     Open,
@@ -30,6 +32,7 @@ enum Command {
     OpenFixed {
         decorated: bool,
     },
+    OpenLimited,
     #[cfg(target_os = "windows")]
     OpenDialog(usize, (i32, i32)),
     Close(usize),
@@ -57,6 +60,7 @@ fn parse(line: &str) -> Option<Command> {
         #[cfg(target_os = "linux")]
         "open-unfocused" => Some(Command::OpenUnfocused),
         "open-fixed" => Some(Command::OpenFixed { decorated: true }),
+        "open-limited" => Some(Command::OpenLimited),
         "open-fixed-borderless" => Some(Command::OpenFixed { decorated: false }),
         #[cfg(target_os = "windows")]
         "open-dialog" => {
@@ -120,6 +124,17 @@ fn build_fixed_window(
         .expect("a test window")
 }
 
+fn build_limited_window(
+    target: &EventLoopWindowTarget<Command>,
+    prefix: &str,
+    index: usize,
+) -> Window {
+    window_builder(prefix, index)
+        .with_min_inner_size(LogicalSize::new(SMALLEST_WIDTH, SMALLEST_HEIGHT))
+        .build(target)
+        .expect("a test window")
+}
+
 /// A window that asks the window manager not to focus it. It asks before it
 /// is shown: tao's `with_focused(false)` takes the request back at the first
 /// draw, which can be before the window manager reads it.
@@ -170,7 +185,7 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, open-dialog <n> <x> <y> (Windows), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
+                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, open-limited, open-dialog <n> <x> <y> (Windows), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
         }
@@ -204,6 +219,13 @@ fn main() {
             Event::UserEvent(Command::OpenFixed { decorated }) => {
                 let index = windows.len();
                 let window = build_fixed_window(target, &prefix, index, decorated);
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                fields.add(&window);
+                windows.push(Some(window));
+            }
+            Event::UserEvent(Command::OpenLimited) => {
+                let index = windows.len();
+                let window = build_limited_window(target, &prefix, index);
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 fields.add(&window);
                 windows.push(Some(window));

@@ -169,6 +169,10 @@ impl Surface for X {
     fn settled(&self) {
         crate::manager::window_settled();
     }
+    fn smallest(&self, window: &WindowHandle) -> Option<(i32, i32)> {
+        let client = u32::try_from(*window.native::<WindowId>()?).ok()?;
+        self.0.smallest(client)
+    }
 }
 
 pub(crate) fn start() {

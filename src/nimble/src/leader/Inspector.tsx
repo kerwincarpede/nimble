@@ -5,6 +5,7 @@ import { seconds } from "../app/format";
 import { InlineConfirm, NameField } from "../app/forms";
 import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
+import { readyToRecord } from "../app/keyLayout";
 import { keyLabel } from "../app/keys";
 import { useOpenSettings } from "../app/openSettings";
 import { runsCompositorCommand, useHost, waylandKeys } from "../app/platform";
@@ -21,9 +22,10 @@ import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedIt
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
-import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, leaderError, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, registeredCode, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
+import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, leaderError, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, registeredCode, tapOrHold, triggerPhrase, triggerProblem, unusableKey } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
 import { useAutosave } from "./useAutosave";
+import { useHeldKeys } from "./useHeldKeys";
 
 interface LeaderProps {
   leader: Leader;
@@ -49,6 +51,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
   const [message, setMessage] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const cap = useRef<HTMLButtonElement>(null);
+  const stillHeld = useHeldKeys(platform);
   const trigger = leader.trigger;
   const clash = conflicts(leaders).has(leader.id);
   const problem = triggerProblem(trigger, platform, wayland, status?.hyper);
@@ -72,7 +75,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
 
   const start = () => {
     setMessage(null);
-    request({ kind: "recordTrigger", enabled: true })
+    Promise.all([request({ kind: "recordTrigger", enabled: true }), readyToRecord(platform)])
       .then(() => setListening(true))
       .catch((error: unknown) => setMessage(String(error)));
   };
@@ -81,7 +84,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     if (!listening) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     if (event.code === "Escape") {
       setListening(false);
       return;
@@ -93,7 +96,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
         setMessage("Tap and Hold use one key on its own. Choose Shortcut for a combination.");
       } else if (trigger.mode === "shortcut") {
         if (/^(Shift|Control|Alt|Meta)/.test(event.code)) return;
-        setMessage("Press the main key of the shortcut while holding any modifiers.");
+        setMessage(unusableKey(event, platform) ?? "Press the main key of the shortcut while holding any modifiers.");
       } else {
         setMessage(problem || nativeKeyHelp(platform));
       }
@@ -309,6 +312,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const ids = useId();
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const stillHeld = useHeldKeys(platform);
   const apps = useInstalledApps();
   const kind = kindOf(item, platform);
   const duplicate = siblings.filter((sibling) => sibling.key === item.key).length > 1;
@@ -317,18 +321,23 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const benchRunsCommand = runsCompositorCommand(host, bench ?? {});
   const held = item.type === "submenu" ? countItems(item.items) : 0;
 
+  const listen = () => {
+    if (physicalKey) void readyToRecord(platform).then(() => setListening(true));
+    else setListening(true);
+  };
   const recordKey = (event: KeyboardEvent) => {
     if (!listening) return;
     if (isModifierKey(event.key)) return;
     event.preventDefault();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     if (event.key === "Escape") {
       setListening(false);
       return;
     }
-    const key = physicalKey ? physicalKey(registeredCode(event, platform)) : menuKeyOf(event, platform);
+    const unusable = physicalKey && unusableKey(event, platform);
+    const key = physicalKey ? physicalKey(registeredCode(event, platform) ?? "") : menuKeyOf(event, platform);
     if (!key || isReservedKey(key)) {
-      setMessage("Use a letter, number, symbol, F key, arrow or numpad key. Esc, ⌫ and ? are kept for every menu.");
+      setMessage(unusable || "Use a letter, number, symbol, F key, arrow or numpad key. Esc, ⌫ and ? are kept for every menu.");
       return;
     }
     setMessage(null);
@@ -339,7 +348,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   return (
     <>
       <div className="insp-key">
-        <button type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={() => setListening(true)} onKeyDown={recordKey} onBlur={() => setListening(false)}>
+        <button type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={listen} onKeyDown={recordKey} onBlur={() => setListening(false)}>
           {listening ? "…" : item.key ? keyText(item.key, platform) : "?"}
         </button>
         <div>

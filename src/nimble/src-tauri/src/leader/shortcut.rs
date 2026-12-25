@@ -3,7 +3,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 #[cfg(not(target_os = "linux"))]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-use super::model::{LeaderTrigger, TriggerMode};
+use super::model::{LeaderTrigger, TriggerMode, native_code};
 
 pub fn suggestions() -> Vec<&'static str> {
     if cfg!(target_os = "macos") {
@@ -127,39 +127,35 @@ pub fn replace<R: Runtime>(
 
 pub(super) type Refused = (Shortcut, String);
 
-pub(super) fn usable(
-    registered: &[Shortcut],
-    triggers: &[LeaderTrigger],
+pub(super) fn add_each(
+    mut held: Vec<Shortcut>,
+    wanted: impl IntoIterator<Item = Shortcut>,
     mut set: impl FnMut(&[Shortcut]) -> Result<(), String>,
-) -> (Vec<LeaderTrigger>, Vec<Refused>) {
-    let requested = bindings(triggers).unwrap_or_default();
-    let mut kept: Vec<_> = registered
-        .iter()
-        .copied()
-        .filter(|key| requested.iter().any(|(wanted, _)| wanted == key))
-        .collect();
+) -> Vec<Refused> {
     let mut refused = Vec::new();
-    for (shortcut, _) in requested {
-        if kept.contains(&shortcut) {
+    for shortcut in wanted {
+        if held.contains(&shortcut) {
             continue;
         }
-        kept.push(shortcut);
-        if let Err(error) = set(&kept) {
-            kept.pop();
+        held.push(shortcut);
+        if let Err(error) = set(&held) {
+            held.pop();
             refused.push((shortcut, error));
         }
     }
-    let usable = triggers
-        .iter()
-        .filter(|trigger| !names_any(trigger, &refused))
-        .cloned()
-        .collect();
-    (usable, refused)
+    refused
+}
+
+fn trigger_key(trigger: &LeaderTrigger) -> Option<Shortcut> {
+    if trigger.mode == TriggerMode::Shortcut {
+        parse(&trigger.key).ok()
+    } else {
+        native_code(&trigger.key).map(|code| Shortcut::new(None, code))
+    }
 }
 
 fn names_any(trigger: &LeaderTrigger, refused: &[Refused]) -> bool {
-    trigger.mode == TriggerMode::Shortcut
-        && parse(&trigger.key).is_ok_and(|key| refused.iter().any(|(refused, _)| *refused == key))
+    trigger_key(trigger).is_some_and(|key| refused.iter().any(|(refused, _)| *refused == key))
 }
 
 pub(super) fn newly_refused(refused: &[Refused], before: &[LeaderTrigger]) -> Vec<Refused> {
@@ -672,14 +668,14 @@ mod tests {
             parse("Control+Alt+KeyT").unwrap(),
         ];
         let mut registered = vec![parse("Control+Alt+KeyA").unwrap()];
-        let triggers = [
-            trigger("Control+Alt+KeyA", TriggerMode::Shortcut),
-            trigger("Hyper+KeyW", TriggerMode::Shortcut),
-            trigger("ScrollLock", TriggerMode::Tap),
-            trigger("Control+Alt+KeyB", TriggerMode::Shortcut),
-            trigger("Control+Alt+KeyT", TriggerMode::Shortcut),
-        ];
-        let (kept, refused) = usable(&registered.clone(), &triggers, |keys| {
+        let wanted = [
+            "Control+Alt+KeyA",
+            "Hyper+KeyW",
+            "Control+Alt+KeyB",
+            "Control+Alt+KeyT",
+        ]
+        .map(|key| parse(key).unwrap());
+        let refused = add_each(registered.clone(), wanted, |keys| {
             if let Some(key) = keys.iter().find(|key| taken.contains(key)) {
                 return Err(format!("Could not use {key}."));
             }
@@ -687,8 +683,6 @@ mod tests {
             Ok(())
         });
 
-        let keys: Vec<_> = kept.iter().map(|trigger| trigger.key.as_str()).collect();
-        assert_eq!(keys, ["Control+Alt+KeyA", "ScrollLock", "Control+Alt+KeyB"]);
         assert_eq!(
             registered,
             [
@@ -723,6 +717,8 @@ mod tests {
             (parse("Hyper+KeyT").unwrap(), "taken".to_owned()),
         ];
         assert_eq!(refused_leaders(&refused, &triggers), ["hyper"]);
+        let tap = [(parse("Tab").unwrap(), "taken".to_owned())];
+        assert_eq!(refused_leaders(&tap, &triggers), ["tap"]);
         assert!(refused_leaders(&[], &triggers).is_empty());
     }
 

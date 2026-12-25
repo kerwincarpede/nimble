@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ageText, balanceText, checkedText, closestLimit, limitName, paceNote, providerRank, resetsInText, resetsText, runsOutText, shortLimitName, shortResetText, summaryText, warningText } from "./format";
 import { limit, noSummary, provider } from "./fixtures";
+import { setLocale } from "../../test/locale";
 
 describe("AI usage text", () => {
   it("rounds an age down to its largest unit", () => {
@@ -25,6 +26,16 @@ describe("AI usage text", () => {
     expect(warningText({ limit: "Weekly", behind: 18, runsOutAt: saturday }, now))
       .toBe("Weekly is 18% behind pace. At this rate it runs out on Saturday.");
     expect(warningText({ limit: "Daily", behind: 4, runsOutAt: null }, now)).toBe("Daily is 4% behind pace.");
+  });
+
+  it("names the weekday in English whatever the system's language, and keeps its clock", () => {
+    setLocale("de-DE");
+    const now = new Date(2026, 11, 2, 9, 0, 0);
+    const today = new Date(2026, 11, 2, 17, 30, 0).getTime() / 1000;
+    const saturday = new Date(2026, 11, 5, 8, 0, 0).getTime() / 1000;
+    expect(runsOutText(saturday, now)).toBe("on Saturday");
+    expect(paceNote({ limit: "Weekly", behind: 18, runsOutAt: saturday }, null, now).detail).toBe("Runs out on Saturday.");
+    expect(runsOutText(today, now)).toBe("at 17:30");
   });
 
   it("describes the ring in words", () => {

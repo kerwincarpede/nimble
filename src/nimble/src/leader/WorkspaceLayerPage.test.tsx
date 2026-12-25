@@ -5,6 +5,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, useHost } from "../app/platform";
 import type { ManagementStatus, WorkspaceSnapshot } from "../live-workspaces/api";
+import { NO_LAYOUT } from "../live-workspaces/keyStyles";
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { Platform } from "../runtime/types";
 import { choose } from "../test/choose";
@@ -39,6 +40,7 @@ function backend(saveError?: string, capabilities?: ManagementStatus["capabiliti
       return null;
     },
     runtime_request: ({ request }) => {
+      if (request.kind === "keyLayout") return { ...NO_LAYOUT, recorded: { KeyY: "KeyZ", Semicolon: null } };
       if (request.kind !== "saveNamespace") throw new Error(`Unexpected ${request.kind}`);
       expect(request).toMatchObject({ namespace: "tiling", basedOn: "r1", checkLeaderRevision: true });
       if (saveError) throw saveError;
@@ -69,8 +71,8 @@ function Editor({ platform }: { platform: Platform }) {
   return <HostContext.Provider value={{ platform, wayland: platform === "linux" }}><Parts /></HostContext.Provider>;
 }
 
-async function open() {
-  const view = render(<Editor platform="macos" />);
+async function open(platform: Platform = "macos") {
+  const view = render(<Editor platform={platform} />);
   await screen.findByRole("heading", { name: "Keyboard map" });
   return view;
 }
@@ -109,6 +111,32 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({
       "Alt+2": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back",
     }));
+  });
+
+  it("records the letter a German keyboard types on Linux, and says when a key can't be used", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend(undefined, { management: true } as ManagementStatus["capabilities"]);
+    await open("linux");
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: /^Change shortcut/ }));
+    const listening = await inspector().findByRole("button", { name: "Press keys…" });
+    fireEvent.keyDown(listening, { code: "Semicolon", key: "ö", altKey: true });
+    expect(screen.getByText("Nimble can't use the ö key in a shortcut. Press another key.")).toBeVisible();
+    fireEvent.keyDown(listening, { code: "KeyY", key: "z", altKey: true });
+    expect(screen.queryByText(/^Nimble can't use/)).toBeNull();
+    await save(user);
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toHaveProperty("Alt+Z", "workspace-switch Mail"));
+  });
+
+  it("takes a fresh press on Linux that WebKit marks as a repeat", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend(undefined, { management: true } as ManagementStatus["capabilities"]);
+    await open("linux");
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: /^Change shortcut/ }));
+    fireEvent.keyDown(await inspector().findByRole("button", { name: "Press keys…" }), { code: "Digit2", key: "2", altKey: true, repeat: true });
+    await save(user);
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toHaveProperty("Alt+2", "workspace-switch Mail"));
   });
 
   it("says when it couldn't pause shortcuts to record one", async () => {

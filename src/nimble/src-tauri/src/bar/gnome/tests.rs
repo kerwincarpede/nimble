@@ -1,4 +1,6 @@
 use super::*;
+use crate::bar::menu_theme::{Shown, Spot, resolve};
+use crate::bar::preset::Preset;
 use crate::gnome::{BAR_VERSION, PROTOCOL};
 use crate::wayland::fake::{Fake, display, frame, window};
 
@@ -226,4 +228,50 @@ fn each_display_gets_a_bar_with_its_own_title() {
     assert_eq!(placed[1].title, "Workspace bar monitor-1");
     assert_eq!((placed[1].frame.x, placed[1].frame.y), (1280, 0));
     assert_eq!(placed[1].strip.unwrap().x, 1280);
+}
+
+fn beside_panels() -> Vec<model::Display> {
+    let mut wide = display(0, frame(0, 0, 2560, 1080));
+    wide.primary = true;
+    wide.clear_area = Some(frame(62, 32, 2498, 1048));
+    let mut second = display(1, frame(2560, 0, 1920, 1080));
+    second.primary = false;
+    second.clear_area = Some(second.frame);
+    vec![wide, second]
+}
+
+#[test]
+fn a_panel_leaves_the_size_a_display_is_known_by_alone() {
+    let bars = plan(&beside_panels(), &settings("full"), false);
+    assert_eq!(bars[0].display.kind, "ultrawide");
+    assert_eq!(bars[0].display.area, [0.0, 0.0, 2560.0, 1080.0]);
+    assert_eq!(bars[1].display.kind, "external");
+    assert_eq!(bars[1].display.area, [2560.0, 0.0, 1920.0, 1080.0]);
+    let bar = closed(&bars[0]);
+    assert_eq!((bar.frame.x, bar.frame.y, bar.frame.width), (62, 32, 2498));
+    let strip = bar.strip.unwrap();
+    assert_eq!((strip.x, strip.y, strip.width), (62, 32, 2498));
+}
+
+#[test]
+fn a_menu_finds_the_bar_on_its_own_display_under_gnomes_top_bar() {
+    let bars: Vec<_> = plan(&beside_panels(), &settings("full"), false)
+        .into_iter()
+        .zip(["halo", "ember"])
+        .map(|(plan, skin)| Shown {
+            area: plan.display.area,
+            primary: plan.display.primary,
+            in_use: false,
+            preset: Preset {
+                skin: skin.into(),
+                ..Preset::default()
+            },
+        })
+        .collect();
+    let main = [0.0, 0.0, 2560.0, 1080.0];
+    let second = [2560.0, 0.0, 1920.0, 1080.0];
+    for (bounds, skin) in [(main, "halo"), (second, "ember")] {
+        let theme = resolve(&bars, &Spot::Display(vec![(bounds, main)]));
+        assert_eq!(serde_json::to_value(theme).unwrap()["skin"], skin);
+    }
 }
