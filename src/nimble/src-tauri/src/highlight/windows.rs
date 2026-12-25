@@ -3,7 +3,7 @@ use std::{
     mem::size_of,
     sync::{
         Mutex,
-        atomic::{AtomicIsize, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering},
     },
 };
 
@@ -48,6 +48,7 @@ const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 const WINDOWS_11: u32 = 22000;
 
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+static CARRIED: AtomicBool = AtomicBool::new(false);
 static BORDERED: AtomicIsize = AtomicIsize::new(0);
 static BORDER_COLOR: AtomicU32 = AtomicU32::new(COLOR_DEFAULT);
 
@@ -68,8 +69,12 @@ pub(super) fn wake() {
     }
 }
 
-pub(super) fn dropped() {
-    if let Some(id) = *lock(&THREAD) {
+pub(super) fn carried(on: bool) {
+    let was = CARRIED.swap(on, Ordering::SeqCst);
+    if was
+        && !on
+        && let Some(id) = *lock(&THREAD)
+    {
         let _ = unsafe { PostThreadMessageW(id, WM_DROPPED, WPARAM(0), LPARAM(0)) };
     }
 }
@@ -92,6 +97,7 @@ struct Sink {
     border: Box<BorderColor>,
     publish: Box<dyn Fn()>,
     foreground: isize,
+    moving: Option<isize>,
     last: Option<Option<Focused>>,
     identity: Identity,
 }
@@ -225,6 +231,7 @@ fn run<R: Runtime>(app: AppHandle<R>) {
             border: Box::new(move |focused| super::native_border(&border_app, focused)),
             publish: Box::new(move || super::publish_now(&publish_app)),
             foreground: 0,
+            moving: None,
             last: None,
             identity: Identity::default(),
         });
@@ -282,7 +289,7 @@ fn run<R: Runtime>(app: AppHandle<R>) {
             } else if msg.message == WM_DRAW && msg.hwnd.0.is_null() {
                 super::windows_overlay::drain();
             } else if msg.message == WM_DROPPED && msg.hwnd.0.is_null() {
-                report_moving(false);
+                report_moving(None);
             } else if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
                 super::windows_overlay::tick_glide();
             } else {
@@ -316,14 +323,18 @@ unsafe extern "system" fn on_event(
     if object != OBJID_WINDOW.0 {
         return;
     }
-    let foreground = SINK.with_borrow(|sink| sink.as_ref().map_or(0, |sink| sink.foreground));
+    let (foreground, held) = SINK.with_borrow(|sink| {
+        sink.as_ref()
+            .map_or((0, None), |sink| (sink.foreground, sink.moving))
+    });
     let ours = hwnd.0 as isize == foreground;
     match event {
         EVENT_SYSTEM_FOREGROUND => forget_identity(None),
         EVENT_OBJECT_DESTROY => forget_identity(Some(hwnd.0 as isize)),
         _ => {}
     }
-    if let Some(moving) = moving_after(event, ours, crate::tiling::pointer::dragging()) {
+    let carried = CARRIED.load(Ordering::SeqCst);
+    if let Some(moving) = moving_after(event, hwnd.0 as isize, foreground, held, carried) {
         report_moving(moving);
     }
     match event {
@@ -340,20 +351,32 @@ unsafe extern "system" fn on_event(
     }
 }
 
-fn moving_after(event: u32, ours: bool, move_key: bool) -> Option<bool> {
+fn moving_after(
+    event: u32,
+    window: isize,
+    foreground: isize,
+    held: Option<isize>,
+    carried: bool,
+) -> Option<Option<isize>> {
+    let ours = window == foreground;
     match event {
-        EVENT_SYSTEM_MOVESIZESTART if ours => Some(true),
-        EVENT_OBJECT_LOCATIONCHANGE if ours && move_key => Some(true),
-        EVENT_SYSTEM_MOVESIZEEND => Some(false),
-        EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE if ours => Some(false),
+        EVENT_SYSTEM_MOVESIZESTART if ours => Some(Some(window)),
+        EVENT_OBJECT_LOCATIONCHANGE if ours && carried => Some(Some(window)),
+        EVENT_SYSTEM_MOVESIZEEND => Some(None),
+        EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE if held == Some(window) => Some(None),
         _ => None,
     }
 }
 
-fn report_moving(moving: bool) {
+fn report_moving(moving: Option<isize>) {
+    SINK.with_borrow_mut(|sink| {
+        if let Some(sink) = sink {
+            sink.moving = moving;
+        }
+    });
     SINK.with_borrow(|sink| {
         if let Some(sink) = sink {
-            (sink.drag)(moving);
+            (sink.drag)(moving.is_some());
         }
     });
 }
@@ -367,9 +390,14 @@ fn follow(hwnd: HWND) {
 }
 
 fn refresh(hwnd: HWND) {
-    follow(hwnd);
     let layout = super::layout_refresh();
-    if layout.is_none() && super::layout_hidden() {
+    let hidden = layout.is_none() && super::layout_hidden();
+    refresh_during(hwnd, layout, hidden);
+}
+
+fn refresh_during(hwnd: HWND, layout: Option<u64>, hidden: bool) {
+    follow(hwnd);
+    if hidden {
         restore_border();
         super::report_native(false);
         return;
@@ -628,24 +656,20 @@ mod tests {
 
     #[test]
     fn a_window_moves_until_it_is_let_go_or_closes() {
+        let front = 7;
         for start in [EVENT_SYSTEM_MOVESIZESTART, EVENT_OBJECT_LOCATIONCHANGE] {
-            assert_eq!(moving_after(start, true, true), Some(true));
-            assert_eq!(moving_after(start, false, true), None, "another window");
+            assert_eq!(moving_after(start, 7, front, None, true), Some(Some(7)));
+            assert_eq!(moving_after(start, 8, front, None, true), None);
         }
-        assert_eq!(
-            moving_after(EVENT_OBJECT_LOCATIONCHANGE, true, false),
-            None,
-            "a window an app or Nimble places"
-        );
-        for ours in [true, false] {
-            assert_eq!(
-                moving_after(EVENT_SYSTEM_MOVESIZEEND, ours, false),
-                Some(false)
-            );
-        }
+        let placed = moving_after(EVENT_OBJECT_LOCATIONCHANGE, 7, front, None, false);
+        assert_eq!(placed, None, "a window an app or Nimble places");
+        let let_go = moving_after(EVENT_SYSTEM_MOVESIZEEND, 7, 8, Some(7), false);
+        assert_eq!(let_go, Some(None), "after another window took focus");
         for gone in [EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE] {
-            assert_eq!(moving_after(gone, true, false), Some(false));
-            assert_eq!(moving_after(gone, false, false), None);
+            for front in [7, 8] {
+                assert_eq!(moving_after(gone, 7, front, Some(7), false), Some(None));
+            }
+            assert_eq!(moving_after(gone, 8, front, Some(7), false), None);
         }
     }
 
@@ -657,15 +681,11 @@ mod tests {
             border: Box::new(|_| None),
             publish: Box::new(|| {}),
             foreground: 7,
+            moving: None,
             last: None,
             identity: Identity::default(),
         }));
-        crate::highlight::lock().layout.begin();
-        refresh(HWND(9 as *mut _));
-        let mut inner = crate::highlight::lock();
-        inner.layout.end();
-        inner.layout.hidden = false;
-        drop(inner);
+        refresh_during(HWND(9 as *mut _), None, true);
         assert_eq!(SINK.take().map(|sink| sink.foreground), Some(9));
     }
 

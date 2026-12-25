@@ -352,13 +352,17 @@ fn follow(mut events: Events<Event>) {
                     drag.press(&Win32, gesture, WindowHandle::new(id_of(window)), at);
                 }
                 pointer::set_dragging(drag.active());
+                crate::highlight::carried(drag.moving());
             }
             Event::Motion(at) => drag.motion(&Windows, &Win32, at, || {
                 config.modifier_drag_keys(Platform::Windows, keys)
             }),
-            Event::Escape => drag.escape(&Windows, &Win32, || {
-                config.modifier_drag_keys(Platform::Windows, keys)
-            }),
+            Event::Escape => {
+                drag.escape(&Windows, &Win32, || {
+                    config.modifier_drag_keys(Platform::Windows, keys)
+                });
+                crate::highlight::carried(drag.moving());
+            }
             Event::Mask => tap_mask_key(),
             Event::Release => {
                 if keys.alt || keys.command {
@@ -368,7 +372,7 @@ fn follow(mut events: Events<Event>) {
                     config.modifier_drag_keys(Platform::Windows, keys)
                 });
                 pointer::set_dragging(drag.active());
-                crate::highlight::dropped();
+                crate::highlight::carried(drag.moving());
             }
         }
     }

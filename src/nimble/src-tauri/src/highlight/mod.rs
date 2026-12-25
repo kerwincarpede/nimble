@@ -70,8 +70,8 @@ fn start_drawing<R: Runtime>(app: AppHandle<R>, extension: bool) {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn dropped() {
-    windows::dropped();
+pub(crate) fn carried(on: bool) {
+    windows::carried(on);
 }
 
 /// Stops the extension's drawing and, where this system has one, the
