@@ -11,7 +11,10 @@ mod last_run;
 mod login_preference;
 mod startup_apps;
 mod tray_menu;
+mod updated;
 
+#[cfg(windows)]
+pub(crate) use startup_apps::remove as remove_login_entry;
 pub use tray_menu::TrayCommand;
 
 #[cfg(target_os = "macos")]
@@ -140,10 +143,11 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) -> Launch {
     };
     let file = runtime.data_folder().join(last_run::FILE);
     let version = crate::app_version(app.package_info());
-    let updated = last_run::after_update(&file, &version).unwrap_or_else(|error| {
-        eprintln!("Nimble could not save which version it is: {error}");
-        None
-    });
+    let updated = last_run::after_update(&file, &version, updated::restarted_after_update)
+        .unwrap_or_else(|error| {
+            eprintln!("Nimble could not save which version it is: {error}");
+            None
+        });
     let _ = LAST_RUN.set((file, version));
     Launch::new(marked, updated)
 }

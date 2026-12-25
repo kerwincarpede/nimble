@@ -154,6 +154,19 @@ pub(super) fn change(install: bool) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn clean_up() {
+    if let Err(message) = change_path(false) {
+        eprintln!("{message}");
+    }
+    if let Some(program) = env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(|exe| exe.to_str())
+    {
+        crate::background::remove_login_entry("Nimble", program);
+    }
+}
+
 /// Adds Nimble's folder to the user PATH when an installed Nimble starts,
 /// unless `nimble uninstall-cli` was run.
 pub(super) fn set_up_at_startup() {

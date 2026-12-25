@@ -796,11 +796,19 @@ fn run(request: Request) -> i32 {
     }
 }
 
+#[cfg(windows)]
+const REMOVED_ARG: &str = "--nimble-removed";
+
 /// Runs a command given on the command line, and returns its exit code, or
 /// `None` when the arguments are for the app.
 pub fn dispatch() -> Option<i32> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let words: Vec<Option<&str>> = args.iter().map(|arg| arg.to_str()).collect();
+    #[cfg(windows)]
+    if words == [Some(REMOVED_ARG)] {
+        install::clean_up();
+        return Some(0);
+    }
     let request = parse(&words)?;
     #[cfg(windows)]
     super::console::attach();
