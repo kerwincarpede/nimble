@@ -320,11 +320,13 @@ unsafe extern "system" fn session_notification(
     _: usize,
     _: usize,
 ) -> LRESULT {
-    HOOK.with_borrow_mut(|slot| {
-        if let Some(hook) = slot.as_mut() {
-            hook.session_changed(message, parameter.0 as u32);
-        }
-    });
+    if matches!(message, WM_POWERBROADCAST | WM_WTSSESSION_CHANGE) {
+        HOOK.with_borrow_mut(|slot| {
+            if let Some(hook) = slot.as_mut() {
+                hook.session_changed(message, parameter.0 as u32);
+            }
+        });
+    }
     unsafe { DefSubclassProc(window, message, parameter, details) }
 }
 

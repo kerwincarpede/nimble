@@ -59,6 +59,10 @@ impl FakeKeys {
             .insert(parse(key).unwrap().id(), false);
     }
 
+    pub(super) fn free(&self, key: &str) {
+        self.0.lock().unwrap().remove(&parse(key).unwrap().id());
+    }
+
     pub(super) fn holds(&self, key: &str) -> bool {
         self.0.lock().unwrap().get(&parse(key).unwrap().id()) == Some(&true)
     }
