@@ -275,6 +275,28 @@ impl System {
         }))
     }
 
+    pub fn forget_app_bars(&self, title: &str) -> Result<usize, String> {
+        use windows::Win32::UI::Shell::{ABM_REMOVE, APPBARDATA, SHAppBarMessage};
+        use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+        let title = windows::core::HSTRING::from(title);
+        let mut last = None;
+        let mut forgotten = 0;
+        while let Ok(window) = unsafe { FindWindowExW(None, last, None, &title) } {
+            let mut data = APPBARDATA {
+                cbSize: size_of::<APPBARDATA>() as u32,
+                hWnd: window,
+                ..APPBARDATA::default()
+            };
+            unsafe { SHAppBarMessage(ABM_REMOVE, &raw mut data) };
+            forgotten += 1;
+            last = Some(window);
+        }
+        if forgotten == 0 {
+            return Err(format!("No window is titled {title}."));
+        }
+        Ok(forgotten)
+    }
+
     pub fn place(&self, title: &str, frame: Frame) -> Result<(), String> {
         unsafe {
             SetWindowPos(

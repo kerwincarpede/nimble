@@ -309,6 +309,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "Workspace bar reserves its space again after Windows forgets it",
+        bar_reserves_space_windows_forgot,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar Card at the top keeps clear of the taskbar and the tiles",
         card_at_the_top,
     ),
@@ -2900,6 +2905,43 @@ fn floating_side_bar_keeps_its_margin() -> Result<(), String> {
             }
         }
         nimble.stop()?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn bar_reserves_space_windows_forgot() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    let bars = shown_bars(&mut nimble)?["panels"]
+        .as_array()
+        .map_or(0, Vec::len);
+    let reserved = system.work_area()?;
+    let forgotten = system.forget_app_bars("Workspace bar")?;
+    if forgotten != bars {
+        return Err(format!("Windows forgot {forgotten} of {bars} bars."));
+    }
+    wait_until(
+        "the work area is whole while no bar holds its space",
+        || Ok(system.work_area()? != reserved),
+    )?;
+    let mut state = Value::Null;
+    wait_within(
+        Duration::from_secs(20),
+        "every bar has its space again",
+        || {
+            state = nimble.request(&json!({ "probe": "barState" }))?;
+            Ok(state["panels"].as_array().is_some_and(|panels| {
+                panels.len() == bars && panels.iter().all(|panel| panel["reserved"] == true)
+            }))
+        },
+    )
+    .map_err(|error| format!("{error} Last bar state: {state}"))?;
+    let work = system.work_area()?;
+    if work != reserved {
+        return Err(format!(
+            "The work area is {work:?}, not {reserved:?}, once the bars hold their space again."
+        ));
     }
     Ok(())
 }
