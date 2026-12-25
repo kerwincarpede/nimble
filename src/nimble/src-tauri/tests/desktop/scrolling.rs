@@ -27,6 +27,9 @@ pub trait Stage {
     fn highlighted(&self, around: Frame) -> Result<bool, String>;
     #[cfg(target_os = "macos")]
     fn picture(&self, path: &std::path::Path) -> Result<(), String>;
+    fn display_to_the_right(&self, _area: Frame) -> bool {
+        false
+    }
 }
 
 pub type Lift<'a> = Box<dyn FnOnce() -> Result<(), String> + 'a>;
@@ -46,6 +49,11 @@ impl Stage for System {
 
     fn focus(&self, title: &str) -> Result<(), String> {
         System::focus(self, title)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn display_to_the_right(&self, area: Frame) -> bool {
+        self.display_at((right(area) + 1, area.y + area.height / 2))
     }
 
     fn hold(&self, point: (i32, i32)) -> Result<Option<Lift<'_>>, String> {
@@ -137,9 +145,12 @@ impl Strip<'_> {
                     && right(frame) >= main.x - slack
                     && right(frame) <= right(main) + slack
             } else if index == centre + 1 {
-                (0..=MOST_GAP).contains(&(frame.x - right(main) + slack))
-                    && right(frame) > right(area)
-                    && frame.width.abs_diff(main.width) <= self.tolerance
+                let fits = if self.system.display_to_the_right(area) {
+                    (-slack..=MOST_GAP).contains(&(right(area) - right(frame)))
+                } else {
+                    right(frame) > right(area) && frame.width.abs_diff(main.width) <= self.tolerance
+                };
+                fits && (0..=MOST_GAP).contains(&(frame.x - right(main) + slack))
             } else {
                 frame.x >= main.x - slack && right(frame) <= right(main) + slack
             };

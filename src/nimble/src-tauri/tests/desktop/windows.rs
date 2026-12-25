@@ -519,6 +519,12 @@ impl System {
         followed
     }
 
+    pub fn display_at(&self, (x, y): (i32, i32)) -> bool {
+        use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+        let point = windows::Win32::Foundation::POINT { x, y };
+        !unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONULL) }.is_invalid()
+    }
+
     /// How many test windows are open, whichever case opened them.
     pub fn window_count(&self) -> usize {
         visible_titles().map_or(0, |titles| {
