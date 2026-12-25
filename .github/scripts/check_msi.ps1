@@ -119,7 +119,7 @@ function Stop-Nimble {
 function Get-Entry([string]$Root, [string]$Key) {
     $path = "Registry::$Root\$Key"
     $value = if (Test-Path $path) { (Get-Item $path).GetValue('Nimble') }
-    if ($value -is [byte[]]) { $value -join ' ' } else { $value }
+    if ($value -is [array]) { $value -join ' ' } else { $value }
 }
 
 function Get-UserPath {
