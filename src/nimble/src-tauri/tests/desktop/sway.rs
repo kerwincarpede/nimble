@@ -43,6 +43,10 @@ pub const CASES: &[(&str, Case)] = &[
         || on_sway(|_| leader_menu_held_keys()),
     ),
     (
+        "Sway: a recorded key takes the name of what the keyboard types",
+        recorded_key_names,
+    ),
+    (
         "Sway: a clicked bar panel takes keys, closes on Escape and gives them back",
         bar_panel_click_away,
     ),
@@ -864,8 +868,13 @@ struct KeyboardLeftPluggedIn(std::process::Child);
 
 impl KeyboardLeftPluggedIn {
     fn new() -> Result<Self, String> {
+        Self::typing(std::iter::empty())
+    }
+
+    fn typing(symbols: impl Iterator<Item = String>) -> Result<Self, String> {
         Command::new("wtype")
             .args(["-s", "120000"])
+            .args(symbols.flat_map(|symbol| ["-k".to_owned(), symbol]))
             .spawn()
             .map(Self)
             .map_err(|error| format!("Could not run wtype. {error}"))
@@ -886,6 +895,48 @@ fn hold(name: &str, time: Duration) -> Result<std::process::Child, String> {
         .args(["-P", name, "-s", &time, "-p", name])
         .spawn()
         .map_err(|error| format!("Could not run wtype. {error}"))
+}
+
+fn recorded_key_names() -> Result<(), String> {
+    const FIRST_PLACE: usize = 9;
+    const GERMAN: [(usize, &[&str]); 5] = [
+        (20, &["ssharp"]),
+        (24, &["q", "w", "e", "r", "t", "z", "u", "i", "o", "p"]),
+        (
+            38,
+            &["a", "s", "d", "f", "g", "h", "j", "k", "l", "odiaeresis"],
+        ),
+        (52, &["y", "x", "c", "v", "b", "n", "m", "comma", "period"]),
+        (61, &["minus"]),
+    ];
+    let symbols = (FIRST_PLACE..=61).map(|place| {
+        GERMAN
+            .iter()
+            .find_map(|(first, row)| row.get(place.checked_sub(*first)?))
+            .map_or_else(|| format!("U{:04X}", 0x2800 + place), |&key| key.into())
+    });
+    let _keyboard = KeyboardLeftPluggedIn::typing(symbols)?;
+    let mut nimble = start("", &[])?;
+    let name = |keys: &Value, place: &str| keys["typed"][place][0]["name"].clone();
+    wait_until("Nimble names the keys of the German keyboard", || {
+        let keys = nimble.request(&json!({ "probe": "keyLayout" }))?;
+        let named = ["KeyY", "Period", "Slash", "Semicolon", "Minus"].map(|key| name(&keys, key));
+        if named
+            == [
+                json!("KeyZ"),
+                json!("Period"),
+                json!("Minus"),
+                Value::Null,
+                Value::Null,
+            ]
+            && keys["typed"]["Semicolon"][0]["types"] == json!(["ö"])
+        {
+            Ok(true)
+        } else {
+            Err(format!("Nimble says {}.", keys["typed"]))
+        }
+    })?;
+    nimble.stop()
 }
 
 fn leader_menu_held_keys() -> Result<(), String> {

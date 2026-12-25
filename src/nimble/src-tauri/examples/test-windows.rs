@@ -24,6 +24,9 @@ const HEIGHT: f64 = 280.0;
 const COLUMNS: usize = 2;
 const SMALLEST_WIDTH: f64 = 320.0;
 const SMALLEST_HEIGHT: f64 = 220.0;
+const LARGEST_WIDTH: f64 = 460.0;
+const LARGEST_HEIGHT: f64 = 330.0;
+const ROOM_TO_GROW: LogicalPosition<f64> = LogicalPosition::new(300.0, 200.0);
 
 enum Command {
     Open,
@@ -130,7 +133,9 @@ fn build_limited_window(
     index: usize,
 ) -> Window {
     window_builder(prefix, index)
+        .with_position(ROOM_TO_GROW)
         .with_min_inner_size(LogicalSize::new(SMALLEST_WIDTH, SMALLEST_HEIGHT))
+        .with_max_inner_size(LogicalSize::new(LARGEST_WIDTH, LARGEST_HEIGHT))
         .build(target)
         .expect("a test window")
 }

@@ -5174,9 +5174,7 @@ impl Tiler {
                         self.desktop.focus(target)?;
                         self.engine.focus = Some(target);
                         if !accordion {
-                            if tree.mode == tree::Mode::Zones {
-                                self.engine.tree_focus.insert(key.to_string(), target);
-                            }
+                            self.engine.tree_focus.insert(key.to_string(), target);
                             return Ok(());
                         }
                     } else {
@@ -5463,14 +5461,11 @@ impl Tiler {
         {
             return None;
         }
-        let key = (zoned || accordion).then(|| key.to_owned());
+        let key = key.to_owned();
         let _accordion_focus_change = accordion.then(|| self.desktop.layout_change());
         self.desktop.focus(target).ok()?;
         self.engine.focus = Some(target);
-        let Some(key) = key else {
-            return Some(Ok(()));
-        };
-        if zoned {
+        if zoned || !accordion {
             self.engine.tree_focus.insert(key, target);
             return Some(Ok(()));
         }
@@ -8155,6 +8150,36 @@ mod tests {
 
         state.lock().unwrap().no_active_window = true;
         assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
+    }
+
+    #[test]
+    fn window_keys_act_from_the_window_a_key_just_focused_when_none_is_active_by_the_next_check() {
+        use actions::{Action, Direction};
+        for layout in ["tiles", "main-and-stack", "zones", "scrolling", "accordion"] {
+            let config: TilingConfig = serde_json::from_value(
+                serde_json::json!({"inner": 0, "outer": 0, "layout": layout}),
+            )
+            .unwrap();
+            let (state, mut tiler, screens) = navigation(&config);
+            state.lock().unwrap().pointer = Some((100, 100));
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .unwrap();
+            let focused = state.lock().unwrap().focused;
+            assert_ne!(focused, 1, "{layout}");
+            {
+                let mut state = state.lock().unwrap();
+                state.no_active_window = true;
+                state.reports_no_active_window = true;
+            }
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .unwrap();
+            tiler
+                .action(Action::Focus(Direction::Left), &screens, &config)
+                .unwrap_or_else(|error| panic!("{layout}: {error}"));
+            assert_eq!(state.lock().unwrap().focused, 1, "{layout}");
+        }
     }
 
     #[test]

@@ -3380,7 +3380,11 @@ mod tests {
             }
         }
         fn resized(&self, corner: Corner, by: (i32, i32)) -> Rect {
-            resize_held(self, corner.resize(OPENED, by, (0, 0)), corner);
+            resize_held(
+                self,
+                corner.resize(OPENED, by, (0, 0), (i32::MAX, i32::MAX)),
+                corner,
+            );
             self.frame.get()
         }
     }

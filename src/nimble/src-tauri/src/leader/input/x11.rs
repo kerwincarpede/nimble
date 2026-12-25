@@ -691,12 +691,16 @@ impl Keyboard {
         self.take_keyboard_on(self.root, time)
     }
 
-    fn take_keyboard_on(&self, window: Window, time: u32) -> Result<()> {
-        let status = self
+    fn grab_keyboard_on(&self, window: Window, time: u32) -> Result<GrabStatus> {
+        Ok(self
             .connection
             .grab_keyboard(false, window, time, GrabMode::ASYNC, GrabMode::ASYNC)?
             .reply()?
-            .status;
+            .status)
+    }
+
+    fn take_keyboard_on(&self, window: Window, time: u32) -> Result<()> {
+        let status = self.grab_keyboard_on(window, time)?;
         if status != GrabStatus::SUCCESS {
             return Err("Could not transfer the X11 keyboard grab.".into());
         }
@@ -1425,17 +1429,23 @@ enum MenuKeyResult {
     DesktopShortcut(Edge),
 }
 
+fn held_elsewhere(status: GrabStatus) -> bool {
+    [GrabStatus::ALREADY_GRABBED, GrabStatus::FROZEN].contains(&status)
+}
+
 impl MenuGrab {
     fn start(keyboard: &Keyboard, driver: &Driver, mut menu: Menu) -> Result<Option<Self>> {
         let conn = &keyboard.connection;
         let foreground = conn.get_input_focus()?.reply()?.focus as usize;
         // A grab on any other window sends the app a FocusOut, so it would stop
         // drawing its caret and close its menus.
-        let focused = foreground > 1
-            && keyboard
-                .take_keyboard_on(foreground as Window, CURRENT_TIME)
-                .is_ok();
-        if !focused && keyboard.take_keyboard(CURRENT_TIME).is_err() {
+        let on_app = (foreground > 1)
+            .then(|| keyboard.grab_keyboard_on(foreground as Window, CURRENT_TIME))
+            .and_then(Result::ok);
+        if on_app.is_some_and(held_elsewhere) {
+            return Ok(None);
+        }
+        if on_app != Some(GrabStatus::SUCCESS) && keyboard.take_keyboard(CURRENT_TIME).is_err() {
             // The menu stays pending and the next pass tries again.
             return Ok(None);
         }
@@ -2014,6 +2024,14 @@ pub(crate) fn enable_detectable_repeat(conn: &RustConnection) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_waits_for_a_held_shortcut_but_not_for_a_window_that_cannot_be_grabbed() {
+        assert!(held_elsewhere(GrabStatus::ALREADY_GRABBED));
+        assert!(held_elsewhere(GrabStatus::FROZEN));
+        assert!(!held_elsewhere(GrabStatus::NOT_VIEWABLE));
+        assert!(!held_elsewhere(GrabStatus::SUCCESS));
+    }
 
     #[test]
     fn a_desktop_shortcut_drops_text_queued_behind_it() {

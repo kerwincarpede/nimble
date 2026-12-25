@@ -178,6 +178,12 @@ pub(crate) fn resize_steps(hints: &[u32]) -> (i32, i32) {
     (step(9), step(10))
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) struct SizeLimits {
+    pub smallest: Option<(i32, i32)>,
+    pub largest: Option<(i32, i32)>,
+}
+
 pub(crate) fn smallest_frame(hints: &[u32], extents: [i32; 4]) -> Option<(i32, i32)> {
     const MIN_SIZE: u32 = 1 << 4;
     const BASE_SIZE: u32 = 1 << 8;
@@ -195,6 +201,29 @@ pub(crate) fn smallest_frame(hints: &[u32], extents: [i32; 4]) -> Option<(i32, i
     };
     let [left, right, top, bottom] = extents;
     Some((side(at)? + left + right, side(at + 1)? + top + bottom))
+}
+
+pub(crate) fn largest_frame(hints: &[u32], extents: [i32; 4]) -> Option<(i32, i32)> {
+    const MAX_SIZE: u32 = 1 << 5;
+    const UNLIMITED: i32 = i16::MAX as i32;
+    if hints.first()? & MAX_SIZE == 0 {
+        return None;
+    }
+    let smallest = smallest_frame(hints, extents).unwrap_or_default();
+    let side = |index: usize, decorations: i32, smallest: i32| {
+        let size = hints.get(index).copied()? as i32;
+        Some(if (1..UNLIMITED).contains(&size) {
+            (size + decorations).max(smallest)
+        } else {
+            i32::MAX
+        })
+    };
+    let [left, right, top, bottom] = extents;
+    let largest = (
+        side(7, left + right, smallest.0)?,
+        side(8, top + bottom, smallest.1)?,
+    );
+    (largest != (i32::MAX, i32::MAX)).then_some(largest)
 }
 
 pub(crate) fn fixed_size(hints: &[u32], motif: &[u32], shadow: &[u32]) -> bool {
@@ -457,6 +486,37 @@ mod tests {
         assert_eq!(
             smallest_frame(&absurd, extents),
             Some((2, 25 + i32::from(i16::MAX)))
+        );
+    }
+
+    #[test]
+    fn the_largest_frame_is_the_apps_largest_size_with_its_decorations() {
+        const MIN: u32 = 1 << 4;
+        const MAX: u32 = 1 << 5;
+        let extents = [1, 1, 20, 5];
+        let largest = |flags, smallest: (u32, u32), largest: (u32, u32)| {
+            let hints = [
+                flags, 0, 0, 0, 0, smallest.0, smallest.1, largest.0, largest.1,
+            ];
+            largest_frame(&hints, extents)
+        };
+        assert_eq!(largest(MAX, (0, 0), (600, 500)), Some((602, 525)));
+        assert_eq!(largest(MIN | MAX, (300, 250), (600, 500)), Some((602, 525)));
+        assert_eq!(largest(MIN, (300, 250), (600, 500)), None);
+        assert_eq!(largest_frame(&[], extents), None);
+        assert_eq!(largest_frame(&[MAX, 0, 0], extents), None);
+        for unlimited in [0, 32_767, 65_535, 16_777_215, i32::MAX as u32, u32::MAX] {
+            assert_eq!(largest(MAX, (0, 0), (unlimited, unlimited)), None);
+            assert_eq!(
+                largest(MAX, (0, 0), (600, unlimited)),
+                Some((602, i32::MAX)),
+                "{unlimited} limits only the width"
+            );
+        }
+        assert_eq!(
+            largest(MIN | MAX, (300, 250), (200, 500)),
+            Some((302, 525)),
+            "never smaller than the smallest size"
         );
     }
 

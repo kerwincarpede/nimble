@@ -462,15 +462,17 @@ fn move_key_resize(criterion: &mut Criterion) {
         top: true,
     };
     let smallest = (800, 600);
-    let motions = [(200, 150), (1500, 900)];
+    let largest = (2400, 1350);
+    let motions = [(200, 150), (1500, 900), (-900, -700)];
     criterion.bench_function("move-key-resize", |b| {
         let mut turn = 0;
         b.iter(|| {
-            turn ^= 1;
+            turn = (turn + 1) % motions.len();
             let asked = corner.resize(
                 black_box(start),
                 black_box(motions[turn]),
                 black_box(smallest),
+                black_box(largest),
             );
             corner.hold(asked, black_box(smallest))
         });

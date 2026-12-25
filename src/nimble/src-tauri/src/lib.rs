@@ -30,6 +30,8 @@ pub mod tiling;
 mod update;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod wayland;
+#[cfg(target_os = "linux")]
+mod wayland_keys;
 #[cfg(target_os = "windows")]
 mod win32_handle;
 #[cfg(target_os = "windows")]
