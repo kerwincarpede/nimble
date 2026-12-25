@@ -21,7 +21,7 @@ interface Props {
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 function reachable(element: HTMLElement): boolean {
-  if (element.closest("[hidden]")) return false;
+  if (element.closest("[hidden]") || element.getAttribute("tabindex") === "-1") return false;
   if (element.matches("summary") && !element.parentElement?.matches("details")) return false;
   const closed = element.parentElement?.closest("details:not([open])");
   if (!closed) return true;
@@ -46,7 +46,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
     const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find(reachable);
     (first ?? panel.current)?.focus();
     const own = panel.current;
-    return () => (before?.isConnected ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
+    return () => (before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
   }, [before]);
 
   const onKeyDown = (event: KeyboardEvent) => {
