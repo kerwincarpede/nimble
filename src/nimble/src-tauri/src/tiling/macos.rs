@@ -21,6 +21,7 @@ use crate::highlight::{LayoutChange, begin_layout_change};
 use super::animation::AnimationConfig;
 use super::glide::{Glider, Glides};
 use super::isolation::{Identity, IdentityError, Topology};
+use super::pointer::Corner;
 use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowHandle, WindowId};
 
 unsafe extern "C" {
@@ -2818,6 +2819,56 @@ pub(crate) fn drag_window(window: &CFType, frame: Rect) {
     let _ = place_frame(window, frame, true);
 }
 
+trait Resizable {
+    fn ask_size(&self, size: (i32, i32));
+    fn size(&self) -> Option<(i32, i32)>;
+    fn put_at(&self, position: (i32, i32));
+}
+
+impl Resizable for CFType {
+    fn ask_size(&self, (width, height): (i32, i32)) {
+        let size = CGSize::new(f64::from(width), f64::from(height));
+        set_geometry(self, "AXSize", SIZE, &size);
+    }
+    fn size(&self) -> Option<(i32, i32)> {
+        let size = geometry::<CGSize>(self, "AXSize", SIZE).ok().flatten()?;
+        Some((size.width.round() as i32, size.height.round() as i32))
+    }
+    fn put_at(&self, (x, y): (i32, i32)) {
+        let position = CGPoint::new(f64::from(x), f64::from(y));
+        set_geometry(self, "AXPosition", POSITION, &position);
+    }
+}
+
+fn resize_held(window: &impl Resizable, frame: Rect, corner: Corner) {
+    let asked = (frame.width, frame.height);
+    let place = || {
+        window.ask_size(asked);
+        let mut took = window.size();
+        if let Some((width, height)) = took
+            && height > asked.1 + 2
+        {
+            window.ask_size((width, asked.1 / 2));
+            window.ask_size(asked);
+            took = window.size();
+        }
+        let held = corner.hold(frame, took.unwrap_or(asked));
+        window.put_at((held.x, held.y));
+        took
+    };
+    if place().is_some_and(|(width, height)| width < asked.0 || height < asked.1) {
+        place();
+    }
+}
+
+pub(crate) fn resize_window(window: &CFType, frame: Rect, corner: Corner) {
+    let resize = || resize_held(window, frame, corner);
+    match element_pid(window) {
+        Ok(pid) => with_enhanced_off(pid, resize),
+        Err(_) => resize(),
+    }
+}
+
 pub(crate) fn pointer_position() -> Option<(i32, i32)> {
     use core_graphics::event::CGEvent;
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -2828,7 +2879,10 @@ pub(crate) fn pointer_position() -> Option<(i32, i32)> {
 
 #[cfg(test)]
 mod tests {
-    use std::ptr;
+    use std::{
+        cell::{Cell, RefCell},
+        ptr,
+    };
 
     use super::*;
 
@@ -3296,6 +3350,142 @@ mod tests {
         let size = CGSize::new(800.0, 600.0);
         assert!(same_size(CGSize::new(800.4, 599.6), &size));
         assert!(!same_size(CGSize::new(801.0, 600.0), &size));
+    }
+
+    struct AppWindow {
+        frame: Cell<Rect>,
+        smallest: (i32, i32),
+        largest: (i32, i32),
+        frees_below: Cell<Option<i32>>,
+        readable: bool,
+        placed: RefCell<Vec<Rect>>,
+    }
+
+    const OPENED: Rect = Rect {
+        x: 300,
+        y: 200,
+        width: 800,
+        height: 600,
+    };
+
+    impl AppWindow {
+        fn new() -> Self {
+            Self {
+                frame: Cell::new(OPENED),
+                smallest: (500, 400),
+                largest: (900, 700),
+                frees_below: Cell::new(None),
+                readable: true,
+                placed: RefCell::default(),
+            }
+        }
+        fn resized(&self, corner: Corner, by: (i32, i32)) -> Rect {
+            resize_held(self, corner.resize(OPENED, by, (0, 0)), corner);
+            self.frame.get()
+        }
+    }
+
+    impl Resizable for AppWindow {
+        fn ask_size(&self, (width, height): (i32, i32)) {
+            if self.frees_below.get().is_some_and(|least| height >= least) {
+                return;
+            }
+            self.frees_below.set(None);
+            self.frame.set(Rect {
+                width: width.clamp(self.smallest.0, self.largest.0),
+                height: height.clamp(self.smallest.1, self.largest.1),
+                ..self.frame.get()
+            });
+        }
+        fn size(&self) -> Option<(i32, i32)> {
+            let frame = self.frame.get();
+            self.readable.then_some((frame.width, frame.height))
+        }
+        fn put_at(&self, (x, y): (i32, i32)) {
+            self.frame.set(Rect {
+                x,
+                y,
+                ..self.frame.get()
+            });
+            self.placed.borrow_mut().push(self.frame.get());
+        }
+    }
+
+    #[test]
+    fn a_resize_past_what_the_app_allows_never_moves_the_far_edges() {
+        let window = AppWindow::new();
+        let corner = Corner {
+            left: true,
+            top: true,
+        };
+        for by in [
+            (100, 100),
+            (400, 300),
+            (700, 500),
+            (-300, -300),
+            (400, -300),
+            (0, 0),
+        ] {
+            window.resized(corner, by);
+        }
+        for placed in window.placed.take() {
+            assert_eq!(
+                (placed.x + placed.width, placed.y + placed.height),
+                (OPENED.x + OPENED.width, OPENED.y + OPENED.height)
+            );
+        }
+        assert_eq!(window.frame.get(), OPENED);
+        let trailing = Corner {
+            left: false,
+            top: false,
+        };
+        assert_eq!(
+            window.resized(trailing, (-700, -500)),
+            Rect {
+                width: 500,
+                height: 400,
+                ..OPENED
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_too_tall_for_its_display_is_freed_by_a_resize() {
+        let window = AppWindow::new();
+        window.frees_below.set(Some(450));
+        let corner = Corner {
+            left: false,
+            top: true,
+        };
+        assert_eq!(
+            window.resized(corner, (0, 100)),
+            Rect {
+                y: 300,
+                height: 500,
+                ..OPENED
+            }
+        );
+    }
+
+    #[test]
+    fn a_resize_goes_where_it_asked_when_the_app_does_not_say_its_size() {
+        let window = AppWindow {
+            readable: false,
+            ..AppWindow::new()
+        };
+        let corner = Corner {
+            left: true,
+            top: true,
+        };
+        assert_eq!(
+            window.resized(corner, (100, 100)),
+            Rect {
+                x: 400,
+                y: 300,
+                width: 700,
+                height: 500,
+            }
+        );
     }
 
     #[test]
