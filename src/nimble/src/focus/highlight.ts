@@ -32,6 +32,7 @@ export interface HighlightSupport {
   backend: Backend;
   compositor: Compositor | null;
   composited: boolean;
+  autoRadius: number;
 }
 
 export const DEFAULT_HIGHLIGHT: HighlightSettings = {
@@ -198,8 +199,9 @@ export function markColor(color: string, accent: ThemeAccent, deskColor: string 
   return color;
 }
 
-export function radius(look: Pick<Look, "roundness">, platform: string): number {
+export function radius(look: Pick<Look, "roundness">, platform: string, autoRadius?: number): number {
   if (look.roundness !== "auto") return look.roundness;
+  if (autoRadius !== undefined) return autoRadius;
   if (platform === "macos") return 10;
   if (platform === "windows") return 8;
   return 6;

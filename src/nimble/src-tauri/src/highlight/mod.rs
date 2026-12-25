@@ -1461,6 +1461,7 @@ pub fn highlight_request(request: HighlightRequest) -> Result<Value, String> {
                 "backend": backend,
                 "compositor": if backend == "wayland" { compositor() } else { None },
                 "composited": !solid(),
+                "autoRadius": paint::auto_radius(),
             }))
         }
     }
@@ -2186,6 +2187,17 @@ mod tests {
         ] {
             assert_eq!(native_color(&other), None);
         }
+    }
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[test]
+    fn the_settings_preview_gets_the_corners_the_mark_draws() {
+        let support = highlight_request(HighlightRequest::Support).unwrap();
+        let automatic = HighlightSettings {
+            roundness: Roundness::Auto(Auto::Auto),
+            ..HighlightSettings::default()
+        };
+        assert_eq!(support["autoRadius"], json!(paint::radius(&automatic)));
     }
 
     #[test]
