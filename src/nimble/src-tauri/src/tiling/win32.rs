@@ -1,7 +1,7 @@
 //! Rules for Windows windows that do not need the Win32 API, so they are
 //! tested on every system.
 
-use super::{TOLERANCE, tree::Rect};
+use super::tree::Rect;
 use crate::runtime::action::AppId;
 
 /// What Windows reports about a top-level window when Nimble decides whether
@@ -333,36 +333,6 @@ pub(crate) fn restored_frame(normal: Rect, workspace_offset: (i32, i32), insets:
     })
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Asked {
-    pub frame: Option<Rect>,
-    pub minimise: Option<bool>,
-    changed: bool,
-    answered: bool,
-}
-
-impl Asked {
-    pub(crate) fn place(&mut self, frame: Rect) {
-        self.changed |= self.frame.is_some_and(|before| before != frame);
-        self.frame = Some(frame);
-        self.answered = false;
-    }
-
-    pub(crate) fn show(&mut self, minimise: bool) {
-        self.changed |= self.minimise.is_some_and(|before| before != minimise);
-        self.minimise = Some(minimise);
-        self.answered = false;
-    }
-
-    pub(crate) fn settled(&mut self, hidden: bool, frame: Option<Rect>) -> bool {
-        let shown = self.minimise.is_none_or(|minimise| minimise == hidden);
-        let placed = self
-            .frame
-            .is_none_or(|asked| frame.is_some_and(|frame| frame.near(asked, TOLERANCE)));
-        (shown && placed && !self.changed) || std::mem::replace(&mut self.answered, true)
-    }
-}
-
 pub(crate) fn picked_out(held: Rect, restored: Rect, grabbed: (i32, i32)) -> Rect {
     let along = |at: i32, start: i32, length: i32, restored: i32| {
         let share = i64::from(at - start) * i64::from(restored) / i64::from(length.max(1));
@@ -500,41 +470,6 @@ mod tests {
         assert_eq!((placed.x, placed.y), (-7, 8));
         assert_eq!((placed.width, placed.height), (514, 711));
         assert_eq!(insets.visible(placed), wanted);
-    }
-
-    #[test]
-    fn a_window_counts_as_where_it_was_asked_to_go_until_its_app_answers() {
-        let tile = Rect {
-            x: 8,
-            y: 8,
-            width: 500,
-            height: 704,
-        };
-        let before = Rect { x: 300, ..tile };
-        let mut asked = Asked::default();
-        asked.place(tile);
-        asked.show(false);
-        assert!(asked.settled(false, Some(tile)));
-        assert!(
-            !asked.settled(true, Some(before)),
-            "it answers before it moves"
-        );
-        assert!(
-            asked.settled(true, Some(before)),
-            "it answered and stayed where it was"
-        );
-        asked.show(true);
-        assert!(!asked.settled(false, Some(tile)), "asked again");
-        assert!(asked.settled(true, Some(tile)));
-    }
-
-    #[test]
-    fn a_window_asked_for_two_things_is_not_done_until_it_has_had_time_for_both() {
-        let mut asked = Asked::default();
-        asked.show(true);
-        asked.show(false);
-        assert!(!asked.settled(false, None), "the first may still be coming");
-        assert!(asked.settled(false, None));
     }
 
     #[test]
