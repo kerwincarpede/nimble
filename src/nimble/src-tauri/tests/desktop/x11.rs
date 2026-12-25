@@ -9,10 +9,10 @@ use x11rb::{
             DeviceType, InputStateData,
         },
         xproto::{
-            AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ChangeWindowAttributesAux,
-            ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
-            GrabMode, GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT, MapState, NotifyDetail,
-            NotifyMode, PropMode, Window, WindowClass,
+            AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ButtonIndex,
+            ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _,
+            CreateWindowAux, EventMask, GrabMode, GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT,
+            MapState, ModMask, NotifyDetail, NotifyMode, PropMode, Window, WindowClass,
         },
         xtest::ConnectionExt as _,
     },
@@ -558,18 +558,94 @@ impl System {
 
     /// Presses or lets go of the left button where the pointer is.
     pub fn button(&self, down: bool) -> Result<(), String> {
+        self.mouse_button(1, down)
+    }
+
+    fn right_button(&self, down: bool) -> Result<(), String> {
+        self.mouse_button(3, down)
+    }
+
+    fn mouse_button(&self, button: u8, down: bool) -> Result<(), String> {
         let kind = if down {
             BUTTON_PRESS_EVENT
         } else {
             BUTTON_RELEASE_EVENT
         };
         self.conn
-            .xtest_fake_input(kind, 1, CURRENT_TIME, self.root, 0, 0, 0)
+            .xtest_fake_input(kind, button, CURRENT_TIME, self.root, 0, 0, 0)
             .map_err(text)?
             .check()
             .map_err(text)?;
         std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    pub fn resize_with_move_key(
+        &self,
+        from: (i32, i32),
+        path: &[(i32, i32)],
+        mut after: impl FnMut(usize) -> Result<(), String>,
+    ) -> Result<(), String> {
+        const STEPS: i32 = 10;
+        self.wait_for_the_alt_move_key()?;
+        self.point_at(from)?;
+        self.key("Alt", true)?;
+        self.right_button(true)?;
+        let mut at = from;
+        let mut follow = || {
+            for (index, &to) in path.iter().enumerate() {
+                for step in 1..=STEPS {
+                    self.point_at((
+                        at.0 + (to.0 - at.0) * step / STEPS,
+                        at.1 + (to.1 - at.1) * step / STEPS,
+                    ))?;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                at = to;
+                after(index)?;
+            }
+            Ok(())
+        };
+        let followed = follow();
+        self.right_button(false)?;
+        self.key("Alt", false)?;
+        followed
+    }
+
+    fn wait_for_the_alt_move_key(&self) -> Result<(), String> {
+        wait_until("Nimble holds the move key's drags", || {
+            self.conn
+                .grab_server()
+                .map_err(text)?
+                .check()
+                .map_err(text)?;
+            let free = self
+                .conn
+                .grab_button(
+                    false,
+                    self.root,
+                    EventMask::BUTTON_PRESS,
+                    GrabMode::ASYNC,
+                    GrabMode::ASYNC,
+                    NONE,
+                    NONE,
+                    ButtonIndex::M3,
+                    ModMask::M1,
+                )
+                .map_err(text)
+                .map(|cookie| cookie.check().is_ok());
+            if free == Ok(true) {
+                self.conn
+                    .ungrab_button(ButtonIndex::M3, self.root, ModMask::M1)
+                    .map_err(text)?;
+            }
+            self.conn
+                .ungrab_server()
+                .map_err(text)?
+                .check()
+                .map_err(text)?;
+            free.map(|free| !free)
+        })
     }
 
     pub fn hold_keyboard(&self, held: bool) -> Result<(), String> {

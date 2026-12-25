@@ -160,7 +160,7 @@ pub const CASES: &[(&str, Case)] = &[
         "a title rule floats only the window it names",
         title_rule_window,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a move-key resize past an app's smallest size holds the far edges",
         resize_past_the_smallest_size,
@@ -1113,7 +1113,7 @@ fn title_rule_window() -> Result<(), String> {
     nimble.keeps_tiling(3)
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn resize_past_the_smallest_size() -> Result<(), String> {
     use crate::resize_limits;
     let system = System::open()?;
