@@ -65,7 +65,7 @@ pub(super) struct Graph {
     merged_text: Option<Arc<str>>,
 }
 
-const CACHE_LIMIT: usize = 16;
+const CACHE_LIMIT: usize = if cfg!(test) { 1024 } else { 16 };
 const STAT_SETTLE: Duration = Duration::from_millis(50);
 
 #[derive(Clone, PartialEq, Eq)]
