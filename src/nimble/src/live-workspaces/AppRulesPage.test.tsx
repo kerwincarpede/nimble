@@ -7,7 +7,7 @@ import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
-import type { AppRule, AppRulesSnapshot, BuiltInGroup, InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
+import type { AppRule, AppRulesSnapshot, BuiltInGroup, InstalledApp, OpenWindow, PendingExclusionRelease, RuleChange } from "../workspace/api";
 import { forgetInstalledApps } from "../workspace/apps";
 import { sameRule } from "./ruleModel";
 import type { Management, ManagementStatus, WorkspaceEdit, WorkspaceSnapshot } from "./api";
@@ -62,7 +62,10 @@ function apply(rules: AppRulesSnapshot, change: RuleChange): AppRulesSnapshot {
   return { ...next, revision: `${rules.revision}+` };
 }
 
-function backend({ float = [], exclude = [], pending = [], problem = null, problems = [], last = APPS[0], managing = false, platform = "macos", loadError, workspaces = [] }: {
+function backend({ float = [], exclude = [], pending = [], problem = null, problems = [], last = APPS[0], managing = false, platform = "macos", loadError, workspaces = [], apps = APPS, open = OPEN, overlay = "OpenWhispr" }: {
+  apps?: InstalledApp[];
+  open?: OpenWindow[];
+  overlay?: string;
   workspaces?: WorkspaceSnapshot["workspaces"];
   float?: AppRule[];
   exclude?: AppRule[];
@@ -81,7 +84,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
     : { ownership: "disabled", permission: true, displays: [builtin] };
   let snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
-    overlay: "OpenWhispr", workspaces, status, tiling: null, leaderKeys: [],
+    overlay, workspaces, status, tiling: null, leaderKeys: [],
   };
   const changes: RuleChange[] = [];
   const switches: { id: string; on: boolean }[] = [];
@@ -105,13 +108,13 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
     },
     workspace_request: ({ request }) => {
       switch (request.kind) {
-        case "apps": return APPS;
+        case "apps": return apps;
         case "bundleNames": return request.bundleIds.map((id) => id === FINDER ? "Finder" : null);
         case "appRules":
           if (loadError) throw loadError;
           return rules;
         case "lastApp": return last;
-        case "openWindows": return { available: true, reason: null, displays: [], windows: OPEN };
+        case "openWindows": return { available: true, reason: null, displays: [], windows: open };
         case "saveAppRule":
           if (fail) throw fail;
           expect(request.basedOn).toBe(snapshot.revision);
@@ -634,6 +637,28 @@ describe("App rules", () => {
     await replaceText(user, screen.getByRole("textbox", { name: label }), id);
     await user.click(screen.getByRole("button", { name: "Use this app" }));
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: id }]));
+  });
+
+  it("names the overlay app chosen by its program on Windows", async () => {
+    const user = userEvent.setup();
+    backend({ platform: "windows", last: null, overlay: "c:/tools/whispr.exe", apps: [{ name: "Whispr", app: { kind: "exe", path: "C:\\Tools\\Whispr.exe" } }] });
+    await openRules(user, "windows");
+    expect(await screen.findByText("Whispr follows focus")).toBeInTheDocument();
+  });
+
+  it("lists the open windows of a program typed without its folder", async () => {
+    const user = userEvent.setup();
+    const rider = { ...OPEN[0], app: { kind: "exe" as const, path: "C:\\JetBrains\\rider64.exe" } };
+    backend({ platform: "windows", last: null, apps: [], open: [rider] });
+    await openRules(user, "windows");
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add rule" });
+    await user.click(within(dialog).getByRole("button", { name: "Can’t find it? Enter its program or app ID" }));
+    await replaceText(user, within(dialog).getByRole("textbox", { name: "ID or name" }), "Rider64.exe");
+    await user.click(within(dialog).getByRole("button", { name: "Choose" }));
+    const rule = await screen.findByRole("dialog", { name: /^Rule for/ });
+    await user.type(within(rule).getByRole("textbox", { name: "Window title" }), "settings");
+    expect(await within(rule).findByText("Matches 1 open window.")).toBeVisible();
   });
 
   it("chooses the overlay app typed by hand with Enter", async () => {

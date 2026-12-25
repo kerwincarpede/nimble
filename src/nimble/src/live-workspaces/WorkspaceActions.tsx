@@ -3,7 +3,7 @@ import { Grip, Icon, type IconName } from "../app/icons";
 import Dropdown from "../app/Dropdown";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
-import { shellName } from "./events";
+import { COMMAND_EXAMPLE, shellName } from "./events";
 import { AppPicker } from "../runtime/TargetFields";
 import type { AppId } from "../runtime/types";
 import { actionUrlProblem } from "./actionUrl";
@@ -127,7 +127,7 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
             type="text"
             className="mono"
             value={command}
-            placeholder='shortcuts run "Focus: Mail"'
+            placeholder={COMMAND_EXAMPLE[platform]}
             aria-describedby={`${ids}-cmd-help`}
             autoFocus
             disabled={disabled}

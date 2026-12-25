@@ -17,6 +17,12 @@ export function appIdMeaning(platform: Platform): string {
   return { macos: "the bundle ID", windows: "the executable or AUMID", linux: "the desktop ID" }[platform];
 }
 
+export const COMMAND_EXAMPLE: Record<Platform, string> = {
+  macos: "shortcuts run \"Focus: Mail\"",
+  windows: "start ms-settings:quiethours",
+  linux: "notify-send \"Time to focus\"",
+};
+
 export const EVENT_EXAMPLE: Record<Platform, { use: string; workspace: string; focus: string }> = {
   macos: {
     use: "write the Workspace to a file your status bar reads",

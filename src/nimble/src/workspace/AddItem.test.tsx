@@ -60,6 +60,13 @@ describe("AddMenu", () => {
     expect(screen.getByRole("menuitem", { name: /A folder/ })).toHaveTextContent("Opens it in Files");
   });
 
+  it("names the shell Windows runs a command with", async () => {
+    const user = userEvent.setup();
+    render(<AddMenu onChoose={() => {}} />, { wrapper: host("windows") });
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("menuitem", { name: /A command/ })).toHaveTextContent("Runs it with Command Prompt.");
+  });
+
   it("closes with Escape, a click outside or a second click", async () => {
     const user = userEvent.setup();
     render(
@@ -169,6 +176,8 @@ describe("Adder", () => {
     await replaceText(user, folder, "C:\\Users\\me\\Projects\\");
     await user.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Projects", targets: expect.objectContaining({ windows: { type: "folder", path: "C:\\Users\\me\\Projects\\" } }) }));
+    await replaceText(user, folder, "\"C:\\Users\\me\\My Code\"");
+    expect(folder).toHaveValue("C:\\Users\\me\\My Code");
     await replaceText(user, folder, "/");
     await user.click(screen.getByRole("button", { name: "Add folder" }));
     expect(onAdd).toHaveBeenLastCalledWith(expect.objectContaining({ label: "/" }));

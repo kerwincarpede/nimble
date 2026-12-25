@@ -88,6 +88,7 @@ describe("app rules", () => {
     expect(ruleForApp({ kind: "desktopId", id: "org.a.desktop" })).toEqual({ desktopId: "org.a" });
     expect(manualRule("  ", "bundleId")).toBeNull();
     expect(manualRule(" org.a.desktop ", "desktopId")).toEqual({ desktopId: "org.a" });
+    expect(manualRule(" \"C:\\My Apps\\a.exe\" ", "exe")).toEqual({ exe: "C:\\My Apps\\a.exe" });
     expect(guessField("com.grabit.helper", "macos")).toBe("bundleId");
     expect(guessField("Grab it", "macos")).toBe("appName");
     expect(guessField("Pkg!App", "windows")).toBe("aumid");
@@ -99,6 +100,7 @@ describe("app rules", () => {
   it("compares rule IDs the way matching does", () => {
     expect(sameRule({ appName: "Calculator" }, { appName: " calculator " })).toBe(true);
     expect(sameRule({ bundleId: "A" }, { bundleId: "a" })).toBe(false);
+    expect(sameRule({ exe: "C:/Apps/A.exe" }, { exe: "c:\\apps\\a.exe" })).toBe(true);
     expect(sameRule({ bundleId: "a", label: "One" }, { bundleId: "a" })).toBe(true);
     expect(sameRule({ bundleId: "a" }, { appName: "a" })).toBe(false);
   });

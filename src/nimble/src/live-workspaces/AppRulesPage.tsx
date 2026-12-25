@@ -4,9 +4,9 @@ import { Icon } from "../app/icons";
 import { hereName } from "../app/platform";
 import { AppPicker, AppTile } from "../runtime/TargetFields";
 import type { RuleSource } from "../runtime/api";
-import type { Platform } from "../runtime/types";
+import { unquoted, type Platform } from "../runtime/types";
 import type { InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
-import { useInstalledApps } from "../workspace/apps";
+import { manualAppId, useInstalledApps } from "../workspace/apps";
 import AddRuleDialog, { type RuleWorkspace } from "./AddRuleDialog";
 import BuiltInExclusions from "./BuiltInExclusions";
 import ReturnReopenedApps from "./ReturnReopenedApps";
@@ -25,7 +25,9 @@ import {
   joinNames,
   otherPlatformRules,
   pendingFor,
+  ruleForApp,
   ruleIdText,
+  ruleNamesApp,
   rowName,
   sameRule,
   type RuleChoice,
@@ -146,7 +148,8 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
 }) {
   const [choosing, setChoosing] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
-  const known = apps?.find((app) => (app.app.kind === "bundleId" && app.app.id === overlay) || app.name.toLowerCase() === overlay.toLowerCase());
+  const rule = ruleForApp(manualAppId(overlay, platform));
+  const known = apps?.find((app) => ruleNamesApp(rule, platform, app) || app.name.toLowerCase() === overlay.toLowerCase());
   const name = known?.name ?? overlay;
   const close = () => {
     setChoosing(false);
@@ -186,6 +189,7 @@ const OVERLAY_ENTRY: Record<Platform, string> = {
 
 function OverlayText({ platform, onSet }: { platform: Platform; onSet: (app: string) => void }) {
   const [text, setText] = useState("");
+  const submit = () => onSet(unquoted(text, platform).trim());
   return (
     <div className="ar-manual">
       <label className="ws-field">
@@ -194,10 +198,10 @@ function OverlayText({ platform, onSet }: { platform: Platform; onSet: (app: str
           onKeyDown={(event) => {
             if (event.key !== "Enter" || !text.trim()) return;
             event.preventDefault();
-            onSet(text.trim());
+            submit();
           }} />
       </label>
-      <button type="button" className="btn" disabled={!text.trim()} onClick={() => onSet(text.trim())}>Use this app</button>
+      <button type="button" className="btn" disabled={!text.trim()} onClick={submit}>Use this app</button>
     </div>
   );
 }

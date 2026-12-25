@@ -81,6 +81,7 @@ describe("manualAppId", () => {
     expect(manualAppId(" com.figma.Desktop ", "macos")).toEqual({ kind: "bundleId", id: "com.figma.Desktop" });
     expect(manualAppId("org.gnome.Nautilus.desktop", "linux")).toEqual({ kind: "desktopId", id: "org.gnome.Nautilus" });
     expect(manualAppId("C:\\Apps\\Run.EXE", "windows")).toEqual({ kind: "exe", path: "C:\\Apps\\Run.EXE" });
+    expect(manualAppId(" \"C:\\My Apps\\run.exe\" ", "windows")).toEqual({ kind: "exe", path: "C:\\My Apps\\run.exe" });
     expect(manualAppId("tools/run", "windows")).toEqual({ kind: "exe", path: "tools/run" });
     expect(manualAppId("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "windows")).toEqual({
       kind: "aumid",

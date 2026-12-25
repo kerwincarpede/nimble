@@ -731,7 +731,7 @@ fn fallback_name(app: &AppId) -> String {
 }
 
 fn ignored_class(class: &str) -> bool {
-    matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | CORE_WINDOW)
+    crate::tiling::win32::part_of_shell(class)
 }
 
 fn class_name(window: HWND) -> String {
@@ -962,6 +962,7 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
         if IsWindowVisible(window).as_bool()
             && cloaked == 0
             && pid != std::process::id()
+            && !ignored_class(&class_name(window))
             && window_matches(
                 &mut LiveWindow {
                     window,
@@ -1002,8 +1003,10 @@ mod tests {
             "Microsoft.WindowsTerminal"
         );
         assert!(ignored_class("Progman"));
+        assert!(ignored_class("Shell_SecondaryTrayWnd"));
         assert!(ignored_class(CORE_WINDOW));
         assert!(!ignored_class(APP_FRAME));
+        assert!(!ignored_class("CabinetWClass"));
         assert!(!ignored_class("Chrome_WidgetWin_1"));
     }
 }
