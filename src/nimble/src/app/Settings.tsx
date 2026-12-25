@@ -293,7 +293,11 @@ function General() {
         <div className="set-row">
           <div>
             <b>Start at login</b>
-            <p>Nimble starts quietly in the {tray} when you log in.</p>
+            <p>
+              {background?.tray === false
+                ? "Nimble opens its window when you log in, because this desktop has no tray."
+                : `Nimble starts quietly in the ${tray} when you log in.`}
+            </p>
           </div>
           <Switch
             label="Start at login"
