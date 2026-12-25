@@ -185,6 +185,11 @@ pub const CASES: &[(&str, Case)] = &[
         "restoring a hidden window shows its Workspace",
         workspace_restored_window,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "window keys start from the last window after you click the desktop",
+        crate::drag_cases::keys_after_a_desktop_click,
+    ),
     #[cfg(target_os = "windows")]
     (
         "window keys work with Nimble in front and after an empty Workspace",

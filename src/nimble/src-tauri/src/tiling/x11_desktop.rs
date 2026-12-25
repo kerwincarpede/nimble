@@ -1082,6 +1082,10 @@ impl Desktop for X11Desktop {
         })
     }
 
+    fn reports_no_active_window(&self) -> bool {
+        self.x.as_ref().is_some_and(|x| x.active().is_none())
+    }
+
     fn pointer(&self) -> Option<(i32, i32)> {
         self.x.as_ref()?.pointer().map(|(position, _)| position)
     }

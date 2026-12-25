@@ -3123,6 +3123,9 @@ pub trait Desktop: Send {
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         None
     }
+    fn reports_no_active_window(&self) -> bool {
+        false
+    }
     #[cfg(any(target_os = "macos", test))]
     fn focus_owner(&self) -> Option<FocusOwner> {
         None
@@ -4433,7 +4436,11 @@ impl Tiler {
                         .unwrap_or("This app");
                     return Err(NoFocus::Refused(format!("{name} is excluded.")));
                 }
-                if front.is_some_and(|app| app.window.is_none()) {
+                let unmanaged = match front {
+                    Some(app) => app.window.is_none(),
+                    None => self.desktop.reports_no_active_window(),
+                };
+                if unmanaged {
                     return Err(NoFocus::Unmanaged(error));
                 }
                 return Err(NoFocus::Unsettled(error));
@@ -6842,6 +6849,9 @@ mod tests {
         focus_requests: Vec<WindowId>,
         refuse_focus: bool,
         unmanaged_in_front: bool,
+        no_active_window: bool,
+        reports_no_active_window: bool,
+        active_after_scans: Option<usize>,
         pointer: Option<(i32, i32)>,
         button: bool,
         stale: BTreeSet<WindowId>,
@@ -6853,6 +6863,12 @@ mod tests {
         fn windows(&mut self) -> Result<Vec<Observed>, String> {
             let mut state = self.0.lock().unwrap();
             state.scans += 1;
+            if state
+                .active_after_scans
+                .is_some_and(|scans| state.scans >= scans)
+            {
+                state.no_active_window = false;
+            }
             Ok(state.windows.clone())
         }
         fn apply(&mut self, moves: &[Move]) {
@@ -6860,7 +6876,7 @@ mod tests {
         }
         fn focused(&self) -> Result<WindowId, String> {
             let state = self.0.lock().unwrap();
-            if state.unmanaged_in_front {
+            if state.unmanaged_in_front || state.no_active_window {
                 return Err("No eligible focused window.".into());
             }
             Ok(state.focused)
@@ -6873,7 +6889,12 @@ mod tests {
             }
             state.focused = id;
             state.unmanaged_in_front = false;
+            state.no_active_window = false;
             Ok(())
+        }
+        fn reports_no_active_window(&self) -> bool {
+            let state = self.0.lock().unwrap();
+            state.no_active_window && state.reports_no_active_window
         }
         fn focused_window_app(&self) -> Option<FocusedWindowApp> {
             if !self.0.lock().unwrap().unmanaged_in_front {
@@ -7781,6 +7802,9 @@ mod tests {
             scans: 0,
             refuse_focus: false,
             unmanaged_in_front: false,
+            no_active_window: false,
+            reports_no_active_window: false,
+            active_after_scans: None,
             pointer: None,
             button: false,
             stale: BTreeSet::new(),
@@ -7820,6 +7844,9 @@ mod tests {
             scans: 0,
             refuse_focus: false,
             unmanaged_in_front: false,
+            no_active_window: false,
+            reports_no_active_window: false,
+            active_after_scans: None,
             pointer: None,
             button: false,
             stale: BTreeSet::new(),
@@ -8099,6 +8126,57 @@ mod tests {
 
         in_front(None);
         assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
+    }
+
+    #[test]
+    fn window_keys_act_from_the_last_focused_window_when_the_desktop_reports_no_active_window() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        {
+            let mut state = state.lock().unwrap();
+            state.no_active_window = true;
+            state.reports_no_active_window = true;
+            state.pointer = Some((100, 100));
+        }
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().focus_requests, [2]);
+
+        state.lock().unwrap().no_active_window = true;
+        assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
+    }
+
+    #[test]
+    fn window_keys_wait_for_a_window_that_is_about_to_become_active() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        {
+            let mut state = state.lock().unwrap();
+            state.no_active_window = true;
+            state.reports_no_active_window = true;
+            state.focused = 2;
+            state.active_after_scans = Some(3);
+        }
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().focus_requests, [3]);
+    }
+
+    #[test]
+    fn window_keys_find_no_window_when_the_desktop_cannot_say_that_none_is_active() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        state.lock().unwrap().no_active_window = true;
+        assert_eq!(
+            tiler.action(Action::Focus(Direction::Right), &screens, &config),
+            Err(NO_FOCUSED_WINDOW.into())
+        );
+        assert!(state.lock().unwrap().focus_requests.is_empty());
     }
 
     #[test]
