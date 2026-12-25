@@ -3,6 +3,7 @@ use std::{sync::OnceLock, time::Duration};
 use serde_json::{Value, json};
 
 use crate::{
+    login_start,
     session::{Frame, Image, LONG_NOTICES, Nimble, TestWindows, title, wait_until, wait_within},
     wayland::{self, BAR_ON, Seen, Shell},
 };
@@ -30,6 +31,10 @@ pub const CASES: &[(&str, Case)] = &[
     ("GNOME: a killed Nimble gets every window back", || {
         on_gnome(wayland::recovery)
     }),
+    (
+        "GNOME: a login start without a tray shows the main window",
+        || on_gnome(|shell| login_start::without_a_tray(|| login_start::on_screen(shell))),
+    ),
     ("GNOME: each display has its own Workspace", || {
         on_gnome(wayland::two_displays)
     }),

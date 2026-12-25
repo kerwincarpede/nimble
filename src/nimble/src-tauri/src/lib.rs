@@ -76,7 +76,7 @@ pub fn run() {
     background::start_hidden_at_login(&mut context.config_mut().app.windows, login_start);
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
-    let builder = builder.activate_ignoring_other_apps(!background::starts_hidden(login_start));
+    let builder = builder.activate_ignoring_other_apps(!login_start);
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut app = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -212,7 +212,7 @@ pub fn run() {
         .build(context)
         .expect("error while building Nimble");
     #[cfg(target_os = "macos")]
-    if background::starts_hidden(login_start) {
+    if login_start {
         background::launch_in_background(&mut app);
     }
     app.run(|app, event| {

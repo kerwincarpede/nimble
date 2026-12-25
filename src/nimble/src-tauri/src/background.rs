@@ -11,6 +11,8 @@ mod last_run;
 mod login_preference;
 mod startup_apps;
 mod tray_menu;
+#[cfg(any(test, target_os = "linux"))]
+mod tray_wait;
 
 pub use tray_menu::TrayCommand;
 
@@ -181,15 +183,11 @@ fn launchd_job(_: &str) -> Option<bool> {
     None
 }
 
-pub(crate) fn starts_hidden(login_start: bool) -> bool {
-    login_start && cfg!(any(windows, target_os = "macos"))
-}
-
 pub(crate) fn start_hidden_at_login(
     windows: &mut [tauri::utils::config::WindowConfig],
     login_start: bool,
 ) {
-    if !starts_hidden(login_start) {
+    if !login_start {
         return;
     }
     for window in windows.iter_mut().filter(|window| window.label == MAIN) {
@@ -210,10 +208,12 @@ pub fn on_first_launch<R: Runtime>(
         #[cfg(target_os = "macos")]
         follow_main_window(app, false);
         crate::leader::activate(app);
-    } else if starts_hidden(login_start) {
+    } else if login_start {
         let tray = app.state::<BackgroundState>().tray.load(Ordering::Relaxed);
         if stays_hidden(launch, tray) {
             crate::main_window::went_away();
+            #[cfg(target_os = "linux")]
+            tray_wait::start(app);
         } else {
             crate::main_window::show(app);
         }
@@ -639,7 +639,7 @@ mod tests {
             start_hidden_at_login(&mut windows, login_start);
             windows.map(|window| window.visible)
         };
-        assert_eq!(shown(true), [cfg!(target_os = "linux"), true]);
+        assert_eq!(shown(true), [false, true]);
         assert_eq!(shown(false), [true, true]);
     }
 

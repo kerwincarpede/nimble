@@ -1,4 +1,4 @@
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::path::PathBuf;
 use std::time::Duration;
 #[cfg(target_os = "linux")]
@@ -6,18 +6,16 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-#[cfg(target_os = "windows")]
-use crate::session::LOGIN_ARG;
+#[cfg(target_os = "linux")]
+use crate::{login_start::MAIN_WINDOW, session::TEAMS_WINDOW, system::Edge};
 use crate::{
     scrolling::{self, Strip},
     session::{
-        BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, Nimble,
-        OTHER_WINDOW, SavedBench, TestWindows, settled, title, wait_until, wait_within,
+        BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, LOGIN_ARG,
+        Nimble, OTHER_WINDOW, SavedBench, TestWindows, settled, title, wait_until, wait_within,
     },
     system::System,
 };
-#[cfg(target_os = "linux")]
-use crate::{session::TEAMS_WINDOW, system::Edge};
 
 type Case = fn() -> Result<(), String>;
 
@@ -197,15 +195,29 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a login start stays quiet, even after an update that was not installed",
         login_start_stays_quiet,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "an update after a login start keeps managing windows",
         update_after_login_start,
+    ),
+    #[cfg(target_os = "linux")]
+    ("a login start without a tray shows the main window", || {
+        crate::login_start::without_a_tray(|| System::open()?.shown(MAIN_WINDOW))
+    }),
+    #[cfg(target_os = "linux")]
+    (
+        "a login start stays in a tray that starts after Nimble",
+        || crate::login_start::tray_after_nimble(|| System::open()?.shown(MAIN_WINDOW)),
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a login start keeps a window closed that was closed without a tray",
+        crate::login_start::opened_and_closed_while_waiting,
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
@@ -2067,16 +2079,18 @@ fn workspace_recovery() -> Result<(), String> {
     })
 }
 
-#[cfg(target_os = "windows")]
-fn main_window(nimble: &mut Nimble, probe: &str) -> Result<bool, String> {
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub fn main_window(nimble: &mut Nimble, probe: &str) -> Result<bool, String> {
     let shown = nimble.request(&json!({ "probe": probe }))?;
     shown
         .as_bool()
         .ok_or_else(|| format!("{probe} answered {shown}."))
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn login_start_stays_quiet() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let tray = crate::tray::Tray::start()?;
     let mut managed = Nimble::start_managed()?;
     managed.request(&json!({ "probe": "prepareRestart" }))?;
     let mut nimble = Nimble::start_at_login(managed.force_quit()?)?;
@@ -2091,13 +2105,21 @@ fn login_start_stays_quiet() -> Result<(), String> {
     if main_window(&mut nimble, "mainWindowShown")? {
         return Err("A second login start opened the main window.".into());
     }
+    #[cfg(target_os = "linux")]
+    {
+        tray.has_an_icon()?;
+        crate::login_start::outlast_the_tray_wait();
+        if main_window(&mut nimble, "mainWindowShown")? {
+            return Err("The main window opened beside its tray icon.".into());
+        }
+    }
     nimble.open_again(&[])?;
     wait_until("opening Nimble again shows the main window", || {
         main_window(&mut nimble, "mainWindowShown")
     })
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn update_after_login_start() -> Result<(), String> {
     let mut nimble = Nimble::start_managed()?;
     let folder: PathBuf =

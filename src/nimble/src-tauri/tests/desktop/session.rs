@@ -48,7 +48,6 @@ pub const TEST_BUNDLE_A: &str = "com.kerwincarpede.nimble.test-windows";
 pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 
 pub const LEADER_KEY: &str = "F9";
-#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub const LOGIN_ARG: &str = "--nimble-login-item";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const HELD_CUT_KEY: &str = "F8";
@@ -1070,12 +1069,12 @@ impl Nimble {
             .join("settings.toml")
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start_at_login(home: PathBuf) -> Result<Self, String> {
         Self::start_home_with(home, &[], &[LOGIN_ARG])
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn open_again(&self, args: &[&str]) -> Result<(), String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &self.home);
