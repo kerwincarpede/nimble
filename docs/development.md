@@ -136,7 +136,7 @@ Read `.playwright-mcp/desktop-tests/report.md` at the repository root first; the
 | Linux (X11) | Install `xvfb openbox dbus libgtk-3-bin`. The tests use their own virtual display. |
 | Sway | Install `sway grim foot wtype dbus libgtk-layer-shell0 libgtk-3-bin` and set `NIMBLE_DESKTOP_SESSION=sway`. |
 | KDE Plasma, Hyprland, GNOME | With Docker, run `npm run test:desktop -- --build`, then `.github/desktops/<kwin, hyprland or gnome>/run.sh [case]` from the repository root. Most Hyprland cases run out of time without `/dev/kvm`. |
-| Windows | Use a signed-in, unlocked desktop, not a service or SSH. Quit Nimble and leave the mouse and keyboard alone. |
+| Windows | Use a signed-in, unlocked desktop, not a service or SSH. Quit Nimble and leave the mouse and keyboard alone. If a run is killed, the next one puts back any theme, animation and dragging settings it had changed. |
 | macOS | Use CI or an isolated VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. |
 
 To run a platform you don't have, use the [main build on your branch](#main-build).
