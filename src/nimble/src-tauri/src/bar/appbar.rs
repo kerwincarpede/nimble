@@ -83,12 +83,13 @@ pub(super) enum Edge {
 }
 
 /// The edge and thickness in pixels a bar in `layout` reserves, given its
-/// window rectangle on `monitor`. Rails take their side; top layouts take
-/// their row, without the shadow room the Capsules window keeps below it.
+/// window rectangle and the `clear` area other app bars leave. Rails take their
+/// side; top layouts take their row, without the shadow room the Capsules
+/// window keeps below it.
 pub(super) fn strip_for(
     layout: Layout,
     window: ScreenRect,
-    monitor: ScreenRect,
+    clear: ScreenRect,
     scale: f64,
 ) -> Option<(Edge, i32)> {
     match layout {
@@ -110,7 +111,7 @@ pub(super) fn strip_for(
             } else {
                 0
             };
-            Some((Edge::Top, window.bottom - room - monitor.top))
+            Some((Edge::Top, window.bottom - room - clear.top))
         }
     }
     .filter(|(_, thickness)| *thickness > 0)
@@ -481,6 +482,13 @@ pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRe
     }
 }
 
+pub(super) const fn area_for_bar(monitor: ScreenRect, clear: ScreenRect) -> ScreenRect {
+    ScreenRect {
+        bottom: monitor.bottom,
+        ..clear
+    }
+}
+
 pub(super) const fn lost_strip(strip: ScreenRect, work: ScreenRect) -> bool {
     strip.left < work.right
         && strip.right > work.left
@@ -583,6 +591,7 @@ pub(super) fn leftover_reservation(
 
 #[cfg(test)]
 mod tests {
+    use super::super::layout::geometry_with_row;
     use super::super::overview::Overview;
     use super::super::panels::PanelId;
     use super::super::screens;
@@ -1211,6 +1220,69 @@ mod tests {
         };
         assert_eq!(without_own(MONITOR, narrowed, &[first]), beside_taskbar);
         assert_eq!(place(narrowed, &[first]).0, first);
+    }
+
+    fn frame(rect: ScreenRect) -> Frame {
+        Frame {
+            x: f64::from(rect.left),
+            y: f64::from(MONITOR.bottom - rect.bottom),
+            width: f64::from(rect.width()),
+            height: f64::from(rect.height()),
+        }
+    }
+
+    fn on_screen(frame: Frame) -> ScreenRect {
+        #[allow(clippy::cast_possible_truncation)]
+        let px = |value: f64| value.round() as i32;
+        ScreenRect {
+            left: px(frame.x),
+            top: MONITOR.bottom - px(frame.y + frame.height),
+            right: px(frame.x + frame.width),
+            bottom: MONITOR.bottom - px(frame.y),
+        }
+    }
+
+    #[test]
+    fn a_bar_on_any_edge_leaves_a_taskbar_on_any_edge_uncovered() {
+        for clear in [
+            ScreenRect { top: 48, ..MONITOR },
+            ScreenRect {
+                left: 72,
+                ..MONITOR
+            },
+            ScreenRect {
+                right: MONITOR.right - 72,
+                ..MONITOR
+            },
+            ScreenRect {
+                bottom: MONITOR.bottom - 48,
+                ..MONITOR
+            },
+        ] {
+            let (full, visible) = (frame(area_for_bar(MONITOR, clear)), frame(clear));
+            for (layout, edge, thickness) in [
+                (Layout::Full, Edge::Top, 32),
+                (Layout::Capsules, Edge::Top, 40),
+                (Layout::Bottom, Edge::Bottom, 40),
+                (Layout::RailLeft, Edge::Left, 48),
+                (Layout::RailRight, Edge::Right, 48),
+            ] {
+                let geometry = geometry_with_row(layout, full, visible, 0.0, 1440.0, 40.0);
+                let window = on_screen(geometry.frame);
+                assert!(
+                    window.left >= clear.left
+                        && window.top >= clear.top
+                        && window.right <= clear.right
+                        && window.bottom <= clear.bottom,
+                    "{layout:?} covers the taskbar beside {clear:?}: {window:?}"
+                );
+                assert_eq!(
+                    strip_for(layout, window, clear, 1.0),
+                    Some((edge, thickness)),
+                    "{layout:?} beside {clear:?}"
+                );
+            }
+        }
     }
 
     #[test]

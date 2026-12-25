@@ -153,6 +153,12 @@ impl Bar {
         HWND(self.handle as *mut core::ffi::c_void)
     }
 
+    fn clear_area(&self, measured: &[Monitor]) -> ScreenRect {
+        self.visible_frame.map_or(self.monitor, |visible| {
+            to_screen(visible, self.scale, desktop_height(measured))
+        })
+    }
+
     fn place(&self) -> Option<Place> {
         Some(Place {
             monitor: self.monitor,
@@ -826,21 +832,21 @@ impl BarWindows for Win32<'_> {
         let areas = self
             .measured
             .iter()
-            .map(|monitor| DisplayArea {
-                id: monitor.id.clone(),
-                name: monitor.name.clone(),
-                full: to_frame(monitor.bounds, monitor.scale, desktop_top),
-                visible: to_frame(
-                    appbar::without_own(monitor.bounds, monitor.work, &self.own),
-                    monitor.scale,
-                    desktop_top,
-                ),
-                notch_height: 0.0,
-                notch_left: 0.0,
-                notch_right: 0.0,
-                primary: monitor.primary,
-                full_screen: monitor.full_screen,
-                built_in: monitor.built_in,
+            .map(|monitor| {
+                let clear = appbar::without_own(monitor.bounds, monitor.work, &self.own);
+                let area = appbar::area_for_bar(monitor.bounds, clear);
+                DisplayArea {
+                    id: monitor.id.clone(),
+                    name: monitor.name.clone(),
+                    full: to_frame(area, monitor.scale, desktop_top),
+                    visible: to_frame(clear, monitor.scale, desktop_top),
+                    notch_height: 0.0,
+                    notch_left: 0.0,
+                    notch_right: 0.0,
+                    primary: monitor.primary,
+                    full_screen: monitor.full_screen,
+                    built_in: monitor.built_in,
+                }
             })
             .collect();
         (areas, desktop_top)
@@ -995,7 +1001,8 @@ impl Win32<'_> {
                 monitor.bounds == bar.monitor && appbar::lost_strip(strip, monitor.work)
             })
         });
-        match appbar::strip_for(bar.layout, wanted, bar.monitor, bar.scale) {
+        let clear = bar.clear_area(self.measured);
+        match appbar::strip_for(bar.layout, wanted, clear, bar.scale) {
             Some((edge, thickness)) => {
                 if lost || bar.edge.is_some_and(|held| held != edge) {
                     unregister(bar);
