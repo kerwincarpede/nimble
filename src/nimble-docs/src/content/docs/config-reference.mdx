@@ -330,7 +330,7 @@ desktopMoveDragModifier = "off"
 
 ### Wheel and buttons
 
-Hold a key and scroll, or press the middle, back or forward button, to run any [command key](#command-keys) command or a shell command of your own. List them on **Mouse and trackpad**, in the **Wheel and buttons** card, or set them here. They work on macOS and X11, but Nimble can't read them on Windows yet; on Sway and Hyprland, [bind the wheel in your own config](/nimble/compositors/#workspace-keys). Under `[tiling.gestures]`:
+Hold a key and scroll, or press the middle, back or forward button, to run any [command key](#command-keys) command or a shell command of your own. List them on **Mouse and trackpad**, in the **Wheel and buttons** card, or set them here. They work on macOS, Windows and X11; on Sway and Hyprland, [bind the wheel in your own config](/nimble/compositors/#workspace-keys). Under `[tiling.gestures]`:
 
 ```toml
 [tiling.gestures]
@@ -351,7 +351,7 @@ Scrolling over the Workspace bar's Workspaces changes Workspace on that display 
 
 ### Swipes
 
-Turn on **Swipe with three and four fingers** on **Mouse and trackpad**, in the **Swipes** card, or set `swipes = true` under `[tiling.pointer]`. Swipes start off. They work on macOS, Windows and X11; on Sway and Hyprland, [bind swipes in your own config](/nimble/compositors/#workspace-keys).
+Turn on **Swipe with three and four fingers** on **Mouse and trackpad**, in the **Swipes** card, or set `swipes = true` under `[tiling.pointer]`. Swipes start off. They work on macOS and X11, but not on Windows yet; on Sway and Hyprland, [bind swipes in your own config](/nimble/compositors/#workspace-keys).
 
 ```toml
 [tiling.pointer]
