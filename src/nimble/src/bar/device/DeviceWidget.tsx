@@ -61,14 +61,15 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength,
       if (!clock) return null;
       const date = clockDate(clock);
       title = `Clock: ${clock.time}, ${date}`;
-      const parts = stacked ? stackedTime(clock.time) : null;
+      const parts = stacked && dateLength !== "none" ? stackedTime(clock.time) : null;
+      const time = stacked ? clock.time.replace(/\s+/g, " ") : clock.time;
       content = parts
         ? <span className="bar-device-stack" aria-hidden="true">
           <span className="bar-device-date">{clockShortDate(clock)}</span>
           <span>{parts[0]}</span><span>{parts[1]}</span>
         </span>
-        : dateLength === "none" ? <span>{clock.time}</span>
-        : <><span className="bar-device-date">{dateLength === "full" ? date : clockShortDate(clock)}</span><span>{clock.time}</span></>;
+        : dateLength === "none" ? <span>{time}</span>
+        : <><span className="bar-device-date">{dateLength === "full" ? date : clockShortDate(clock)}</span><span>{time}</span></>;
       break;
     }
     case "battery": {

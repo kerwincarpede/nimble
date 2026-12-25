@@ -735,7 +735,7 @@ fn at_camera(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> bar_prese
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let camera = notch_height.ceil() as u32;
         bar.margin = 0;
-        bar.thickness = camera + bar.below_camera;
+        bar.thickness = (camera + bar.below_camera).max(bar.least_at_camera);
     }
     bar
 }
@@ -1534,6 +1534,26 @@ mod tests {
         let shape = hisense.display.shape.as_ref().unwrap();
         assert_eq!((shape.margin, shape.thickness, shape.radius), (8, 34, 17));
         assert_eq!(shape.centre, ["workspaces"]);
+    }
+
+    #[test]
+    fn halo_stays_deep_enough_for_its_icons_beside_a_shallow_camera() {
+        let depth = |theme: &str, camera: f64| {
+            let template = crate::bar::styles::get(theme)
+                .unwrap()
+                .template(bar_presets::Edge::Top);
+            let bar = at_camera(&template, Side::Top, camera);
+            (bar.margin, bar.thickness)
+        };
+        assert_eq!(depth("halo", 22.0), (0, 30), "1168 pt wide");
+        assert_eq!(depth("halo", 28.0), (0, 30), "1496 pt wide");
+        assert_eq!(depth("halo", 32.0), (0, 32), "1728 pt wide");
+        assert_eq!(depth("halo", 37.5), (0, 38), "2056 pt wide");
+        assert_eq!(
+            depth("capsule", 22.0),
+            (0, 28),
+            "its ears are their own depth"
+        );
     }
 
     #[test]

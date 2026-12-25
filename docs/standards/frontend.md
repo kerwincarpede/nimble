@@ -20,6 +20,7 @@ These apply to `src/nimble/src/`: React, TypeScript (strict) and Vite.
 - Follow [design.md](design.md) for what each colour, shape and motion is for.
 - Colours come from the tokens in `App.css` (`--bg`, `--text`, `--accent` and so on). Those tokens are redefined for dark mode. Never hard-code a colour that has a token, and check new UI in both light and dark.
 - A feature's stylesheet builds on the shared tokens. It does not redefine them.
+- In `src/bar/`, style what the pointer is over with `[data-pointed]`, never `:hover`. On macOS the bar's window is not key, and WebKit does not keep `:hover` current there, so `BarWindow` marks the element under the pointer and everything around it.
 - Under `prefers-reduced-motion`, use `transition: none`.
 
 ## Tests

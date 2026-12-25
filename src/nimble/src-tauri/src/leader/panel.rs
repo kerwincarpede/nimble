@@ -14,19 +14,26 @@ pub fn is_panel() -> bool {
     }
 }
 
+#[cfg(target_os = "macos")]
+static VEILED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub fn reveal<R: Runtime>(overlay: &WebviewWindow<R>, revealed: bool) {
     #[cfg(target_os = "macos")]
     if is_panel() {
+        use std::sync::atomic::Ordering::SeqCst;
         let window = overlay.clone();
-        let _ = overlay.run_on_main_thread(move || {
-            if let Ok(window) = window.ns_window()
-                && !window.is_null()
-            {
-                let alpha: f64 = if revealed { 1.0 } else { 0.0 };
-                let _: () = unsafe {
-                    objc2::msg_send![window.cast::<objc2::runtime::AnyObject>(), setAlphaValue: alpha]
-                };
-            }
+        if !revealed {
+            VEILED.fetch_add(1, SeqCst);
+            let _ = overlay.run_on_main_thread(move || macos::set_alpha(&window, 0.0));
+            return;
+        }
+        let veiled = VEILED.load(SeqCst);
+        let _ = overlay.with_webview(move |webview| {
+            macos::after_drawing(webview.inner().cast(), move || {
+                if VEILED.load(SeqCst) == veiled {
+                    macos::set_alpha(&window, 1.0);
+                }
+            });
         });
     }
     #[cfg(not(target_os = "macos"))]
@@ -327,6 +334,28 @@ mod macos {
         window.setHidesOnDeactivate(false);
         window.setIgnoresMouseEvents(true);
         true
+    }
+
+    pub(super) fn set_alpha<R: tauri::Runtime>(overlay: &tauri::WebviewWindow<R>, alpha: f64) {
+        if let Ok(window) = overlay.ns_window()
+            && let Some(window) = unsafe { window.cast::<NSWindow>().as_ref() }
+        {
+            window.setAlphaValue(alpha);
+        }
+    }
+
+    pub(super) fn after_drawing(webview: *mut AnyObject, then: impl Fn() + 'static) {
+        let webview = unsafe { webview.as_ref() }.filter(|webview| {
+            webview
+                .class()
+                .responds_to(sel!(_doAfterNextPresentationUpdate:))
+        });
+        let Some(webview) = webview else {
+            then();
+            return;
+        };
+        let drawn = block2::RcBlock::new(then);
+        let _: () = unsafe { msg_send![webview, _doAfterNextPresentationUpdate: &*drawn] };
     }
 
     pub(crate) fn swappable(current: &AnyClass, panel: &AnyClass, window: &AnyClass) -> bool {

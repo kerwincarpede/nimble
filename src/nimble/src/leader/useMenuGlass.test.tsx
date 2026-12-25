@@ -57,6 +57,29 @@ describe("the menu's glass", () => {
     expect(updates()[updates().length - 1]).toEqual([]);
   });
 
+  it("goes before the panel has faded out", async () => {
+    const { container, behind } = menu({ skin: "monolith" });
+    const panel = container.querySelector<HTMLElement>(".ov-panel")!;
+    const fadeTo = (opacity: number) => act(async () => {
+      panel.style.opacity = String(opacity);
+      await Promise.resolve();
+      vi.advanceTimersByTime(20);
+    });
+    await fadeTo(0.45);
+    expect(behind()).toEqual([400]);
+    await fadeTo(0.2);
+    expect(behind()).toEqual([]);
+  });
+
+  it("is in place before the menu's first frame", () => {
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    try {
+      expect(menu({ skin: "monolith" }).behind()).toEqual([400]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("asks for nothing away from macOS, or when the menu is solid", () => {
     expect(menu({ skin: "monolith", nativeGlass: false }).updates()).toEqual([]);
     expect(menu({ skin: "monolith", seeThrough: 0 }).updates()).toEqual([]);

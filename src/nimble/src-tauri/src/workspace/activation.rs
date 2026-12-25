@@ -374,11 +374,11 @@ fn build_bench_progress(
     let current_kind = active_index.and_then(|index| meta.items.get(index).map(|item| item.kind));
     let current_app =
         active_index.and_then(|index| meta.items.get(index).and_then(|item| item.app.clone()));
-    let detail = activation
+    let about_item = activation
         .items
         .iter()
         .find_map(|item| match &item.result {
-            ItemResult::Failed { reason } => Some(format!("{}: {reason}", item.label)),
+            ItemResult::Failed { reason } => Some((&item.label, reason.as_str())),
             _ => None,
         })
         .or_else(|| {
@@ -386,7 +386,7 @@ fn build_bench_progress(
                 if item.result != ItemResult::Unavailable || !item.placements.is_empty() {
                     return None;
                 }
-                Some(format!("{}: unavailable on this platform", item.label))
+                Some((&item.label, "unavailable on this platform"))
             })
         })
         .or_else(|| {
@@ -401,12 +401,15 @@ fn build_bench_progress(
                     .iter()
                     .find_map(|placement| match placement {
                         PlacementResult::Skipped { message } => {
-                            Some(format!("{}: {message}", item.label))
+                            Some((&item.label, message.as_str()))
                         }
                         _ => None,
                     })
             })
-        })
+        });
+    let detail_item = about_item.map(|(label, _)| label.clone());
+    let detail = about_item
+        .map(|(label, reason)| format!("{label}: {reason}"))
         .or(layout_message)
         .or_else(|| activation.display_fallback().map(str::to_owned));
     (
@@ -430,6 +433,7 @@ fn build_bench_progress(
             current_icon: None,
             landing_desk: meta.landing_desk.clone(),
             detail,
+            detail_item,
             duration_ms,
         },
         current_app,
@@ -2809,6 +2813,7 @@ mod tests {
         assert_eq!(final_snap.glyph.as_deref(), Some("diamond"));
         assert_eq!(final_snap.landing_desk.as_deref(), Some("2"));
         assert_eq!(final_snap.detail.as_deref(), Some("Item 1: app not found"));
+        assert_eq!(final_snap.detail_item.as_deref(), Some("Item 1"));
         assert_eq!(final_snap.current_label, None);
         assert_eq!(final_app, None);
     }
@@ -2871,6 +2876,7 @@ mod tests {
             snap.detail.as_deref(),
             Some("WinOnly: unavailable on this platform")
         );
+        assert_eq!(snap.detail_item.as_deref(), Some("WinOnly"));
     }
 
     #[test]
@@ -2907,6 +2913,7 @@ mod tests {
         assert_eq!(snapshot.unplaced, 0);
         assert!(!snapshot.layout_issue);
         assert_eq!(snapshot.detail.as_deref(), Some(outcome));
+        assert_eq!(snapshot.detail_item, None);
         assert_eq!(finished.shortfall(), None);
         let history = finished.activity(42).unwrap();
         assert_eq!(history.note, None);
@@ -2961,5 +2968,6 @@ mod tests {
             snap.detail.as_deref(),
             Some("Zed: No matching Zed window is open.")
         );
+        assert_eq!(snap.detail_item.as_deref(), Some("Zed"));
     }
 }

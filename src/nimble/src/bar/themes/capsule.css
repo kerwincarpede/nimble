@@ -109,10 +109,11 @@
    the system readings and the device readings that follow them. */
 .workspace-bar.bar-preset[data-skin="capsule"][data-length]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) { margin-inline-start: 0; }
 .workspace-bar.bar-preset[data-skin="capsule"][data-length]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty)::before { content: none; }
-/* Readings keep no room for digits they do not have, and the percent sign
-   only its own width. */
+/* Readings along the top or bottom keep room for two digits, so the bar
+   stays still as they arrive, and the percent sign only its own width. */
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-system-glyph-clip[data-blank] { display: none; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-system-value { inline-size: auto; contain: layout paint style; }
+.workspace-bar.bar-preset[data-skin="capsule"]:not(.bar-rail) .bar-system-value { min-inline-size: calc(2ch + .82em); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-system-glyph-clip:last-child { inline-size: .82em; }
 .workspace-bar.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-preset-zone > .bar-cap:not(.bar-preset-workspaces, :empty),
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) {
@@ -166,12 +167,12 @@
   box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--bar-ink) 58%, transparent);
   color: var(--bar-ink);
 }
-.workspace-bar.bar-preset[data-skin="capsule"][data-hover] .bar-workspace:not([aria-current]):hover {
+.workspace-bar.bar-preset[data-skin="capsule"][data-hover] .bar-workspace:not([aria-current])[data-pointed] {
   background: var(--capsule-hover);
   color: var(--bar-ink);
 }
 /* The current Workspace: a 22 pt glowing disc. It is the slot's ::after. */
-.workspace-bar.bar-preset[data-skin="capsule"][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+.workspace-bar.bar-preset[data-skin="capsule"][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current][data-pointed]) {
   border-color: transparent;
   background: none;
   box-shadow: none;
@@ -237,7 +238,7 @@
   font-weight: 500;
   transition: background-color 140ms;
 }
-.workspace-bar.bar-preset[data-skin="capsule"][data-hover] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading):hover,
+.workspace-bar.bar-preset[data-skin="capsule"][data-hover] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading)[data-pointed],
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-ai-reading)[aria-expanded="true"] {
   background: var(--capsule-hover);
 }
@@ -265,7 +266,7 @@
   color: var(--capsule-chip-ink);
   font-weight: 600;
 }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-ai-reading:is(:hover, [aria-expanded="true"]) { background: color-mix(in oklab, var(--bar-accent) 26%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-ai-reading:is([data-pointed], [aria-expanded="true"]) { background: color-mix(in oklab, var(--bar-accent) 26%, transparent); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-providers { gap: 7px; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance { gap: 3px; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-arc { stroke: currentColor; }

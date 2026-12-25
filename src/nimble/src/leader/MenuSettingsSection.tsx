@@ -177,7 +177,7 @@ export default function MenuSettingsSection() {
           <Switch label="Save changes automatically" checked={autosave} onChange={setAutosave} />
         </div>
       </section>
-      {settings?.motion === "lively" && reducedMotion() && <p className="msg warn">Your system asks for less motion, so the menu moves as Calm.</p>}
+      {settings && settings.motion !== "off" && reducedMotion() && <p className="msg warn">Your system asks for less motion, so the menu appears at once.</p>}
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
     </>
   );

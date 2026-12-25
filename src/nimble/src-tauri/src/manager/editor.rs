@@ -881,12 +881,20 @@ pub(crate) async fn live_workspace_request(
         .map_err(|error| error.to_string())?
 }
 
-fn switch_workspace_on(manager: &super::Manager, name: &str) -> Result<(), String> {
+pub(super) fn switch_workspace_on(manager: &super::Manager, name: &str) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err("Choose a Workspace to switch to.".into());
     }
     manager.refresh();
-    manager.desk_command(crate::tiling::actions::DeskVerb::Switch, Some(name), false)?;
+    manager
+        .desk_command(crate::tiling::actions::DeskVerb::Switch, Some(name), false)
+        .map_err(|error| {
+            if error == super::Ownership::WorkspaceRecipe.code() {
+                super::BENCH_RUNNING.into()
+            } else {
+                error
+            }
+        })?;
     super::count_desk(crate::tiling::actions::DeskVerb::Switch);
     Ok(())
 }

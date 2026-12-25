@@ -76,6 +76,14 @@ const balance = (id: string, percent: number | null, extra: Partial<AiBalance> =
   ({ id, provider: id, name: id[0].toUpperCase() + id.slice(1), percent, tone: "ok", stale: false, ageMinutes: 1, limit: "Weekly", ...extra });
 
 describe("Halo", () => {
+  it("leaves a 12-hour time room to wrap before its PM down a side", () => {
+    const state = halo();
+    Object.assign(state.display, { layout: "rail-left", shape: { ...state.display.shape!, side: "left" } });
+    const device = { ...DEVICE, clock: { ...DEVICE.clock!, time: "12:31\u202fPM" } };
+    const clock = within(draw(state, { device })).getByRole("button", { name: /^Clock: 12:31/ });
+    expect(clock.textContent).toBe("12:31 PM");
+  });
+
   it("draws each reading as an icon, the value in its label, title and nowhere in the bar", () => {
     const bar = draw(halo(), { ai: { display: "byProvider", summary: { ...usage().summary, balances: [balance("claude", 58), balance("codex", 81)] } } });
     expect(bar).toHaveAttribute("data-skin", "halo");
@@ -144,7 +152,7 @@ describe("Halo", () => {
       const bar = draw(halo(6, 32));
       expect(getComputedStyle(bar).getPropertyValue("--halo-material").trim()).toBe("#000");
       const housing = getComputedStyle(bar.querySelector(".bar-preset-surface")!);
-      expect([housing.top, housing.height, housing.borderRadius]).toEqual(["0px", "var(--notch-height)", "0 0 14px 14px"]);
+      expect([housing.top, housing.height, housing.borderRadius]).toEqual(["0px", "var(--preset-thickness)", "0 0 14px 14px"]);
       expect(housing.gridTemplateColumns).toBe("1fr calc(var(--bar-camera-width) + 12px) 1fr");
       expect(housing.getPropertyValue("--bar-ink").trim()).toBe("var(--theme-dark-ink)");
       cleanup();

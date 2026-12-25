@@ -12,7 +12,7 @@ export interface TideSide {
 
 export type Gone = "date" | "figures" | "message" | "space" | "close" | "text" | "alerts" | "battery";
 
-const ORDER: readonly Gone[] = ["date", "figures", "message", "space", "close", "text", "alerts", "battery"];
+const ORDER: readonly Gone[] = ["space", "date", "figures", "message", "close", "text", "alerts", "battery"];
 const LEAST_MESSAGE = 76;
 const MESSAGE_ICON = 28;
 export const TIGHTER = 4;

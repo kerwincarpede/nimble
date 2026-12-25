@@ -112,7 +112,7 @@ export function HistoryChart({ label, samples, scale, describe, marks = false, v
         )}
         {marks && peak && plot && (
           <span className="bar-system-peak" aria-hidden="true" data-end={peak[0] > 84 || undefined}
-            data-start={peak[0] < 18 || undefined}
+            data-start={peak[0] < 18 || undefined} data-high={peak[1] < 40 || undefined}
             style={{ left: `${peak[0] / 1.2}%`, top: `${peak[1]}%` }}>
             <i />peak {describe(plot.peak)}
           </span>

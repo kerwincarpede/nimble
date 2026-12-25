@@ -18,7 +18,7 @@
 .bar-preset[data-skin="halo"] .bar-github-panel { --gh-radius: 8px; }
 .bar-github-panel svg { flex: none; display: block; }
 :where(.bar-github-panel a), .bar-github-btn { color: inherit; text-decoration: none; font: inherit; }
-.bar-github-panel a:hover, .bar-github-btn:enabled:hover, a.bar-github-btn:hover { background: color-mix(in srgb, var(--gh-ink) 9%, transparent); }
+.bar-github-panel a[data-pointed], .bar-github-btn:enabled[data-pointed], a.bar-github-btn[data-pointed] { background: color-mix(in srgb, var(--gh-ink) 9%, transparent); }
 .bar-github-panel a:focus-visible, .bar-github-btn:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }
 .bar-github-heading, .bar-github-repo, .bar-github-build, .bar-github-group, .bar-github-result, .bar-github-branch, .bar-github-workflow, .bar-github-stats a, .bar-github-ticket, .bar-github-problem strong, .bar-github-notice, .bar-github-btn, .bar-github-signal { display: flex; align-items: center; gap: 6px; }
 .bar-github-heading { justify-content: space-between; margin: 0 0 13px; }

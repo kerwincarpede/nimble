@@ -250,11 +250,27 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     const detail = "Placed 1 window. 1 went to another display because the first preference was unavailable.";
     rerender(<Harness bench={sample({ id: 25, mode: "restore", state: "finished", settled: 1, total: 1, durationMs: 120, detail })} />);
     expect(screen.getByRole("status")).toHaveTextContent(detail);
-    expect(screen.getByText(detail)).toHaveAttribute("title", detail);
+    expect(screen.getByTitle(detail)).toHaveTextContent(detail);
     expect(screen.getByText("Dev")).toHaveAttribute("title", "Dev");
     expect(screen.getByText("Dev arranged")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Details/ })).not.toBeInTheDocument();
     expect(container.firstElementChild).toHaveAttribute("data-fast", "0");
+  });
+
+  it("shortens a failed step's name rather than the reason it failed", () => {
+    vi.useFakeTimers();
+    mockCommands({ bar_bench_expand: () => null });
+    const step = "Database: start the staging server and seed it with last night's backup";
+    const detail = `${step}: Command exited with code 3.`;
+    const { rerender } = render(<Harness bench={sample()} />);
+    rerender(<Harness bench={sample({ state: "finished", failed: 1, detail, detailItem: step })} />);
+    const message = screen.getByTitle(detail);
+    expect(message).toHaveTextContent(detail);
+    expect(screen.getByText(`${step}:`)).toHaveClass("bench-item");
+    expect(screen.getByText("Command exited with code 3.")).toHaveClass("bench-reason");
+
+    rerender(<Harness bench={sample({ state: "finished", layoutIssue: true, detail: "2 windows not placed.", detailItem: null })} />);
+    expect(screen.getByText("2 windows not placed.")).toBeInTheDocument();
   });
 
   it("renders a real app icon when provided and pauses auto-close while hovered", async () => {

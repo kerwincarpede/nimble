@@ -8,7 +8,7 @@ pub(super) const CAPSULE_ROW: f64 = 44.0;
 pub(super) const SHADOW_BELOW: f64 = 24.0;
 
 /// Room under a bar for the Bench run's card and its shadow.
-pub(super) const BENCH_HEIGHT: f64 = 196.0;
+pub(super) const BENCH_HEIGHT: f64 = 214.0;
 
 pub(super) const BENCH_MIN_WIDTH: f64 = 468.0;
 

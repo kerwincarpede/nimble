@@ -46,6 +46,37 @@ describe("StillBar", () => {
     expect(rendered).not.toHaveBeenCalled();
   });
 
+  it("draws a crowded bar as it was fitted when the look comes back", () => {
+    mockCommands({});
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(this: HTMLElement) {
+      return this.matches(".bar-preset-zone") ? 20 : 40;
+    });
+    const transit = named(barsFor(ownerSetup(), MACBOOK, "transit", "top"), "fitted");
+    const ember = named(barsFor(ownerSetup(), MACBOOK, "ember", "top"), "fitted");
+    const view = draw(transit);
+    const gave = () => Array.from(view.container.querySelectorAll<HTMLElement>(".bar-preset-zone"), (zone) => zone.dataset.gave);
+    const first = gave();
+    expect(first.join(" ")).toContain("date");
+    view.rerender(<BarMiniature size={size} bars={ember} />);
+    view.rerender(<BarMiniature size={size} bars={transit} />);
+    expect(gave()).toEqual(first);
+  });
+
+  it("fits a bar again when the look comes back at another size", () => {
+    mockCommands({});
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(this: HTMLElement) {
+      const room = Number.parseFloat(this.closest<HTMLElement>(".bar-mini-window")?.style.width ?? "");
+      return this.matches(".bar-preset-zone") ? room / 2 : 40;
+    });
+    const transit = named(barsFor(ownerSetup(), MACBOOK, "transit", "top"), "resized");
+    const small = transit.map((bar) => ({ ...bar, frame: [0, 0, 40, bar.frame[3]] as BarPreview["frame"] }));
+    const gave = (container: HTMLElement) => Array.from(container.querySelectorAll<HTMLElement>(".bar-preset-zone"), (zone) => zone.dataset.gave ?? "").join(" ");
+    const first = draw(small);
+    expect(gave(first.container)).toContain("date");
+    first.unmount();
+    expect(gave(draw(transit).container)).not.toContain("date");
+  });
+
   it("follows a bar that changes to a new look and back", () => {
     mockCommands({});
     const monolith = named(barsFor(ownerSetup(), HISENSE, "monolith", "top"), "change");

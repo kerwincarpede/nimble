@@ -83,7 +83,7 @@ export function setAudioOutput(outputId: number): Promise<void> {
 export interface DeviceBatterySample {
   at: number;
   percent: number;
-  charging: boolean;
+  onPower: boolean;
 }
 
 export function batteryHistory(): Promise<DeviceBatterySample[]> {

@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, useRef, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type WheelEvent } from "react";
+import { Fragment, memo, useMemo, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type WheelEvent } from "react";
 import { Icon } from "../app/icons";
 import type { BarDisplay, BarState, CapsuleId } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
@@ -21,6 +21,7 @@ import { PERCENTAGE_WIDGETS, widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { barPresetStyle, presetStyle } from "./presetStyle";
+import { FlankRoom } from "./themes/FlankRoom";
 import { NameRoom } from "./themes/NameRoom";
 import { TideRoom } from "./themes/TideRoom";
 import { StopRoom } from "./themes/StopRoom";
@@ -51,6 +52,7 @@ export interface BarFaceActions {
 
 const ignore = () => {};
 const NO_WIDGETS: readonly CapsuleId[] = [];
+const NO_SLOTS: ReturnType<typeof workspaceSlots> = [];
 
 const NO_ACTIONS: BarFaceActions = {
   cpu: ignore, memory: ignore, aiUsage: ignore, battery: ignore, volume: ignore, clock: ignore, network: ignore, bluetooth: ignore, teams: ignore, github: ignore,
@@ -181,6 +183,7 @@ export function BarFace({
   const rings = theme?.bar.rings === true;
   const face = theme?.bar.slots === "stations" ? "station" : theme?.bar.slots === "glyphs" ? "glyph" : theme?.bar.slots === "names" && !rail ? "name" : "number";
   const measured = theme?.bar.slots !== undefined;
+  const flanked = Boolean(theme) && !measured && !rail;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -201,7 +204,7 @@ export function BarFace({
     }
     if (id === "battery" || id === "volume" || id === "clock") {
       return <DeviceWidget key={id} kind={id} date={glyphs ? "none" : display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"}
-        stacked={rail && !glyphs} glyph={id !== "clock" ? iconFor(id) : stateIcons} ring={rings} expanded={panel?.id === id} onOpen={actions[id]} />;
+        stacked={rail} glyph={id !== "clock" ? iconFor(id) : stateIcons} ring={rings} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "network") {
       return <NetworkWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.network} />;
@@ -220,8 +223,9 @@ export function BarFace({
     }
     return null;
   };
-  const buildButtons = (slots: ReturnType<typeof workspaceSlots>) => {
-    const visible = limitSlots(slots);
+  const [mostSlots, setMostSlots] = useState<number>();
+  const buildButtons = (slots: ReturnType<typeof workspaceSlots>, most?: number) => {
+    const visible = limitSlots(slots, most);
     const overflow = slots.length - visible.length;
     const repeated = face === "glyph" ? repeatedGlyphs(visible.map((slot) => slot.workspace.name)) : null;
     const items = visible.map((slot) => (
@@ -268,7 +272,7 @@ export function BarFace({
   }, [shape, atCamera, broken, sleeve, tabbed]);
   const platform = state.platform ?? "macos";
   const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
-  const buttons = shapeShown && shapeWorkspaceContent ? buildButtons(shapeSlots) : [];
+  const buttons = shapeShown && shapeWorkspaceContent ? buildButtons(shapeSlots, flanked ? mostSlots : undefined) : [];
   const [halfLeft, halfRight] = sleeve || broken ? splitSlots(buttons, true) : [[], []];
   const sleeveLeftCount = halfLeft.length;
   const shapeStyle = useMemo(() => {
@@ -365,6 +369,7 @@ export function BarFace({
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        {flanked && <FlankRoom key={look.data["data-skin"]} state={state} failure={failure} slots={workspaces.managing ? shapeSlots : NO_SLOTS} most={mostSlots} onMost={setMostSlots} />}
         {theme?.bar.slots === "names" && <NameRoom state={state} problem={Boolean(themedProblem)} notice={notice.shown} />}
         {theme?.bar.slots === "glyphs" && <TideRoom state={state} failure={failure} notice={notice.shown} />}
         {theme?.bar.slots === "stations" && <StopRoom state={state} failure={failure} notice={notice.shown} />}

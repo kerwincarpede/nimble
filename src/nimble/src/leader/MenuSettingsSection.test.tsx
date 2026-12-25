@@ -139,11 +139,11 @@ describe("Settings › Leader menu", () => {
     expect(screen.getByRole("slider", { name: "Roundness" })).toBeInTheDocument();
   });
 
-  it("says when Lively plays as Calm for less motion", async () => {
+  it("says that the menu appears at once when the system asks for less motion", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query }));
     try {
       section();
-      expect(await screen.findByText("Your system asks for less motion, so the menu moves as Calm.")).toBeInTheDocument();
+      expect(await screen.findByText("Your system asks for less motion, so the menu appears at once.")).toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }

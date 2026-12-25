@@ -718,4 +718,6 @@ it("stacks the clock's hours over its minutes, under the short date, on a side b
   expect([...stack!.children].map((part) => part.textContent)).toEqual([clockShortDate(reading.clock), "9", "05 PM"]);
   expect(stackedTime("10:42")).toEqual(["10", "42"]);
   expect(stackedTime("noon")).toBeNull();
+  expect(stackedTime("12:31\u202fPM")).toEqual(["12", "31 PM"]);
+  expect(stackedTime("12:31 p. m.")).toEqual(["12", "31 p.\u00a0m."]);
 });

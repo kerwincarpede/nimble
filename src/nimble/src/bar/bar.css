@@ -276,7 +276,7 @@
 
 .bar-slot[aria-current]::after { content: none; }
 
-.workspace-bar[data-hover] .bar-workspace:not([aria-current]):hover,
+.workspace-bar[data-hover] .bar-workspace:not([aria-current])[data-pointed],
 .workspace-bar[data-keyboard] .bar-workspace:not([aria-current]):focus { color: var(--bar-ink); }
 
 .workspace-bar[data-keyboard] button:focus {
@@ -285,12 +285,12 @@
   outline-offset: 1px;
 }
 
-.workspace-bar:not([data-skin])[data-hover] .bar-slot:hover { background: var(--surface); }
-.workspace-bar:not([data-skin])[data-hover] .bar-cap .bar-slot:not([aria-current]):hover,
+.workspace-bar:not([data-skin])[data-hover] .bar-slot[data-pointed] { background: var(--surface); }
+.workspace-bar:not([data-skin])[data-hover] .bar-cap .bar-slot:not([aria-current])[data-pointed],
 .workspace-bar:not([data-skin]) .bar-cap .bar-slot[aria-expanded="true"] {
   background: color-mix(in oklab, var(--bar-ink) 12%, transparent);
 }
-.workspace-bar[data-hover] .bar-slot[aria-current]:hover { background: #fff; color: #000; }
+.workspace-bar[data-hover] .bar-slot[aria-current][data-pointed] { background: #fff; color: #000; }
 .workspace-bar[data-keyboard] .bar-slot[aria-current]:focus { outline-color: var(--accent); }
 
 .bar-overflow {
@@ -618,17 +618,17 @@
   padding-inline: 4px;
   font-weight: 600;
 }
-.bar-preset[data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+.bar-preset[data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current][data-pointed]) {
   border-color: transparent;
   background: var(--bar-ink);
   color: rgb(var(--glass-rgb, 18 20 24));
   font-weight: 600;
 }
-.bar-preset[data-marker-fill="accent"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+.bar-preset[data-marker-fill="accent"] :is(.bar-slot[aria-current], .bar-slot[aria-current][data-pointed]) {
   background: var(--bar-accent);
   color: var(--bar-on-accent);
 }
-.bar-preset:is([data-side="left"], [data-side="right"])[data-marker="pill"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+.bar-preset:is([data-side="left"], [data-side="right"])[data-marker="pill"] :is(.bar-slot[aria-current], .bar-slot[aria-current][data-pointed]) {
   background: color-mix(in oklab, var(--bar-ink) 10%, transparent);
   color: var(--bar-ink);
 }
@@ -645,7 +645,7 @@
   inset-inline: auto calc((var(--preset-thickness) - max(var(--slot-w, 26px), calc(var(--preset-thickness) - 14px))) / -2);
   border-radius: 2px 0 0 2px;
 }
-.bar-preset:is([data-marker="ring"], [data-marker="bar"], [data-marker="dot"]) :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+.bar-preset:is([data-marker="ring"], [data-marker="bar"], [data-marker="dot"]) :is(.bar-slot[aria-current], .bar-slot[aria-current][data-pointed]) {
   background: transparent;
   color: var(--bar-ink);
 }

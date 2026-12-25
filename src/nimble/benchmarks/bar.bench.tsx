@@ -185,7 +185,7 @@ test("Pill preset slides its dot through a Workspace switch", async ({ bench }) 
 });
 
 /** A theme that fits itself to the room on each side, at the top of a display with a camera. */
-function fittedState(skin: "folio" | "tide" | "transit", revision = 1, focused = 0): BarState {
+function fittedState(skin: "ember" | "folio" | "tide" | "transit", revision = 1, focused = 0): BarState {
   const state = barState(revision, focused);
   const shape: BarShape = {
     side: "top", length: "full", thickness: 32, margin: 0, radius: 0, align: "centre", finish: "plain",
@@ -201,7 +201,7 @@ function fittedState(skin: "folio" | "tide" | "transit", revision = 1, focused =
   };
 }
 
-function mockFitted(skin: "folio" | "tide" | "transit") {
+function mockFitted(skin: "ember" | "folio" | "tide" | "transit") {
   mockWindows("bar-main");
   mockCommands({
     bar_state: () => fittedState(skin),
@@ -277,6 +277,38 @@ test("Transit fits its readings through a Workspace switch", async ({ bench }) =
 
   try {
     await bench("bar/transit-switch", switchAndBack).run();
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", sizes);
+    await unmount();
+  }
+});
+
+test("Ember fits a crowded bar beside the camera through a Workspace switch", async ({ bench }) => {
+  const sizes = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.matches(".workspace-bar")) return 445;
+      if (this.matches(".bar-preset-flank, .bar-preset-zone")) return 130;
+      if (this.matches(".bar-preset-workspaces")) return 30 * this.querySelectorAll(".bar-slot").length;
+      return this.matches(".bar-cap") ? 30 * this.childElementCount : 30;
+    },
+  });
+  mockFitted("ember");
+  await mount();
+  let revision = 1;
+  const switchAndBack = async () => {
+    for (const focused of [1, 0]) {
+      revision += 1;
+      await act(() => emit(BAR_STATE_EVENT, fittedState("ember", revision, focused)));
+    }
+  };
+  await switchAndBack();
+  expect(current()).toContain("Workspace Workspace 1");
+  expect(document.querySelector("[data-without]")).toBeInTheDocument();
+
+  try {
+    await bench("bar/flank-switch", switchAndBack).run();
   } finally {
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", sizes);
     await unmount();

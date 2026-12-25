@@ -136,15 +136,63 @@ describe("SystemPanel across platforms", () => {
     expect(screen.queryByRole("button", { name: /^Open / })).not.toBeInTheDocument();
   });
 
-  it("keeps macOS empty states and Activity Monitor wording unchanged", () => {
-    const host: Host = { platform: "macos", wayland: false };
-    const { container } = renderPanel(host, null, "memory");
-    expect(screen.getByText("Pressure unavailable")).toBeInTheDocument();
-    expect(screen.getByText("Swap").nextElementSibling).toHaveTextContent("—");
+  const macReading: SystemReading = {
+    revision: 5,
+    cpuPercent: 23,
+    cpuHistory: [22, 23],
+    memory: { usedBytes: gb(14.2), totalBytes: gb(24), usedPercent: 59 },
+    memoryHistory: [58, 59],
+    detail: {
+      coreLoad: [38, 31, 12, 9],
+      coreCounts: { performance: 2, efficiency: 2 },
+      memory: { appsBytes: gb(9.1), wiredBytes: gb(2.9), compressedBytes: gb(2.2), cachedBytes: gb(6.4) },
+      pressure: "normal",
+      swap: { usedBytes: gb(0.9), totalBytes: gb(2) },
+      busiestApps: windowsReading.detail!.busiestApps,
+      largestApps: windowsReading.detail!.largestApps,
+    },
+  };
+  const mac: Host = { platform: "macos", wayland: false };
+
+  it("calls macOS readings unavailable only once the detail is in without them", () => {
+    const { unmount, container } = renderPanel(mac, { ...macReading, detail: null }, "memory");
+    expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
     for (const label of ["Apps", "Wired", "Compressed", "Cached files"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(container.querySelector(".bar-system-memory-track")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Open Activity Monitor" })).toBeInTheDocument();
+    unmount();
+
+    const { unmount: closeEmpty } = renderPanel(mac, null, "memory");
+    expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument();
+    closeEmpty();
+
+    renderPanel(mac, { ...macReading, detail: { ...macReading.detail!, pressure: null, swap: null } }, "memory");
+    expect(screen.getByText("Pressure unavailable")).toBeInTheDocument();
+    expect(screen.getByText("Swap").nextElementSibling).toHaveTextContent("—");
+  });
+
+  it.each([
+    ["cpu", "Measuring app CPU use…"],
+    ["memory", "Measuring app memory…"],
+  ] as const)("keeps room in the %s panel for the apps it showed last while it measures them", (kind, measuring) => {
+    const rows = (container: HTMLElement) => container.querySelectorAll(".bar-app-list > li").length;
+    const first = renderPanel(mac, macReading, kind);
+    expect(rows(first.container)).toBe(2);
+    first.unmount();
+
+    const { container } = renderPanel(mac, { ...macReading, detail: null }, kind);
+    expect(screen.getByText(measuring)).toBeInTheDocument();
+    expect(rows(container)).toBe(2);
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it.each(["macos", "linux", "windows"] as const)("keeps room for the load by core on %s until it arrives", (platform) => {
+    const { container } = renderPanel({ platform, wayland: false }, { ...macReading, detail: null }, "cpu");
+    expect(screen.queryByRole("group", { name: "Load by core" })).not.toBeInTheDocument();
+    expect(container.querySelectorAll(".bar-system-core")).toHaveLength(1);
+    expect(container.querySelector(".bar-system-core-label") !== null).toBe(platform === "macos");
   });
 });

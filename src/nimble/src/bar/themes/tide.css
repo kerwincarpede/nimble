@@ -56,7 +56,7 @@
   --tide-line: var(--theme-dark-line);
   --tide-track: var(--theme-dark-track);
   --tide-shade: 0 12px 28px -14px rgb(2 10 20 / 85%);
-  --tide-panel-shade: 0 22px 46px -18px rgb(2 10 20 / 90%), 0 0 26px -12px color-mix(in oklab, var(--tide-teal) 55%, transparent);
+  --tide-panel-shade: 0 11px 22px -9px rgb(2 10 20 / 90%), 0 0 26px -12px color-mix(in oklab, var(--tide-teal) 55%, transparent);
   --tide-wash: 9%;
   --tide-glow: 0 0 14px -2px color-mix(in oklab, var(--tide-teal) 55%, transparent);
   --tide-across: linear-gradient(90deg, var(--tide-teal), var(--tide-blue) 55%, var(--tide-violet));
@@ -96,7 +96,7 @@
     --tide-line: var(--theme-light-line);
     --tide-track: var(--theme-light-track);
     --tide-shade: 0 12px 28px -14px color-mix(in oklab, var(--tide-teal) 45%, rgb(14 40 70 / 60%));
-    --tide-panel-shade: 0 22px 46px -20px color-mix(in oklab, var(--tide-teal) 40%, rgb(14 40 70 / 60%)), 0 0 22px -12px color-mix(in oklab, var(--tide-blue) 40%, transparent);
+    --tide-panel-shade: 0 11px 23px -10px color-mix(in oklab, var(--tide-teal) 40%, rgb(14 40 70 / 60%)), 0 0 22px -12px color-mix(in oklab, var(--tide-blue) 40%, transparent);
     --tide-wash: 7%;
     --tide-charge: color-mix(in oklab, var(--theme-light-ok), #1fa346 60%);
     --tide-glow: 0 2px 9px -2px color-mix(in oklab, var(--tide-teal) 60%, transparent);
@@ -178,9 +178,9 @@
 .workspace-bar.bar-preset[data-skin="tide"] .bar-workspace:is([data-occupied], [data-showing-elsewhere]) { color: var(--bar-ink); }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-workspace[data-occupied]::before { background-color: color-mix(in oklab, var(--bar-ink) 10%, transparent); }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-workspace[data-showing-elsewhere]:not([aria-current])::before { background-color: transparent; box-shadow: inset 0 0 0 1.5px var(--tide-teal); }
-.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-workspace:not([aria-current]):hover { color: var(--bar-ink); }
-.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-workspace:not([aria-current]):hover::before { background-color: color-mix(in oklab, var(--tide-teal) 26%, transparent); }
-.workspace-bar.bar-preset[data-skin="tide"][data-side][data-marker] :is(.bar-workspace[aria-current], .bar-workspace[aria-current]:hover) {
+.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-workspace:not([aria-current])[data-pointed] { color: var(--bar-ink); }
+.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-workspace:not([aria-current])[data-pointed]::before { background-color: color-mix(in oklab, var(--tide-teal) 26%, transparent); }
+.workspace-bar.bar-preset[data-skin="tide"][data-side][data-marker] :is(.bar-workspace[aria-current], .bar-workspace[aria-current][data-pointed]) {
   border: 0;
   background: none;
   color: var(--bar-on-accent);
@@ -213,10 +213,10 @@
   transition: opacity 120ms, transform 180ms var(--tide-out);
 }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-workspace[aria-current] .bar-slot-number { color: inherit; }
-.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-preset-workspaces:hover .bar-slot-number,
+.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-preset-workspaces[data-pointed] .bar-slot-number,
 .workspace-bar.bar-preset[data-skin="tide"][data-keyboard] .bar-slot-number,
 .workspace-bar.bar-preset[data-skin="tide"] .bar-preset-workspaces:has(:focus-visible) .bar-slot-number { opacity: 1; transform: none; }
-.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-preset-workspaces:hover .bar-slot-glyph,
+.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-preset-workspaces[data-pointed] .bar-slot-glyph,
 .workspace-bar.bar-preset[data-skin="tide"][data-keyboard] .bar-slot-glyph,
 .workspace-bar.bar-preset[data-skin="tide"] .bar-preset-workspaces:has(:focus-visible) .bar-slot-glyph { transform: translateY(var(--tide-lift)) scale(var(--tide-small)); }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-workspace[data-repeated] .bar-slot-glyph { display: none; }
@@ -274,7 +274,7 @@
 .workspace-bar.bar-preset[data-skin="tide"] .bar-cap .bar-device-clock { gap: 7px; }
 .workspace-bar.bar-preset[data-skin="tide"]:not(.bar-rail) .bar-preset-zone > .bar-cap:last-child > .bar-slot:last-child:not(.bar-workspace) { padding-inline-end: 9px; }
 .workspace-bar.bar-preset[data-skin="tide"]:not(.bar-rail) .bar-preset-zone > .bar-cap:first-child > .bar-slot:first-child:not(.bar-workspace) { padding-inline-start: 7px; }
-.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-slot:not([aria-current]):is(.bar-overflow, .bar-ai-reading, .bar-system-reading, .bar-device-widget, .bar-device-cup):hover { background: color-mix(in oklab, var(--tide-teal) 13%, transparent) padding-box; }
+.workspace-bar.bar-preset[data-skin="tide"][data-hover] .bar-slot:not([aria-current]):is(.bar-overflow, .bar-ai-reading, .bar-system-reading, .bar-device-widget, .bar-device-cup)[data-pointed] { background: color-mix(in oklab, var(--tide-teal) 13%, transparent) padding-box; }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-cap .bar-slot:is(.bar-overflow, .bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"] { background: color-mix(in oklab, var(--tide-teal) 22%, transparent) padding-box; }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-cap .bar-slot:not(.bar-workspace):active { transform: scale(.97); }
 
@@ -293,7 +293,6 @@
   contain: none;
 }
 .bar-preset[data-skin="tide"] .bar-system-value > :last-child { inline-size: .88em; }
-.bar-preset[data-skin="tide"] .bar-system-value:has(> [data-blank]:nth-child(3)) { min-inline-size: 0; }
 .bar-preset[data-skin="tide"] .bar-system-glyph-clip { inline-size: .96ch; }
 .bar-preset[data-skin="tide"] .bar-system-glyph-clip[data-blank] { display: none; }
 
@@ -573,7 +572,7 @@
 .workspace-bar.bar-preset[data-skin="tide"] .bar-panel[data-panel="bluetooth"] { --lead: var(--tide-blue); --lead-to: var(--tide-violet); }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-panel[data-panel="battery"]:has(:is([data-power="charging"], [data-power="full"])) { --lead: var(--tide-charge); --lead-to: var(--tide-charge); }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-panel[data-panel="battery"]:has([data-power="low"]) { --lead: var(--p-bad); --lead-to: var(--p-bad); }
-.workspace-bar.bar-preset[data-skin="tide"] .bar-panel :focus-visible { outline: 2px solid var(--tide-teal); outline-offset: 2px; }
+.workspace-bar.bar-preset[data-skin="tide"] .bar-panel :focus-visible:where(:not(.bar-panel-title)) { outline: 2px solid var(--tide-teal); outline-offset: 2px; }
 
 .bar-preset[data-skin="tide"] .bar-panel .bar-panel-title { font: 650 15px/1.2 var(--theme-font); letter-spacing: -.01em; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-panel-subtitle { margin-top: 3px; font-size: 12px; }
@@ -586,7 +585,7 @@
 .bar-preset[data-skin="tide"] .bar-panel .bar-chip::before { background: var(--chip-dot, var(--tide-charge)); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-chip { height: 24px; padding-inline: 10px; border-radius: 12px; font-weight: 600; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-btn { height: 28px; padding-inline: 11px; border-color: transparent; border-radius: 10px; background: var(--p-fill-2); color: var(--p-ink); font-weight: 600; box-shadow: none; transition: background-color 120ms; }
-.bar-preset[data-skin="tide"] .bar-panel .bar-btn:hover:not(:disabled, [aria-disabled="true"]) { background: color-mix(in oklab, var(--tide-teal) 26%, transparent); }
+.bar-preset[data-skin="tide"] .bar-panel .bar-btn[data-pointed]:not(:disabled, [aria-disabled="true"]) { background: color-mix(in oklab, var(--tide-teal) 26%, transparent); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-btn:is(:disabled, [aria-disabled="true"]) { opacity: .62; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-btn.bar-btn-square { width: 28px; padding: 0; }
 
@@ -608,7 +607,7 @@
 
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-footer { padding-top: 12px; border-top: 1px solid var(--p-line); justify-content: flex-start; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-footer button { height: 28px; padding: 0 12px; border-radius: 10px; background: var(--p-fill-2); color: var(--p-ink); font: 600 12px/1 var(--theme-font); transition: background-color 120ms; }
-.bar-preset[data-skin="tide"] .bar-panel .bar-system-footer button:hover { background: color-mix(in oklab, var(--tide-teal) 26%, transparent); }
+.bar-preset[data-skin="tide"] .bar-panel .bar-system-footer button[data-pointed] { background: color-mix(in oklab, var(--tide-teal) 26%, transparent); }
 .bar-preset[data-skin="tide"] .bar-panel :is(.bar-app-list, .bar-ai-limit, .bar-device-month-grid, .bar-device-volume-row strong, .bar-network-speeds) { font-variant-numeric: tabular-nums; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-app-list li { gap: 9px; padding: 4px 0; border-top: 0; grid-template-columns: 16px 18px minmax(0, 1fr) 64px 48px; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-app-rank { font-size: 11px; text-align: end; }
@@ -624,12 +623,12 @@
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-history[data-variant="memory"] .bar-system-chart-frame[aria-disabled="true"]::after { inset: 0; }
 .bar-preset[data-skin="tide"] .bar-panel :is(.bar-system-axis-x, .bar-system-axis-y, .bar-system-peak) { font-family: var(--theme-font); font-size: 11px; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-now { background: var(--lead); }
-.bar-preset[data-skin="tide"] .bar-panel .bar-system-history .bar-system-peak { flex-direction: column-reverse; gap: 3px; transform: translate(-50%, calc(-100% + 3px)); }
+.bar-preset[data-skin="tide"] .bar-panel .bar-system-history .bar-system-peak { align-items: center; transform: translate(-50%, calc(-100% + 3px)); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-history .bar-system-peak[data-end] { align-items: flex-end; transform: translate(calc(-100% + 3px), calc(-100% + 3px)); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-history .bar-system-peak[data-start] { align-items: flex-start; transform: translate(-3px, calc(-100% + 3px)); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-history[data-variant="memory"] :is(.bar-system-chart-frame, .bar-system-axis-y) { margin-top: 18px; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-history[data-variant="memory"] .bar-system-axis-y > span { inset-inline: 0 auto; transform: translateY(calc(-100% - 5px)); }
-.bar-preset[data-skin="tide"] .bar-panel .bar-system-history[data-variant="memory"]:has(.bar-system-peak[data-start]) .bar-system-axis-y > span { inset-inline: auto 0; }
+.bar-preset[data-skin="tide"] .bar-panel .bar-system-history[data-variant="memory"]:has(.bar-system-peak[data-start][data-high]) .bar-system-axis-y > span { inset-inline: auto 0; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-readout { position: relative; inset: auto; grid-area: x; place-self: center; margin-block: -5px; padding: 3px 9px; border-radius: 9px; background: color-mix(in oklab, var(--lead) 18%, var(--p-surface)); color: var(--p-ink); font-weight: 600; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-system-chart-frame[aria-disabled="true"]::after { position: absolute; inset: 50% 0 0; display: grid; place-items: center; color: var(--p-ink-2); font: 500 12px/1 var(--theme-font); content: "No samples yet"; }
 .workspace-bar.bar-preset[data-skin="tide"] .bar-panel .bar-system-cores { --cc-p: var(--tide-teal); --cc-e: var(--tide-blue); --cc-hot: var(--p-warn); }
@@ -721,7 +720,7 @@
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-volume-row strong { font-size: 13px; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-output { width: 100%; margin-inline: 0; grid-template-columns: 28px minmax(0, 1fr) 14px; padding: 5px 12px 5px 5px; border-radius: 12px; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-output-icon { width: 28px; height: 28px; }
-.bar-preset[data-skin="tide"] .bar-panel .bar-device-output:hover { background: var(--p-fill); }
+.bar-preset[data-skin="tide"] .bar-panel .bar-device-output[data-pointed] { background: var(--p-fill); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-output[aria-pressed="true"] { background: color-mix(in oklab, var(--lead) 13%, transparent); font-weight: 600; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-output[aria-pressed="true"] .bar-device-output-icon { background: linear-gradient(135deg, var(--tide-blue), var(--tide-violet)); color: var(--p-on-accent); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-device-output-check { color: var(--lead); }
@@ -760,11 +759,11 @@
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-layout { padding: 12px; border: 0; border-radius: 12px; background: var(--p-fill); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-layout-options { gap: 4px; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-layout-options button { border-radius: 10px; font-size: 12.5px; transition: background-color 120ms; }
-.bar-preset[data-skin="tide"] .bar-panel .bar-overview-layout-options button:not([aria-pressed="true"]):hover { background: var(--p-fill-2); }
+.bar-preset[data-skin="tide"] .bar-panel .bar-overview-layout-options button:not([aria-pressed="true"])[data-pointed] { background: var(--p-fill-2); }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-layout-options button[aria-pressed="true"] { background: var(--tide-disc); box-shadow: var(--tide-glow); color: var(--p-on-accent); font-weight: 650; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-layout-key { display: inline-flex; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-card { position: relative; padding: 7px 7px 10px; border-color: transparent; border-radius: 12px; }
-.bar-preset[data-skin="tide"] .bar-panel .bar-overview-card:hover { background: var(--p-fill-2); border-color: transparent; }
+.bar-preset[data-skin="tide"] .bar-panel .bar-overview-card[data-pointed] { background: var(--p-fill-2); border-color: transparent; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-card[aria-current] { border-color: transparent; background: linear-gradient(color-mix(in oklab, var(--tide-teal) 10%, var(--tide-base)), color-mix(in oklab, var(--tide-teal) 10%, var(--tide-base))) padding-box, var(--tide-disc) border-box; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-thumbnail { border-radius: 8px; }
 .bar-preset[data-skin="tide"] .bar-panel .bar-overview-silhouette rect { rx: 4px; }
