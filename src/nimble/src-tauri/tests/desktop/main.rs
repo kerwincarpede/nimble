@@ -201,10 +201,10 @@ mod runner {
             outcomes.push(outcome);
         }
 
-        // A case that ran out of time goes on in its thread, so it can change a
-        // setting after the first restore.
         #[cfg(target_os = "windows")]
-        if stuck && let Err(error) = crate::system::let_go() {
+        let stuck_case_may_change_settings_again = stuck;
+        #[cfg(target_os = "windows")]
+        if stuck_case_may_change_settings_again && let Err(error) = crate::system::let_go() {
             eprintln!("{error}");
         }
         let passed = !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.result.is_ok());
