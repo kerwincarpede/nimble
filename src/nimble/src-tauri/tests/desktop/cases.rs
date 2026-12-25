@@ -1377,7 +1377,13 @@ fn shown_bar(nimble: &mut Nimble) -> Result<Value, String> {
     let state = nimble.request(&json!({ "probe": "barState" }))?;
     state["panels"]
         .as_array()
-        .and_then(|panels| panels.iter().find(|panel| panel["shown"] == true))
+        .and_then(|panels| {
+            panels
+                .iter()
+                .rev()
+                .filter(|panel| panel["shown"] == true)
+                .max_by_key(|panel| panel["primary"] == true)
+        })
         .cloned()
         .ok_or_else(|| format!("No Workspace bar shows: {state}"))
 }
@@ -2272,8 +2278,15 @@ fn expect_system_detail(nimble: &mut Nimble, sampled: bool) -> Result<(), String
 }
 
 #[cfg(target_os = "windows")]
+fn point_away_from_the_bar(system: &System) -> Result<(), String> {
+    let work = system.work_area()?;
+    system.point_at((work.x + work.width / 2, work.y + work.height / 2))
+}
+
+#[cfg(target_os = "windows")]
 fn bar_opens_panel(panel: &str) -> Result<(), String> {
     let system = System::open()?;
+    point_away_from_the_bar(&system)?;
     let mut nimble = Nimble::start_with_bar()?;
     shown_bars(&mut nimble)?;
     let _windows = nimble.open_windows(&system, 1)?;
@@ -2415,10 +2428,14 @@ fn bar_stays_after_a_close_request() -> Result<(), String> {
         Ok(open_panel(&mut nimble)?.is_null())
     })?;
     expect_lasting_focus(&system, &title(1))?;
-    if !system.shown("Workspace bar")? {
-        return Err("The bar closed.".into());
+    let state = shown_bars(&mut nimble)?;
+    if state["panels"]
+        .as_array()
+        .is_some_and(|panels| panels.iter().any(|panel| panel["window"].is_null()))
+    {
+        return Err(format!("A bar's window closed: {state}"));
     }
-    shown_bars(&mut nimble).map(drop)
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
