@@ -499,7 +499,14 @@ fn send_system_reading(app: &AppHandle, label: &str) {
     }
 }
 
-pub(super) fn on_window_event(_window: &Window, _event: &WindowEvent) {}
+pub(super) fn on_window_event(window: &Window, event: &WindowEvent) {
+    if let WindowEvent::CloseRequested { api, .. } = event
+        && window.label().starts_with("bar-")
+    {
+        api.prevent_close();
+        request(Request::ClosePanels(vec![window.label().to_owned()]));
+    }
+}
 
 pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
     super::window::area_for_windows(

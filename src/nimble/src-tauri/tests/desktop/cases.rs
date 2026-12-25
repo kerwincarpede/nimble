@@ -214,6 +214,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "closing the Workspace bar from its panel closes only the panel",
+        bar_stays_after_a_close_request,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
@@ -2184,6 +2189,27 @@ fn quick_clock_click_over_console() -> Result<(), String> {
     let mut nimble = Nimble::start_with_bar()?;
     shown_bars(&mut nimble)?;
     expect_quick_clock_clicks(&system, &mut nimble, &console.title)
+}
+
+#[cfg(target_os = "windows")]
+fn bar_stays_after_a_close_request() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    expect_lasting_focus(&system, &title(1))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(&system, "Workspace bar")?;
+    system.close_focused()?;
+    wait_until("a close request closes the open panel", || {
+        Ok(open_panel(&mut nimble)?.is_null())
+    })?;
+    expect_lasting_focus(&system, &title(1))?;
+    if !system.shown("Workspace bar")? {
+        return Err("The bar closed.".into());
+    }
+    shown_bars(&mut nimble).map(drop)
 }
 
 #[cfg(target_os = "windows")]
