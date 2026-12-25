@@ -320,6 +320,8 @@ fn script_for_cmd<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
 fn windows_shell(program: &str, script: &str) -> Command {
     use std::os::windows::process::CommandExt;
 
+    let extensions = std::env::var("PATHEXT").unwrap_or_default();
+    let script = super::cmd_script::with_quoted_program(script, &extensions);
     let mut command = Command::new(program);
     command.raw_arg(format!("/C \"{script}\""));
     command
@@ -671,6 +673,7 @@ mod tests {
         let scripts = [
             (format!("{tool}"), "hello"),
             (format!("\"{tool}\""), "hello"),
+            (format!("{tool} \"a b\" c"), "hello"),
             (format!("\"{tool}\" && echo \"a b\""), "hello\r\n\"a b\""),
             ("echo one&echo two".into(), "one\r\ntwo"),
             ("echo one ^& two".into(), "one & two"),
