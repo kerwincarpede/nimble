@@ -3170,6 +3170,9 @@ pub trait Desktop: Send {
     fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
         pointer::Holds::default()
     }
+    fn nimble_in_front(&self) -> Option<bool> {
+        None
+    }
     fn reports_release(&self) -> bool {
         false
     }
@@ -4156,7 +4159,8 @@ impl Tiler {
         let holds = pointer::Holds {
             button: holds.button || button.unwrap_or_else(|| self.desktop.button_down()),
             key: holds.key || seen.key,
-            surface: holds.surface || seen.surface,
+            surface: (holds.surface && self.desktop.nimble_in_front().unwrap_or(true))
+                || seen.surface,
             covered: holds.covered || seen.covered,
         };
         let id = self.hover.due(config.wait(), holds, focused, now)?;
@@ -13638,6 +13642,7 @@ mod tests {
     struct Held {
         desktop: Pointing,
         holds: Arc<Mutex<pointer::Holds>>,
+        in_front: Option<bool>,
     }
 
     impl Desktop for Held {
@@ -13659,9 +13664,21 @@ mod tests {
         fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
             *self.holds.lock().unwrap()
         }
+        fn nimble_in_front(&self) -> Option<bool> {
+            self.in_front
+        }
     }
 
     fn crossing_held_for(held: pointer::Holds, until: u64) -> (Option<WindowId>, WindowId) {
+        crossing(held, until, pointer::Holds::default(), None)
+    }
+
+    fn crossing(
+        held: pointer::Holds,
+        until: u64,
+        manager: pointer::Holds,
+        in_front: Option<bool>,
+    ) -> (Option<WindowId>, WindowId) {
         let (mut tiler, focused, _) = pointing(true);
         let pointer = Arc::new(Mutex::new((10, 10)));
         let holds = Arc::new(Mutex::new(pointer::Holds::default()));
@@ -13677,6 +13694,7 @@ mod tests {
                 moves: true,
             },
             holds: holds.clone(),
+            in_front,
         });
         let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
         let config = pointer::PointerConfig {
@@ -13691,7 +13709,7 @@ mod tests {
         let mut hover = |after: u64| {
             tiler.hover(
                 &config,
-                pointer::Holds::default(),
+                manager,
                 start + std::time::Duration::from_millis(after),
             )
         };
@@ -13729,6 +13747,63 @@ mod tests {
             ..pointer::Holds::default()
         };
         assert_eq!(crossing_held_for(menu, 50), (None, 1));
+    }
+
+    #[test]
+    fn a_crossing_counts_when_nimble_only_remembers_having_focus() {
+        let nimble = pointer::Holds {
+            surface: true,
+            ..pointer::Holds::default()
+        };
+        let none = pointer::Holds::default();
+        assert_eq!(crossing(none, 0, nimble, Some(false)), (Some(2), 2));
+        assert_eq!(crossing(none, 0, nimble, Some(true)), (None, 1));
+        assert_eq!(crossing(none, 0, nimble, None), (None, 1));
+    }
+
+    #[test]
+    fn a_crossing_made_before_the_tiles_are_listed_still_brings_focus() {
+        let followed = |listed_after: u64| {
+            let (mut tiler, focused, _) = pointing(true);
+            let pointer = Arc::new(Mutex::new((1500, 10)));
+            tiler.desktop = Box::new(Pointing {
+                windows: vec![
+                    window(1, "Editor", rect(600, 100, 200, 200)),
+                    window(2, "Browser", rect(0, 0, 1000, 500)),
+                ],
+                focused: focused.clone(),
+                pointer: pointer.clone(),
+                moved: Arc::default(),
+                moves: true,
+            });
+            let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+            let config = pointer::PointerConfig {
+                focus_follows: true,
+                ..pointer::PointerConfig::default()
+            };
+            let start = std::time::Instant::now();
+            tick_and_follow(&mut tiler, pointer::FollowsFocus::Off);
+            tiler.refresh_hover(&screens);
+            let mut seen = None;
+            for after in (0..=2000).step_by(25) {
+                if after == 25 {
+                    *pointer.lock().unwrap() = (900, 250);
+                }
+                if after == listed_after {
+                    tick_and_follow(&mut tiler, pointer::FollowsFocus::Off);
+                    tiler.refresh_hover(&screens);
+                }
+                seen = seen.or(tiler.hover(
+                    &config,
+                    pointer::Holds::default(),
+                    start + std::time::Duration::from_millis(after),
+                ));
+            }
+            (seen, *focused.lock().unwrap())
+        };
+        assert_eq!(followed(100), (Some(2), 2));
+        assert_eq!(followed(1000), (Some(2), 2));
+        assert_eq!(followed(1800), (None, 1));
     }
 
     #[test]
