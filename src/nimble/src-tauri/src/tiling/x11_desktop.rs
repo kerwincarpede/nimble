@@ -461,13 +461,17 @@ impl Connected {
         x11::rounded_up(frame, Some(size), x11::resize_steps(&hints))
     }
 
-    pub(super) fn smallest(&self, window: u32) -> Option<(i32, i32)> {
+    pub(super) fn size_limits(&self, window: u32) -> x11::SizeLimits {
         let hints = self.values(
             window,
             AtomEnum::WM_NORMAL_HINTS.into(),
             AtomEnum::WM_SIZE_HINTS,
         );
-        x11::smallest_frame(&hints, self.extents(window))
+        let extents = self.extents(window);
+        x11::SizeLimits {
+            smallest: x11::smallest_frame(&hints, extents),
+            largest: x11::largest_frame(&hints, extents),
+        }
     }
 
     pub(super) fn move_to(&self, window: u32, frame: Rect, extents: [i32; 4]) {
