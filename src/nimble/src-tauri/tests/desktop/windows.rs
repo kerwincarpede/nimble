@@ -217,10 +217,8 @@ impl System {
         self.focus(title)
     }
 
-    /// Switches apps between light and dark until the case ends, and tells
-    /// running apps the colours changed.
     pub fn set_dark(&self, dark: bool) -> Result<(), String> {
-        THEME.remember(apps_light()?);
+        APPS_LIGHT_IF_SET.remember_if_first(apps_light()?);
         set_apps_light(Some(u32::from(!dark)))
     }
 
@@ -489,7 +487,7 @@ impl System {
             )
         }
         .map_err(text)?;
-        ANIMATIONS.remember(before.as_bool());
+        ANIMATIONS.remember_if_first(before.as_bool());
         animate(on)
     }
 
@@ -514,7 +512,7 @@ impl System {
             )
         }
         .map_err(text)?;
-        if DRAG_CONTENTS.remember(before.as_bool()) {
+        if DRAG_CONTENTS.remember_if_first(before.as_bool()) {
             println!(
                 "Show window contents while dragging was {} before this case.",
                 if before.as_bool() { "on" } else { "off" }
@@ -883,9 +881,7 @@ fn visible_titles() -> Result<Vec<String>, String> {
 /// The **Animation effects** setting a case changed.
 static ANIMATIONS: Changed<bool> = Changed::new();
 
-/// The `AppsUseLightTheme` value a case changed, or `None` where Windows had
-/// none.
-static THEME: Changed<Option<u32>> = Changed::new();
+static APPS_LIGHT_IF_SET: Changed<Option<u32>> = Changed::new();
 
 const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
 const APPS_LIGHT: PCWSTR = w!("AppsUseLightTheme");
@@ -970,16 +966,15 @@ fn drag_contents(on: bool) -> Result<(), String> {
 }
 
 /// Lets go of the mouse button and keys a case that ran out of time still
-/// holds, and puts back the settings it changed, so this desktop stays usable.
-/// One step that fails does not stop the others.
+/// holds, and puts back the setting it changed, so this desktop stays usable.
 pub fn let_go() -> Result<(), String> {
-    let steps = [
+    let independent_steps = [
         release_input(),
-        ANIMATIONS.put_back(animate),
-        DRAG_CONTENTS.put_back(drag_contents),
-        THEME.put_back(set_apps_light),
+        ANIMATIONS.put_back_or_keep(animate),
+        DRAG_CONTENTS.put_back_or_keep(drag_contents),
+        APPS_LIGHT_IF_SET.put_back_or_keep(set_apps_light),
     ];
-    steps.into_iter().collect()
+    independent_steps.into_iter().collect()
 }
 
 fn release_input() -> Result<(), String> {
