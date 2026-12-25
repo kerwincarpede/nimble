@@ -26,17 +26,17 @@
 
 @keyframes fx-snap-panel {
   from { clip-path: inset(0 0 100% 0); }
-  to { clip-path: inset(0); }
+  to { clip-path: inset(-24px); }
 }
 @keyframes fx-snap-panel-up {
   from { clip-path: inset(100% 0 0 0); }
-  to { clip-path: inset(0); }
+  to { clip-path: inset(-24px); }
 }
 @keyframes fx-snap-panel-right {
   from { clip-path: inset(0 100% 0 0); }
-  to { clip-path: inset(0); }
+  to { clip-path: inset(-24px); }
 }
 @keyframes fx-snap-panel-left {
   from { clip-path: inset(0 0 0 100%); }
-  to { clip-path: inset(0); }
+  to { clip-path: inset(-24px); }
 }

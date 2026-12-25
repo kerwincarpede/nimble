@@ -1,5 +1,6 @@
+import { globSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { hoverPanel } from "./hover";
+import { hoverPanel, markPointed } from "./hover";
 
 it("finds the panel a reading opens on hover and ignores everything else", () => {
   document.body.innerHTML = `
@@ -32,4 +33,36 @@ it("uses the nearest reading in the padding of a grouped capsule", () => {
   }
   expect(hoverPanel(capsule, 2, 12)?.id).toBe("cpu");
   expect(hoverPanel(capsule, 95, 2)?.id).toBe("memory");
+});
+
+it("marks what the pointer is over and everything around it inside the bar, writing only when that changes", () => {
+  document.body.innerHTML = `<main><nav><button id="one"><i></i></button><button id="two"></button></nav></main>`;
+  const bar = document.querySelector("main") as HTMLElement;
+  const marks = () => Array.from(document.querySelectorAll("[data-pointed]")).map((element) => element.id || element.localName);
+  const observer = new MutationObserver(() => {});
+  observer.observe(document.body, { subtree: true, attributes: true });
+  const writes = () => observer.takeRecords().length;
+
+  let marked = markPointed([], bar, document.querySelector("i"));
+  expect(marks()).toEqual(["nav", "one", "i"]);
+  writes();
+  marked = markPointed(marked, bar, document.querySelector("i"));
+  expect(writes()).toBe(0);
+
+  marked = markPointed(marked, bar, document.getElementById("two"));
+  expect(marks()).toEqual(["nav", "two"]);
+  marked = markPointed(marked, bar, bar);
+  expect(marks()).toEqual([]);
+  marked = markPointed(marked, bar, document.getElementById("two"));
+  marked = markPointed(marked, bar, document.body);
+  expect(marks()).toEqual([]);
+  marked = markPointed(marked, bar, document.getElementById("one"));
+  expect(markPointed(marked, bar, null)).toEqual([]);
+  expect(marks()).toEqual([]);
+  observer.disconnect();
+});
+
+it("leaves no bar style waiting for :hover, which WebKit does not keep current in a window that is not key", () => {
+  const waiting = globSync("src/bar/**/*.css").filter((file) => readFileSync(file, "utf8").includes(":hover"));
+  expect(waiting).toEqual([]);
 });

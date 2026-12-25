@@ -31,7 +31,7 @@ use crate::win32_handle::{OwnedHandle, open_process};
 
 use super::processes::{NamedProcess, NamedProcessSample, Pid, ProcessSnapshot};
 use super::sampler::{
-    CpuLoads, CpuSample, DetailMeasurement, Measurement, MemorySample, memory_reading,
+    CpuLoads, CpuSample, DetailMeasurement, Measurement, MemorySample, Wanted, memory_reading,
 };
 use super::{MemoryReading, Swap};
 
@@ -44,17 +44,18 @@ pub(super) struct Reader {
 }
 
 impl Reader {
-    pub(super) fn read(&mut self, detail_open: bool) -> Measurement {
+    pub(super) fn read(&mut self, wanted: Wanted) -> Measurement {
         if self.pdh.is_none() {
             self.pdh = PdhCpu::open();
         }
         let cpu = self
             .pdh
             .as_mut()
-            .and_then(|pdh| pdh.sample(detail_open))
+            .filter(|_| wanted.cpu)
+            .and_then(|pdh| pdh.sample(wanted.detail))
             .map(CpuSample::Loads);
         let memory = memory().map(MemorySample::Reading);
-        let detail = detail_open.then(|| {
+        let detail = wanted.detail.then(|| {
             let page_size = *self.page_size.get_or_insert_with(system_page_size);
             DetailMeasurement {
                 core_counts: None,

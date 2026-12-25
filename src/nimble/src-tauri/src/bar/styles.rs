@@ -412,6 +412,7 @@ fn halo_template(position: Edge) -> Bar {
         margin: 8,
         radius: if side(position) { 14 } else { 17 },
         hugs_camera: true,
+        least_at_camera: 30,
         ..Bar::default()
     }
 }

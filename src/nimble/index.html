@@ -5,6 +5,15 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Nimble</title>
+    <script>
+      {
+        const root = document.documentElement;
+        const which = new URLSearchParams(location.search).get("window");
+        const page = { bar: "workspace-bar-window", dropzone: "dropzone-window", "zone-overlay": "zone-overlay-window" }[which];
+        if (page) root.classList.add(page);
+        if (which === "bar" || which === "zone-overlay") root.dataset.theme = "dark";
+      }
+    </script>
   </head>
 
   <body>

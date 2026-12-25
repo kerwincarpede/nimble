@@ -7,7 +7,7 @@ import { unavailableTargets, type Platform } from "../runtime/types";
 import { applyCss } from "../test/css";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { ACTIVATE_EVENT, ERROR_EVENT } from "./api";
-import { type MenuLook, type MenuSettings } from "./menuSettings";
+import { DEFAULT_MENU_SETTINGS, type MenuLook, type MenuSettings } from "./menuSettings";
 import Overlay from "./Overlay";
 import type { HelpMode, Leader, MenuItem } from "./types";
 
@@ -112,6 +112,15 @@ describe("Overlay", () => {
   it("is in view at once when its hints always show", () => {
     const { reveals } = open(leaderWith("always"));
     expect(reveals()).toBe(1);
+  });
+
+  it("comes into view again for each menu and each error report", async () => {
+    const { reveals } = open(leaderWith("always"));
+    await settle();
+    await act(() => emit(ERROR_EVENT, "Slack could not open."));
+    expect(reveals()).toBe(2);
+    await act(() => emit(ACTIVATE_EVENT, null));
+    expect(reveals()).toBe(3);
   });
 
   it("shows hints at once with ? when delayed", () => {
@@ -354,23 +363,21 @@ describe("Overlay", () => {
     expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], revision: "rev-7", leaveMs: 180 }]);
   });
 
-  it("only fades, for 90 ms, when the user asked for less motion", async () => {
+  it.each(["lively", "calm"] as const)("appears and goes at once with %s motion when the system asks for less", async (motion) => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query }));
+    const animate = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
     try {
-      const animate = vi.fn();
-      Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
-      const { press, requests } = open(leaderWith("delayed"));
-      for (const [frames, timing] of animate.mock.calls) {
-        expect(frames).toEqual([{ opacity: 0.45 }, { opacity: 1 }]);
-        expect(timing).toMatchObject({ duration: 90 });
-      }
-      animate.mockClear();
+      const { menu, press, requests } = open(leaderWith("always"), { settings: { ...DEFAULT_MENU_SETTINGS, motion } });
+      expect(menu).toHaveAttribute("data-motion", "off");
+      press("m");
+      press("Backspace");
       press("x");
+      press("Escape");
+      expect(requests()).toEqual([{ kind: "dismiss" }]);
       expect(animate).not.toHaveBeenCalled();
-      Reflect.deleteProperty(HTMLElement.prototype, "animate");
-      press("s");
-      expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], leaveMs: 90 }]);
     } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
       vi.unstubAllGlobals();
     }
   });
@@ -490,17 +497,6 @@ describe("Overlay", () => {
         expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], leaveMs: 0 }]);
       } finally {
         Reflect.deleteProperty(HTMLElement.prototype, "animate");
-      }
-    });
-
-    it("moves calmly when the system asks for less motion", () => {
-      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query }));
-      try {
-        const { menu } = open(leaderWith("delayed"), { settings: glass({ motion: "lively" }) });
-        expect(menu).toHaveAttribute("data-motion", "calm");
-        expect(menu).toHaveClass("m-calm");
-      } finally {
-        vi.unstubAllGlobals();
       }
     });
   });

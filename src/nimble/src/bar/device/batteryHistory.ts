@@ -20,7 +20,7 @@ export function historyBars(samples: DeviceBatterySample[], end: number): Batter
       latest = sample;
     }
     if (!latest || until - latest.at > BATTERY_SPAN_SECONDS) return { percent: null, state: "none" as const };
-    const state = latest.charging ? "charging" as const : latest.percent <= LOW_BATTERY ? "low" as const : "battery" as const;
+    const state = latest.onPower ? "charging" as const : latest.percent <= LOW_BATTERY ? "low" as const : "battery" as const;
     return { percent: latest.percent, state };
   });
 }

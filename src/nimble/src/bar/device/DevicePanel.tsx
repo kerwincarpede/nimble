@@ -93,7 +93,7 @@ function BatteryHistory() {
     <figure className="bar-device-history" aria-label="Charge over the last 12 hours">
       <div className="bar-device-history-head">
         <span>Last 12 hours</span>
-        <span className="bar-device-history-key"><span data-state="charging">Charging</span><span data-state="battery">On battery</span></span>
+        <span className="bar-device-history-key"><span data-state="charging">On power</span><span data-state="battery">On battery</span></span>
       </div>
       <div className="bar-device-history-bars" aria-hidden="true">
         {bars.map((bar, index) => (

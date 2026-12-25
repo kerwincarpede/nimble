@@ -212,7 +212,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const seen = showing || answering;
   useEffect(() => {
     if (seen) void request({ kind: "reveal" }).catch(() => {});
-  }, [seen]);
+  }, [seen, opened]);
 
   // Each pressed key restarts the miss, so the same answer shakes again.
   useEffect(() => {

@@ -14,7 +14,7 @@
 /* Down a rail Astra stacks the count 6px under the mark, 8px from each end (7px inside the slot's 1px border), not a fixed 36px slot. */
 .workspace-bar.bar-preset.bar-rail .bar-cap .bar-github.bar-device-widget { height: auto; padding: 7px 0; gap: 6px; }
 .workspace-bar.bar-preset[data-skin="halo"].bar-rail .bar-cap .bar-github.bar-device-widget { padding: 8px 0; }
-.bar-github:hover .bar-github-symbol { filter: brightness(.91); }
+.bar-github[data-pointed] .bar-github-symbol { filter: brightness(.91); }
 /* A queued or running build moves the mark in the way chosen under Build animation; Reduce motion in motion.css stills them all. */
 .bar-github[data-building="breathe"] .bar-github-mark { animation: bar-github-breathe 2.4s ease-in-out infinite; }
 @keyframes bar-github-breathe { 50% { opacity: .45; } }

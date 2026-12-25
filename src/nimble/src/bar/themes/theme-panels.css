@@ -78,7 +78,7 @@
   padding-top: 13px;
   box-shadow:
     inset 0 0 0 1px var(--p-line),
-    0 18px 40px -18px rgb(0 0 0 / 60%);
+    0 11px 24px -11px rgb(0 0 0 / 60%);
 }
 .bar-preset[data-skin="monolith"] .bar-panel :is(
   .bar-system-card, .bar-device-card, .bar-device-battery-card,
@@ -103,7 +103,7 @@
   backdrop-filter: none;
   box-shadow:
     inset 0 0 0 1px color-mix(in oklab, var(--p-accent) 16%, transparent),
-    0 20px 44px -18px rgb(0 0 0 / 80%);
+    0 10px 23px -9px rgb(0 0 0 / 80%);
   font-size: 12px;
 }
 .bar-preset[data-skin="ember"] .bar-panel .bar-panel-header:not([data-hidden]) {
@@ -302,7 +302,7 @@
 /* Ember's month buttons: Today on a plain fill, Previous and Next bare chevrons. */
 .bar-preset[data-skin="ember"] .bar-panel .bar-device-month-header .bar-btn { background: var(--p-fill); box-shadow: none; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-device-month-header .bar-btn-square { background: none; }
-.bar-preset[data-skin="ember"] .bar-panel .bar-device-month-header .bar-btn-square:hover { background: var(--p-fill); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-month-header .bar-btn-square[data-pointed] { background: var(--p-fill); }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-device-month-grid td[aria-current] > span { border-radius: 6px; }
 
 /* CPU and Memory charts. Monolith frames the plot under a header row
@@ -340,9 +340,9 @@
   opacity: 1;
 }
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-history[data-variant="memory"] .bar-system-axis-y > span { position: static; transform: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history[data-variant="memory"]:has(.bar-system-peak[data-end][data-high]) .bar-system-axis-y { text-align: left; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-history .bar-system-peak {
-  flex-direction: column-reverse;
-  gap: 3px;
+  align-items: center;
   color: var(--p-ink-2);
   font-weight: 500;
   transform: translate(-50%, calc(-100% + 3px));
@@ -392,7 +392,7 @@
       transparent 45%,
       transparent 55%,
       color-mix(in srgb, var(--p-accent-2) 45%, transparent)) border-box;
-  box-shadow: 0 10px 30px -6px rgb(0 0 0 / 55%);
+  box-shadow: 0 7px 21px -4px rgb(0 0 0 / 55%);
 }
 @media (prefers-color-scheme: light) {
   .workspace-bar.bar-preset[data-skin="halo"] .bar-panel { --halo-panel-base: #f7f8fb; box-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%); }
@@ -442,6 +442,8 @@
 .workspace-bar.bar-preset[data-skin="halo"] .bar-panel :is(.bar-system-card, .bar-device-card, .bar-device-battery-card, .bar-btn, .bar-system-chart-frame, .bar-device-output, .bar-ai-provider) { border-radius: 8px; }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-system-core > span { background: var(--p-accent); }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-system-history { margin-block-start: 4px; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-system-cores { --cc-p: var(--p-accent); --cc-e: var(--p-accent); }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-overview-layout-options { border-radius: 999px; }
 
 .bar-preset[data-skin="halo"] .bar-notice {

@@ -10,10 +10,11 @@ describe("room on Tide's cards", () => {
     expect(tideRoom([side(400), side(500)])).toEqual([]);
   });
 
-  it("lets the date go first and then every ordinary figure at once", () => {
-    expect(tideRoom([side(399)])).toEqual(["date"]);
-    expect(tideRoom([side(349)])).toEqual(["date", "figures"]);
-    expect(tideRoom([side(230)])).toEqual(["date", "figures"]);
+  it("closes its gaps up, then lets the date go and then every ordinary figure at once", () => {
+    expect(tideRoom([side(399)])).toEqual(["space"]);
+    expect(tideRoom([side(400 - 2 * TIGHTER - 1)])).toEqual(["space", "date"]);
+    expect(tideRoom([side(341)])).toEqual(["space", "date", "figures"]);
+    expect(tideRoom([side(230 - 2 * TIGHTER)])).toEqual(["space", "date", "figures"]);
   });
 
   it("keeps a critical figure, and then a low battery's, until nothing else is left to give", () => {
@@ -23,11 +24,11 @@ describe("room on Tide's cards", () => {
     expect(tideRoom([side(0)])).toContain("battery");
   });
 
-  it("shortens a failure's message before it closes the gaps, and keeps its sign to the end", () => {
+  it("shortens a failure's message once the figures have gone, and keeps its sign to the end", () => {
     const failed = side(460, { message: 200, date: 0, figures: 0 });
     expect(tideRoom([{ ...failed, room: 600 }])).toEqual([]);
-    expect(tideRoom([{ ...failed, room: 476 }])).toEqual(["date", "figures", "message"]);
-    expect(tideRoom([{ ...failed, room: 428 }])).toContain("text");
+    expect(tideRoom([{ ...failed, room: 468 }])).toEqual(["space", "date", "figures", "message"]);
+    expect(tideRoom([{ ...failed, room: 420 }])).toContain("text");
   });
 
   it("closes a rail's slots up before a critical figure goes", () => {
@@ -37,7 +38,7 @@ describe("room on Tide's cards", () => {
   });
 
   it("treats both cards alike, so that the fuller one decides", () => {
-    expect(tideRoom([side(900), side(300)])).toEqual(["date", "figures"]);
+    expect(tideRoom([side(900), side(300)])).toEqual(["space", "date", "figures"]);
   });
 
   it("gives a notice the room it asks for, or what is left beside the readings", () => {

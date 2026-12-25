@@ -285,11 +285,7 @@ fn battery_sample(state: &DeviceState) -> Option<BatterySample> {
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64);
-    Some(BatterySample {
-        at,
-        percent: battery.percent,
-        charging: matches!(battery.power, super::reading_types::Power::Charging { .. }),
-    })
+    Some(BatterySample::new(at, battery))
 }
 
 fn record_battery(state: &mut DeviceState) {

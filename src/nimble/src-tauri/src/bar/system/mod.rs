@@ -124,18 +124,18 @@ struct PlatformReader {
 }
 
 impl PlatformReader {
-    fn read(&mut self, detail_open: bool) -> sampler::Measurement {
+    fn read(&mut self, wanted: sampler::Wanted) -> sampler::Measurement {
         #[cfg(target_os = "macos")]
         {
-            self.inner.read(detail_open).into()
+            self.inner.read(wanted).into()
         }
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
-            self.inner.read(detail_open)
+            self.inner.read(wanted)
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         {
-            let _ = detail_open;
+            let _ = wanted;
             sampler::Measurement::default()
         }
     }
@@ -150,7 +150,7 @@ pub(super) fn start(app: &AppHandle) {
         .spawn(move || {
             let mut reader = PlatformReader::default();
             sampler.run(
-                |detail_open| reader.read(detail_open),
+                |wanted| reader.read(wanted),
                 |changes| {
                     let targets = system_reading_targets(&app, changes);
                     if targets.is_empty() {
@@ -358,9 +358,9 @@ mod tests {
         sampler.set_visible(true);
         sampler.set_detail_open(true);
 
-        sampler.sample_measurement(Duration::from_secs(0), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(0), |wanted| reader.read(wanted));
         std::thread::sleep(Duration::from_millis(200));
-        sampler.sample_measurement(Duration::from_secs(2), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(2), |wanted| reader.read(wanted));
 
         let reading = sampler.current(Duration::from_secs(2));
         let memory = reading.memory.expect("memory reading");
@@ -460,9 +460,9 @@ mod tests {
         sampler.set_visible(true);
         sampler.set_detail_open(true);
 
-        sampler.sample_measurement(Duration::from_secs(0), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(0), |wanted| reader.read(wanted));
         std::thread::sleep(Duration::from_secs(2));
-        sampler.sample_measurement(Duration::from_secs(2), |open| reader.read(open));
+        sampler.sample_measurement(Duration::from_secs(2), |wanted| reader.read(wanted));
 
         let reading = sampler.current(Duration::from_secs(2));
         println!("nimble cpu: {:?}%", reading.cpu_percent);

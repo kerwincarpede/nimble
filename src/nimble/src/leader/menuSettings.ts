@@ -45,7 +45,7 @@ export const SPOTS: { place: MenuPlace; label: string }[] = [
 ];
 
 export function effectiveMotion(motion: MenuMotion): MenuMotion {
-  return motion === "lively" && reducedMotion() ? "calm" : motion;
+  return reducedMotion() ? "off" : motion;
 }
 
 /** What the backend says about the display a menu opens on. */

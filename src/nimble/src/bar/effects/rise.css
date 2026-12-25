@@ -16,4 +16,4 @@
 .bar-preset[data-effects="rise"] .bar-cap:not(.bar-workspaces-capsule) > * {
   transition: transform 120ms cubic-bezier(.2, .8, .2, 1);
 }
-.bar-preset[data-effects="rise"][data-hover] .bar-cap:not(.bar-workspaces-capsule) > :hover { transform: translateY(-1px); }
+.bar-preset[data-effects="rise"][data-hover] .bar-cap:not(.bar-workspaces-capsule) > [data-pointed] { transform: translateY(-1px); }

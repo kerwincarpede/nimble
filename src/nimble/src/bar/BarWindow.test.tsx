@@ -10,7 +10,7 @@ import BarWindow from "./BarWindow";
 import "./bluetooth/BluetoothPanel";
 import "./network/NetworkPanel";
 import "./panels/PanelHost";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting, type BenchProgress } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
 import { HOVER_OPEN_MS } from "./hover";
 import type { GithubReading } from "./github/api";
@@ -444,6 +444,115 @@ const systemReading = {
   detail: null,
   memory: { usedBytes: 20_940_000_000, totalBytes: 32 * 1024 ** 3, usedPercent: 61 },
 } satisfies SystemReading;
+
+describe("The Workspace under the pointer", () => {
+  const original = document.elementFromPoint;
+  let removeCss = () => {};
+  const emptyWorkspaces = () => {
+    const state = displayState(7);
+    return { ...state, workspaces: { ...state.workspaces, rows: state.workspaces.rows.map((row) => ({ ...row, displayId: "local", showing: row.name === "Code", windows: 0 })) } };
+  };
+  const lit = () => screen.getAllByRole("button", { name: /^Workspace/ })
+    .filter((slot) => !slot.hasAttribute("aria-current") && getComputedStyle(slot).color === "var(--bar-ink)")
+    .map((slot) => slot.getAttribute("aria-label"));
+  beforeEach(() => {
+    mockWindows("bar-local");
+    removeCss = applyCss("src/bar/bar.css");
+  });
+  afterEach(() => {
+    removeCss();
+    document.elementFromPoint = original;
+  });
+
+  it("lights up wherever the system reports the pointer, one at a time, and goes out when the pointer leaves", async () => {
+    mockCommands({ bar_state: emptyWorkspaces });
+    render(<BarWindow />);
+    const five = await screen.findByRole("button", { name: "Workspace 5" });
+    expect(lit()).toEqual([]);
+
+    document.elementFromPoint = () => five.firstElementChild;
+    await act(() => emit(BAR_POINTER_EVENT, [120, 12]));
+    expect(lit()).toEqual(["Workspace 5"]);
+
+    document.elementFromPoint = () => screen.getByRole("button", { name: "Workspace 6" });
+    await act(() => emit(BAR_POINTER_EVENT, [150, 12]));
+    expect(lit()).toEqual(["Workspace 6"]);
+
+    await act(() => emit(BAR_POINTER_LEFT_EVENT));
+    expect(lit()).toEqual([]);
+  });
+
+  it("moves to the Workspace that comes to rest under a still pointer, and stays through other updates", async () => {
+    const state = emptyWorkspaces();
+    mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    const five = await screen.findByRole("button", { name: "Workspace 5" });
+    document.elementFromPoint = () => five;
+    await act(() => emit(BAR_POINTER_EVENT, [120, 12]));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, display: { ...state.display, preset: { ...state.display.preset, theme: "black" } } }));
+    expect(lit()).toEqual(["Workspace 5"]);
+
+    document.elementFromPoint = () => screen.getByRole("button", { name: "Workspace 6" });
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, workspaces: { ...state.workspaces, rows: state.workspaces.rows.filter((row) => row.name !== "5") } }));
+    expect(lit()).toEqual(["Workspace 6"]);
+
+    document.elementFromPoint = () => null;
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 4 }));
+    expect(lit()).toEqual([]);
+  });
+
+  it("stays lit under a still pointer when a panel it passed on the way closes", async () => {
+    const state = emptyWorkspaces();
+    mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    const five = await screen.findByRole("button", { name: "Workspace 5" });
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, panel: openPanel }));
+    document.elementFromPoint = () => five;
+    await act(() => emit(BAR_POINTER_EVENT, [120, 12]));
+    expect(lit()).toEqual(["Workspace 5"]);
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3 }));
+    expect(lit()).toEqual(["Workspace 5"]);
+
+    await act(() => emit(BAR_POINTER_LEFT_EVENT));
+    expect(lit()).toEqual([]);
+  });
+
+  it("trusts the system over a late event WebKit makes up at a place the pointer has left", async () => {
+    mockCommands({ bar_state: emptyWorkspaces });
+    render(<BarWindow />);
+    const five = await screen.findByRole("button", { name: "Workspace 5" });
+    const six = screen.getByRole("button", { name: "Workspace 6" });
+    document.elementFromPoint = () => six;
+    await act(() => emit(BAR_POINTER_EVENT, [150, 12]));
+    fireEvent.pointerOver(five);
+    expect(lit()).toEqual(["Workspace 6"]);
+
+    await act(() => emit(BAR_POINTER_LEFT_EVENT));
+    fireEvent.pointerOver(five);
+    expect(lit()).toEqual([]);
+  });
+
+  it("lights what scrolls under a still pointer", async () => {
+    mockCommands({ bar_state: emptyWorkspaces });
+    render(<BarWindow />);
+    const five = await screen.findByRole("button", { name: "Workspace 5" });
+    document.elementFromPoint = () => five;
+    await act(() => emit(BAR_POINTER_EVENT, [150, 12]));
+    document.elementFromPoint = () => screen.getByRole("button", { name: "Workspace 6" });
+    fireEvent.scroll(five);
+    expect(lit()).toEqual(["Workspace 6"]);
+  });
+
+  it("lights up under the pointer the page sees itself", async () => {
+    mockCommands({ bar_state: emptyWorkspaces });
+    render(<BarWindow />);
+    fireEvent.pointerMove(await screen.findByRole("button", { name: "Workspace 5" }));
+    expect(lit()).toEqual(["Workspace 5"]);
+    fireEvent.pointerLeave(screen.getByRole("main"));
+    expect(lit()).toEqual([]);
+  });
+});
 
 describe("Workspace bar system readings", () => {
   beforeEach(() => mockWindows("bar-local"));
@@ -1508,6 +1617,44 @@ describe("Closing a panel with Escape", () => {
     await waitFor(() => expect(reading).toHaveFocus());
     expect(reading).toHaveAttribute("aria-expanded", "false");
   });
+
+  it.each([
+    { opened: "from the keyboard", told: "before" },
+    { opened: "from the keyboard", told: "after" },
+    { opened: "with a click", told: "before" },
+    { opened: "with a click", told: "after" },
+  ])("leaves no focus on the bar when a panel opened $opened closes and the keyboard goes back $told the close answers", async ({ opened, told }) => {
+    const user = userEvent.setup();
+    const state = displayState(3, false, "full");
+    let revision = state.revision;
+    const push = (panel: BarPanel | null) => emit(BAR_STATE_EVENT, { ...state, revision: ++revision, panel });
+    const resign = () => emit(BAR_RESIGNED_EVENT);
+    mockCommands({
+      bar_state: () => state,
+      bar_panel_open: async ({ id }: { id: BarPanelId }) => { await push({ ...systemPanel, id }); return null; },
+      bar_panel_close: async () => {
+        await push(null);
+        if (told === "before") await resign();
+        else setTimeout(() => { void act(resign); }, 20);
+        return null;
+      },
+      system_reading: () => systemReading,
+    });
+    render(<BarWindow />);
+    const reading = await screen.findByRole("button", { name: "CPU: 18%" });
+    if (opened === "with a click") await user.click(reading);
+    else {
+      await act(() => emit(BAR_FOCUS_EVENT));
+      reading.focus();
+      await user.keyboard("{Enter}");
+    }
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 60); }));
+    expect(document.body).toHaveFocus();
+    expect(screen.getByRole("main")).not.toHaveAttribute("data-keyboard");
+  });
 });
 
 describe("Capsule motion", () => {
@@ -1624,6 +1771,34 @@ describe("Parked bar windows", () => {
     expect(barCalls.some(({ cmd }) => cmd === "ai_usage")).toBe(false);
   });
 
+  it("keeps the Workspaces through a Bench run, and drops a refused switch's reason once the run ends", async () => {
+    const user = userEvent.setup();
+    const state = displayState(4, true, "notch-tab");
+    const bench: BenchProgress = {
+      id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate", state: "running",
+      settled: 0, total: 2, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
+    };
+    mockCommands({
+      bar_state: () => ({ ...state, bench }),
+      bar_bench_expand: () => null,
+      bar_switch_workspace: () => { throw new Error("Wait for the Bench to finish."); },
+    });
+    render(<BarWindow />);
+    const nav = await screen.findByRole("navigation", { name: "Workspaces" });
+    const names = () => within(nav).getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+    const before = names();
+
+    await user.click(within(nav).getAllByRole("button")[1]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wait for the Bench to finish.");
+    expect(names()).toEqual(before);
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, bench: { ...bench, sequence: 2, settled: 1 } }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, bench: { ...bench, sequence: 3, state: "finished", settled: 2 } }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(names()).toEqual(before);
+  });
+
   it("hangs a Bench run under the notch and hands off its profileId", async () => {
     const user = userEvent.setup();
     const state = displayState(4, true, "notch-tab");
@@ -1699,6 +1874,8 @@ describe("Parked bar windows", () => {
     await act(() => emit(BAR_FOCUS_EVENT, "first"));
     const details = screen.getByRole("button", { name: "Details" });
     expect(details).toHaveFocus();
+    await act(() => emit(BAR_RESIGNED_EVENT));
+    expect(details).not.toHaveFocus();
     await user.click(details);
     await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_open_benches", payload: { profileId: "dev" } }));
   });

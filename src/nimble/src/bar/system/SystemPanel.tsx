@@ -1,4 +1,4 @@
-import { useContext, useId, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useId, useState, type CSSProperties } from "react";
 import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import { PanelHeader } from "../panels/PanelHeader";
@@ -9,6 +9,8 @@ import { HistoryChart } from "./HistoryChart";
 import { SystemPanelReading } from "../readings";
 import { CPU_ICON, MEMORY_ICON } from "./systemIcons";
 import "./system-panel.css";
+
+const BLANK = "\u00a0";
 
 function loadLevel(percent: number): SystemPressure {
   return percent >= 90 ? "critical" : percent >= 70 ? "warning" : "normal";
@@ -23,6 +25,8 @@ const loadLabel: Record<SystemPressure, string> = {
 };
 
 function CpuCard({ reading }: { reading: SystemReading | null }) {
+  const isMac = useHost().platform === "macos";
+  const waiting = !reading?.detail;
   const history = reading?.cpuHistory ?? [];
   const plot = cpuHistoryPlot(history, 100);
   const percent = reading?.cpuPercent ?? null;
@@ -41,13 +45,21 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
       <PanelHero percent={percent} icon={CPU_ICON}>
         <strong>{percent === null ? "—" : <>{percent}<small>%</small></>}</strong>
         <span>
-          {cores > 0 ? `${cores} ${cores === 1 ? "core" : "cores"}` : "Per-core load"}
+          {cores > 0 ? `${cores} ${cores === 1 ? "core" : "cores"}` : waiting ? BLANK : "Per-core load"}
+          {isMac && waiting && <><br />{BLANK}</>}
           {coreCounts && <><br />{coreCounts.performance} performance · {coreCounts.efficiency} efficiency</>}
         </span>
       </PanelHero>
       <HistoryChart label="CPU use over the last minute" samples={history} scale={["100%", "50%"]}
         describe={(value) => `${value}%`} marks caption={plot ? `average ${plot.average}%` : undefined} />
-      {coreLoad.length > 0 && (
+      {coreLoad.length === 0 ? (
+        <div className="bar-system-cores" data-waiting aria-hidden="true">
+          <div className="bar-system-core-group">
+            <div className="bar-system-core-bars"><span className="bar-system-core" /></div>
+            {isMac && <span className="bar-panel-caps bar-system-core-label">Performance</span>}
+          </div>
+        </div>
+      ) : (
         <div className="bar-system-cores" role="group" aria-label="Load by core">
           {groups.filter((group) => group.load.length > 0).map((group) => (
             <div key={group.key} className="bar-system-core-group" data-kind={group.key} style={{ flexGrow: group.load.length }}>
@@ -90,34 +102,36 @@ const memoryParts = [
 function MemoryCard({ reading }: { reading: SystemReading | null }) {
   const { platform } = useHost();
   const isMac = platform === "macos";
+  const waiting = !reading?.detail;
   const memory = reading?.memory;
   const breakdown = reading?.detail?.memory;
   const pressure = reading?.detail?.pressure;
   const swap = reading?.detail?.swap;
   const swapLabel = platform === "windows" ? "Page file" : "Swap";
   const showPressure = isMac || Boolean(pressure);
-  const showSwap = isMac || Boolean(swap);
+  const showSwap = isMac || waiting || Boolean(swap);
+  const missing = waiting ? BLANK : "—";
   const showBreakdown = isMac || Boolean(breakdown);
   const used = memory && memory.totalBytes > 0 ? Math.max(0, Math.min(100, 100 * memory.usedBytes / memory.totalBytes)) : 0;
-  const showTrack = showBreakdown || Boolean(memory);
+  const showTrack = showBreakdown || waiting || Boolean(memory);
   return (
     <section className="bar-system-card" aria-label="Memory" data-level={pressure ? alertLevel[pressure] : undefined}>
       <PanelHeader title="Memory" subtitle="Used out of installed">
         {showPressure && (
-          <span className="bar-chip bar-system-pressure" data-level={pressure ?? undefined}>
-            {pressure ? pressureLabel[pressure] : "Pressure unavailable"}
+          <span className="bar-chip bar-system-pressure" data-level={pressure ?? undefined} data-waiting={waiting || undefined} aria-hidden={waiting || undefined}>
+            {pressure ? pressureLabel[pressure] : waiting ? pressureLabel.normal : "Pressure unavailable"}
           </span>
         )}
       </PanelHeader>
       <PanelHero percent={memory ? used : null} icon={MEMORY_ICON}>
-        <strong>{memory ? <>{decimal.format(memory.usedBytes / BYTES_PER_GB)}<small>GB</small></> : "—"}</strong>
+        <strong>{memory ? <>{decimal.format(memory.usedBytes / BYTES_PER_GB)}<small>GB</small></> : missing}</strong>
         <span>
-          {memory ? `of ${gb.format(memory.totalBytes / BYTES_PER_GB)} GB` : "Installed memory unavailable"}
+          {memory ? `of ${gb.format(memory.totalBytes / BYTES_PER_GB)} GB` : waiting ? "Measuring memory…" : "Installed memory unavailable"}
           {showSwap && (
             <>
               <br />
-              <span className="bar-system-swap-line">{swapLabel}</span>{" "}
-              <span className="bar-system-swap-value">{swap ? `${decimal.format(swap.usedBytes / BYTES_PER_GB)} of ${gb.format(swap.totalBytes / BYTES_PER_GB)} GB` : "—"}</span>
+              {waiting ? BLANK : <><span className="bar-system-swap-line">{swapLabel}</span>{" "}
+              <span className="bar-system-swap-value">{swap ? `${decimal.format(swap.usedBytes / BYTES_PER_GB)} of ${gb.format(swap.totalBytes / BYTES_PER_GB)} GB` : "—"}</span></>}
             </>
           )}
         </span>
@@ -137,7 +151,7 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
           {memoryParts.map(({ key, label, tone }) => (
             <div key={key}>
               <dt data-part={tone}>{label}</dt>
-              <dd>{breakdown ? `${decimal.format(breakdown[key] / BYTES_PER_GB)} GB` : "—"}</dd>
+              <dd>{breakdown ? `${decimal.format(breakdown[key] / BYTES_PER_GB)} GB` : missing}</dd>
             </div>
           ))}
         </dl>
@@ -164,11 +178,31 @@ function AppRank({ pid, name, index, share, value }: { pid: number; name: string
 }
 
 const TOP = 10;
+const lastShown = { cpu: TOP, memory: TOP };
+
+function useLastShown(kind: keyof typeof lastShown, count: number) {
+  useEffect(() => {
+    if (count) lastShown[kind] = count;
+  }, [kind, count]);
+  return lastShown[kind];
+}
+
+function MeasuringApps({ rows, children }: { rows: number; children: string }) {
+  return (
+    <div className="bar-system-measuring">
+      <p className="bar-panel-list-empty">{children}</p>
+      <ol className="bar-app-list" aria-hidden="true">
+        {Array.from({ length: rows }, (_, index) => <AppRank key={index} pid={index} name={BLANK} index={index} share={0} value={BLANK} />)}
+      </ol>
+    </div>
+  );
+}
 
 function BusiestApps({ apps }: { apps: SystemBusyApp[] | null }) {
   const heading = useId();
   const shown = apps?.slice(0, TOP) ?? [];
   const most = Math.max(1, ...shown.map((app) => app.cpuTenths));
+  const rows = useLastShown("cpu", shown.length);
   return (
     <section className="bar-system-busiest" aria-labelledby={heading}>
       <h3 id={heading} className="bar-panel-caps">Top apps by CPU</h3>
@@ -178,12 +212,13 @@ function BusiestApps({ apps }: { apps: SystemBusyApp[] | null }) {
             <AppRank key={pid} pid={pid} name={name} index={index} share={100 * cpuTenths / most} value={`${decimal.format(cpuTenths / 10)}%`} />
           ))}
         </ol>
-      ) : <p className="bar-panel-list-empty">{apps === null ? "Measuring app CPU use…" : "No active apps"}</p>}
+      ) : apps === null ? <MeasuringApps rows={rows}>Measuring app CPU use…</MeasuringApps>
+        : <p className="bar-panel-list-empty">No active apps</p>}
     </section>
   );
 }
 
-function SystemMonitorFooter({ monitor }: { monitor: string | null | undefined }) {
+function SystemMonitorFooter({ monitor, waiting }: { monitor: string | null | undefined; waiting: boolean }) {
   const { platform } = useHost();
   const [launchFailed, setLaunchFailed] = useState(false);
   const name = platform === "macos"
@@ -191,7 +226,7 @@ function SystemMonitorFooter({ monitor }: { monitor: string | null | undefined }
     : platform === "windows"
       ? (monitor ?? "Task Manager")
       : (monitor ?? null);
-  if (!name) return null;
+  if (!name) return waiting ? <footer className="bar-system-footer" data-waiting aria-hidden="true"><button type="button" tabIndex={-1}>{BLANK}</button></footer> : null;
   const launch = () => {
     setLaunchFailed(false);
     void openActivityMonitor().catch(() => setLaunchFailed(true));
@@ -210,7 +245,7 @@ export function CpuPanel() {
     <>
       <CpuCard reading={reading} />
       <BusiestApps apps={reading?.detail?.busiestApps ?? null} />
-      <SystemMonitorFooter monitor={reading?.detail?.systemMonitor} />
+      <SystemMonitorFooter monitor={reading?.detail?.systemMonitor} waiting={!reading?.detail} />
     </>
   );
 }
@@ -219,6 +254,7 @@ function LargestApps({ apps, totalBytes }: { apps: SystemMemoryApp[] | null; tot
   const heading = useId();
   const shown = apps?.slice(0, TOP) ?? [];
   const most = Math.max(1, ...shown.map((app) => app.bytes));
+  const rows = useLastShown("memory", shown.length);
   return (
     <section className="bar-system-busiest" aria-labelledby={heading}>
       <h3 id={heading} className="bar-panel-caps">Top apps by memory</h3>
@@ -228,7 +264,8 @@ function LargestApps({ apps, totalBytes }: { apps: SystemMemoryApp[] | null; tot
             <AppRank key={pid} pid={pid} name={name} index={index} share={totalBytes ? 100 * bytes / most : 0} value={`${decimal.format(bytes / BYTES_PER_GB)} GB`} />
           ))}
         </ol>
-      ) : <p className="bar-panel-list-empty">{apps === null ? "Measuring app memory…" : "No apps using memory"}</p>}
+      ) : apps === null ? <MeasuringApps rows={rows}>Measuring app memory…</MeasuringApps>
+        : <p className="bar-panel-list-empty">No apps using memory</p>}
     </section>
   );
 }
@@ -239,7 +276,7 @@ export function MemoryPanel() {
     <>
       <MemoryCard reading={reading} />
       <LargestApps apps={reading?.detail?.largestApps ?? null} totalBytes={reading?.memory?.totalBytes ?? null} />
-      <SystemMonitorFooter monitor={reading?.detail?.systemMonitor} />
+      <SystemMonitorFooter monitor={reading?.detail?.systemMonitor} waiting={!reading?.detail} />
     </>
   );
 }

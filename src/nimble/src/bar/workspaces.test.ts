@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { WHEEL_STEP_PX, sameSlot, steppedWorkspace, wheelSteps, workspaceSlots } from "./workspaces";
+import { WHEEL_STEP_PX, limitSlots, sameSlot, steppedWorkspace, wheelSteps, workspaceSlots } from "./workspaces";
 
 const row = (name: string, displayId: string, label: string) =>
   ({ name, displayId, showing: false, windows: 1, label });
@@ -21,6 +21,14 @@ it("treats a slot as the same until its Workspace or its place on the display ch
   expect(sameSlot(web, { ...web, number: "9" })).toBe(false);
   expect(sameSlot(web, { ...web, current: true })).toBe(false);
   expect(sameSlot(web, { ...web, showingElsewhere: true })).toBe(false);
+});
+
+it("keeps the current Workspace and those showing elsewhere when only a few can be drawn", () => {
+  const rows = ["1", "2", "3", "4", "5"].map((label) => ({ ...row(label, label === "4" ? "external" : "built-in", label), showing: label === "4" || label === "5" }));
+  const shown = (most?: number) => limitSlots(workspaceSlots(rows, "built-in"), most).map((slot) => slot.number);
+  expect(shown()).toEqual(["1", "2", "3", "4", "5"]);
+  expect(shown(4)).toEqual(["1", "4", "5"]);
+  expect(shown(2)).toEqual(["5"]);
 });
 
 it("steps once per wheel notch, or per distance of smooth scrolling, and starts over on a turn or a rest", () => {

@@ -2,6 +2,7 @@
 
 exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it was 1`] = `
 "main.workspace-bar.bar-preset.bar-bottom [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=bottom] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 4px; --preset-radius: 9px;]
+  span
   span.visually-hidden
   div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
     div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
@@ -158,6 +159,7 @@ exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it
 
 exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and glass exactly as it was 1`] = `
 "main.workspace-bar.bar-preset.bar-capsules [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=top] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 4px; --preset-radius: 9px;]
+  span
   span.visually-hidden
   div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
     div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
@@ -314,6 +316,7 @@ exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and g
 
 exports[`Bar face > keeps Nimble's full markup, motion and glass exactly as it was 1`] = `
 "main.workspace-bar.bar-preset.bar-full [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=full] [data-marker=pill] [data-notch=true] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=top] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 0px; --preset-radius: 0px; --notch-height: 32px; --bar-camera-width: 180px; --sleeve-slots: 2;]
+  span
   span.visually-hidden
   div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
     div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
@@ -651,6 +654,7 @@ exports[`Bar face > keeps Nimble's notch tab markup, motion and glass exactly as
 
 exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exactly as it was 1`] = `
 "main.workspace-bar.bar-preset.bar-capsules [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-notch=true] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=top] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 4px; --preset-radius: 9px; --notch-height: 32px; --bar-camera-width: 180px; --sleeve-slots: 2;]
+  span
   span.visually-hidden
   div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
     div.bar-preset-zone.bar-preset-start [data-panel-owner=true]

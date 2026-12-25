@@ -69,6 +69,8 @@ pub(crate) struct BenchProgress {
     pub landing_desk: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail_item: Option<String>,
     pub duration_ms: u64,
 }
 

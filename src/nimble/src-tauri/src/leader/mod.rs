@@ -916,9 +916,9 @@ fn show_menu<R: Runtime>(overlay: &WebviewWindow<R>, activation: Activation) {
         activation: activation.clone(),
         keys: Vec::new(),
     });
+    panel::reveal(overlay, false);
     let placement = menu::announce(app);
     let _ = overlay.emit(ACTIVATE_EVENT, activation);
-    panel::reveal(overlay, false);
     present(overlay, non_activating, &placement);
 }
 
@@ -1528,8 +1528,8 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
         }
         *lock(&app.state::<LeaderState>().reported) = Some(Instant::now());
         let placement = menu::announce(&app);
+        panel::reveal(&overlay, false);
         let _ = overlay.emit(ERROR_EVENT, &message);
-        panel::reveal(&overlay, true);
         present(&overlay, false, &placement);
         std::thread::sleep(REPORT_GRACE);
         let still_reporting = lock(&app.state::<LeaderState>().reported).is_some();

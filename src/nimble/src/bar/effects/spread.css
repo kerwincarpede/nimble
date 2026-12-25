@@ -16,4 +16,4 @@
 }
 
 .bar-preset[data-effects="spread"] .bar-preset-island { transition: transform 120ms cubic-bezier(.2, .8, .2, 1); }
-.bar-preset[data-effects="spread"][data-hover] .bar-preset-island:hover { transform: var(--fx-at, translateX(0)) translateY(-1px); }
+.bar-preset[data-effects="spread"][data-hover] .bar-preset-island[data-pointed] { transform: var(--fx-at, translateX(0)) translateY(-1px); }

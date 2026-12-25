@@ -62,6 +62,7 @@ function Card({ bench, notch, onOpenDetails }: { bench: BenchProgress; notch: Be
   const done = isTerminal(bench);
   const percent = progressPercent(bench.settled, bench.total);
   const spoken = `${bench.settled} of ${bench.total}`;
+  const item = bench.detailItem && copy.subtitle.startsWith(`${bench.detailItem}: `) ? bench.detailItem : null;
   return (
     <div
       ref={nodeRef}
@@ -84,17 +85,23 @@ function Card({ bench, notch, onOpenDetails }: { bench: BenchProgress; notch: Be
           <b className="bench-ratio"><span aria-hidden="true">{copy.ratio}</span><span className="visually-hidden">{spoken}</span></b>
         </div>
         <div className="bench-progress">
-          <div key={`${bench.id}:${bench.state}:${bench.settled}:${bench.currentLabel ?? ""}`} className="bench-step">
-            <span className="bench-symbol"><StepIcon bench={bench} tone={tone} /></span>
-            <div className="bench-copy">
-              <b title={copy.title}>{copy.title}</b>
-              <small title={copy.subtitle}>{copy.subtitle}</small>
+          <div className="bench-body">
+            <div key={`${bench.id}:${bench.state}:${bench.settled}:${bench.currentLabel ?? ""}`} className="bench-step">
+              <span className="bench-symbol"><StepIcon bench={bench} tone={tone} /></span>
+              <div className="bench-copy">
+                <b title={copy.title}>{copy.title}</b>
+                <small title={copy.subtitle}>
+                  {item && <span className="bench-item">{item}:</span>}
+                  {item && " "}
+                  <span className="bench-reason">{item ? copy.subtitle.slice(item.length + 2) : copy.subtitle}</span>
+                </small>
+              </div>
+              {done && hasProblem(bench)
+                ? <button type="button" className="bench-details" onClick={onOpenDetails}>Details <i aria-hidden="true">›</i></button>
+                : bench.state !== "cancelled" && <strong style={{ "--pct": `${percent}%` } as CSSProperties} aria-hidden="true">{done ? "✓" : `${percent}%`}</strong>}
             </div>
-            {done && hasProblem(bench)
-              ? <button type="button" className="bench-details" onClick={onOpenDetails}>Details <i aria-hidden="true">›</i></button>
-              : bench.state !== "cancelled" && <strong style={{ "--pct": `${percent}%` } as CSSProperties} aria-hidden="true">{done ? "✓" : `${percent}%`}</strong>}
+            <Meter settled={bench.settled} total={bench.total} />
           </div>
-          <Meter settled={bench.settled} total={bench.total} />
         </div>
       </div>
     </div>

@@ -12,6 +12,7 @@ pub const DESK_DISPLAYS: &str = "deskDisplays";
 pub const ONLY_WHEN_CONNECTED: &str = "workspacesOnlyWhenConnected";
 
 const EDIT_PENDING: &str = "Nimble couldn't finish or undo a Workspace edit. Check that your Nimble folder can be written, then try again.";
+const BENCH_RUNNING: &str = "Wait for the Bench to finish.";
 const RECORD_KEYS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
 const BENCH_ATTEMPTS: usize = 4;
@@ -1107,7 +1108,7 @@ impl Manager {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     fn bar_workspaces(&self) -> crate::bar::Workspaces {
         let state = self.state.lock().unwrap();
-        if state.ownership() != Ownership::Manager {
+        if !state.ownership().keeps_workspaces() {
             return crate::bar::Workspaces::default();
         }
         crate::bar::Workspaces {
@@ -1122,7 +1123,7 @@ impl Manager {
         use crate::tiling::{actions::DeskCommand, rules::ShortcutValue};
         let known = self.known_displays();
         let state = self.state.lock().unwrap();
-        if state.ownership() != Ownership::Manager {
+        if !state.ownership().keeps_workspaces() {
             return Overview::default();
         }
         let screens = state.screens();
@@ -1189,6 +1190,9 @@ impl Manager {
         if state.workspace_edit_pending && state.ownership() == Ownership::Manager && !state.paused
         {
             return Err(EDIT_PENDING.into());
+        }
+        if state.ownership() == Ownership::WorkspaceRecipe {
+            return Err(BENCH_RUNNING.into());
         }
         if !state.tiling() {
             return Err("Turn on and resume window management first.".into());
@@ -5316,6 +5320,11 @@ impl Ownership {
             .find(|ownership| ownership.code() == code)
     }
 
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    const fn keeps_workspaces(self) -> bool {
+        matches!(self, Self::Manager | Self::WorkspaceRecipe)
+    }
+
     const fn reason(self) -> Option<&'static str> {
         Some(match self {
             Self::Disabled => "window management is off",
@@ -8055,6 +8064,67 @@ mod tests {
             *updates.lock().unwrap(),
             [("1".to_owned(), Some(1)), ("2".to_owned(), Some(1))]
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn a_bench_leaves_the_bars_workspaces_alone_and_refuses_a_switch_until_it_ends() {
+        let journey = FocusJourney::start();
+        let manager = &journey.manager;
+        let updates = Arc::new(Mutex::new(Vec::new()));
+        let seen = updates.clone();
+        let send = move |workspaces: crate::bar::Workspaces| seen.lock().unwrap().push(workspaces);
+        assert!(manager.bar_rows.send.set(Box::new(send)).is_ok());
+        manager.show_in_bar();
+        let overview = manager.bar_overview();
+        assert!(!overview.displays.is_empty());
+
+        manager.recipe(true);
+        journey.wait_and_tick();
+        manager.show_in_bar();
+        let shown = updates.lock().unwrap().clone();
+        assert_eq!(shown.len(), 1, "the bar was redrawn: {shown:?}");
+        assert!(shown[0].managing && !shown[0].rows.is_empty());
+        assert_eq!(manager.bar_overview(), overview);
+        assert_eq!(
+            editor::switch_workspace_on(manager, "2").unwrap_err(),
+            "Wait for the Bench to finish."
+        );
+        assert_eq!(
+            manager
+                .set_bar_workspace_layout("1", Some(crate::tiling::tree::Mode::Accordion))
+                .unwrap_err(),
+            "Wait for the Bench to finish."
+        );
+        assert_eq!(journey.workspace(), "1");
+
+        manager.recipe(false);
+        journey.wait_and_tick();
+        manager.show_in_bar();
+        assert_eq!(updates.lock().unwrap().len(), 1);
+        editor::switch_workspace_on(manager, "2").unwrap();
+        assert_eq!(journey.workspace(), "2");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn the_bar_shows_that_management_is_off_or_blocked_even_during_a_bench() {
+        let journey = FocusJourney::start();
+        let manager = &journey.manager;
+        manager.recipe(true);
+        assert!(manager.bar_workspaces().managing);
+        let blocks: [fn(&mut State, bool); 3] = [
+            |state, blocked| state.requested = !blocked,
+            |state, blocked| state.conflict = blocked.then(|| "yabai".into()),
+            |state, blocked| state.observation.permission = !blocked,
+        ];
+        for block in blocks {
+            block(&mut manager.state.lock().unwrap(), true);
+            assert_eq!(manager.bar_workspaces(), crate::bar::Workspaces::default());
+            assert!(manager.bar_overview().displays.is_empty());
+            block(&mut manager.state.lock().unwrap(), false);
+        }
+        assert!(manager.bar_workspaces().managing);
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]

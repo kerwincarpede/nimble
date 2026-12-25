@@ -147,5 +147,7 @@ export function orderedChord(chord: string) {
 /** A side bar's clock: hours over minutes, with any AM or PM on the minutes. */
 export function stackedTime(time: string): [string, string] | null {
   const match = /^(\d{1,2})[:.](\d{2})(.*)$/.exec(time.trim());
-  return match ? [match[1], `${match[2]}${match[3].trim() ? ` ${match[3].trim()}` : ""}`] : null;
+  if (!match) return null;
+  const suffix = match[3].trim().replace(/\s+/g, "\u00a0");
+  return [match[1], suffix ? `${match[2]} ${suffix}` : match[2]];
 }

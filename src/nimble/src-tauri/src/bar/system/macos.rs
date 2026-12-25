@@ -9,7 +9,7 @@ use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
 
 use super::processes::{Pid, Process, ProcessSample};
-use super::sampler::{CpuTicks, DetailSample, MemoryPages, Sample, pressure_level};
+use super::sampler::{CpuTicks, DetailSample, MemoryPages, Sample, Wanted, pressure_level};
 use super::{CoreCounts, Swap};
 
 pub(super) fn now() -> Duration {
@@ -27,12 +27,12 @@ pub(super) struct Reader {
 }
 
 impl Reader {
-    pub(super) fn read(&mut self, detail_open: bool) -> Sample {
+    pub(super) fn read(&mut self, wanted: Wanted) -> Sample {
         let host = self.host.get_or_insert_with(Host::new);
         Sample {
-            cpu: host.cpu_ticks(),
+            cpu: wanted.cpu.then(|| host.cpu_ticks()).flatten(),
             memory: host.memory_pages(),
-            detail: detail_open.then(|| DetailSample {
+            detail: wanted.detail.then(|| DetailSample {
                 core_counts: *self.core_counts.get_or_init(core_counts),
                 pressure: sysctl_u32(c"kern.memorystatus_vm_pressure_level")
                     .and_then(pressure_level),

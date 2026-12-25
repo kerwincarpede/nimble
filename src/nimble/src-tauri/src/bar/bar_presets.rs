@@ -78,6 +78,8 @@ pub struct Bar {
     #[serde(skip)]
     pub below_camera: u32,
     #[serde(skip)]
+    pub least_at_camera: u32,
+    #[serde(skip)]
     pub beside_camera: Option<RowSize>,
     /// The middle's capsules at the camera, next to it on either side.
     #[serde(skip)]
@@ -109,6 +111,7 @@ impl Default for Bar {
             main_display_readings: false,
             hugs_camera: false,
             below_camera: 0,
+            least_at_camera: 0,
             beside_camera: None,
             around_camera: Vec::new(),
             start: Vec::new(),
