@@ -17,13 +17,16 @@ use windows::{
             RemoteDesktop::ProcessIdToSessionId,
             Threading::{PROCESS_NAME_WIN32, QueryFullProcessImageNameW},
         },
-        UI::Shell::{
-            BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItem2,
-            KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN_NORMALDISPLAY,
-            SIGDN_PARENTRELATIVEPARSING,
+        UI::{
+            Shell::{
+                BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItem2,
+                KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN_NORMALDISPLAY,
+                SIGDN_PARENTRELATIVEPARSING,
+            },
+            WindowsAndMessaging::FindWindowW,
         },
     },
-    core::{Interface, PWSTR},
+    core::{Interface, PCWSTR, PWSTR, w},
 };
 
 use crate::runtime::action::AppId;
@@ -219,7 +222,22 @@ pub(in crate::workspace) fn window_manager_conflict() -> Option<String> {
     crate::tiling::win32::conflict(names.iter().map(String::as_str))
 }
 
+fn is_file_explorer(app: &AppId) -> bool {
+    let AppId::Exe { path } = app else {
+        return false;
+    };
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    file.eq_ignore_ascii_case("explorer.exe")
+}
+
+fn file_explorer_open() -> bool {
+    unsafe { FindWindowW(w!("CabinetWClass"), PCWSTR::null()) }.is_ok()
+}
+
 pub(super) fn is_running(app: &AppId) -> bool {
+    if is_file_explorer(app) {
+        return file_explorer_open();
+    }
     let Some(session) = session_of(std::process::id()) else {
         return false;
     };
@@ -279,6 +297,16 @@ pub(in crate::workspace) fn process_matches(pid: u32, app: &AppId, buffer: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_explorer_counts_as_running_only_while_one_of_its_windows_is_open() {
+        let exe = |path: &str| AppId::Exe { path: path.into() };
+        let explorer = exe("C:\\Windows\\explorer.exe");
+        assert!(is_file_explorer(&explorer));
+        assert!(is_file_explorer(&exe("c:/windows/Explorer.EXE")));
+        assert!(!is_file_explorer(&exe("C:\\Tools\\my-explorer.exe")));
+        assert_eq!(is_running(&explorer), file_explorer_open());
+    }
 
     #[test]
     fn apps_folder_entries_launch_by_program_or_package() {
