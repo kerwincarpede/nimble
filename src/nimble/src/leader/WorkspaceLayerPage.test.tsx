@@ -76,7 +76,7 @@ async function open() {
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const key = (name: RegExp) => within(screen.getByRole("group", { name: "Keys in this menu" })).getByRole("button", { name });
+const key = (name: RegExp) => within(screen.getByRole("group", { name: "Keys in this menu" })).getByLabelText(name, { selector: "button" });
 const inspector = () => within(screen.getByRole("complementary", { name: "Inspector" }));
 const save = (user: UserEvent) => user.click(button("Save Workspace shortcuts"));
 const menuItem = (user: UserEvent, name: string | RegExp) => user.click(screen.getByRole("menuitem", { name }));
