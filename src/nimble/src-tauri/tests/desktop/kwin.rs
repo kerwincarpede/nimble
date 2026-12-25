@@ -7,6 +7,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
+    login_start,
     session::{Frame, Image, Nimble, OTHER_WINDOW, wait_until},
     wayland::{self, Seen, Shell},
 };
@@ -32,6 +33,14 @@ pub const CASES: &[(&str, Case)] = &[
     ("KDE Plasma: a killed Nimble gets every window back", || {
         on_kwin(wayland::recovery)
     }),
+    (
+        "KDE Plasma: a login start without a tray shows the main window",
+        || on_kwin(|shell| login_start::without_a_tray(|| login_start::on_screen(shell))),
+    ),
+    (
+        "KDE Plasma: a login start stays in a tray that starts after Nimble",
+        || on_kwin(|shell| login_start::tray_after_nimble(|| login_start::on_screen(shell))),
+    ),
     ("KDE Plasma: each display has its own Workspace", || {
         on_kwin(wayland::two_displays)
     }),

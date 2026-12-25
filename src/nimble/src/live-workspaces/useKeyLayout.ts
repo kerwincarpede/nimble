@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { rememberKeyLabels } from "../app/keys";
-import { runtime } from "../runtime/api";
+import { readKeyLayout } from "../app/keyLayout";
 import type { KeyLayout } from "../runtime/types";
 import { NO_LAYOUT } from "./keyStyles";
 
@@ -12,9 +11,8 @@ export function useReadKeyLayout(): KeyLayout | null {
   const [layout, setLayout] = useState<KeyLayout | null>(null);
   useEffect(() => {
     let gone = false;
-    const read = () => runtime({ kind: "keyLayout" }).then((next) => {
+    const read = () => readKeyLayout().then((next) => {
       if (gone) return;
-      rememberKeyLabels(next.labels);
       setLayout((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     }).catch(() => { if (!gone) setLayout((old) => old ?? NO_LAYOUT); });
     void read();

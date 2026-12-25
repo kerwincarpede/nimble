@@ -32,7 +32,7 @@ export const STYLE_ABOUT: Record<StyleId, string> = {
   none: "Window management stays off.",
 };
 
-export const NO_LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
+export const NO_LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {}, recorded: {} };
 
 export interface StyleContext {
   platform: Platform;

@@ -3904,13 +3904,9 @@ fn tiling_settings(
     crate::tiling::TilingConfig::from_namespace(tiling.as_ref())
 }
 
-pub(crate) fn start(app: tauri::AppHandle, marked_for_login: bool) {
+pub(crate) fn start(app: tauri::AppHandle, login_launch: bool) {
     std::thread::spawn(install::set_up_at_startup);
     std::thread::spawn(move || {
-        #[cfg(target_os = "macos")]
-        let login_launch = marked_for_login && crate::background::is_login_item_process(&app);
-        #[cfg(not(target_os = "macos"))]
-        let login_launch = marked_for_login;
         let support = crate::tiling::system_support();
         let config_app = app.clone();
         let settings_app = app.clone();
@@ -5255,6 +5251,13 @@ pub(crate) fn place_bench_frame(
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn portal_key(id: u32) {
     shortcuts::portal_key(id);
+}
+
+pub(crate) fn configured_keys(
+    tiling: Option<&serde_json::Value>,
+) -> Result<std::collections::BTreeSet<u32>, String> {
+    let config = crate::tiling::TilingConfig::from_namespace(tiling)?;
+    Ok(shortcuts::configured_keys(&config.shortcuts))
 }
 
 /// The app of the last window Nimble saw take focus, as this system's app ID,

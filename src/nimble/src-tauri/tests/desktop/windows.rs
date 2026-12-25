@@ -26,8 +26,9 @@ use windows::{
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
                 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
-                MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, MapVirtualKeyW, SendInput,
-                VIRTUAL_KEY, VK_D, VK_F4, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT,
+                MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
+                MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_D, VK_F4, VK_LCONTROL,
+                VK_LEFT, VK_LWIN, VK_RIGHT,
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
@@ -503,6 +504,56 @@ impl System {
         })?;
         std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    fn drag_to(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        let (width, height) =
+            unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+        let absolute = |at: i32, length: i32| (at * 65536 + length - 1) / length;
+        send(INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: absolute(x, width),
+                    dy: absolute(y, height),
+                    dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+                    ..MOUSEINPUT::default()
+                },
+            },
+        })
+    }
+
+    pub fn resize_with_move_key(
+        &self,
+        from: (i32, i32),
+        path: &[(i32, i32)],
+        mut after: impl FnMut(usize) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.key("Alt", true)?;
+        self.key("Shift", true)?;
+        self.press(from)?;
+        std::thread::sleep(Duration::from_millis(100));
+        let mut at = from;
+        let mut follow = || {
+            for (index, &to) in path.iter().enumerate() {
+                let steps = 10;
+                for step in 1..=steps {
+                    self.drag_to((
+                        at.0 + (to.0 - at.0) * step / steps,
+                        at.1 + (to.1 - at.1) * step / steps,
+                    ))?;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                at = to;
+                after(index)?;
+            }
+            Ok(())
+        };
+        let followed = follow();
+        self.lift(at)?;
+        self.key("Shift", false)?;
+        self.key("Alt", false)?;
+        followed
     }
 
     /// How many test windows are open, whichever case opened them.

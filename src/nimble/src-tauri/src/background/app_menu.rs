@@ -25,6 +25,10 @@ pub fn follow_main_window<R: Runtime>(app: &AppHandle<R>, open: bool) {
     let _ = app.set_activation_policy(policy(open));
 }
 
+pub fn launch_in_background<R: Runtime>(app: &mut tauri::App<R>) {
+    app.set_activation_policy(policy(false));
+}
+
 pub fn stay_in_background<R: Runtime>(app: &mut tauri::App<R>) {
     let args: Vec<String> = std::env::args().collect();
     let open = !super::opens_leader(&args)

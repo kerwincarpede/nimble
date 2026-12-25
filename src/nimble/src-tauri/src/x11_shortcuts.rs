@@ -19,6 +19,8 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
+use crate::x11_keys::Mapping;
+
 #[cfg(test)]
 mod fake_server;
 
@@ -265,15 +267,13 @@ impl Listener {
     }
 
     fn ungrab(&self, keycode: u8, mods: u16) {
-        for locks in LOCKS {
-            if let Ok(sent) =
-                self.connection
-                    .ungrab_key(keycode, self.root, ModMask::from(mods | locks))
-            {
-                sent.ignore_error();
-            }
+        let sent = LOCKS.map(|locks| {
+            self.connection
+                .ungrab_key(keycode, self.root, ModMask::from(mods | locks))
+        });
+        for ungrab in sent.into_iter().flatten() {
+            let _ = ungrab.check();
         }
-        let _ = self.connection.flush();
     }
 
     fn keycode(&self, symbol: u32) -> Result<Option<u8>, ReplyError> {
@@ -283,11 +283,12 @@ impl Listener {
             .connection
             .get_keyboard_mapping(first, last - first + 1)?
             .reply()?;
-        Ok(mapping
-            .keysyms
-            .chunks(usize::from(mapping.keysyms_per_keycode.max(1)))
-            .zip(first..=last)
-            .find_map(|(symbols, keycode)| symbols.contains(&symbol).then_some(keycode)))
+        Ok(Mapping {
+            first_keycode: first,
+            keysyms: &mapping.keysyms,
+            columns: usize::from(mapping.keysyms_per_keycode),
+        }
+        .keycode(symbol))
     }
 }
 
@@ -303,7 +304,7 @@ fn x11_mods(modifiers: Modifiers) -> u16 {
     .fold(0, |mods, (_, mask)| mods | u16::from(mask))
 }
 
-fn keysym(code: Code) -> Option<u32> {
+pub(crate) fn keysym(code: Code) -> Option<u32> {
     let name = code.to_string();
     let numbered = |prefix: &str, first: u32, numbers: std::ops::RangeInclusive<u32>| {
         let number = name.strip_prefix(prefix)?.parse().ok()?;
@@ -327,7 +328,7 @@ fn keysym(code: Code) -> Option<u32> {
                 Code::Equal => 0x3d,
                 Code::Minus => 0x2d,
                 Code::Period => 0x2e,
-                Code::Quote => 0x0ad0,
+                Code::Quote => 0x27,
                 Code::Semicolon => 0x3b,
                 Code::Slash => 0x2f,
                 Code::Space => 0x20,
@@ -352,7 +353,7 @@ fn keysym(code: Code) -> Option<u32> {
                 Code::NumpadSubtract => 0xffad,
                 Code::NumpadDecimal => 0xffae,
                 Code::NumpadDivide => 0xffaf,
-                Code::NumLock => 0xffbe,
+                Code::NumLock => 0xff7f,
                 Code::CapsLock => 0xffe5,
                 Code::Delete => 0xffff,
                 Code::AudioVolumeDown => 0x1008_ff11,
@@ -497,6 +498,24 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_on_the_apostrophe_key_works() {
+        let (server, connection) = FakeServer::start(&[0x27], Vec::new());
+        let shortcuts = Shortcuts::start(move || Ok((connection, ROOT)));
+        let events = listen(&shortcuts, "Control+Alt+Quote");
+        server.key(server.keycode(0x27), CONTROL_ALT, true);
+        assert!(events.recv_timeout(LONG).unwrap().1);
+    }
+
+    #[test]
+    fn a_shortcut_on_num_lock_takes_the_num_lock_key() {
+        let (server, connection) = FakeServer::start(&[0xff7f], Vec::new());
+        let shortcuts = Shortcuts::start(move || Ok((connection, ROOT)));
+        let events = listen(&shortcuts, "Control+Alt+NumLock");
+        server.key(server.keycode(0xff7f), CONTROL_ALT, true);
+        assert!(events.recv_timeout(LONG).unwrap().1);
+    }
+
+    #[test]
     fn an_unregistered_shortcut_is_let_go_and_can_be_registered_again() {
         let (server, shortcuts) = start(Vec::new());
         let events = listen(&shortcuts, "F1");
@@ -510,6 +529,14 @@ mod tests {
         assert_eq!(server.grabbed(), with_locks(f1, 0));
         server.key(f1, 0, true);
         assert!(again.recv_timeout(LONG).unwrap().1);
+    }
+
+    #[test]
+    fn another_client_can_take_a_shortcut_as_soon_as_it_is_unregistered() {
+        let (server, shortcuts) = start(Vec::new());
+        listen(&shortcuts, "F1");
+        shortcuts.unregister(key("F1")).unwrap();
+        assert_eq!(server.grabbed(), []);
     }
 
     #[test]

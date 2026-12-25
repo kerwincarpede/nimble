@@ -9,10 +9,10 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
-    scrolling,
+    resize_limits, scrolling,
     session::{
-        Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B, WAIT,
-        allocate_home, nimble_cli, report_folder, title, wait_until, wait_within,
+        Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, LOGIN_ARG, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B,
+        WAIT, allocate_home, nimble_cli, report_folder, title, wait_until, wait_within,
     },
     system::{System, announce_menu_bar_change},
 };
@@ -31,6 +31,10 @@ pub const CASES: &[(&str, Case)] = &[
         title_rule_window,
     ),
     ("drag swap insert and zones", drag_swap_insert_and_zones),
+    (
+        "a move-key resize past an app's smallest size holds the far edges",
+        resize_past_the_smallest_size,
+    ),
     (
         "recovery after force quit and bring all back",
         recovery_and_bring_all_back,
@@ -52,6 +56,10 @@ pub const CASES: &[(&str, Case)] = &[
         bar_clicks_keep_the_app_in_front,
     ),
     ("resume from login item", resume_from_login_item),
+    (
+        "a login item starts Nimble without its window",
+        login_item_starts_without_the_window,
+    ),
     (
         "the pointer follows a window focused by a key",
         pointer_follows_focus,
@@ -1066,6 +1074,12 @@ fn wait_dragged(system: &System, name: &str, from: Frame, to_x: i32) -> Result<(
     })
 }
 
+fn resize_past_the_smallest_size() -> Result<(), String> {
+    let (system, nimble) = start_managed_with_tiling(false, "", &resize_limits::float_rule())?;
+    let windows = nimble.open_windows(&system, 1)?;
+    resize_limits::far_edges_stay(&system, &nimble, &windows)
+}
+
 fn drag_swap_insert_and_zones() -> Result<(), String> {
     let (system, mut nimble) = start_managed(false, "")?;
     let _windows = nimble.open_windows(&system, 2)?;
@@ -1888,32 +1902,7 @@ fn check_login_item(resume: bool) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
 
-    let agents = home.join("Library").join("LaunchAgents");
-    fs::create_dir_all(&agents).map_err(|error| error.to_string())?;
-    let label = nimble_lib::test_build::NAME;
-    let plist_path = agents.join(format!("{label}.plist"));
-    let plist = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>{label}</string>\n<key>ProgramArguments</key><array><string>{}</string><string>--nimble-login-item</string></array>\n<key>EnvironmentVariables</key><dict><key>HOME</key><string>{}</string></dict>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n",
-        env!("CARGO_BIN_EXE_nimble"),
-        home.display()
-    );
-    fs::write(&plist_path, plist).map_err(|error| error.to_string())?;
-
-    let uid = unsafe { libc::geteuid() };
-    let domain = format!("gui/{uid}");
-    let _guard = LaunchAgentGuard {
-        domain: domain.clone(),
-        plist: plist_path.clone(),
-    };
-    let status = Command::new("/bin/launchctl")
-        .args(["bootstrap", &domain])
-        .arg(&plist_path)
-        .status()
-        .map_err(|error| format!("Could not run launchctl bootstrap: {error}"))?;
-    if !status.success() {
-        return Err(format!("launchctl bootstrap failed with {status}."));
-    }
-
+    let _guard = start_login_item(&home)?;
     wait_within(
         Duration::from_secs(15),
         "Nimble honours the resume preference from a real launchd login job",
@@ -1934,6 +1923,114 @@ fn check_login_item(resume: bool) -> Result<(), String> {
         },
     )?;
     Ok(())
+}
+
+fn start_login_item(home: &Path) -> Result<LaunchAgentGuard, String> {
+    let agents = home.join("Library").join("LaunchAgents");
+    fs::create_dir_all(&agents).map_err(|error| error.to_string())?;
+    let label = nimble_lib::test_build::NAME;
+    let plist_path = agents.join(format!("{label}.plist"));
+    let plist = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>{label}</string>\n<key>ProgramArguments</key><array><string>{}</string><string>{LOGIN_ARG}</string></array>\n<key>EnvironmentVariables</key><dict><key>HOME</key><string>{}</string></dict>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n",
+        env!("CARGO_BIN_EXE_nimble"),
+        home.display()
+    );
+    fs::write(&plist_path, plist).map_err(|error| error.to_string())?;
+
+    let uid = unsafe { libc::geteuid() };
+    let domain = format!("gui/{uid}");
+    let guard = LaunchAgentGuard {
+        domain: domain.clone(),
+        plist: plist_path.clone(),
+    };
+    let status = Command::new("/bin/launchctl")
+        .args(["bootstrap", &domain])
+        .arg(&plist_path)
+        .status()
+        .map_err(|error| format!("Could not run launchctl bootstrap: {error}"))?;
+    if !status.success() {
+        return Err(format!("launchctl bootstrap failed with {status}."));
+    }
+    Ok(guard)
+}
+
+fn login_item_starts_without_the_window() -> Result<(), String> {
+    let system = System::open()?;
+    let home = allocate_home()?;
+    write_base_config(&home, false, "")?;
+    let guard = start_login_item(&home)?;
+    let mut pid = None;
+    wait_within(Duration::from_secs(15), "launchd starts Nimble", || {
+        pid = login_item_pid()?;
+        Ok(pid.is_some())
+    })?;
+    let pid = pid.ok_or("launchd did not start Nimble.")?;
+    let window = || system.normal_windows(pid) > 0;
+    let stays_away = |what: &str, ready: &mut dyn FnMut() -> bool| -> Result<(), String> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let mut quiet_until = None;
+        loop {
+            if window() {
+                return Err(format!("{what} opened the main window."));
+            }
+            let now = std::time::Instant::now();
+            if quiet_until.is_none() && ready() {
+                quiet_until = Some(now + Duration::from_secs(3));
+            }
+            match quiet_until {
+                Some(until) if now >= until => return Ok(()),
+                None if now >= deadline => {
+                    return Err(format!("{what} did not finish within 15 seconds."));
+                }
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    };
+    let mut answers = || nimble_cli(&home, &["status"]).is_ok();
+    stays_away("The login item", &mut answers)?;
+    wait_until("Nimble has no Dock icon while its window is closed", || {
+        Ok(!system.has_dock_icon(pid))
+    })?;
+
+    open_nimble_again(&home, &[LOGIN_ARG])?;
+    stays_away("A second login start", &mut || true)?;
+
+    open_nimble_again(&home, &[])?;
+    wait_until(
+        "opening Nimble again shows its window and Dock icon",
+        || Ok(window() && system.has_dock_icon(pid)),
+    )?;
+    drop(guard);
+    Ok(())
+}
+
+fn login_item_pid() -> Result<Option<i32>, String> {
+    let output = Command::new("/bin/launchctl")
+        .arg("list")
+        .output()
+        .map_err(|error| format!("Could not run launchctl list: {error}"))?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            Some((fields.next()?, fields.nth(1)?))
+        })
+        .find(|(_, label)| *label == nimble_lib::test_build::NAME)
+        .and_then(|(pid, _)| pid.parse().ok()))
+}
+
+fn open_nimble_again(home: &Path, args: &[&str]) -> Result<(), String> {
+    let status = Command::new(env!("CARGO_BIN_EXE_nimble"))
+        .args(args)
+        .env("HOME", home)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .map_err(|error| format!("Could not open Nimble again: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("The second Nimble ended with {status}."))
+    }
 }
 
 fn pointer_follows_focus() -> Result<(), String> {

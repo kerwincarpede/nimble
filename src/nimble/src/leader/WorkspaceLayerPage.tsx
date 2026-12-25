@@ -3,6 +3,7 @@ import { Segmented } from "../app/controls";
 import Dropdown from "../app/Dropdown";
 import { InlineConfirm } from "../app/forms";
 import { Icon } from "../app/icons";
+import { readyToRecord } from "../app/keyLayout";
 import { keyLabel, modifierLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import { liveWorkspaces } from "../live-workspaces/api";
@@ -15,9 +16,10 @@ import KeyboardMap from "./KeyboardMap";
 import { convertItem, KINDS, kindOf, type Kind } from "./keymap";
 import MenuTree from "./MenuTree";
 import { itemsAt } from "./navigation";
-import { recordedKey } from "./triggers";
+import { recordedKey, unusableKey } from "./triggers";
 import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader, type MenuItem } from "./types";
 import ActionPicker from "./ActionPicker";
+import { useHeldKeys } from "./useHeldKeys";
 import { rowOptions, workspaceActions, type ActionGroup } from "./workspaceActions";
 import { useHeldShift } from "./useHeldShift";
 import type { WorkspaceLayerEditor } from "./useWorkspaceLayerEditor";
@@ -208,6 +210,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
   const ids = useId();
   const [recording, setRecording] = useState(false);
   const [ready, setReady] = useState(false);
+  const stillHeld = useHeldKeys(platform);
   const { setError, settings, snapshot } = editor;
   const { chord, value } = binding;
   const desk = typeof value === "string" ? parseDesk(value) : null;
@@ -219,7 +222,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     if (!recording) return;
     let gone = false;
     const started = Promise.allSettled([
-      liveWorkspaces({ kind: "recordKeys", recording: true }), request({ kind: "recordTrigger", enabled: true }),
+      liveWorkspaces({ kind: "recordKeys", recording: true }), request({ kind: "recordTrigger", enabled: true }), readyToRecord(platform),
     ]);
     void started.then((results) => {
       if (gone) return;
@@ -234,16 +237,17 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
       window.clearTimeout(timer);
       void started.then(stopRecording);
     };
-  }, [recording, setError]);
+  }, [recording, setError, platform]);
 
   const record = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!recording) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     if (event.key === "Escape") return setRecording(false);
     const recorded = ready && recordedKey(event, "shortcut", platform);
-    if (!recorded) return;
+    if (!recorded) return setError(ready ? unusableKey(event, platform) : null);
+    setError(null);
     setRecording(false);
     editor.rebind(chord, shortChord(recorded));
   };

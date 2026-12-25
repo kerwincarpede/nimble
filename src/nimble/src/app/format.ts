@@ -1,3 +1,5 @@
+export const ENGLISH_DATES = "en-GB";
+
 export function decimal(value: number, digits: number): string {
   return value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }

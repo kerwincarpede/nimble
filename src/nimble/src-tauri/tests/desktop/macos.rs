@@ -587,6 +587,23 @@ impl System {
         })
     }
 
+    pub fn has_dock_icon(&self, pid: i32) -> bool {
+        autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .is_some_and(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+        })
+    }
+
+    pub fn normal_windows(&self, pid: i32) -> usize {
+        window_info(kCGWindowListOptionOnScreenOnly)
+            .iter()
+            .filter(|info| {
+                window_number(info, unsafe { kCGWindowLayer }) == Some(0)
+                    && window_identity(info).is_some_and(|(owner, _)| owner == pid)
+            })
+            .count()
+    }
+
     pub fn is_app_hidden(&self, bundle_id: &str) -> bool {
         autoreleasepool(|_| {
             let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
@@ -806,6 +823,46 @@ impl System {
             std::thread::sleep(Duration::from_millis(40));
         }
         hover_result
+    }
+
+    pub fn resize_with_move_key(
+        &self,
+        from: (i32, i32),
+        path: &[(i32, i32)],
+        mut after: impl FnMut(usize) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let keys = CGEventFlags::CGEventFlagControl
+            | CGEventFlags::CGEventFlagAlternate
+            | CGEventFlags::CGEventFlagShift
+            | CGEventFlags::from_bits_retain(NON_COALESCED_FLAG);
+        post_mouse(
+            CGEventType::MouseMoved,
+            from.0,
+            from.1,
+            CGEventFlags::empty(),
+        )?;
+        std::thread::sleep(CLICK_GAP);
+        post_mouse(CGEventType::LeftMouseDown, from.0, from.1, keys)?;
+        std::thread::sleep(Duration::from_millis(150));
+        let mut at = from;
+        let mut follow = || {
+            for (index, &to) in path.iter().enumerate() {
+                let steps = 10;
+                for step in 1..=steps {
+                    let x = at.0 + (to.0 - at.0) * step / steps;
+                    let y = at.1 + (to.1 - at.1) * step / steps;
+                    post_mouse(CGEventType::LeftMouseDragged, x, y, keys)?;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                at = to;
+                after(index)?;
+            }
+            Ok(())
+        };
+        let followed = follow();
+        post_mouse(CGEventType::LeftMouseUp, at.0, at.1, keys)?;
+        std::thread::sleep(Duration::from_millis(40));
+        followed
     }
 
     pub fn capture(&self) -> Result<Image, String> {

@@ -11,6 +11,7 @@ import { DEFAULT_MENU_SETTINGS, effectiveMotion, menuDress, type MenuLook, type 
 import { breadcrumbs, isModifierKey, itemsAt, step } from "./navigation";
 import PairsPanel from "./PairsPanel";
 import { leaderName, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
+import { useHeldKeys } from "./useHeldKeys";
 import { useMenuGlass } from "./useMenuGlass";
 import "../bar/themes/folio-font.css";
 import "../bar/themes/themed.css";
@@ -36,6 +37,7 @@ const FAILED_MS = 4200;
 
 export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS, look = null, capture, initialError, nativeInput, consume, nativeGlass = false }: Props) {
   const motion = effectiveMotion(settings.motion);
+  const stillHeld = useHeldKeys(platform);
   const [path, setPath] = useState<string[]>(() => initialPath ?? []);
   const [helpShown, setHelpShown] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(initialError ?? null);
@@ -200,7 +202,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const onKey = (event: KeyboardEvent) => {
     if (capture !== undefined) return;
     event.preventDefault();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     const key = isModifierKey(event.key) ? null : menuKeyOf(event, platform);
     if (key) press(key);
   };

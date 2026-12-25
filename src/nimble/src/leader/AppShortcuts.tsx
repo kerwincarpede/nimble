@@ -14,6 +14,7 @@ import LeaderCaps from "./LeaderCaps";
 import { isReservedKey, keyCap, keySpoken, menuKeyOf } from "./menuKeys";
 import { isModifierKey, itemsAt } from "./navigation";
 import { HYPER_LEADER_NAME, leaderName, newLeader, type Leader, type MenuItem } from "./types";
+import { useHeldKeys } from "./useHeldKeys";
 import "../live-workspaces/keyStyles.css";
 
 const NEW_HYPER = "new-hyper";
@@ -66,6 +67,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
   onClose: () => void;
 }) {
   const { platform } = useHost();
+  const stillHeld = useHeldKeys(platform);
   const installed = useInstalledApps();
   const [opened] = useState(leaders);
   const [query, setQuery] = useState("");
@@ -164,7 +166,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     }
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     if (event.key === "Escape") return stop();
     const key = menuKeyOf(event, platform);
     if (key === "Backspace") return recording.path.length ? listen(recording, recording.path.slice(0, -1)) : clear(recording);

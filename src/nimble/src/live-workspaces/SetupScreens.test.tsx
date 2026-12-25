@@ -79,6 +79,7 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
     },
     runtime_request: ({ request }) => {
       if (request.kind === "permissions") return { accessibility: "allowed", inputMonitoring: "allowed" };
+      if (request.kind === "keyLayout") return { ...NO_LAYOUT, recorded: { KeyY: "KeyZ", Semicolon: null } };
       if (request.kind !== "saveNamespace") throw new Error(`Unexpected ${request.kind}`);
       if (saveError) throw saveError;
       expect(request.basedOn).toBe(value.revision);
@@ -524,6 +525,39 @@ describe("Keys", () => {
     expect(key("Tiles or Accordion")).toHaveTextContent("—");
     fireEvent.keyDown(window, { key: "t", code: "KeyT", altKey: true });
     expect(saves).toHaveLength(1);
+  });
+
+  it("records the letter a German keyboard types on Linux, and says when a key can't be used", async () => {
+    const user = userEvent.setup();
+    const { calls, saves } = backend();
+    page("linux");
+    await open(user, /^Keys/);
+    await user.click(key("Focus left"));
+    await waitFor(() => expect(JSON.stringify(calls)).toContain('"keyLayout"'));
+    fireEvent.keyDown(window, { key: "ö", code: "Semicolon", altKey: true });
+    expect(await screen.findByText("Nimble can't use the ö key in a shortcut. Press another key.")).toBeVisible();
+    expect(saves).toHaveLength(0);
+
+    await user.click(key("Focus left"));
+    fireEvent.keyDown(window, { key: "z", code: "KeyY", altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+Z": "focus left" });
+  });
+
+  it("ignores the key held on Linux since recording started, and takes a fresh press that WebKit marks as a repeat", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    page("linux");
+    await open(user, /^Keys/);
+    key("Focus left").focus();
+    await user.keyboard("{Enter>}");
+    expect(key("Focus left")).toHaveTextContent("Press keys…");
+    fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
+    expect(key("Focus left")).toHaveTextContent("Press keys…");
+    expect(saves).toHaveLength(0);
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ", altKey: true, repeat: true });
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+J": "focus left" });
   });
 
   it("says keys are kept for the computers that manage windows elsewhere", async () => {

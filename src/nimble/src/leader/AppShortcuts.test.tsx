@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -69,6 +69,14 @@ describe("AppShortcuts", () => {
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(keys("Main")).toEqual({});
     expect(message()).toBe("Undone.");
+  });
+
+  it("takes a fresh press on Linux that WebKit marks as a repeat", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", [])]);
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Main:/ }));
+    fireEvent.keyDown(window, { key: "w", code: "KeyW", repeat: true });
+    expect(keys("Main")).toEqual({ w: "Firefox" });
   });
 
   it("keeps listening when the cell loses focus, as a click does in WebKit", async () => {
