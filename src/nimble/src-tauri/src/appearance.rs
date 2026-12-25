@@ -265,13 +265,13 @@ pub fn reapply<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn apply<R: Runtime>(app: &AppHandle<R>, scale: u8) -> Result<u8, String> {
-    let state = app.state::<Appearance>();
-    let scale = state.save(scale)?;
+    let scale = clamp_scale(scale);
     if let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() {
         runtime
             .set_setting(SETTING, serde_json::json!(scale))
             .map_err(|err| format!("Could not save the text size: {err}"))?;
     }
+    app.state::<Appearance>().save(scale)?;
     let zoom = zoom_for(scale);
     for window in windows(app) {
         ease_to(app, window, zoom);
@@ -393,6 +393,26 @@ mod tests {
         assert_eq!(Theme::Light.native(), Some(tauri::Theme::Light));
         assert_eq!(Theme::Dark.native(), Some(tauri::Theme::Dark));
         assert_eq!(serde_json::to_value(Theme::Dark).unwrap(), "dark");
+    }
+
+    #[test]
+    fn a_text_size_that_cannot_be_saved_changes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("config");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("settings.toml"), "version = 1\ntextScale = \n").unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(Appearance::default())
+            .manage(crate::runtime::RuntimeState::open_in(
+                home.path().join("app"),
+                home.path().join("data"),
+                home.path().join("local"),
+                &config,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert!(apply(app.handle(), 120).is_err());
+        assert_eq!(app.state::<Appearance>().scale(), DEFAULT_SCALE);
     }
 
     #[test]
