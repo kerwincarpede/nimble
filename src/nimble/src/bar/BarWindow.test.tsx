@@ -1635,7 +1635,6 @@ describe("Closing a panel with Escape", () => {
       bar_panel_close: async () => {
         await push(null);
         if (told === "before") await resign();
-        else setTimeout(() => { void act(resign); }, 20);
         return null;
       },
       system_reading: () => systemReading,
@@ -1651,6 +1650,10 @@ describe("Closing a panel with Escape", () => {
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    if (told === "after") {
+      await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+      await act(resign);
+    }
     await act(() => new Promise((resolve) => { setTimeout(resolve, 60); }));
     expect(document.body).toHaveFocus();
     expect(screen.getByRole("main")).not.toHaveAttribute("data-keyboard");
