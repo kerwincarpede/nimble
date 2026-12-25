@@ -42,9 +42,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use super::appbar::{
-    self, AppWindow, Ask, Displaced, Edge, Place, Placed, ScreenRect, Shell, Waiting,
-};
+use super::appbar::{self, AppWindow, Displaced, Edge, Place, Placed, ScreenRect, Shell};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout};
@@ -116,7 +114,6 @@ struct Bar {
     /// The strip the shell granted, while the bar is registered.
     strip: Option<ScreenRect>,
     displaced: Displaced,
-    waiting: Waiting,
     shown: bool,
     /// The bar's resting frame and its display's visible frame, which an
     /// open panel grows from.
@@ -497,22 +494,11 @@ fn ask_for_missing_strips(app: &AppHandle) {
         own: Vec::new(),
     };
     for bar in bars.values_mut() {
-        let monitor = measured
-            .iter()
-            .find(|monitor| monitor.bounds == bar.monitor);
-        let (Some(frame), Some(monitor)) = (bar.closed_frame, monitor) else {
-            continue;
-        };
-        match bar
-            .waiting
-            .check((bar.shown, bar.strip), monitor.work, Instant::now())
+        if let Some(frame) = bar.closed_frame
+            && bar.shown
+            && bar.strip.is_none()
         {
-            Ask::Nothing => {}
-            Ask::First => backend.hold_strip(bar, frame),
-            Ask::Again => {
-                (bar.edge, bar.strip) = (None, None);
-                backend.hold_strip(bar, frame);
-            }
+            backend.hold_strip(bar, frame);
         }
     }
 }
@@ -957,7 +943,6 @@ impl BarWindows for Win32<'_> {
             scale: 1.0,
             strip: None,
             displaced: Displaced::default(),
-            waiting: Waiting::default(),
             shown: false,
             closed_frame: None,
             visible_frame: None,
@@ -1817,21 +1802,13 @@ impl Shell for AppBar<'_> {
         from_rect(data.rc)
     }
 
-    fn set(&mut self, edge: Edge, strip: ScreenRect) -> bool {
+    fn set(&mut self, edge: Edge, strip: ScreenRect) {
         self.displaced.reserve(
             &placed_windows(self.monitor),
             appbar::beside(self.clear, edge, strip),
         );
         let mut data = self.data(edge, strip);
-        let answered = unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut data) } != 0;
-        if !answered {
-            note_error("Windows did not answer when the bar asked for its space.".into());
-        }
-        answered
-    }
-
-    fn forget(&mut self) {
-        forget_strip(self.hwnd);
+        unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut data) };
     }
 
     fn remove(&mut self) {
@@ -1853,11 +1830,12 @@ fn note_error(message: String) {
 }
 
 fn unregister(bar: &mut Bar) {
-    bar.strip = None;
-    remove_strip(bar.hwnd(), &mut bar.displaced);
+    if bar.strip.take().is_some() {
+        remove_strip(bar.hwnd(), &mut bar.displaced);
+    }
 }
 
-fn forget_strip(hwnd: HWND) {
+fn remove_strip(hwnd: HWND, displaced: &mut Displaced) {
     let mut data = APPBARDATA {
         cbSize: size_of::<APPBARDATA>() as u32,
         hWnd: hwnd,
@@ -1866,10 +1844,6 @@ fn forget_strip(hwnd: HWND) {
     unsafe {
         SHAppBarMessage(ABM_REMOVE, &raw mut data);
     }
-}
-
-fn remove_strip(hwnd: HWND, displaced: &mut Displaced) {
-    forget_strip(hwnd);
     for (window, frame) in displaced.release(frame_of) {
         let _ = unsafe {
             SetWindowPos(

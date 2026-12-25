@@ -13,8 +13,6 @@
 
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
-use std::time::{Duration, Instant};
-
 use super::island::{Drawn, DrawnRect};
 use super::layout::{BENCH_MIN_WIDTH, Frame, Layout, SHADOW_BELOW};
 use super::panels::OpenPanel;
@@ -490,8 +488,7 @@ pub(super) const fn area_for_bar(monitor: ScreenRect, clear: ScreenRect) -> Scre
 pub(super) trait Shell {
     fn add(&mut self) -> bool;
     fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect;
-    fn set(&mut self, edge: Edge, strip: ScreenRect) -> bool;
-    fn forget(&mut self);
+    fn set(&mut self, edge: Edge, strip: ScreenRect);
     fn remove(&mut self);
 }
 
@@ -507,67 +504,15 @@ pub(super) fn hold(
         held = None;
     }
     let (edge, thickness) = wanted?;
-    if held.is_none() {
-        shell.forget();
-        if !shell.add() {
-            return None;
-        }
+    if held.is_none() && !shell.add() {
+        return None;
     }
     let answer = shell.query(edge, request_edge(monitor, edge, thickness));
     let strip = settle_edge(monitor, edge, answer, thickness);
-    if held != Some((edge, strip)) && !shell.set(edge, strip) {
-        return None;
+    if held != Some((edge, strip)) {
+        shell.set(edge, strip);
     }
     Some((edge, strip))
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Ask {
-    Nothing,
-    First,
-    Again,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct Waiting {
-    since: Option<Instant>,
-    asked: u32,
-}
-
-impl Waiting {
-    const FIRST: Duration = Duration::from_secs(3);
-    const DOUBLINGS: u32 = 4;
-
-    pub(super) fn check(
-        &mut self,
-        (shown, strip): (bool, Option<ScreenRect>),
-        work: ScreenRect,
-        now: Instant,
-    ) -> Ask {
-        let Some(strip) = strip else {
-            self.since = None;
-            return if shown { Ask::First } else { Ask::Nothing };
-        };
-        if !overlap(strip, work) {
-            *self = Self::default();
-            return Ask::Nothing;
-        }
-        let since = *self.since.get_or_insert(now);
-        let patience = Self::FIRST * 2u32.pow(self.asked.min(Self::DOUBLINGS));
-        if now.duration_since(since) < patience {
-            return Ask::Nothing;
-        }
-        self.since = Some(now);
-        self.asked += 1;
-        Ask::Again
-    }
-}
-
-const fn overlap(strip: ScreenRect, work: ScreenRect) -> bool {
-    strip.left < work.right
-        && strip.right > work.left
-        && strip.top < work.bottom
-        && strip.bottom > work.top
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1671,8 +1616,6 @@ mod tests {
     #[derive(Default)]
     struct FakeShell {
         refuses: bool,
-        loses_add: bool,
-        loses_set: bool,
         added: bool,
         strip: Option<(Edge, ScreenRect)>,
     }
@@ -1698,7 +1641,7 @@ mod tests {
         fn add(&mut self) -> bool {
             let accepted = !self.added && !self.refuses;
             self.added |= accepted;
-            accepted && !std::mem::take(&mut self.loses_add)
+            accepted
         }
 
         fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect {
@@ -1710,76 +1653,15 @@ mod tests {
             }
         }
 
-        fn set(&mut self, edge: Edge, strip: ScreenRect) -> bool {
-            if std::mem::take(&mut self.loses_set) {
-                return false;
-            }
+        fn set(&mut self, edge: Edge, strip: ScreenRect) {
             if self.added {
                 self.strip = Some((edge, strip));
             }
-            true
-        }
-
-        fn forget(&mut self) {
-            self.added = false;
-            self.strip = None;
         }
 
         fn remove(&mut self) {
-            self.forget();
-        }
-    }
-
-    #[test]
-    fn a_strip_windows_does_not_apply_is_asked_for_again_after_a_bounded_wait() {
-        let start = Instant::now();
-        let at = |seconds| start + Duration::from_secs(seconds);
-        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
-            let mut shell = FakeShell::default();
-            let nothing_reserved = shell.work();
-            let (_, strip) = hold(&mut shell, MONITOR, Some((edge, 40)), None).unwrap();
-            let bar = (true, Some(strip));
-            let mut waiting = Waiting::default();
-            let asked: Vec<u64> = (0..=40)
-                .filter(|second| waiting.check(bar, nothing_reserved, at(*second)) == Ask::Again)
-                .collect();
-            assert_eq!(asked, [3, 9, 21], "{edge:?}");
-            assert_eq!(waiting.check(bar, shell.work(), at(41)), Ask::Nothing);
-            assert_eq!(waiting.check(bar, nothing_reserved, at(42)), Ask::Nothing);
-            assert_eq!(waiting.check(bar, nothing_reserved, at(45)), Ask::Again);
-        }
-    }
-
-    #[test]
-    fn a_slow_shell_is_given_time_and_a_refusing_one_is_asked_at_every_check() {
-        let start = Instant::now();
-        let shell = FakeShell::default();
-        let strip = strip_at(Edge::Top, 40);
-        let mut waiting = Waiting::default();
-        for second in 0..3 {
-            let now = start + Duration::from_secs(second);
-            let asked = waiting.check((true, Some(strip)), shell.work(), now);
-            assert_eq!(asked, Ask::Nothing, "after {second} s");
-        }
-        for _ in 0..3 {
-            assert_eq!(waiting.check((true, None), MONITOR, start), Ask::First);
-            assert_eq!(waiting.check((false, None), MONITOR, start), Ask::Nothing);
-        }
-    }
-
-    #[test]
-    fn a_bar_reserves_its_space_after_a_busy_shell_loses_a_message() {
-        for (loses_add, loses_set) in [(true, false), (false, true)] {
-            let wanted = Some((Edge::Top, 40));
-            let mut shell = FakeShell {
-                loses_add,
-                loses_set,
-                ..FakeShell::default()
-            };
-            assert_eq!(hold(&mut shell, MONITOR, wanted, None), None);
-            let held = hold(&mut shell, MONITOR, wanted, None);
-            assert!(held.is_some());
-            assert_eq!(shell.strip, held);
+            self.added = false;
+            self.strip = None;
         }
     }
 
