@@ -219,7 +219,7 @@ impl System {
     }
 
     pub fn set_dark(&self, dark: bool) -> Result<(), String> {
-        APPS_LIGHT_IF_SET.remember_if_first(apps_light()?);
+        APPS_LIGHT_IF_SET.remember_if_first(apps_light()?)?;
         set_apps_light(Some(u32::from(!dark)))
     }
 
@@ -545,7 +545,7 @@ impl System {
             )
         }
         .map_err(text)?;
-        ANIMATIONS.remember_if_first(before.as_bool());
+        ANIMATIONS.remember_if_first(before.as_bool())?;
         animate(on)
     }
 
@@ -570,7 +570,7 @@ impl System {
             )
         }
         .map_err(text)?;
-        if DRAG_CONTENTS.remember_if_first(before.as_bool()) {
+        if DRAG_CONTENTS.remember_if_first(before.as_bool())? {
             println!(
                 "Show window contents while dragging was {} before this case.",
                 if before.as_bool() { "on" } else { "off" }
@@ -952,9 +952,13 @@ fn visible_titles() -> Result<Vec<String>, String> {
 }
 
 /// The **Animation effects** setting a case changed.
-static ANIMATIONS: Changed<bool> = Changed::new();
+static ANIMATIONS: Changed<bool> = Changed::new("animation-effects", settings_before);
 
-static APPS_LIGHT_IF_SET: Changed<Option<u32>> = Changed::new();
+static APPS_LIGHT_IF_SET: Changed<Option<u32>> = Changed::new("app-theme", settings_before);
+
+fn settings_before() -> std::path::PathBuf {
+    std::env::temp_dir().join("nimble-desktop-settings-before")
+}
 
 const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
 const APPS_LIGHT: PCWSTR = w!("AppsUseLightTheme");
@@ -1024,7 +1028,7 @@ fn animate(on: bool) -> Result<(), String> {
     .map_err(text)
 }
 
-static DRAG_CONTENTS: Changed<bool> = Changed::new();
+static DRAG_CONTENTS: Changed<bool> = Changed::new("drag-full-windows", settings_before);
 
 fn drag_contents(on: bool) -> Result<(), String> {
     unsafe {

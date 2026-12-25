@@ -1,4 +1,5 @@
 import { useContext, useEffect, useId, useState, type CSSProperties } from "react";
+import { decimal } from "../../app/format";
 import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import { PanelHeader } from "../panels/PanelHeader";
@@ -83,8 +84,7 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
 }
 
 const BYTES_PER_GB = 1024 ** 3;
-const gb = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-const decimal = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const gb = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
 const pressureLabel: Record<SystemPressure, string> = {
   normal: "Normal pressure",
@@ -124,14 +124,14 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
         )}
       </PanelHeader>
       <PanelHero percent={memory ? used : null} icon={MEMORY_ICON}>
-        <strong>{memory ? <>{decimal.format(memory.usedBytes / BYTES_PER_GB)}<small>GB</small></> : missing}</strong>
+        <strong>{memory ? <>{decimal(memory.usedBytes / BYTES_PER_GB, 1)}<small>GB</small></> : missing}</strong>
         <span>
-          {memory ? `of ${gb.format(memory.totalBytes / BYTES_PER_GB)} GB` : waiting ? "Measuring memory…" : "Installed memory unavailable"}
+          {memory ? `of ${gb(memory.totalBytes / BYTES_PER_GB)} GB` : waiting ? "Measuring memory…" : "Installed memory unavailable"}
           {showSwap && (
             <>
               <br />
               {waiting ? BLANK : <><span className="bar-system-swap-line">{swapLabel}</span>{" "}
-              <span className="bar-system-swap-value">{swap ? `${decimal.format(swap.usedBytes / BYTES_PER_GB)} of ${gb.format(swap.totalBytes / BYTES_PER_GB)} GB` : "—"}</span></>}
+              <span className="bar-system-swap-value">{swap ? `${decimal(swap.usedBytes / BYTES_PER_GB, 1)} of ${gb(swap.totalBytes / BYTES_PER_GB)} GB` : "—"}</span></>}
             </>
           )}
         </span>
@@ -151,14 +151,14 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
           {memoryParts.map(({ key, label, tone }) => (
             <div key={key}>
               <dt data-part={tone}>{label}</dt>
-              <dd>{breakdown ? `${decimal.format(breakdown[key] / BYTES_PER_GB)} GB` : missing}</dd>
+              <dd>{breakdown ? `${decimal(breakdown[key] / BYTES_PER_GB, 1)} GB` : missing}</dd>
             </div>
           ))}
         </dl>
       )}
       <HistoryChart label="Memory use over the last minute" samples={reading?.memoryHistory ?? []} variant="memory" marks
-        scale={[memory ? `${gb.format(memory.totalBytes / BYTES_PER_GB)} GB` : "100%"]}
-        describe={(value) => memory ? `${decimal.format(value / 100 * memory.totalBytes / BYTES_PER_GB)} GB` : `${value}%`} />
+        scale={[memory ? `${gb(memory.totalBytes / BYTES_PER_GB)} GB` : "100%"]}
+        describe={(value) => memory ? `${decimal(value / 100 * memory.totalBytes / BYTES_PER_GB, 1)} GB` : `${value}%`} />
     </section>
   );
 }
@@ -209,7 +209,7 @@ function BusiestApps({ apps }: { apps: SystemBusyApp[] | null }) {
       {shown.length ? (
         <ol className="bar-app-list" role="list">
           {shown.map(({ pid, name, cpuTenths }, index) => (
-            <AppRank key={pid} pid={pid} name={name} index={index} share={100 * cpuTenths / most} value={`${decimal.format(cpuTenths / 10)}%`} />
+            <AppRank key={pid} pid={pid} name={name} index={index} share={100 * cpuTenths / most} value={`${decimal(cpuTenths / 10, 1)}%`} />
           ))}
         </ol>
       ) : apps === null ? <MeasuringApps rows={rows}>Measuring app CPU use…</MeasuringApps>
@@ -261,7 +261,7 @@ function LargestApps({ apps, totalBytes }: { apps: SystemMemoryApp[] | null; tot
       {shown.length ? (
         <ol className="bar-app-list" role="list">
           {shown.map(({ pid, name, bytes }, index) => (
-            <AppRank key={pid} pid={pid} name={name} index={index} share={totalBytes ? 100 * bytes / most : 0} value={`${decimal.format(bytes / BYTES_PER_GB)} GB`} />
+            <AppRank key={pid} pid={pid} name={name} index={index} share={totalBytes ? 100 * bytes / most : 0} value={`${decimal(bytes / BYTES_PER_GB, 1)} GB`} />
           ))}
         </ol>
       ) : apps === null ? <MeasuringApps rows={rows}>Measuring app memory…</MeasuringApps>

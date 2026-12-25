@@ -1,13 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../../../app/platform";
 import { ToastProvider } from "../../../app/toasts";
 import type { FocusOverrides, FocusStyle, ThemeFocus } from "../../../bar/api";
 import { DEFAULT_HIGHLIGHT, type HighlightSettings, type HighlightSupport } from "../../../focus/highlight";
 import { mockCommands } from "../../../test/mockCommands";
 import { replaceText } from "../../../test/replaceText";
+import { startClock, stopClock } from "../../../test/stoppedClock";
 import FocusDialog from "./FocusDialog";
 
 const EMBER: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: 16, placement: "outside", motion: "jump" };
@@ -41,6 +42,8 @@ const slide = (name: string, value: number) => fireEvent.change(screen.getByRole
 const mark = () => within(screen.getByTestId("focus-preview")).getByTestId("highlight-mark");
 
 describe("a theme's window focus", () => {
+  afterEach(startClock);
+
   it("shows the theme's own style, with nothing to reset", async () => {
     const user = userEvent.setup();
     const { onClose } = start();
@@ -107,7 +110,8 @@ describe("a theme's window focus", () => {
   });
 
   it("keeps a slider's last value when something else is chosen or the dialog closes before it rests", async () => {
-    const user = userEvent.setup();
+    stopClock();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { changes } = start();
     slide("Width", 9);
     await user.click(pick("Style", "Aura"));
