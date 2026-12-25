@@ -86,6 +86,10 @@ fn claim_last_input() -> Result<(), String> {
     })
 }
 
+pub fn has_taskbar() -> bool {
+    unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok()
+}
+
 impl System {
     pub fn open() -> Result<Self, String> {
         let previous =

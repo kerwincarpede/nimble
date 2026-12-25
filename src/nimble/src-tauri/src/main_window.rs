@@ -433,7 +433,7 @@ pub fn went_away() {
     FOCUSED_KNOWN.store(true, Ordering::Relaxed);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn was_opened() -> bool {
     OPENED.load(Ordering::Relaxed)
 }

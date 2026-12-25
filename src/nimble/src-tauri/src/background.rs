@@ -11,6 +11,8 @@ mod last_run;
 mod login_preference;
 mod startup_apps;
 mod tray_menu;
+#[cfg(any(test, windows))]
+mod tray_register;
 #[cfg(any(test, target_os = "linux"))]
 mod tray_wait;
 mod updated;
@@ -18,6 +20,8 @@ mod updated;
 #[cfg(windows)]
 pub(crate) use startup_apps::remove as remove_login_entry;
 pub use tray_menu::TrayCommand;
+#[cfg(all(windows, feature = "desktop-tests"))]
+pub(crate) use tray_register::{probe_lose, probe_registered};
 
 #[cfg(target_os = "macos")]
 mod app_menu;
@@ -205,6 +209,8 @@ pub fn on_first_launch<R: Runtime>(
     login_start: bool,
     launch: Launch,
 ) {
+    #[cfg(windows)]
+    tray_register::start(app, launch.quiet && !opens_leader(args));
     if opens_leader(args) {
         if let Some(window) = app.get_webview_window(MAIN) {
             let _ = window.hide();
