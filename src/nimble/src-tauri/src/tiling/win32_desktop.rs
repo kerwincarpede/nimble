@@ -41,8 +41,8 @@ use windows::{
         UI::{
             HiDpi::{GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{
-                GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_MBUTTON,
-                VK_RBUTTON,
+                GetAsyncKeyState, GetLastInputInfo, IsWindowEnabled, LASTINPUTINFO, VK_LBUTTON,
+                VK_MBUTTON, VK_RBUTTON,
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
@@ -825,6 +825,9 @@ impl Desktop for Win32Desktop {
                 continue;
             };
             restore(window);
+            if let Some(visible) = visible_frame(window) {
+                carry_dialogs(window, visible, change.frame);
+            }
             let gliding =
                 outer_frame(window)
                     .zip(visible_frame(window))
@@ -865,6 +868,7 @@ impl Desktop for Win32Desktop {
                 continue;
             };
             let visible = visible_frame(window).unwrap_or(outer);
+            carry_dialogs(window, visible, change.frame);
             let borders = Insets::between(outer, visible);
             let target = borders.outer(change.frame);
             if gliding.contains(&change.id) {
@@ -906,6 +910,41 @@ const STOPPED: Duration = Duration::from_millis(100);
 fn restore(window: HWND) {
     if arranged(window) {
         show(window, SW_SHOWNOACTIVATE);
+    }
+}
+
+fn monitor_at(frame: Rect) -> HMONITOR {
+    let frame = RECT {
+        left: frame.x,
+        top: frame.y,
+        right: frame.x + frame.width,
+        bottom: frame.y + frame.height,
+    };
+    unsafe { MonitorFromRect(&raw const frame, MONITOR_DEFAULTTONEAREST) }
+}
+
+fn carry_dialogs(window: HWND, from: Rect, to: Rect) {
+    if unsafe { IsWindowEnabled(window) }.as_bool() {
+        return;
+    }
+    let (left, reached) = (monitor_at(from), monitor_at(to));
+    if left == reached {
+        return;
+    }
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    if !unsafe { GetMonitorInfoW(reached, &raw mut info) }.as_bool() {
+        return;
+    }
+    for dialog in crate::foreground::owned_dialogs(window) {
+        if let Some(frame) = outer_frame(dialog)
+            && monitor_at(frame) == left
+        {
+            let target = win32::carried(frame, from, to, rectangle(info.rcWork));
+            move_outer(dialog, target, Post::Queued);
+        }
     }
 }
 

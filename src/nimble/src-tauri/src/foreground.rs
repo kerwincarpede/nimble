@@ -125,6 +125,19 @@ unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
     true.into()
 }
 
+pub(crate) fn owned_dialogs(window: HWND) -> Vec<HWND> {
+    let mut dialogs = Vec::new();
+    let mut dialog = keyboard_receiver(window);
+    while dialog != window {
+        dialogs.push(dialog);
+        match unsafe { GetWindow(dialog, GW_OWNER) } {
+            Ok(owner) if !owner.is_invalid() => dialog = owner,
+            _ => return Vec::new(),
+        }
+    }
+    dialogs
+}
+
 fn desktop_class(class: &str) -> bool {
     matches!(class, "Progman" | "WorkerW")
 }
@@ -250,11 +263,24 @@ mod tests {
         assert_eq!(keyboard_receiver(app), app, "nothing blocks it");
         let _ = unsafe { EnableWindow(app, false) };
         assert_eq!(keyboard_receiver(app), question);
+        assert!(owned_dialogs(app).is_empty(), "it is a window of its own");
         let second = dialog();
         assert_eq!(keyboard_receiver(app), app, "either could block it");
         for window in [second, question, other, app] {
             let _ = unsafe { DestroyWindow(window) };
         }
+    }
+
+    #[test]
+    fn every_dialog_between_a_window_and_the_keyboard_is_found() {
+        let app = window_owned_by(None);
+        assert!(owned_dialogs(app).is_empty());
+        let save_as = window_owned_by(Some(app));
+        let _ = unsafe { EnableWindow(app, false) };
+        let overwrite = window_owned_by(Some(save_as));
+        let _ = unsafe { EnableWindow(save_as, false) };
+        assert_eq!(owned_dialogs(app), [overwrite, save_as]);
+        let _ = unsafe { DestroyWindow(app) };
     }
 
     #[test]
