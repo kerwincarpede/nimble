@@ -49,6 +49,7 @@ const STILL: Duration = Duration::from_millis(100);
 const LOST: u8 = 20;
 const SNAP_ASSIST: &[&str] = &["MultitaskingViewFrame", "XamlExplorerHostIslandWindow"];
 const SNAP_ASSIST_OPENS: Duration = Duration::from_millis(500);
+const SNAP_ASSIST_LOOK: Duration = Duration::from_millis(20);
 const SNAP_EDGE: i32 = 16;
 
 fn at_edge(display: Rect, (x, y): (i32, i32)) -> bool {
@@ -92,7 +93,11 @@ fn close_snap_assist(window: HWND) {
             GetForegroundWindow()
         }))
     };
-    crate::backoff::wait_until(|| button_down() || shown(), SNAP_ASSIST_OPENS, STILL);
+    crate::backoff::wait_until(
+        || button_down() || shown(),
+        SNAP_ASSIST_OPENS,
+        SNAP_ASSIST_LOOK,
+    );
     if shown() && !button_down() {
         crate::foreground::activate(window);
     }
