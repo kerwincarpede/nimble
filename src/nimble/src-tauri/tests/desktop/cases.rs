@@ -506,6 +506,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "X11 bar keeps its ultrawide place beside a side panel",
+        x11_ultrawide_bar_beside_a_panel,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "X11 bars on offset displays take space only from their own display",
         x11_bar_offset_displays,
     ),
@@ -781,6 +786,29 @@ fn x11_bar_beside_panels() -> Result<(), String> {
         &system,
         "the rail grows when the top panel closes",
         rail(0, 0),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn x11_ultrawide_bar_beside_a_panel() -> Result<(), String> {
+    const PANEL: i32 = 62;
+    let system = System::open()?;
+    let _nimble = Nimble::start_with_bar_settings(
+        "[bar.theme]\nid = \"monolith\"\n\n[bar.rules]\nexternal = \"monolith:top\"\nultrawide = \"monolith:left\"\n",
+        &[("NIMBLE_TEST_X11_DISPLAYS", "WIDE=1280x540+0+0")],
+    )?;
+    let rail = |x| Frame {
+        x,
+        y: 8,
+        width: 48,
+        height: 524,
+    };
+    expect_bar(&system, "the ultrawide display has a side bar", rail(8))?;
+    let _panel = system.open_panel(Edge::Left, PANEL as u16)?;
+    expect_bar(
+        &system,
+        "the side bar moves beside the desktop's panel",
+        rail(PANEL + 8),
     )
 }
 

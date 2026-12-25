@@ -211,9 +211,10 @@ impl System {
         let (width, height) = (screen.width_in_pixels, screen.height_in_pixels);
         let (root, visual, pixel) = (screen.root, screen.root_visual, screen.white_pixel);
         let window = conn.generate_id().map_err(text)?;
-        let y = match edge {
-            Edge::Top => 0,
-            Edge::Bottom => height - thickness,
+        let (y, panel_width, panel_height) = match edge {
+            Edge::Top => (0, width, thickness),
+            Edge::Bottom => (height - thickness, width, thickness),
+            Edge::Left => (0, thickness, height),
         };
         conn.create_window(
             x11rb::COPY_DEPTH_FROM_PARENT,
@@ -221,8 +222,8 @@ impl System {
             root,
             0,
             y as i16,
-            width,
-            thickness,
+            panel_width,
+            panel_height,
             0,
             WindowClass::INPUT_OUTPUT,
             visual,
@@ -238,12 +239,13 @@ impl System {
         )
         .map_err(text)?;
         let mut strut = [0u32; 12];
-        let side = match edge {
-            Edge::Top => 2,
-            Edge::Bottom => 3,
+        let (side, length) = match edge {
+            Edge::Left => (0, height),
+            Edge::Top => (2, width),
+            Edge::Bottom => (3, width),
         };
         strut[side] = u32::from(thickness);
-        strut[5 + 2 * side] = u32::from(width) - 1;
+        strut[5 + 2 * side] = u32::from(length) - 1;
         conn.change_property32(
             PropMode::REPLACE,
             window,
@@ -1055,6 +1057,7 @@ impl System {
 pub enum Edge {
     Top,
     Bottom,
+    Left,
 }
 
 pub struct KeyboardLayout(());
