@@ -219,6 +219,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "Workspace bar reserves its space again after the shell forgets it",
+        bar_reserves_space_the_shell_forgot,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
@@ -2210,6 +2215,24 @@ fn bar_stays_after_a_close_request() -> Result<(), String> {
         return Err("The bar closed.".into());
     }
     shown_bars(&mut nimble).map(drop)
+}
+
+#[cfg(target_os = "windows")]
+fn bar_reserves_space_the_shell_forgot() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let reserved = system.work_area()?;
+    system.forget_app_bar("Workspace bar")?;
+    std::thread::sleep(Duration::from_millis(2500));
+    shown_bars(&mut nimble)?;
+    let work = system.work_area()?;
+    if work != reserved {
+        return Err(format!(
+            "The work area is {work:?}, not {reserved:?}, after the shell forgot the bar."
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

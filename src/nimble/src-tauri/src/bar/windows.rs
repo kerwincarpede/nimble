@@ -39,7 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
-use super::appbar::{self, AppWindow, Edge, Place, ScreenRect};
+use super::appbar::{self, AppWindow, Edge, Place, ScreenRect, Shell};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout, Reservation};
@@ -262,6 +262,8 @@ pub(super) fn start(app: &AppHandle) {
                 };
                 if changed {
                     reconcile(&handle);
+                } else {
+                    ask_for_missing_strips(&handle);
                 }
             }
         });
@@ -437,6 +439,9 @@ fn reconcile(app: &AppHandle) {
             } else if shown {
                 backend.place(&mut bar, frame);
             } else {
+                if bar.strip.is_some() {
+                    backend.hold_strip(&mut bar, frame);
+                }
                 backend.hide(&mut bar);
             }
             if previous_state.is_none() {
@@ -474,6 +479,24 @@ fn reconcile(app: &AppHandle) {
     }
     for label in device_readings {
         device::send_current(app, &label);
+    }
+}
+
+fn ask_for_missing_strips(app: &AppHandle) {
+    let mut desktop = desktop();
+    let Desktop { measured, bars, .. } = &mut *desktop;
+    let backend = Win32 {
+        app,
+        measured,
+        own: Vec::new(),
+    };
+    for bar in bars.values_mut() {
+        if let Some(frame) = bar.closed_frame
+            && bar.shown
+            && bar.strip.is_none()
+        {
+            backend.hold_strip(bar, frame);
+        }
     }
 }
 
@@ -1003,26 +1026,23 @@ impl BarWindows for Win32<'_> {
 
 impl Win32<'_> {
     fn hold_strip(&self, bar: &mut Bar, frame: Frame) {
-        let wanted = to_screen(frame, bar.scale, desktop_height(self.measured));
-        let lost = bar.strip.is_some_and(|strip| {
-            self.measured.iter().any(|monitor| {
-                monitor.bounds == bar.monitor && appbar::lost_strip(strip, monitor.work)
-            })
-        });
+        let Some(monitor) = self
+            .measured
+            .iter()
+            .find(|monitor| monitor.bounds == bar.monitor)
+        else {
+            return;
+        };
+        let window = to_screen(frame, bar.scale, desktop_height(self.measured));
         let clear = bar.clear_area(self.measured);
-        match appbar::strip_for(bar.layout, wanted, clear, bar.scale, bar.reservation) {
-            Some((edge, thickness)) => {
-                if lost || bar.edge.is_some_and(|held| held != edge) {
-                    unregister(bar);
-                }
-                bar.strip = register(bar.hwnd(), bar.monitor, edge, thickness, bar.strip);
-                bar.edge = bar.strip.map(|_| edge);
-            }
-            None => {
-                unregister(bar);
-                bar.edge = None;
-            }
-        }
+        let wanted = appbar::strip_for(bar.layout, window, clear, bar.scale, bar.reservation);
+        let held = appbar::hold(
+            &mut AppBar(bar.hwnd()),
+            (monitor.bounds, monitor.work),
+            wanted,
+            bar.edge.zip(bar.strip),
+        );
+        (bar.edge, bar.strip) = held.unzip();
     }
 }
 
@@ -1735,41 +1755,54 @@ fn pointer_on(bar: &Bar) -> bool {
     appbar::inside_hits(point, &hits)
 }
 
-/// Registers `hwnd` as an app bar on `monitor` when nothing is `held`, then asks for a
-/// strip `thickness` pixels deep along `edge` and takes what the shell grants.
-fn register(
-    hwnd: HWND,
-    monitor: ScreenRect,
-    edge: Edge,
-    thickness: i32,
-    held: Option<ScreenRect>,
-) -> Option<ScreenRect> {
-    let mut data = APPBARDATA {
-        cbSize: size_of::<APPBARDATA>() as u32,
-        hWnd: hwnd,
-        uCallbackMessage: APPBAR_CALLBACK,
-        uEdge: match edge {
-            Edge::Top => ABE_TOP,
-            Edge::Bottom => ABE_BOTTOM,
-            Edge::Left => ABE_LEFT,
-            Edge::Right => ABE_RIGHT,
-        },
-        ..APPBARDATA::default()
-    };
-    unsafe {
-        if held.is_none() && SHAppBarMessage(ABM_NEW, &raw mut data) == 0 {
+struct AppBar(HWND);
+
+impl AppBar {
+    fn data(&self, edge: Edge, strip: ScreenRect) -> APPBARDATA {
+        APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: self.0,
+            uCallbackMessage: APPBAR_CALLBACK,
+            uEdge: match edge {
+                Edge::Top => ABE_TOP,
+                Edge::Bottom => ABE_BOTTOM,
+                Edge::Left => ABE_LEFT,
+                Edge::Right => ABE_RIGHT,
+            },
+            rc: to_rect(strip),
+            ..APPBARDATA::default()
+        }
+    }
+}
+
+impl Shell for AppBar {
+    fn add(&mut self) -> bool {
+        let mut data = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: self.0,
+            uCallbackMessage: APPBAR_CALLBACK,
+            ..APPBARDATA::default()
+        };
+        let added = unsafe { SHAppBarMessage(ABM_NEW, &raw mut data) } != 0;
+        if !added {
             note_error("Windows refused to register the bar as an app bar.".into());
-            return None;
         }
-        data.rc = to_rect(appbar::request_edge(monitor, edge, thickness));
-        SHAppBarMessage(ABM_QUERYPOS, &raw mut data);
-        let strip = appbar::settle_edge(monitor, edge, from_rect(data.rc), thickness);
-        if held == Some(strip) {
-            return held;
-        }
-        data.rc = to_rect(strip);
-        SHAppBarMessage(ABM_SETPOS, &raw mut data);
-        Some(strip)
+        added
+    }
+
+    fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect {
+        let mut data = self.data(edge, strip);
+        unsafe { SHAppBarMessage(ABM_QUERYPOS, &raw mut data) };
+        from_rect(data.rc)
+    }
+
+    fn set(&mut self, edge: Edge, strip: ScreenRect) {
+        let mut data = self.data(edge, strip);
+        unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut data) };
+    }
+
+    fn remove(&mut self) {
+        remove_strip(self.0);
     }
 }
 
@@ -1777,10 +1810,13 @@ fn register(
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 fn note_error(message: String) {
-    eprintln!("{message}");
-    *LAST_ERROR
+    let mut last = LAST_ERROR
         .lock()
-        .unwrap_or_else(|poison| poison.into_inner()) = Some(message);
+        .unwrap_or_else(|poison| poison.into_inner());
+    if last.as_ref() != Some(&message) {
+        eprintln!("{message}");
+    }
+    *last = Some(message);
 }
 
 fn unregister(bar: &mut Bar) {
