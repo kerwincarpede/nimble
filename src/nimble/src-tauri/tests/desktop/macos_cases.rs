@@ -9,7 +9,7 @@ use std::{
 use serde_json::{Value, json};
 
 use crate::{
-    scrolling,
+    resize_limits, scrolling,
     session::{
         Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, LOGIN_ARG, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B,
         WAIT, allocate_home, nimble_cli, report_folder, title, wait_until, wait_within,
@@ -31,6 +31,10 @@ pub const CASES: &[(&str, Case)] = &[
         title_rule_window,
     ),
     ("drag swap insert and zones", drag_swap_insert_and_zones),
+    (
+        "a move-key resize past an app's smallest size holds the far edges",
+        resize_past_the_smallest_size,
+    ),
     (
         "recovery after force quit and bring all back",
         recovery_and_bring_all_back,
@@ -1068,6 +1072,12 @@ fn wait_dragged(system: &System, name: &str, from: Frame, to_x: i32) -> Result<(
             Err(format!("{from:?} became {now:?}."))
         }
     })
+}
+
+fn resize_past_the_smallest_size() -> Result<(), String> {
+    let (system, nimble) = start_managed_with_tiling(false, "", &resize_limits::float_rule())?;
+    let windows = nimble.open_windows(&system, 1)?;
+    resize_limits::far_edges_stay(&system, &nimble, &windows)
 }
 
 fn drag_swap_insert_and_zones() -> Result<(), String> {
