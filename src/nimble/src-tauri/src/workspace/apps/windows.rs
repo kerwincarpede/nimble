@@ -276,8 +276,8 @@ fn is_file_explorer(app: &AppId) -> bool {
     let AppId::Exe { path } = app else {
         return false;
     };
-    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    file.eq_ignore_ascii_case("explorer.exe")
+    let system = std::env::var("SystemRoot").unwrap_or_default();
+    same_path(path, "explorer.exe") || same_path(path, &format!("{system}\\explorer.exe"))
 }
 
 fn file_explorer_open() -> bool {
@@ -351,11 +351,18 @@ mod tests {
     #[test]
     fn file_explorer_counts_as_running_only_while_one_of_its_windows_is_open() {
         let exe = |path: &str| AppId::Exe { path: path.into() };
-        let explorer = exe("C:\\Windows\\explorer.exe");
+        let system = std::env::var("SystemRoot").unwrap();
+        let explorer = exe(&format!("{system}\\explorer.exe"));
         assert!(is_file_explorer(&explorer));
-        assert!(is_file_explorer(&exe("c:/windows/Explorer.EXE")));
-        assert!(!is_file_explorer(&exe("C:\\Tools\\my-explorer.exe")));
+        assert!(is_file_explorer(&exe("Explorer.EXE")));
+        assert!(is_file_explorer(&exe(
+            &format!("{system}/Explorer.EXE").to_lowercase()
+        )));
         assert_eq!(is_running(&explorer), file_explorer_open());
+        for other in ["C:\\Tools\\my-explorer.exe", "C:\\Tools\\explorer.exe"] {
+            assert!(!is_file_explorer(&exe(other)), "{other}");
+            assert!(!is_running(&exe(other)), "{other}");
+        }
     }
 
     #[test]
