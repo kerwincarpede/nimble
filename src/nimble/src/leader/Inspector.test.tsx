@@ -13,6 +13,7 @@ import type { Profile } from "../workspace/api";
 import { resetSettings } from "../runtime/settingStore";
 import { ItemSettings, LeaderSettings } from "./Inspector";
 import type { Leader, LeaderStatus, MenuItem } from "./types";
+import { physicalMenuKey } from "./workspaceLayerModel";
 
 const main: Leader = {
   id: "main",
@@ -697,6 +698,26 @@ describe("ItemSettings", () => {
     await record({ key: "5", code: "Digit5" });
     await record({ key: "!", code: "Digit1" });
     expect(onChange.mock.calls.map(([item]) => (item as MenuItem).key)).toEqual(["F5", "Tab", "Space", "ArrowUp", "Numpad5", "5", "!"]);
+  });
+
+  it("ignores the held key that started recording", async () => {
+    const user = userEvent.setup();
+    const { onChange } = showItem();
+    screen.getByRole("button", { name: /^Key a/ }).focus();
+    await user.keyboard("{Enter}");
+    const listening = screen.getByRole("button", { name: /^Listening/ });
+    fireEvent.keyDown(listening, { key: "Enter", code: "Enter", repeat: true });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(listening, { key: "x", code: "KeyX" });
+    expect(onChange).toHaveBeenCalledWith({ ...slack, key: "x" });
+  });
+
+  it("records the Workspace key a German keyboard types on Windows", async () => {
+    const user = userEvent.setup();
+    const { onChange } = showItem({ physicalKey: physicalMenuKey }, { platform: "windows", wayland: false });
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Listening/ }), { key: "z", code: "KeyY", keyCode: 90 });
+    expect(onChange).toHaveBeenCalledWith({ ...slack, key: "z" });
   });
 
   it("names a named key for screen readers and prints it short", () => {

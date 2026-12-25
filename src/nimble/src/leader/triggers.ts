@@ -57,7 +57,7 @@ const WINDOWS_SYMBOLS: Record<number, string> = {
   222: "Quote",
 };
 
-function registeredCode(event: Pick<KeyboardEvent, "code" | "keyCode">, platform: Platform): string {
+export function registeredCode(event: Pick<KeyboardEvent, "code" | "keyCode">, platform: Platform): string {
   if (platform !== "windows" || event.code.startsWith("Numpad")) return event.code;
   const typed = String.fromCharCode(event.keyCode);
   if (/^[A-Z]$/.test(typed)) return `Key${typed}`;
@@ -65,7 +65,7 @@ function registeredCode(event: Pick<KeyboardEvent, "code" | "keyCode">, platform
   return WINDOWS_SYMBOLS[event.keyCode] ?? event.code;
 }
 
-export function recordedKey(event: Pick<KeyboardEvent, "code" | "keyCode" | "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">, mode: TriggerMode, platform: Platform): string | null {
+export function recordedKey(event: Pick<KeyboardEvent, "code" | "keyCode" | "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"> & Partial<Pick<KeyboardEvent, "getModifierState">>, mode: TriggerMode, platform: Platform): string | null {
   if (mode !== "shortcut") {
     const ownControl = event.code === "ControlRight" || (event.code === "AltRight" && event.key === "AltGraph");
     const bare = (!event.ctrlKey || ownControl) && (!event.altKey || event.code === "AltRight")
@@ -74,14 +74,19 @@ export function recordedKey(event: Pick<KeyboardEvent, "code" | "keyCode" | "key
   }
   if (!event.code || event.code === "Unidentified" || MODIFIERS.test(event.code)) return null;
   const code = registeredCode(event, platform);
+  const altGr = platform === "windows" && !!event.getModifierState?.("AltGraph");
   const modifiers = [
-    event.ctrlKey && "Control",
-    event.altKey && "Alt",
+    (event.ctrlKey || altGr) && "Control",
+    (event.altKey || altGr) && "Alt",
     event.shiftKey && "Shift",
     event.metaKey && "Super",
   ];
   if (modifiers.every(Boolean)) return `Hyper+${code}`;
   return [...modifiers.filter(Boolean), code].join("+");
+}
+
+export function holdsCommandModifier(chord: string): boolean {
+  return /(^|\+)(Control|Alt|Super|Hyper)\+/.test(chord);
 }
 
 export function quickKeys(platform: Platform, hyper = false): string[] {

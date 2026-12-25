@@ -9,6 +9,7 @@ import {
   modeHelp,
   conflicts,
   countItems,
+  holdsCommandModifier,
   leaderSummary,
   leadersProblem,
   menusOf,
@@ -77,6 +78,16 @@ describe("recordedKey", () => {
     expect(recorded("F1", 112)).toBe("Control+Alt+F1");
     expect(recorded("KeyY", 229)).toBe("Control+Alt+KeyY");
     expect(recorded("KeyY", 90, "macos")).toBe("Control+Alt+KeyY");
+  });
+
+  it("records Ctrl+Alt when a Windows keyboard reports it as AltGr", () => {
+    const typed = { ...press("KeyQ", { keyCode: 81 }), getModifierState: (key: string) => key === "AltGraph" };
+    expect(recordedKey(typed, "shortcut", "windows")).toBe("Control+Alt+KeyQ");
+    expect(recordedKey(typed, "shortcut", "linux")).toBe("KeyQ");
+    expect(holdsCommandModifier("Control+Alt+KeyQ")).toBe(true);
+    expect(holdsCommandModifier("Hyper+KeyQ")).toBe(true);
+    expect(holdsCommandModifier("Shift+KeyQ")).toBe(false);
+    expect(holdsCommandModifier("KeyQ")).toBe(false);
   });
 });
 

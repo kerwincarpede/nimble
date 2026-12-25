@@ -20,7 +20,7 @@ import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedIt
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
-import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, leaderError, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
+import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, leaderError, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, registeredCode, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
 import { useAutosave } from "./useAutosave";
 
@@ -320,11 +320,12 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
     if (!listening) return;
     if (isModifierKey(event.key)) return;
     event.preventDefault();
+    if (event.repeat) return;
     if (event.key === "Escape") {
       setListening(false);
       return;
     }
-    const key = physicalKey ? physicalKey(event.code) : menuKeyOf(event, platform);
+    const key = physicalKey ? physicalKey(registeredCode(event, platform)) : menuKeyOf(event, platform);
     if (!key || isReservedKey(key)) {
       setMessage("Use a letter, number, symbol, F key, arrow or numpad key. Esc, ⌫ and ? are kept for every menu.");
       return;

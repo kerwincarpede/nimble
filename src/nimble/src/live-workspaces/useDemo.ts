@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { recordedKey } from "../leader/triggers";
+import { holdsCommandModifier, recordedKey } from "../leader/triggers";
 import { useHost } from "../app/platform";
 import { liveWorkspaces } from "./api";
 import { DEMO_NAMES, type DemoKind, type DemoWindow } from "./demo";
@@ -91,7 +91,7 @@ export function useDemo(style: StyleId, bound: BoundKey[], workspaces: string[],
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
       const chord = recordedKey(event as unknown as ReactKeyboardEvent, "shortcut", platform);
-      if (!chord || (!event.altKey && !event.ctrlKey && !event.metaKey)) return;
+      if (!chord || !holdsCommandModifier(chord)) return;
       const id = chordId(chord);
       const key = latest.current.bound.find((key) => key.group !== "Service mode" && !key.own && chordId(key.chord) === id);
       if (!key || key.command === "show-keys") return;

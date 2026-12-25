@@ -6,7 +6,7 @@ import { leader as request } from "../leader/api";
 import { keyLabel } from "../app/keys";
 import LeaderCaps from "../leader/LeaderCaps";
 import { keyCap } from "../leader/menuKeys";
-import { recordedKey, triggerPhrase, triggerProblem } from "../leader/triggers";
+import { holdsCommandModifier, recordedKey, triggerPhrase, triggerProblem } from "../leader/triggers";
 import { DEFAULT_HOLD_MS, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { chordId, reservedBy } from "../live-workspaces/keyBindings";
 import type { BoundKey } from "../live-workspaces/keyStyles";
@@ -65,7 +65,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     if (event.code === "Escape") return setListening(false);
     if (/^(Shift|Control|Alt|Meta)/.test(event.code)) return;
     const key = recordedKey(event, "shortcut", platform);
-    const held = event.ctrlKey || event.altKey || event.metaKey;
+    const held = !!key && holdsCommandModifier(key);
     const next: Trigger = { key: key ?? "", mode: "shortcut", holdMs: DEFAULT_HOLD_MS };
     const wrong = shortcutProblem(key, held, platform, bound) ?? triggerProblem(next, platform, waylandKeys(host), status?.hyper);
     if (wrong) return setProblem(wrong);
