@@ -280,6 +280,21 @@ impl System {
         }))
     }
 
+    pub fn place(&self, title: &str, frame: Frame) -> Result<(), String> {
+        unsafe {
+            SetWindowPos(
+                self.require(title)?,
+                None,
+                frame.x,
+                frame.y,
+                frame.width,
+                frame.height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .map_err(text)
+    }
+
     pub fn resize(&self, title: &str, width: i32) -> Result<(), String> {
         let window = self.require(title)?;
         let mut bounds = RECT::default();

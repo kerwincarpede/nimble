@@ -369,6 +369,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "windows a side Workspace bar pushed aside go back when Nimble quits",
+        pushed_windows_go_back,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar gives its space back only once when Nimble quits",
+        bar_gives_space_back_once,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar Card at the top keeps clear of the taskbar and the tiles",
         card_at_the_top,
     ),
@@ -1482,7 +1492,13 @@ fn shown_bar(nimble: &mut Nimble) -> Result<Value, String> {
     let state = nimble.request(&json!({ "probe": "barState" }))?;
     state["panels"]
         .as_array()
-        .and_then(|panels| panels.iter().find(|panel| panel["shown"] == true))
+        .and_then(|panels| {
+            panels
+                .iter()
+                .rev()
+                .filter(|panel| panel["shown"] == true)
+                .max_by_key(|panel| panel["primary"] == true)
+        })
         .cloned()
         .ok_or_else(|| format!("No Workspace bar shows: {state}"))
 }
@@ -2450,8 +2466,15 @@ fn expect_system_detail(nimble: &mut Nimble, sampled: bool) -> Result<(), String
 }
 
 #[cfg(target_os = "windows")]
+fn point_away_from_the_bar(system: &System) -> Result<(), String> {
+    let work = system.work_area()?;
+    system.point_at((work.x + work.width / 2, work.y + work.height / 2))
+}
+
+#[cfg(target_os = "windows")]
 fn bar_opens_panel(panel: &str) -> Result<(), String> {
     let system = System::open()?;
+    point_away_from_the_bar(&system)?;
     let mut nimble = Nimble::start_with_bar()?;
     shown_bars(&mut nimble)?;
     let _windows = nimble.open_windows(&system, 1)?;
@@ -2593,10 +2616,14 @@ fn bar_stays_after_a_close_request() -> Result<(), String> {
         Ok(open_panel(&mut nimble)?.is_null())
     })?;
     expect_lasting_focus(&system, &title(1))?;
-    if !system.shown("Workspace bar")? {
-        return Err("The bar closed.".into());
+    let state = shown_bars(&mut nimble)?;
+    if state["panels"]
+        .as_array()
+        .is_some_and(|panels| panels.iter().any(|panel| panel["window"].is_null()))
+    {
+        return Err(format!("A bar's window closed: {state}"));
     }
-    shown_bars(&mut nimble).map(drop)
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -3058,6 +3085,85 @@ fn floating_side_bar_keeps_its_margin() -> Result<(), String> {
         nimble.stop()?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn bar_gives_space_back_once() -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let system = System::open()?;
+    let whole = system.work_area()?;
+    for _ in 0..2 {
+        let mut nimble = Nimble::start_with_bar()?;
+        shown_bars(&mut nimble)?;
+        let stopped = AtomicBool::new(false);
+        let seen = std::thread::scope(|scope| {
+            let watch = scope.spawn(|| {
+                let system = System::open()?;
+                let mut seen = vec![system.work_area()?];
+                while !stopped.load(Ordering::Relaxed) {
+                    let work = system.work_area()?;
+                    if seen.last() != Some(&work) {
+                        seen.push(work);
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok::<_, String>(seen)
+            });
+            let result = nimble.stop();
+            std::thread::sleep(Duration::from_secs(1));
+            stopped.store(true, Ordering::Relaxed);
+            let seen = watch.join().map_err(|_| "The watch stopped.")??;
+            result.map(|()| seen)
+        })?;
+        if seen.len() != 2 || seen[1] != whole {
+            return Err(format!("The work area went through {seen:?}."));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn pushed_windows_go_back() -> Result<(), String> {
+    let system = System::open()?;
+    let first = Nimble::start_with_bar()?;
+    let _windows = first.open_windows(&system, 2)?;
+    first.stop()?;
+    let work = system.work_area()?;
+    let (y, width, height) = (work.y + 100, 500, 300);
+    for (index, x) in [(1, work.x), (2, work.x + (work.width - width) / 2)] {
+        system.place(
+            &title(index),
+            Frame {
+                x,
+                y,
+                width,
+                height,
+            },
+        )?;
+    }
+    let frames = || Ok::<_, String>([require(&system, 1)?, require(&system, 2)?]);
+    let before = frames()?;
+    let preset = "monolith:left";
+    let mut nimble = Nimble::start_with_bar_settings(
+        &format!(
+            "[bar.rules]\nbuiltin = \"{preset}\"\nexternal = \"{preset}\"\nultrawide = \"{preset}\"\n"
+        ),
+        &[],
+    )?;
+    shown_bars(&mut nimble)?;
+    wait_until("Windows moves the window out of the bar's space", || {
+        Ok(frames()?[0] != before[0])
+    })?;
+    if frames()?[1] != before[1] {
+        return Err("The bar moved a window beside it.".into());
+    }
+    nimble.stop()?;
+    let mut last = before;
+    wait_until("both windows are back where they were", || {
+        last = frames()?;
+        Ok(last == before)
+    })
+    .map_err(|error| format!("{error} They are at {last:?}, not {before:?}."))
 }
 
 #[cfg(target_os = "windows")]

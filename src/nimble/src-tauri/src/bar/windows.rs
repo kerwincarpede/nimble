@@ -18,7 +18,9 @@ use tauri::{
     WindowEvent,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DISPLAY_DEVICEW, DeleteObject, EnumDisplayDevicesW,
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO,
@@ -30,17 +32,17 @@ use windows::Win32::UI::Shell::{
     APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GUI_POPUPMENUMODE, GUITHREADINFO, GWL_EXSTYLE,
-    GWL_STYLE, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible,
-    MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT,
+    EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, FindWindowExW, GUI_POPUPMENUMODE, GUITHREADINFO,
+    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed,
+    MONITORINFOF_PRIMARY, SW_HIDE, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
-use windows::core::PCWSTR;
+use windows::core::{HSTRING, PCWSTR};
 
-use super::appbar::{self, AppWindow, Edge, Place, ScreenRect, Shell};
+use super::appbar::{self, AppWindow, Displaced, Edge, Place, Placed, ScreenRect, Shell};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout};
@@ -111,6 +113,7 @@ struct Bar {
     scale: f64,
     /// The strip the shell granted, while the bar is registered.
     strip: Option<ScreenRect>,
+    displaced: Displaced,
     shown: bool,
     /// The bar's resting frame and its display's visible frame, which an
     /// open panel grows from.
@@ -174,6 +177,7 @@ impl Bar {
 
 struct Desktop {
     enabled: bool,
+    closing: bool,
     settings: Option<BarSettings>,
     ai_configured: bool,
     measured: Vec<Monitor>,
@@ -186,6 +190,7 @@ impl Desktop {
     const fn new() -> Self {
         Self {
             enabled: false,
+            closing: false,
             settings: None,
             ai_configured: false,
             measured: Vec::new(),
@@ -317,6 +322,7 @@ pub(super) fn shutdown() {
         crate::backoff::FIRST_STEP,
     );
     if let Some(mut desktop) = held {
+        desktop.closing = true;
         for bar in desktop.bars.values_mut() {
             unregister(bar);
         }
@@ -359,6 +365,9 @@ fn apply(app: &AppHandle) {
 
 fn reconcile(app: &AppHandle) {
     let mut desktop = desktop();
+    if desktop.closing {
+        return;
+    }
     let enabled = desktop.enabled;
     let saved = desktop.settings.clone().unwrap_or_default();
     let ai_configured = desktop.ai_configured;
@@ -468,6 +477,7 @@ fn reconcile(app: &AppHandle) {
             measured: &measured,
             own: Vec::new(),
         };
+        unregister(&mut bar);
         backend.destroy(&bar);
     }
     desktop.bars = next;
@@ -483,6 +493,9 @@ fn reconcile(app: &AppHandle) {
 
 fn ask_for_missing_strips(app: &AppHandle) {
     let mut desktop = desktop();
+    if desktop.closing {
+        return;
+    }
     let Desktop { measured, bars, .. } = &mut *desktop;
     let backend = Win32 {
         app,
@@ -938,6 +951,7 @@ impl BarWindows for Win32<'_> {
             },
             scale: 1.0,
             strip: None,
+            displaced: Displaced::default(),
             shown: false,
             closed_frame: None,
             visible_frame: None,
@@ -978,7 +992,6 @@ impl BarWindows for Win32<'_> {
     }
 
     fn destroy(&mut self, bar: &Bar) -> bool {
-        remove_strip(bar.hwnd());
         bar.window.destroy().is_ok()
     }
 
@@ -1029,7 +1042,12 @@ impl Win32<'_> {
         let clear = bar.clear_area(self.measured);
         let wanted = appbar::strip_for(bar.layout, window, clear, bar.scale, bar.gap);
         let held = appbar::hold(
-            &mut AppBar(bar.hwnd()),
+            &mut AppBar {
+                hwnd: bar.hwnd(),
+                monitor: bar.monitor,
+                clear,
+                displaced: &mut bar.displaced,
+            },
             bar.monitor,
             wanted,
             bar.edge.zip(bar.strip),
@@ -1769,13 +1787,18 @@ fn pointer_on(bar: &Bar) -> bool {
     appbar::inside_hits(point, &hits)
 }
 
-struct AppBar(HWND);
+struct AppBar<'a> {
+    hwnd: HWND,
+    monitor: ScreenRect,
+    clear: ScreenRect,
+    displaced: &'a mut Displaced,
+}
 
-impl AppBar {
+impl AppBar<'_> {
     fn data(&self, edge: Edge, strip: ScreenRect) -> APPBARDATA {
         APPBARDATA {
             cbSize: size_of::<APPBARDATA>() as u32,
-            hWnd: self.0,
+            hWnd: self.hwnd,
             uCallbackMessage: APPBAR_CALLBACK,
             uEdge: match edge {
                 Edge::Top => ABE_TOP,
@@ -1789,11 +1812,11 @@ impl AppBar {
     }
 }
 
-impl Shell for AppBar {
+impl Shell for AppBar<'_> {
     fn add(&mut self) -> bool {
         let mut data = APPBARDATA {
             cbSize: size_of::<APPBARDATA>() as u32,
-            hWnd: self.0,
+            hWnd: self.hwnd,
             uCallbackMessage: APPBAR_CALLBACK,
             ..APPBARDATA::default()
         };
@@ -1811,12 +1834,16 @@ impl Shell for AppBar {
     }
 
     fn set(&mut self, edge: Edge, strip: ScreenRect) {
+        self.displaced.reserve(
+            &placed_windows(self.monitor),
+            appbar::beside(self.clear, edge, strip),
+        );
         let mut data = self.data(edge, strip);
         unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut data) };
     }
 
     fn remove(&mut self) {
-        remove_strip(self.0);
+        remove_strip(self.hwnd, self.displaced);
     }
 }
 
@@ -1835,11 +1862,11 @@ fn note_error(message: String) {
 
 fn unregister(bar: &mut Bar) {
     if bar.strip.take().is_some() {
-        remove_strip(bar.hwnd());
+        remove_strip(bar.hwnd(), &mut bar.displaced);
     }
 }
 
-fn remove_strip(hwnd: HWND) {
+fn remove_strip(hwnd: HWND, displaced: &mut Displaced) {
     let mut data = APPBARDATA {
         cbSize: size_of::<APPBARDATA>() as u32,
         hWnd: hwnd,
@@ -1848,6 +1875,60 @@ fn remove_strip(hwnd: HWND) {
     unsafe {
         SHAppBarMessage(ABM_REMOVE, &raw mut data);
     }
+    for (window, frame) in displaced.release(frame_of) {
+        let _ = unsafe {
+            SetWindowPos(
+                HWND(window as *mut core::ffi::c_void),
+                None,
+                frame.left,
+                frame.top,
+                frame.width(),
+                frame.height(),
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            )
+        };
+    }
+}
+
+fn frame_of(window: isize) -> Option<ScreenRect> {
+    let window = HWND(window as *mut core::ffi::c_void);
+    let mut rect = RECT::default();
+    unsafe {
+        if IsIconic(window).as_bool() || IsZoomed(window).as_bool() {
+            return None;
+        }
+        GetWindowRect(window, &raw mut rect).ok()?;
+    }
+    Some(from_rect(rect))
+}
+
+fn placed_windows(monitor: ScreenRect) -> Vec<Placed> {
+    let mut listed: Vec<isize> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(collect_app), LPARAM(&raw mut listed as isize)) };
+    listed
+        .into_iter()
+        .filter(|window| {
+            app_window(HWND(*window as *mut core::ffi::c_void))
+                .is_some_and(|app| app.monitor == monitor)
+        })
+        .filter_map(|window| {
+            let frame = frame_of(window)?;
+            let mut seen = RECT::default();
+            let read = unsafe {
+                DwmGetWindowAttribute(
+                    HWND(window as *mut core::ffi::c_void),
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    (&raw mut seen).cast(),
+                    size_of::<RECT>() as u32,
+                )
+            };
+            Some(Placed {
+                window,
+                frame,
+                seen: read.map_or(frame, |()| from_rect(seen)),
+            })
+        })
+        .collect()
 }
 
 /// The primary monitor's height in its own logical units, the reference the
@@ -1940,14 +2021,31 @@ fn monitors() -> Vec<Monitor> {
 }
 
 fn app_windows() -> Vec<AppWindow> {
-    let mut windows: Vec<AppWindow> = Vec::new();
-    let _ = unsafe { EnumWindows(Some(collect_app), LPARAM(&raw mut windows as isize)) };
-    windows
+    let mut listed: Vec<isize> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(collect_app), LPARAM(&raw mut listed as isize)) };
+    appbar::with_store_apps(listed, store_app_frames())
+        .into_iter()
+        .filter_map(|window| app_window(HWND(window as *mut core::ffi::c_void)))
+        .collect()
+}
+
+fn store_app_frames() -> Vec<isize> {
+    let class = HSTRING::from(crate::tiling::win32::APP_FRAME);
+    let mut frames = Vec::new();
+    let mut last = None;
+    while let Ok(frame) = unsafe { FindWindowExW(None, last, &class, None) } {
+        if frame.is_invalid() || frames.contains(&(frame.0 as isize)) {
+            break;
+        }
+        frames.push(frame.0 as isize);
+        last = Some(frame);
+    }
+    frames
 }
 
 unsafe extern "system" fn collect_app(window: HWND, data: LPARAM) -> windows::core::BOOL {
-    let windows = unsafe { &mut *(data.0 as *mut Vec<AppWindow>) };
-    windows.extend(app_window(window));
+    let windows = unsafe { &mut *(data.0 as *mut Vec<isize>) };
+    windows.push(window.0 as isize);
     true.into()
 }
 
