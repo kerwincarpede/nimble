@@ -42,7 +42,7 @@ use windows::core::PCWSTR;
 use super::appbar::{self, AppWindow, Edge, Place, ScreenRect};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
-use super::layout::{self, Frame, Layout};
+use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
 use super::placement::{self, Room};
@@ -115,6 +115,7 @@ struct Bar {
     /// open panel grows from.
     closed_frame: Option<Frame>,
     visible_frame: Option<Frame>,
+    reservation: Reservation,
     /// The app window to hand the keyboard back to when a clicked panel
     /// closes: the last app in front before the click.
     return_to: Option<isize>,
@@ -429,6 +430,7 @@ fn reconcile(app: &AppHandle) {
             bar.layout = layout;
             bar.closed_frame = Some(frame);
             bar.visible_frame = Some(visible);
+            bar.reservation = reservation;
             if let Some(open) = open {
                 backend.hold_strip(&mut bar, frame);
                 keep_panel(app, &label, &bar, (place, room), (open, rows), &measured);
@@ -912,6 +914,7 @@ impl BarWindows for Win32<'_> {
             shown: false,
             closed_frame: None,
             visible_frame: None,
+            reservation: Reservation::default(),
             return_to: None,
             clicked: false,
             unfocused: false,
@@ -1002,7 +1005,7 @@ impl Win32<'_> {
             })
         });
         let clear = bar.clear_area(self.measured);
-        match appbar::strip_for(bar.layout, wanted, clear, bar.scale) {
+        match appbar::strip_for(bar.layout, wanted, clear, bar.scale, bar.reservation) {
             Some((edge, thickness)) => {
                 if lost || bar.edge.is_some_and(|held| held != edge) {
                     unregister(bar);
@@ -1025,7 +1028,7 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     let hwnd = bar.hwnd();
     let wanted = to_screen(frame, bar.scale, desktop_height(measured));
     let (dx, dy) = match (bar.edge, bar.strip) {
-        (Some(edge), Some(strip)) => appbar::shift(wanted, edge, strip),
+        (Some(edge), Some(strip)) => appbar::shift(bar.clear_area(measured), edge, strip),
         _ => (0, 0),
     };
     let window = ScreenRect {
