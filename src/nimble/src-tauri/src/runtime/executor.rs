@@ -58,6 +58,10 @@ impl Launcher for SystemLauncher {
 
 pub fn spawn_watched(program: &str, args: &[String], grace: Duration) -> Result<u32, String> {
     #[cfg(target_os = "windows")]
+    let current = crate::workspace::current_program(program, args);
+    #[cfg(target_os = "windows")]
+    let program = current.as_deref().unwrap_or(program);
+    #[cfg(target_os = "windows")]
     if let Some(path) = super::app_launch::locate(program) {
         return super::app_launch::open(&path, args, grace);
     }
@@ -831,6 +835,26 @@ mod tests {
         assert_eq!(
             spawn_watched(&shell, &args, Duration::from_secs(10)),
             Err(format!("{shell} exited with code 3"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_app_that_moved_to_a_new_version_folder_still_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("app-1.0.10");
+        std::fs::create_dir(&current).unwrap();
+        std::fs::write(dir.path().join("Update.exe"), "").unwrap();
+        let shell = std::env::var("ComSpec").unwrap();
+        std::fs::copy(shell, current.join("Chat.exe")).unwrap();
+        let saved = dir.path().join("app-1.0.9").join("Chat.exe");
+        let args = ["/C".to_string(), "exit 3".to_string()];
+        assert_eq!(
+            spawn_watched(saved.to_str().unwrap(), &args, Duration::from_secs(20)),
+            Err(format!(
+                "{} exited with code 3",
+                current.join("Chat.exe").display()
+            ))
         );
     }
 

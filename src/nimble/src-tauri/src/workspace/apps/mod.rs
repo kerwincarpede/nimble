@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::runtime::action::AppId;
+#[cfg(target_os = "windows")]
+use crate::runtime::action::Target;
+use crate::runtime::action::{Action, AppId};
 
 #[cfg(target_os = "linux")]
 pub(in crate::workspace) mod linux;
@@ -44,6 +46,24 @@ pub(super) fn check(apps: &[AppId]) -> Vec<bool> {
     let found = vec![false; apps.len()];
     found
 }
+
+#[cfg(target_os = "windows")]
+pub(super) fn follow_updates(items: &mut [Action]) {
+    for item in items {
+        if let Target::App {
+            app: AppId::Exe { path },
+            args,
+            ..
+        } = &mut item.targets.windows
+            && let Some(current) = windows::current_program(path, args)
+        {
+            *path = current;
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub(super) fn follow_updates(_: &mut [Action]) {}
 
 pub(super) fn bundle_names(bundle_ids: &[String]) -> Vec<Option<String>> {
     #[cfg(target_os = "macos")]

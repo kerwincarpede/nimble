@@ -62,7 +62,7 @@ use crate::{
     },
     workspace::apps::{
         self,
-        windows::{app_of_pid, process_matches},
+        windows::{app_of_pid, current_program, process_matches},
     },
 };
 
@@ -522,8 +522,20 @@ unsafe extern "system" fn collect_display(
 
 struct WindowQuery<'a> {
     app: &'a AppId,
-    windows: Vec<Window<(HWND, u32, String)>>,
+    windows: Vec<Window<AppWindow>>,
     buffer: Vec<u16>,
+}
+
+fn windows_of(app: &AppId) -> Result<Vec<Window<AppWindow>>, String> {
+    let _com = ComApartment::enter();
+    let mut query = WindowQuery {
+        app,
+        windows: Vec::new(),
+        buffer: vec![0; 32_768],
+    };
+    unsafe { EnumWindows(Some(collect_window), LPARAM(&raw mut query as isize)) }
+        .map_err(|error| format!("Could not read Windows application windows. {error}"))?;
+    Ok(query.windows)
 }
 
 impl WindowAccess for Desktop {
@@ -596,15 +608,7 @@ impl WindowAccess for Desktop {
     }
 
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String> {
-        let _com = ComApartment::enter();
-        let mut query = WindowQuery {
-            app,
-            windows: Vec::new(),
-            buffer: vec![0; 32_768],
-        };
-        unsafe { EnumWindows(Some(collect_window), LPARAM(&raw mut query as isize)) }
-            .map_err(|error| format!("Could not read Windows application windows. {error}"))?;
-        Ok(query.windows)
+        windows_of(app)
     }
 
     fn place(
@@ -871,7 +875,7 @@ fn resolve_leader_app(app: &AppId) -> Option<AppId> {
         return None;
     };
     if std::path::Path::new(path).is_absolute() {
-        return None;
+        return current_program(path, &[]).map(|path| AppId::Exe { path });
     }
     let mut buffer = vec![0; 32_768];
     let len = unsafe {
@@ -987,6 +991,34 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_explorer_windows_leave_out_the_taskbar_and_the_desktop() {
+        let system = std::env::var("SystemRoot").unwrap();
+        let explorer = AppId::Exe {
+            path: format!("{system}\\explorer.exe"),
+        };
+        for window in windows_of(&explorer).unwrap() {
+            let class = class_name(window.handle.0);
+            assert!(!ignored_class(&class), "{class}");
+        }
+    }
+
+    #[test]
+    fn a_leader_cut_finds_the_version_of_an_app_installed_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("app-1.0.10");
+        std::fs::create_dir(&current).unwrap();
+        std::fs::write(current.join("Chat.exe"), "").unwrap();
+        std::fs::write(dir.path().join("Update.exe"), "").unwrap();
+        let exe = |path: std::path::PathBuf| AppId::Exe {
+            path: path.to_str().unwrap().into(),
+        };
+        assert_eq!(
+            resolve_leader_app(&exe(dir.path().join("app-1.0.9").join("Chat.exe"))),
+            Some(exe(current.join("Chat.exe")))
+        );
+    }
 
     #[test]
     fn running_apps_fall_back_to_readable_names() {

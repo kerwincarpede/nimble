@@ -603,6 +603,37 @@ fn applies_each_mode_only_to_enabled_destinations_in_the_selected_setup_and_land
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn a_bench_runs_the_version_of_an_app_installed_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let current = dir.path().join("app-1.0.10");
+    std::fs::create_dir(&current).unwrap();
+    std::fs::write(current.join("Chat.exe"), "").unwrap();
+    std::fs::write(dir.path().join("Update.exe"), "").unwrap();
+    let saved = dir.path().join("app-1.0.9").join("Chat.exe");
+    let mut chat = item("chat", None);
+    chat.targets.windows = Target::App {
+        app: AppId::Exe {
+            path: saved.to_str().unwrap().into(),
+        },
+        folder: None,
+        args: Vec::new(),
+    };
+    let profile: Profile =
+        serde_json::from_value(json!({"id": "dev", "name": "Dev", "items": [chat]})).unwrap();
+    let running = runnable(profile).unwrap();
+    let Target::App { app, .. } = &running.items[0].targets.windows else {
+        panic!("the app is missing");
+    };
+    assert_eq!(
+        app,
+        &AppId::Exe {
+            path: current.join("Chat.exe").to_str().unwrap().into()
+        }
+    );
+}
+
 #[test]
 fn disabled_items_leave_every_run_and_keep_their_settings() {
     let mut profile: Profile = serde_json::from_value(json!({
