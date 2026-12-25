@@ -178,6 +178,11 @@ export function triggerProblem(trigger: Trigger, platform: Platform, wayland = f
   return null;
 }
 
+export function leaderError(status: LeaderStatus | null, leaderId: string): string | null {
+  if (!status?.error || (status.refused?.length && !status.refused.includes(leaderId))) return null;
+  return status.error;
+}
+
 export function capsLockTapStatusProblem(trigger: Trigger, platform: Platform, wayland: boolean, status: LeaderStatus | null): string | null {
   if (trigger.key !== CAPS_LOCK || trigger.mode !== "tap" || !status) return null;
   return triggerProblem(trigger, platform, wayland, status.hyper)

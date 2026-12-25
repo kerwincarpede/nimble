@@ -124,6 +124,13 @@ describe("Toolbar", () => {
     expect(one).toHaveAttribute("title", "Key is taken");
   });
 
+  it("flags only the leader whose shortcut another app uses", () => {
+    const saved = { leaders: [leaderOf("a", "One", "Control+Alt+KeyT"), leaderOf("b", "Two", "F5")] };
+    toolbar({ saved, status: { ...STATUS, error: "Could not use Ctrl+Alt+T.", refused: ["a"] } });
+    expect(screen.getByRole("button", { name: "One leader, Ctrl+Alt+T, needs attention" })).toHaveAccessibleDescription("Could not use Ctrl+Alt+T.");
+    expect(screen.getByRole("button", { name: "Two leader, F5" }).querySelector(".live")).toHaveClass("live", { exact: true });
+  });
+
   it("shows an inactive Caps Lock Tap leader and explains the Hyper setting", () => {
     const saved = { leaders: [leaderOf("caps", "Caps", "CapsLock", "tap")] };
     toolbar({ saved, status: { ...STATUS, hyper: { supported: true, enabled: true, active: true, error: null, quickPress: "escape" } } });

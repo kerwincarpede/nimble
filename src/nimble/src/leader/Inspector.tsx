@@ -20,7 +20,7 @@ import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedIt
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
-import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
+import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, leaderError, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
 import { useAutosave } from "./useAutosave";
 
@@ -103,6 +103,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     setListening(false);
   };
 
+  const error = leaderError(status, leader.id);
   const setMode = (mode: TriggerMode) => {
     const key = mode === "shortcut" && nativeOnly(trigger.key) ? "" : trigger.key;
     onChange({ ...leader, trigger: { ...trigger, mode, key } });
@@ -223,7 +224,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
       {platform === "windows" && trigger.mode !== "shortcut" && (
         <div className="chip-note"><Icon name="info" /><span>Apps running as administrator may ignore keys Nimble passes back.</span></div>
       )}
-      {status?.error && <div className="chip-note warn" role="alert"><Icon name="warn" /><span>{status.error}</span></div>}
+      {error && <div className="chip-note warn" role="alert"><Icon name="warn" /><span>{error}</span></div>}
       <div className="field hints-field">
         <span className="label">Key hints in this menu</span>
         <Segmented<HelpMode>

@@ -159,6 +159,7 @@ struct Bindings {
     registered: Vec<Shortcut>,
     targets: HashMap<u32, Vec<String>>,
     error: Option<String>,
+    refused: Vec<String>,
     recording: Option<u64>,
     lease: u64,
     hyper_shift: bool,
@@ -1206,6 +1207,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                 state.native.drop_waiting_menu();
                 bindings.live = None;
                 bindings.targets.clear();
+                bindings.refused.clear();
                 bindings.error = Some(error);
                 state.native.configure(&[]);
                 portal::start(&app, &[]);
@@ -1274,6 +1276,17 @@ fn replace_triggers<R: Runtime>(
 }
 
 fn use_triggers<R: Runtime>(
+    app: &AppHandle<R>,
+    triggers: &[LeaderTrigger],
+) -> Result<Vec<shortcut::Refused>, String> {
+    let registration = use_what_registers(app, triggers);
+    let refused = registration.as_deref().unwrap_or_default();
+    lock(&app.state::<LeaderState>().bindings).refused =
+        shortcut::refused_leaders(refused, triggers);
+    registration
+}
+
+fn use_what_registers<R: Runtime>(
     app: &AppHandle<R>,
     triggers: &[LeaderTrigger],
 ) -> Result<Vec<shortcut::Refused>, String> {
@@ -1541,6 +1554,7 @@ fn closes_after_grace(visible: bool, focused: bool) -> bool {
 pub struct LeaderStatus {
     pub default_trigger: Option<LeaderTrigger>,
     pub error: Option<String>,
+    pub refused: Vec<String>,
     pub suggestions: Vec<String>,
     pub native_input: bool,
     pub native_error: Option<String>,
@@ -1604,9 +1618,14 @@ pub enum LeaderRequest {
 fn status<R: Runtime>(app: &AppHandle<R>) -> LeaderStatus {
     let state = app.state::<LeaderState>();
     let native = state.native.capability();
+    let (error, refused) = {
+        let bindings = lock(&state.bindings);
+        (bindings.error.clone(), bindings.refused.clone())
+    };
     LeaderStatus {
         default_trigger: model::default_trigger(),
-        error: lock(&state.bindings).error.clone(),
+        error,
+        refused,
         suggestions: shortcut::suggestions()
             .into_iter()
             .map(String::from)
@@ -2634,6 +2653,70 @@ mod tests {
             Duration::from_millis(20),
             Duration::from_millis(5)
         ));
+    }
+
+    #[test]
+    fn saving_and_recording_keep_leaders_beside_a_shortcut_another_app_took() {
+        if input::session() == input::Session::Wayland {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let folder = |name: &str| home.path().join(name);
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .manage(RuntimeState::open(
+                folder("config"),
+                folder("data"),
+                folder("workspaces"),
+            ))
+            .manage(shortcut::FakeKeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let keys = app.state::<shortcut::FakeKeys>();
+        let save = |chords: &[&str]| {
+            let config = LeaderConfig {
+                leaders: chords
+                    .iter()
+                    .zip(["a", "b", "c"])
+                    .map(|(key, id)| leader(id, key, model::TriggerMode::Shortcut, vec![]))
+                    .collect(),
+            };
+            let revision = app
+                .state::<RuntimeState>()
+                .store()
+                .current_revision()
+                .unwrap();
+            save_config(app, config, &revision)
+        };
+        let (taken, free) = ("Control+Alt+KeyA", "Control+Alt+KeyB");
+        save(&[taken, free]).unwrap();
+        assert!(keys.holds(taken) && keys.holds(free));
+        assert!(status(app).refused.is_empty());
+
+        record(app, true).unwrap();
+        assert!(!keys.holds(taken) && !keys.holds(free));
+        keys.take(taken);
+        record(app, false).unwrap();
+
+        let shown = status(app);
+        assert_eq!(shown.refused, ["a"]);
+        assert!(shown.error.is_some());
+        assert!(keys.holds(free));
+
+        save(&[taken, free, "Control+Alt+KeyC"]).unwrap();
+        assert_eq!(status(app).refused, ["a"]);
+        assert!(keys.holds(free) && keys.holds("Control+Alt+KeyC"));
+
+        keys.take("Control+Alt+KeyD");
+        assert!(save(&[taken, free, "Control+Alt+KeyD"]).is_err());
+        assert_eq!(status(app).refused, ["a"]);
+        assert!(keys.holds(free) && keys.holds("Control+Alt+KeyC"));
+
+        save(&["Control+Alt+KeyE", free]).unwrap();
+        assert!(status(app).refused.is_empty());
+        assert_eq!(status(app).error, None);
+        assert!(keys.holds("Control+Alt+KeyE") && !keys.holds("Control+Alt+KeyC"));
     }
 
     #[test]

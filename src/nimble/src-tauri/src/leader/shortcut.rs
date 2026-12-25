@@ -46,11 +46,53 @@ pub(super) fn bindings(
         .collect()
 }
 
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct FakeKeys(std::sync::Mutex<std::collections::HashMap<u32, bool>>);
+
+#[cfg(test)]
+impl FakeKeys {
+    pub(super) fn take(&self, key: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(parse(key).unwrap().id(), false);
+    }
+
+    pub(super) fn holds(&self, key: &str) -> bool {
+        self.0.lock().unwrap().get(&parse(key).unwrap().id()) == Some(&true)
+    }
+
+    fn change(&self, key: Shortcut, hold: bool) -> Result<(), String> {
+        let mut keys = self.0.lock().unwrap();
+        match (keys.get(&key.id()).copied(), hold) {
+            (None, true) => keys.insert(key.id(), true),
+            (Some(true), false) => keys.remove(&key.id()),
+            _ => return Err("taken".into()),
+        };
+        Ok(())
+    }
+}
+
+fn hold<R: Runtime>(app: &AppHandle<R>, shortcut: Shortcut, hold: bool) -> Result<(), String> {
+    #[cfg(test)]
+    if let Some(keys) = tauri::Manager::try_state::<FakeKeys>(app) {
+        return keys.change(shortcut, hold);
+    }
+    if hold {
+        register(app, shortcut)
+    } else {
+        unregister(app, shortcut)
+    }
+}
+
 pub fn replace<R: Runtime>(
     app: &AppHandle<R>,
     old: &[Shortcut],
     new: &[Shortcut],
 ) -> Result<(), String> {
+    let register = |app, shortcut| hold(app, shortcut, true);
+    let unregister = |app, shortcut| hold(app, shortcut, false);
     let mut added = Vec::new();
     for &shortcut in new.iter().filter(|key| !old.contains(key)) {
         if let Err(error) = register(app, shortcut) {
@@ -126,6 +168,16 @@ pub(super) fn newly_refused(refused: &[Refused], before: &[LeaderTrigger]) -> Ve
         })
         .cloned()
         .collect()
+}
+
+pub(super) fn refused_leaders(refused: &[Refused], triggers: &[LeaderTrigger]) -> Vec<String> {
+    let mut leaders: Vec<_> = triggers
+        .iter()
+        .filter(|trigger| names_any(trigger, refused))
+        .filter_map(|trigger| trigger.path.first().cloned())
+        .collect();
+    leaders.dedup();
+    leaders
 }
 
 pub(super) fn refusal(refused: &[Refused]) -> Option<String> {
@@ -648,6 +700,26 @@ mod tests {
         assert!(taken.iter().all(|key| both.contains(&key.to_string())));
         assert_eq!(refusal(&refused[..1]), Some(refused[0].1.clone()));
         assert_eq!(refusal(&[]), None);
+    }
+
+    #[test]
+    fn a_refused_shortcut_names_only_the_leader_it_belongs_to() {
+        let owned = |leader: &str, key: &str, mode| LeaderTrigger {
+            path: vec![leader.into(), key.into()],
+            ..trigger(key, mode)
+        };
+        let triggers = [
+            owned("main", "Control+Alt+KeyA", TriggerMode::Shortcut),
+            owned("hyper", "Hyper+KeyW", TriggerMode::Shortcut),
+            owned("hyper", "Hyper+KeyT", TriggerMode::Shortcut),
+            owned("tap", "Tab", TriggerMode::Tap),
+        ];
+        let refused = [
+            (parse("Hyper+KeyW").unwrap(), "taken".to_owned()),
+            (parse("Hyper+KeyT").unwrap(), "taken".to_owned()),
+        ];
+        assert_eq!(refused_leaders(&refused, &triggers), ["hyper"]);
+        assert!(refused_leaders(&[], &triggers).is_empty());
     }
 
     #[test]
