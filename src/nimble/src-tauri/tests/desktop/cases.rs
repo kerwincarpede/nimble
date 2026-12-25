@@ -265,6 +265,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "Workspace bar floating at a side keeps its margin and its gap to windows",
+        floating_side_bar_keeps_its_margin,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar Card at the top keeps clear of the taskbar and the tiles",
         card_at_the_top,
     ),
@@ -2669,6 +2674,33 @@ fn rail_on_the_left() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn rail_on_the_right() -> Result<(), String> {
     preset_beside_taskbar("rail:right", "rail-right")
+}
+
+#[cfg(target_os = "windows")]
+fn floating_side_bar_keeps_its_margin() -> Result<(), String> {
+    for (side, layout) in [("left", "rail-left"), ("right", "rail-right")] {
+        let preset = format!("monolith:{side}");
+        let rules = format!(
+            "[bar.rules]\nbuiltin = \"{preset}\"\nexternal = \"{preset}\"\nultrawide = \"{preset}\"\n"
+        );
+        let mut nimble = Nimble::start_with_bar_settings(&rules, &[])?;
+        let state = shown_bars(&mut nimble)?;
+        for panel in state["panels"].as_array().into_iter().flatten() {
+            let (Some(strip), Some(window)) = (rect_of(&panel["strip"]), rect_of(&panel["window"]))
+            else {
+                return Err(format!("The bar has no strip or window: {panel}"));
+            };
+            let room = (window[2] - window[0]) / 6;
+            let sides = (window[0] - strip[0], strip[2] - window[2]);
+            if panel["layout"] != layout || sides != (room, room) {
+                return Err(format!(
+                    "The {side} bar keeps {sides:?} pixels beside it, not {room}: {panel}"
+                ));
+            }
+        }
+        nimble.stop()?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

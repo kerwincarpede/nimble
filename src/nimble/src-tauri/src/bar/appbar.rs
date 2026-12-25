@@ -14,7 +14,7 @@
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 use super::island::{Drawn, DrawnRect};
-use super::layout::{BENCH_MIN_WIDTH, Frame, Layout, Reservation, SHADOW_BELOW};
+use super::layout::{BENCH_MIN_WIDTH, Frame, Layout, SHADOW_BELOW};
 use super::panels::OpenPanel;
 use super::placement::{self, Room, SHADOW_MARGIN};
 
@@ -82,28 +82,18 @@ pub(super) enum Edge {
     Right,
 }
 
-/// The edge and thickness in pixels a bar in `layout` reserves, given its
-/// window rectangle and the `clear` area other app bars leave. Rails take their
-/// side with the margin and gap `reserved` plans; top layouts take their row,
-/// without the shadow room the Capsules window keeps below it.
 pub(super) fn strip_for(
     layout: Layout,
     window: ScreenRect,
     clear: ScreenRect,
     scale: f64,
-    reserved: Reservation,
+    gap: f64,
 ) -> Option<(Edge, i32)> {
     #[allow(clippy::cast_possible_truncation)]
-    let px = |edge: i32| (f64::from(edge) * scale).round() as i32;
+    let gap = (gap * scale).round() as i32;
     match layout {
-        Layout::RailLeft => {
-            let end = reserved.left.map_or(window.right, px);
-            Some((Edge::Left, end - clear.left))
-        }
-        Layout::RailRight => {
-            let start = reserved.right.map_or(window.left, px);
-            Some((Edge::Right, clear.right - start))
-        }
+        Layout::RailLeft => Some((Edge::Left, window.right - clear.left + gap)),
+        Layout::RailRight => Some((Edge::Right, clear.right - window.left + gap)),
         // A bottom bar keeps its shadow room above its row. Its window
         // already sits above the taskbar, so the strip is only the row.
         Layout::Bottom => {
@@ -336,9 +326,6 @@ pub(super) fn settle_edge(
     }
 }
 
-/// How far the shell moved a strip from the edge of the `clear` area the bar was
-/// placed in, which moves the bar's window the same way. A window already placed
-/// past another app bar is not moved a second time.
 pub(super) const fn shift(clear: ScreenRect, edge: Edge, strip: ScreenRect) -> (i32, i32) {
     match edge {
         Edge::Top => (0, strip.top - clear.top),
@@ -630,7 +617,7 @@ pub(super) fn leftover_reservation(
 
 #[cfg(test)]
 mod tests {
-    use super::super::layout::{Geometry, Rail, fit_rail, geometry_with_row};
+    use super::super::layout::{Rail, fit_rail, geometry_with_row};
     use super::super::overview::Overview;
     use super::super::panels::PanelId;
     use super::super::screens;
@@ -650,13 +637,6 @@ mod tests {
         top: -200,
         right: 4480,
         bottom: 880,
-    };
-
-    const NONE: Reservation = Reservation {
-        top: None,
-        left: None,
-        right: None,
-        bottom: None,
     };
 
     fn window(top: i32, bottom: i32) -> ScreenRect {
@@ -864,12 +844,12 @@ mod tests {
     #[test]
     fn each_layout_reserves_only_its_own_edge() {
         assert_eq!(
-            strip_for(Layout::Full, window(0, 48), MONITOR, 1.5, NONE),
+            strip_for(Layout::Full, window(0, 48), MONITOR, 1.5, 0.0),
             Some((Edge::Top, 48))
         );
         // The Capsules window keeps 24pt of shadow room below its row.
         assert_eq!(
-            strip_for(Layout::Capsules, window(0, 102), MONITOR, 1.5, NONE),
+            strip_for(Layout::Capsules, window(0, 102), MONITOR, 1.5, 0.0),
             Some((Edge::Top, 66))
         );
         let rail = ScreenRect {
@@ -879,7 +859,7 @@ mod tests {
             bottom: 1440,
         };
         assert_eq!(
-            strip_for(Layout::RailLeft, rail, MONITOR, 1.5, NONE),
+            strip_for(Layout::RailLeft, rail, MONITOR, 1.5, 0.0),
             Some((Edge::Left, 72))
         );
         let right = ScreenRect {
@@ -888,7 +868,7 @@ mod tests {
             ..rail
         };
         assert_eq!(
-            strip_for(Layout::RailRight, right, MONITOR, 1.5, NONE),
+            strip_for(Layout::RailRight, right, MONITOR, 1.5, 0.0),
             Some((Edge::Right, 72))
         );
         let bottom = ScreenRect {
@@ -897,7 +877,7 @@ mod tests {
             ..MONITOR
         };
         assert_eq!(
-            strip_for(Layout::Bottom, bottom, MONITOR, 1.5, NONE),
+            strip_for(Layout::Bottom, bottom, MONITOR, 1.5, 0.0),
             Some((Edge::Bottom, 66))
         );
         let asked = request_edge(MONITOR, Edge::Bottom, 66);
@@ -1208,14 +1188,8 @@ mod tests {
                 right: visible.left + 48,
                 ..MONITOR
             };
-            let (edge, thickness) =
-                strip_for(Layout::RailLeft, window, MONITOR, 1.0, NONE).unwrap();
-            settle_edge(
-                MONITOR,
-                edge,
-                request_edge(MONITOR, edge, thickness),
-                thickness,
-            )
+            let (edge, depth) = strip_for(Layout::RailLeft, window, MONITOR, 1.0, 0.0).unwrap();
+            settle_edge(MONITOR, edge, request_edge(MONITOR, edge, depth), depth)
         };
         let first = place(MONITOR, &[]);
         assert_eq!((first.left, first.right), (0, 48));
@@ -1245,7 +1219,7 @@ mod tests {
         let place = |work: ScreenRect, own: &[ScreenRect]| {
             let visible = without_own(MONITOR, work, own);
             let window = window(visible.bottom - 102, visible.bottom);
-            let (edge, thickness) = strip_for(Layout::Bottom, window, MONITOR, 1.5, NONE).unwrap();
+            let (edge, thickness) = strip_for(Layout::Bottom, window, MONITOR, 1.5, 0.0).unwrap();
             let asked = request_edge(MONITOR, edge, thickness);
             let strip = settle_edge(MONITOR, edge, shell(asked), thickness);
             (strip, shift(window, edge, strip))
@@ -1324,7 +1298,7 @@ mod tests {
                     "{layout:?} covers the taskbar beside {clear:?}: {window:?}"
                 );
                 assert_eq!(
-                    strip_for(layout, window, clear, 1.0, geometry.reservation),
+                    strip_for(layout, window, clear, 1.0, 0.0),
                     Some((edge, thickness)),
                     "{layout:?} beside {clear:?}"
                 );
@@ -1347,7 +1321,7 @@ mod tests {
                 (Layout::RailLeft, clear.left + 8),
                 (Layout::RailRight, clear.right - 56),
             ] {
-                let Geometry { frame, reservation } = fit_rail(
+                let geometry = fit_rail(
                     geometry_with_row(layout, full, visible, 0.0, 1440.0, 40.0),
                     layout,
                     visible,
@@ -1359,8 +1333,8 @@ mod tests {
                         below: 0.0,
                     },
                 );
-                let window = on_screen(frame);
-                let (edge, depth) = strip_for(layout, window, clear, 1.0, reservation).unwrap();
+                let window = on_screen(geometry.frame);
+                let (edge, depth) = strip_for(layout, window, clear, 1.0, 6.0).unwrap();
                 assert_eq!(depth, 62, "{layout:?}: margin, rail and gap");
                 let strip = settle_edge(MONITOR, edge, request_edge(clear, edge, depth), depth);
                 let (dx, dy) = shift(clear, edge, strip);

@@ -42,7 +42,7 @@ use windows::core::PCWSTR;
 use super::appbar::{self, AppWindow, Edge, Place, ScreenRect, Shell};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
-use super::layout::{self, Frame, Layout, Reservation};
+use super::layout::{self, Frame, Layout};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
 use super::placement::{self, Room};
@@ -115,7 +115,7 @@ struct Bar {
     /// open panel grows from.
     closed_frame: Option<Frame>,
     visible_frame: Option<Frame>,
-    reservation: Reservation,
+    gap: f64,
     /// The app window to hand the keyboard back to when a clicked panel
     /// closes: the last app in front before the click.
     return_to: Option<isize>,
@@ -379,6 +379,7 @@ fn reconcile(app: &AppHandle) {
             frame,
             visible,
             reservation,
+            gap,
             full_screen,
             ..
         } in screens
@@ -432,7 +433,7 @@ fn reconcile(app: &AppHandle) {
             bar.layout = layout;
             bar.closed_frame = Some(frame);
             bar.visible_frame = Some(visible);
-            bar.reservation = reservation;
+            bar.gap = gap;
             if let Some(open) = open {
                 backend.hold_strip(&mut bar, frame);
                 keep_panel(app, &label, &bar, (place, room), (open, rows), &measured);
@@ -942,7 +943,7 @@ impl BarWindows for Win32<'_> {
             shown: false,
             closed_frame: None,
             visible_frame: None,
-            reservation: Reservation::default(),
+            gap: 0.0,
             return_to: None,
             clicked: false,
             unfocused: false,
@@ -1035,7 +1036,7 @@ impl Win32<'_> {
         };
         let window = to_screen(frame, bar.scale, desktop_height(self.measured));
         let clear = bar.clear_area(self.measured);
-        let wanted = appbar::strip_for(bar.layout, window, clear, bar.scale, bar.reservation);
+        let wanted = appbar::strip_for(bar.layout, window, clear, bar.scale, bar.gap);
         let held = appbar::hold(
             &mut AppBar(bar.hwnd()),
             (monitor.bounds, monitor.work),
@@ -2144,5 +2145,29 @@ mod tests {
         assert_eq!(planned[0].display.area, [0.0, 0.0, 2560.0, 1080.0]);
         assert_eq!(planned[1].display.kind, "external");
         assert_eq!(planned[1].display.area, [2560.0, 0.0, 1920.0, 1080.0]);
+    }
+
+    #[test]
+    fn a_floating_side_bar_reserves_whole_pixels_at_150_percent() {
+        let monitors = [Monitor {
+            scale: 1.5,
+            work: beside_taskbars()[0].bounds,
+            ..beside_taskbars().remove(0)
+        }];
+        for (side, edge) in [("left", Edge::Left), ("right", Edge::Right)] {
+            let mut saved = BarSettings::default();
+            saved.rules.external = format!("monolith:{side}");
+            saved.rules.ultrawide = format!("monolith:{side}");
+            let (areas, desktop_top) = areas(&monitors, &[]);
+            let screen = screens::plan(areas, desktop_top, &saved, false, |_, _, _| None).remove(0);
+            let layout = Layout::from_name(screen.display.layout).unwrap();
+            let window = to_screen(screen.frame, 1.5, desktop_top);
+            assert_eq!(window.width(), 72, "{side}");
+            assert_eq!(
+                appbar::strip_for(layout, window, monitors[0].bounds, 1.5, screen.gap),
+                Some((edge, 96)),
+                "{side}: a 12 px margin, the bar and a 12 px gap"
+            );
+        }
     }
 }

@@ -25,6 +25,8 @@ pub(super) struct Screen {
     pub frame: Frame,
     pub visible: Frame,
     pub reservation: Reservation,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub gap: f64,
     pub full_screen: bool,
 }
 
@@ -167,6 +169,8 @@ pub(super) fn plan_in(
                 };
                 (frame, reservation)
             };
+            let gap_of = |rail: Option<layout::Rail>| rail.map_or(0.0, |rail| rail.gap);
+            let gap = gap_of(chosen.side_bar);
             let layout = chosen.layout;
             let (frame, reservation) = frame_for(Placed {
                 layout,
@@ -215,6 +219,7 @@ pub(super) fn plan_in(
                         frame,
                         visible,
                         reservation,
+                        gap: gap_of(extra.placed.side_bar),
                         full_screen,
                     }
                 })
@@ -226,6 +231,7 @@ pub(super) fn plan_in(
                 frame,
                 visible,
                 reservation,
+                gap,
                 full_screen,
             })
             .chain(extras)
@@ -262,6 +268,7 @@ pub(super) fn plan_in(
                 frame,
                 visible: screen.visible,
                 reservation,
+                gap: 0.0,
                 full_screen: screen.full_screen,
             }
         })
