@@ -1853,9 +1853,8 @@ fn note_error(message: String) {
 }
 
 fn unregister(bar: &mut Bar) {
-    if bar.strip.take().is_some() {
-        remove_strip(bar.hwnd(), &mut bar.displaced);
-    }
+    bar.strip = None;
+    remove_strip(bar.hwnd(), &mut bar.displaced);
 }
 
 fn forget_strip(hwnd: HWND) {
