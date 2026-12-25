@@ -55,6 +55,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const [copiedAfter, setCopiedAfter] = useState<{ value: ShortcutValue; clipboard: MenuItem | null } | null>(null);
   const copiedShortcut = copiedAfter && copiedAfter.clipboard === clipboard ? copiedAfter.value : null;
 
+  const opensItems = platform === "macos";
   const settings = draft?.settings ?? snapshot?.tiling ?? {};
   const leaderKeys = snapshot?.leaderKeys ?? [];
   const layer = workspaceLayer(settings);
@@ -224,7 +225,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     }
     toast(cut ? `Cut ${name}. Right-click a key and choose Paste to put it there.` : `Copied ${name}`, "info");
   };
-  const canPaste = copiedShortcut !== null ? !path.length : !!clipboard && !shifted;
+  const canPaste = copiedShortcut !== null ? !path.length : !!clipboard && !shifted && opensItems;
   const paste = (wanted: string | null) => {
     const value = copiedShortcut ?? clipboard;
     if (!value || !canPaste) return;
@@ -310,7 +311,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const itemKey = itemPath && !shifted ? itemPath[itemPath.length - 1] : null;
   const usedKeys = path.length ? [] : [...new Set([...layer.items.map(({ key }) => key), ...bindings.filter(({ grouped }) => grouped).map(({ key }) => key)])];
   return {
-    snapshot, loadError, settings, layer, leaderKeys, bindings, board, path, shifted, adding, direction, binding, itemPath,
+    snapshot, loadError, opensItems, settings, layer, leaderKeys, bindings, board, path, shifted, adding, direction, binding, itemPath,
     item: itemPath ? itemAt(layer.items, itemPath) : undefined,
     selectedKey: bindingKey ?? itemKey, usedKeys,
     draft, autosave, saving, problem, incomplete, error, saveError, unsaved: !!draft && (!autosave || !!held),

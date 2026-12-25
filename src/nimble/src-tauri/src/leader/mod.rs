@@ -289,7 +289,7 @@ fn load_workspace_shortcuts(
     expected: Option<(&str, Shortcut)>,
 ) -> Result<Snapshot, String> {
     if !cfg!(target_os = "macos") {
-        return Err("Workspace shortcuts run on macOS.".into());
+        return Err("This Workspace shortcut runs only on macOS. Add it to a leader to use it here.".into());
     }
     let snapshot = app
         .state::<RuntimeState>()
@@ -318,11 +318,14 @@ fn load_workspace_shortcuts(
 pub(crate) fn open_workspace_shortcut(app: &AppHandle, key: String, shortcut: Shortcut) {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Ok(live) = load_workspace_shortcuts(&handle, Some((&key, shortcut))) {
-            let app = handle.clone();
-            let _ = handle.run_on_main_thread(move || {
-                present_menu(&app, live, &[workspace_layer::ID.into(), key])
-            });
+        match load_workspace_shortcuts(&handle, Some((&key, shortcut))) {
+            Ok(live) => {
+                let app = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    present_menu(&app, live, &[workspace_layer::ID.into(), key])
+                });
+            }
+            Err(error) => show_error(&handle, &error),
         }
     });
 }

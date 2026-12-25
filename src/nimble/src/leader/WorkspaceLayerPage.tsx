@@ -84,11 +84,11 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
         adding={editor.adding}
         direction={editor.direction}
         direct={new Map(editor.board.map(({ key, label, name }) => [key, { label, name }]))}
-        directOnly={shifted}
+        directOnly={shifted || !editor.opensItems}
         usedKeys={editor.usedKeys}
         shiftKeys={path.length ? undefined : { shown: shifted, onPress: (held) => editor.show(held || !shifted) }}
         heldCodes={layer.enabled ? [...MODIFIER_CODES[layer.modifier], ...(shifted ? ["ShiftLeft", "ShiftRight"] : [])] : []}
-        allowAdd={!problem}
+        allowAdd={!problem && (editor.opensItems || !path.length)}
         tools={
           <div className="row layer-controls">
             <Segmented<"primary" | "shift"> label="Show Workspace shortcuts" value={shifted ? "shift" : "primary"} size="sm" onChange={(next) => editor.show(next === "shift")}
@@ -251,7 +251,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     setRecording(false);
     editor.rebind(chord, shortChord(recorded));
   };
-  const convertible = binding.grouped && !binding.shifted;
+  const convertible = editor.opensItems && binding.grouped && !binding.shifted;
   const groups = workspaceActions({ named: !!names.length || !!desk?.workspace, actions: convertible, run: !convertible || action === "run", platform });
   const choose = (next: string) => {
     const kind = kindChoice(next);

@@ -391,6 +391,23 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(inspector().getByRole("button", { name: "Does" })).toBeVisible();
   });
 
+  it.each(["windows", "linux"] as const)("offers only the actions a Workspace shortcut runs on %s", async (platform) => {
+    const user = userEvent.setup();
+    backend(undefined, { management: true, automation: true });
+    const leader = renderHook(() => useKeyClipboard());
+    act(() => leader.result.current[1]({ type: "bench", key: "p", label: "Last Bench", run: "back" }));
+    await open(platform);
+    await user.click(key(/^T, free/));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Workspace or window action", "Cancel"]);
+    await menuItem(user, "Workspace or window action");
+    await user.click(inspector().getByRole("button", { name: "Does" }));
+    expect(screen.queryByRole("tab", { name: "Benches" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Open or run" }));
+    expect(screen.getByRole("button", { name: "Run shell command" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open website" })).not.toBeInTheDocument();
+    act(() => leader.result.current[1](null));
+  });
+
   it.each([["windows", "Win"], ["linux", "Super"]] as const)("names the Workspace keys as %s labels them", async (platform, meta) => {
     const user = userEvent.setup();
     backend(undefined, { management: true, automation: true });
