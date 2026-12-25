@@ -436,6 +436,20 @@ describe("CommandFields", () => {
     );
   });
 
+  it("shows the saved environment again when an edit is discarded", async () => {
+    const user = userEvent.setup();
+    backend();
+    const saved = { ...newShellCommand("echo hi"), env: [{ name: "A", value: "1" }] };
+    const { rerender } = render(<CommandFields command={saved} onChange={vi.fn()} />);
+    const env = screen.getByLabelText("Environment, one NAME=value per line");
+    const edited = { ...saved, env: [{ name: "B", value: "2" }] };
+    await replaceText(user, env, "B=2");
+    rerender(<CommandFields command={edited} onChange={vi.fn()} />);
+    expect(env).toHaveValue("B=2");
+    rerender(<CommandFields command={saved} onChange={vi.fn()} />);
+    expect(env).toHaveValue("A=1");
+  });
+
   it("lets a limit be cleared and typed again without jumping back", async () => {
     const user = userEvent.setup();
     backend();

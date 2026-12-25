@@ -426,9 +426,18 @@ export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { 
   );
 }
 
+function envOf(text: string): CommandSpec["env"] {
+  return text.split("\n").filter(Boolean).map((line) => {
+    const at = line.indexOf("=");
+    return at < 0 ? { name: line, value: "" } : { name: line.slice(0, at), value: line.slice(at + 1) };
+  });
+}
+
 export function CommandFields({ command, onChange, chooseFolder = false }: { command: CommandSpec; onChange: (command: CommandSpec) => void; chooseFolder?: boolean }) {
   const ids = useId();
   const envText = command.env.map((v) => `${v.name}=${v.value}`).join("\n");
+  const [envDraft, setEnvDraft] = useState(envText);
+  const envShown = JSON.stringify(envOf(envDraft)) === JSON.stringify(command.env) ? envDraft : envText;
   return (
     <>
       {command.mode === "shell" ? (
@@ -465,13 +474,10 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>
-            <textarea id={`${ids}-env`} defaultValue={envText} onChange={(e) => onChange({
-              ...command,
-              env: e.target.value.split("\n").filter(Boolean).map((line) => {
-                const at = line.indexOf("=");
-                return at < 0 ? { name: line, value: "" } : { name: line.slice(0, at), value: line.slice(at + 1) };
-              }),
-            })} />
+            <textarea id={`${ids}-env`} value={envShown} onChange={(e) => {
+              setEnvDraft(e.target.value);
+              onChange({ ...command, env: envOf(e.target.value) });
+            }} />
           </div>
           {command.mode === "argv" && <p className="faint small wide">This command runs a program with its arguments, without a shell.</p>}
         </div>

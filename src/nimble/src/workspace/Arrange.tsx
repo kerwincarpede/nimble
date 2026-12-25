@@ -5,7 +5,7 @@ import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
 import { runsCompositorCommand, useHost } from "../app/platform";
 import { AppTile, CommandFields } from "../runtime/TargetFields";
-import type { Platform } from "../runtime/types";
+import { newShellCommand, type Platform } from "../runtime/types";
 import type { Displays, Placement, Profile, SavedLayout } from "./api";
 import {
   ambiguousPlacements,
@@ -108,6 +108,7 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
   const [selectedSetup, setSetup] = useState(initialSetup);
   const setup = selectedSetup ?? runSetup ?? 0;
   const [selected, setSelected] = useState<string | null>(null);
+  const [blankCommand, setBlankCommand] = useState(() => newShellCommand());
   const [removingSetup, setRemovingSetup] = useState(false);
   const removeSetupButton = useRef<HTMLButtonElement>(null);
   const setupTabs = useRef<HTMLDivElement>(null);
@@ -134,8 +135,12 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
         <div className="chip-note"><Icon name="info" /><span>Nimble can't check where windows end up on Wayland, so it reports the command as run, not as placed.</span></div>
         <div className="target-fields">
           <CommandFields
-            command={profile.waylandCommand ?? { mode: "shell", script: "", cwd: null, env: [], timeoutMs: 60000, maxOutputBytes: 65536 }}
-            onChange={(command) => onChange({ ...profile, waylandCommand: command.mode === "shell" && !command.script.trim() ? null : command }, { quiet: true })}
+            command={profile.waylandCommand ?? blankCommand}
+            onChange={(command) => {
+              const blank = command.mode === "shell" && !command.script.trim();
+              if (blank) setBlankCommand(command);
+              onChange({ ...profile, waylandCommand: blank ? null : command }, { quiet: true });
+            }}
           />
         </div>
       </>

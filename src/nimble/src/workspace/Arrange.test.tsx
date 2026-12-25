@@ -341,6 +341,21 @@ describe("Arrange", () => {
     expect(calls).toEqual([]);
   });
 
+  it("keeps a compositor command's folder and environment while its script is blank", async () => {
+    const user = userEvent.setup();
+    mockCommands({ runtime_request: () => false });
+    const onChange = vi.fn();
+    render(<Harness initial={profile({ layouts: [laptopOnly] })} displays={null} host={{ platform: "linux", wayland: true }} onChange={onChange} />);
+    await user.type(screen.getByLabelText("Run in folder (optional)"), "/srv");
+    expect(screen.getByLabelText("Run in folder (optional)")).toHaveValue("/srv");
+    expect(lastProfile(onChange).waylandCommand).toBeNull();
+    await user.type(screen.getByLabelText("Command"), "swaymsg reload");
+    expect(lastProfile(onChange).waylandCommand).toEqual({ ...newShellCommand("swaymsg reload"), cwd: "/srv" });
+    await user.clear(screen.getByLabelText("Command"));
+    await user.type(screen.getByLabelText("Command"), "swaymsg exit");
+    expect(lastProfile(onChange).waylandCommand).toEqual({ ...newShellCommand("swaymsg exit"), cwd: "/srv" });
+  });
+
   it("arranges windows on a Wayland desktop Nimble can manage, unless the Bench has its own command", async () => {
     const user = userEvent.setup();
     mockCommands({ runtime_request: () => false });
