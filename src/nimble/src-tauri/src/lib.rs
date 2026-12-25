@@ -68,19 +68,12 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
     context
 }
 
-fn launch_context() -> tauri::Context<tauri::Wry> {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut context = context();
-    #[cfg(windows)]
-    background::start_hidden_at_login(
-        &mut context.config_mut().app.windows,
-        &std::env::args().collect::<Vec<_>>(),
-    );
-    context
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut context = context();
+    let login_start = background::is_login_start(&args, &context.package_info().name);
+    background::start_hidden_at_login(&mut context.config_mut().app.windows, login_start);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             background::on_second_launch(app, &args);
@@ -94,19 +87,18 @@ pub fn run() {
         .manage(update::PendingUpdate::default())
         .manage(leader::LeaderState::default())
         .manage(background::BackgroundState::default())
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             background::stay_in_background(app);
             appearance::start(app.handle());
             runtime::start_watch(app.handle());
-            let args: Vec<String> = std::env::args().collect();
-            let launch = background::launch(app.handle(), &args);
+            let launch = background::launch(app.handle(), login_start);
             bar::start(app.handle());
             manager::start(app.handle().clone(), launch.login);
             background::start(app.handle());
             leader::start(app.handle());
             highlight::start(app.handle());
-            background::on_first_launch(app.handle(), &args, launch);
+            background::on_first_launch(app.handle(), &args, login_start, launch);
             statistics::start(app.handle());
             #[cfg(target_os = "linux")]
             wayland::start(app.handle());
@@ -213,7 +205,7 @@ pub fn run() {
             tiling::zone_overlay::zone_overlay_finish,
             tiling::zone_overlay::zone_overlay_cancel,
         ])
-        .build(launch_context())
+        .build(context)
         .expect("error while building Nimble")
         .run(|app, event| {
             #[cfg(target_os = "macos")]

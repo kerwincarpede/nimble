@@ -122,21 +122,20 @@ pub struct Launch {
 }
 
 impl Launch {
-    fn new(marked: bool, updated: Option<bool>) -> Self {
+    fn new(login_start: bool, updated: Option<bool>) -> Self {
         Self {
-            login: marked && updated != Some(true),
-            quiet: marked && updated.is_none(),
+            login: login_start && updated != Some(true),
+            quiet: login_start && updated.is_none(),
         }
     }
 }
 
-pub fn launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) -> Launch {
-    let marked = has_login_item_marker(args);
+pub fn launch<R: Runtime>(app: &AppHandle<R>, login_start: bool) -> Launch {
     if cfg!(target_os = "macos") {
-        return Launch::new(marked, None);
+        return Launch::new(login_start, None);
     }
     let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() else {
-        return Launch::new(marked, None);
+        return Launch::new(login_start, None);
     };
     let file = runtime.data_folder().join(last_run::FILE);
     let version = crate::app_version(app.package_info());
@@ -145,7 +144,7 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) -> Launch {
         None
     });
     let _ = LAST_RUN.set((file, version));
-    Launch::new(marked, updated)
+    Launch::new(login_start, updated)
 }
 
 pub(crate) fn note_restart(managing: bool) {
@@ -164,16 +163,33 @@ pub(crate) fn forget_restart() {
     }
 }
 
-fn starts_quietly(args: &[String]) -> bool {
-    cfg!(windows) && has_login_item_marker(args)
+pub(crate) fn is_login_start(args: &[String], app_name: &str) -> bool {
+    login_start(args, || launchd_job(app_name))
 }
 
-#[cfg(any(test, windows))]
+fn login_start(args: &[String], launchd_job: impl FnOnce() -> Option<bool>) -> bool {
+    has_login_item_marker(args) && launchd_job().unwrap_or(true)
+}
+
+#[cfg(target_os = "macos")]
+fn launchd_job(app_name: &str) -> Option<bool> {
+    Some(login_item::is_job_process(app_name))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn launchd_job(_: &str) -> Option<bool> {
+    None
+}
+
+fn starts_hidden(login_start: bool) -> bool {
+    login_start && cfg!(windows)
+}
+
 pub(crate) fn start_hidden_at_login(
     windows: &mut [tauri::utils::config::WindowConfig],
-    args: &[String],
+    login_start: bool,
 ) {
-    if !starts_quietly(args) {
+    if !starts_hidden(login_start) {
         return;
     }
     for window in windows.iter_mut().filter(|window| window.label == MAIN) {
@@ -181,7 +197,12 @@ pub(crate) fn start_hidden_at_login(
     }
 }
 
-pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], launch: Launch) {
+pub fn on_first_launch<R: Runtime>(
+    app: &AppHandle<R>,
+    args: &[String],
+    login_start: bool,
+    launch: Launch,
+) {
     if opens_leader(args) {
         if let Some(window) = app.get_webview_window(MAIN) {
             let _ = window.hide();
@@ -189,13 +210,18 @@ pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], launch: 
         #[cfg(target_os = "macos")]
         follow_main_window(app, false);
         crate::leader::activate(app);
-    } else if starts_quietly(args) {
-        if launch.quiet {
+    } else if starts_hidden(login_start) {
+        let tray = app.state::<BackgroundState>().tray.load(Ordering::Relaxed);
+        if stays_hidden(launch, tray) {
             crate::main_window::went_away();
         } else {
             crate::main_window::show(app);
         }
     }
+}
+
+fn stays_hidden(launch: Launch, tray: bool) -> bool {
+    launch.quiet && tray
 }
 
 pub fn opens_leader(args: &[String]) -> bool {
@@ -205,9 +231,13 @@ pub fn opens_leader(args: &[String]) -> bool {
 pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
     if opens_leader(args) {
         crate::leader::activate(app);
-    } else if !starts_quietly(args) {
+    } else if second_launch_opens_window(args) {
         reopen(app);
     }
+}
+
+fn second_launch_opens_window(args: &[String]) -> bool {
+    !has_login_item_marker(args)
 }
 
 pub fn start(app: &AppHandle) {
@@ -455,13 +485,8 @@ pub(crate) fn prepare_login_item<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
     Ok(enabled)
 }
 
-pub(crate) fn has_login_item_marker(args: &[String]) -> bool {
+fn has_login_item_marker(args: &[String]) -> bool {
     args.iter().skip(1).any(|arg| arg == LOGIN_ARG)
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn is_login_item_process(app: &tauri::AppHandle) -> bool {
-    login_item::is_job_process(&app.package_info().name)
 }
 
 #[cfg(test)]
@@ -573,21 +598,59 @@ mod tests {
     }
 
     #[test]
-    fn only_a_login_launch_on_windows_starts_with_the_main_window_hidden() {
+    fn a_login_start_needs_the_marker_and_on_macos_the_login_items_own_process() {
+        let started = |args: &[&str], launchd_job| {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            login_start(&args, || launchd_job)
+        };
+        let marked = ["nimble", LOGIN_ARG];
+        assert!(started(&marked, None));
+        assert!(started(&marked, Some(true)));
+        assert!(!started(&marked, Some(false)));
+        for launchd_job in [None, Some(true), Some(false)] {
+            assert!(!started(&["nimble"], launchd_job));
+            assert!(!started(&["nimble", "--leader"], launchd_job));
+        }
+    }
+
+    #[test]
+    fn launchd_is_asked_only_about_a_start_with_the_login_marker() {
+        assert!(!login_start(&["nimble".into()], || panic!("asked launchd")));
+    }
+
+    #[test]
+    fn a_second_login_start_leaves_the_window_alone() {
+        assert!(!second_launch_opens_window(&[
+            "nimble".into(),
+            LOGIN_ARG.into()
+        ]));
+        assert!(second_launch_opens_window(&["nimble".into()]));
+    }
+
+    #[test]
+    fn only_a_login_start_hides_the_main_window() {
         use tauri::utils::config::WindowConfig;
 
-        let shown = |args: &[&str]| {
-            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        let shown = |login_start| {
             let mut windows = [MAIN, "other"].map(|label| WindowConfig {
                 label: label.into(),
                 ..WindowConfig::default()
             });
-            start_hidden_at_login(&mut windows, &args);
+            start_hidden_at_login(&mut windows, login_start);
             windows.map(|window| window.visible)
         };
-        assert_eq!(shown(&["nimble", LOGIN_ARG]), [!cfg!(windows), true]);
-        assert_eq!(shown(&["nimble"]), [true, true]);
-        assert_eq!(shown(&["nimble", "--leader"]), [true, true]);
+        assert_eq!(shown(true), [!cfg!(windows), true]);
+        assert_eq!(shown(false), [true, true]);
+    }
+
+    #[test]
+    fn a_hidden_start_shows_its_window_after_an_update_or_without_a_tray_icon() {
+        let quiet = Launch::new(true, None);
+        assert!(stays_hidden(quiet, true));
+        assert!(!stays_hidden(quiet, false));
+        for managing in [true, false] {
+            assert!(!stays_hidden(Launch::new(true, Some(managing)), true));
+        }
     }
 
     #[test]
