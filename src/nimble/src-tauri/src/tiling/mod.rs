@@ -4159,6 +4159,7 @@ impl Tiler {
             button: holds.button || button.unwrap_or_else(|| self.desktop.button_down()),
             key: holds.key || seen.key,
             surface: holds.surface || seen.surface,
+            covered: holds.covered || seen.covered,
         };
         let id = self.hover.due(config.wait(), holds, focused, now)?;
         self.pointer.pointer_caused(now);

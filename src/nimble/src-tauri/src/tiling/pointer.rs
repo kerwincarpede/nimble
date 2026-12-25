@@ -397,6 +397,11 @@ impl ModifierDrag {
         self.held.is_some()
     }
 
+    #[cfg(any(test, target_os = "windows"))]
+    pub(crate) fn moving(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| !held.cancelled)
+    }
+
     pub(crate) fn press(
         &mut self,
         surface: &impl Surface,
@@ -1021,7 +1026,9 @@ mod tests {
         let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
         drag.motion(&desk, &desk, (600, 300), keys_for(CONTROL_OPTION));
         desk.calls();
+        assert!(drag.moving());
         drag.escape(&desk, &desk, keys_for(CONTROL_OPTION));
+        assert!(!drag.moving() && drag.active());
         drag.motion(&desk, &desk, (900, 300), keys_for(CONTROL_OPTION));
         drag.release(&desk, &desk, keys_for(NONE));
         assert_eq!(

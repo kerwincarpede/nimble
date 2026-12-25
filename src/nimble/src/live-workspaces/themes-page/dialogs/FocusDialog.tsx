@@ -106,7 +106,7 @@ export default function FocusDialog({ theme, focus, highlight, onChange, onHighl
         <SupportNote support={support} look={look} accent={accent} />
         <div className="fd-main">
           <div className="fd-side">
-            <FocusPreview look={look} accent={accent} platform={platform} />
+            <FocusPreview look={look} accent={accent} platform={platform} autoRadius={support?.autoRadius} />
             <FocusLooks look={look} defaults={defaults} highlight={highlight} onLook={change} onHighlight={onHighlight} />
           </div>
           <div className="fd-settings" role="group" aria-label={`${theme.name} focus style`}>

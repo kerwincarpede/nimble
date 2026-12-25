@@ -3,21 +3,24 @@ use std::{
     mem::size_of,
     sync::{
         Mutex,
-        atomic::{AtomicIsize, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering},
     },
 };
 
 use tauri::{AppHandle, Runtime};
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
+        Foundation::{ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
             Dwm::{
                 DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         },
-        System::Threading::{GetCurrentThreadId, PROCESS_NAME_WIN32, QueryFullProcessImageNameW},
+        System::{
+            Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
+            Threading::{GetCurrentThreadId, PROCESS_NAME_WIN32, QueryFullProcessImageNameW},
+        },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
@@ -32,7 +35,7 @@ use windows::{
             },
         },
     },
-    core::PWSTR,
+    core::{PWSTR, w},
 };
 
 use super::{Focused, Rect};
@@ -40,9 +43,12 @@ use crate::tiling::win32;
 
 const WM_REFRESH: u32 = WM_APP + 0x4e;
 pub(super) const WM_DRAW: u32 = WM_APP + 0x4f;
+const WM_DROPPED: u32 = WM_APP + 0x50;
 const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
+const WINDOWS_11: u32 = 22000;
 
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+static CARRIED: AtomicBool = AtomicBool::new(false);
 static BORDERED: AtomicIsize = AtomicIsize::new(0);
 static BORDER_COLOR: AtomicU32 = AtomicU32::new(COLOR_DEFAULT);
 
@@ -60,6 +66,16 @@ pub(super) fn post_draw() {
 pub(super) fn wake() {
     if let Some(id) = *lock(&THREAD) {
         let _ = unsafe { PostThreadMessageW(id, WM_REFRESH, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+pub(super) fn carried(on: bool) {
+    let was = CARRIED.swap(on, Ordering::SeqCst);
+    if was
+        && !on
+        && let Some(id) = *lock(&THREAD)
+    {
+        let _ = unsafe { PostThreadMessageW(id, WM_DROPPED, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -81,6 +97,7 @@ struct Sink {
     border: Box<BorderColor>,
     publish: Box<dyn Fn()>,
     foreground: isize,
+    moving: Option<isize>,
     last: Option<Option<Focused>>,
     identity: Identity,
 }
@@ -140,6 +157,35 @@ thread_local! {
     static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
 }
 
+pub(super) fn corner_radius(build: Option<u32>) -> f64 {
+    if build.is_some_and(|build| build < WINDOWS_11) {
+        0.0
+    } else {
+        8.0
+    }
+}
+
+pub(super) fn build() -> Option<u32> {
+    let mut value = [0_u16; 16];
+    let mut size = size_of_val(&value) as u32;
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    if result != ERROR_SUCCESS {
+        return None;
+    }
+    let text = String::from_utf16_lossy(&value);
+    text.trim_end_matches('\0').parse().ok()
+}
+
 pub(super) fn supported() -> bool {
     true
 }
@@ -185,6 +231,7 @@ fn run<R: Runtime>(app: AppHandle<R>) {
             border: Box::new(move |focused| super::native_border(&border_app, focused)),
             publish: Box::new(move || super::publish_now(&publish_app)),
             foreground: 0,
+            moving: None,
             last: None,
             identity: Identity::default(),
         });
@@ -241,6 +288,8 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                 refresh(GetForegroundWindow());
             } else if msg.message == WM_DRAW && msg.hwnd.0.is_null() {
                 super::windows_overlay::drain();
+            } else if msg.message == WM_DROPPED && msg.hwnd.0.is_null() {
+                report_moving(None);
             } else if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
                 super::windows_overlay::tick_glide();
             } else {
@@ -274,27 +323,24 @@ unsafe extern "system" fn on_event(
     if object != OBJID_WINDOW.0 {
         return;
     }
-    let foreground = SINK.with_borrow(|sink| sink.as_ref().map_or(0, |sink| sink.foreground));
+    let (foreground, held) = SINK.with_borrow(|sink| {
+        sink.as_ref()
+            .map_or((0, None), |sink| (sink.foreground, sink.moving))
+    });
     let ours = hwnd.0 as isize == foreground;
     match event {
         EVENT_SYSTEM_FOREGROUND => forget_identity(None),
         EVENT_OBJECT_DESTROY => forget_identity(Some(hwnd.0 as isize)),
         _ => {}
     }
+    let carried = CARRIED.load(Ordering::SeqCst);
+    if let Some(moving) = moving_after(event, hwnd.0 as isize, foreground, held, carried) {
+        report_moving(moving);
+    }
     match event {
         EVENT_SYSTEM_FOREGROUND => refresh(hwnd),
         EVENT_SYSTEM_MINIMIZEEND => refresh(unsafe { GetForegroundWindow() }),
-        EVENT_SYSTEM_MOVESIZESTART | EVENT_SYSTEM_MOVESIZEEND if ours => {
-            let dragging = event == EVENT_SYSTEM_MOVESIZESTART;
-            SINK.with_borrow(|sink| {
-                if let Some(sink) = sink {
-                    (sink.drag)(dragging);
-                }
-            });
-            if !dragging {
-                refresh(hwnd);
-            }
-        }
+        EVENT_SYSTEM_MOVESIZEEND if ours => refresh(hwnd),
         EVENT_SYSTEM_MINIMIZESTART | EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE if ours => {
             refresh(unsafe { GetForegroundWindow() })
         }
@@ -305,9 +351,53 @@ unsafe extern "system" fn on_event(
     }
 }
 
+fn moving_after(
+    event: u32,
+    window: isize,
+    foreground: isize,
+    held: Option<isize>,
+    carried: bool,
+) -> Option<Option<isize>> {
+    let ours = window == foreground;
+    match event {
+        EVENT_SYSTEM_MOVESIZESTART if ours => Some(Some(window)),
+        EVENT_OBJECT_LOCATIONCHANGE if ours && carried => Some(Some(window)),
+        EVENT_SYSTEM_MOVESIZEEND => Some(None),
+        EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE if held == Some(window) => Some(None),
+        _ => None,
+    }
+}
+
+fn report_moving(moving: Option<isize>) {
+    SINK.with_borrow_mut(|sink| {
+        if let Some(sink) = sink {
+            sink.moving = moving;
+        }
+    });
+    SINK.with_borrow(|sink| {
+        if let Some(sink) = sink {
+            (sink.drag)(moving.is_some());
+        }
+    });
+}
+
+fn follow(hwnd: HWND) {
+    SINK.with_borrow_mut(|sink| {
+        if let Some(sink) = sink {
+            sink.foreground = hwnd.0 as isize;
+        }
+    });
+}
+
 fn refresh(hwnd: HWND) {
     let layout = super::layout_refresh();
-    if layout.is_none() && super::layout_hidden() {
+    let hidden = layout.is_none() && super::layout_hidden();
+    refresh_during(hwnd, layout, hidden);
+}
+
+fn refresh_during(hwnd: HWND, layout: Option<u64>, hidden: bool) {
+    follow(hwnd);
+    if hidden {
         restore_border();
         super::report_native(false);
         return;
@@ -347,7 +437,6 @@ fn refresh(hwnd: HWND) {
     let mut report_focus = None;
     SINK.with_borrow_mut(|sink| {
         if let Some(sink) = sink {
-            sink.foreground = hwnd.0 as isize;
             if layout.is_some() {
                 sink.last = Some(focused);
             } else if sink.last.as_ref() != Some(&focused) {
@@ -537,6 +626,15 @@ mod tests {
     }
 
     #[test]
+    fn automatic_roundness_is_square_on_windows_10_and_rounded_on_windows_11() {
+        assert_eq!(corner_radius(Some(19045)), 0.0);
+        assert_eq!(corner_radius(Some(22000)), 8.0);
+        assert_eq!(corner_radius(Some(26100)), 8.0);
+        assert_eq!(corner_radius(None), 8.0);
+        assert!(build().is_some_and(|build| build >= 10240));
+    }
+
+    #[test]
     fn dialog_boxes_get_no_mark() {
         assert!(dialog("#32770"));
         for class in [
@@ -554,6 +652,41 @@ mod tests {
         assert!(leaves_its_tile(win32::APP_FRAME, true));
         assert!(!dialog("Chrome_WidgetWin_1"));
         assert!(!dialog("Notepad"));
+    }
+
+    #[test]
+    fn a_window_moves_until_it_is_let_go_or_closes() {
+        let front = 7;
+        for start in [EVENT_SYSTEM_MOVESIZESTART, EVENT_OBJECT_LOCATIONCHANGE] {
+            assert_eq!(moving_after(start, 7, front, None, true), Some(Some(7)));
+            assert_eq!(moving_after(start, 8, front, None, true), None);
+        }
+        let placed = moving_after(EVENT_OBJECT_LOCATIONCHANGE, 7, front, None, false);
+        assert_eq!(placed, None, "a window an app or Nimble places");
+        let let_go = moving_after(EVENT_SYSTEM_MOVESIZEEND, 7, 8, Some(7), false);
+        assert_eq!(let_go, Some(None), "after another window took focus");
+        for gone in [EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE] {
+            for front in [7, 8] {
+                assert_eq!(moving_after(gone, 7, front, Some(7), false), Some(None));
+            }
+            assert_eq!(moving_after(gone, 8, front, Some(7), false), None);
+        }
+    }
+
+    #[test]
+    fn the_window_that_took_focus_is_followed_while_a_layout_change_hides_the_mark() {
+        SINK.set(Some(Sink {
+            report: Box::new(|_| {}),
+            drag: Box::new(|_| {}),
+            border: Box::new(|_| None),
+            publish: Box::new(|| {}),
+            foreground: 7,
+            moving: None,
+            last: None,
+            identity: Identity::default(),
+        }));
+        refresh_during(HWND(9 as *mut _), None, true);
+        assert_eq!(SINK.take().map(|sink| sink.foreground), Some(9));
     }
 
     #[test]

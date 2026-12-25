@@ -7,12 +7,13 @@ interface Props {
   accent: ThemeAccent;
   rect: HighlightRect;
   platform: string;
+  autoRadius?: number;
   deskColor?: string | null;
 }
 
-export default function Mark({ look, accent, rect, platform, deskColor = "var(--c1)" }: Props) {
+export default function Mark({ look, accent, rect, platform, autoRadius, deskColor = "var(--c1)" }: Props) {
   const out = markOffset(look);
-  const r = radius(look, platform);
+  const r = radius(look, platform, autoRadius);
   const style = {
     left: rect.x - out,
     top: rect.y - out,

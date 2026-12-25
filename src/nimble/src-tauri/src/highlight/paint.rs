@@ -98,14 +98,21 @@ pub(crate) fn offset(settings: &HighlightSettings) -> f64 {
     }
 }
 
+#[cfg(target_os = "windows")]
 pub(crate) fn auto_radius() -> f64 {
-    if cfg!(target_os = "macos") {
-        10.0
-    } else if cfg!(target_os = "windows") {
-        8.0
-    } else {
-        6.0
-    }
+    static RADIUS: std::sync::LazyLock<f64> =
+        std::sync::LazyLock::new(|| super::windows::corner_radius(super::windows::build()));
+    *RADIUS
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn auto_radius() -> f64 {
+    10.0
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(crate) fn auto_radius() -> f64 {
+    6.0
 }
 
 pub(crate) fn radius(settings: &HighlightSettings) -> f64 {
