@@ -35,7 +35,10 @@ export interface FlankShown {
   onMost: (most: number | undefined) => void;
 }
 
+interface Measured { contents: string; needs: number[]; given: number }
+
 const known = new WeakMap<HTMLElement, SlotWidths>();
+const fitted = new WeakMap<HTMLElement, Measured[]>();
 
 function learn(bar: HTMLElement, visible: WorkspaceSlot[]): SlotWidths {
   const widths = known.get(bar) ?? { usual: new Map(), current: new Map(), counts: new Map() };
@@ -180,6 +183,13 @@ function give(zones: HTMLElement[], count: number) {
   }
 }
 
+function contentsOf({ zones }: Side) {
+  return zones.flatMap((zone) => [...zone.children]).filter((part) => !part.matches(".bar-preset-workspaces")).map((part) => {
+    const app = part.querySelector(":scope > .bar-front-app");
+    return app && getComputedStyle(part).flexShrink !== "0" ? `app ${app.childElementCount}` : part.outerHTML;
+  }).join();
+}
+
 function widenSleeve(bar: HTMLElement) {
   const rows = [...bar.querySelectorAll<HTMLElement>(":scope > .bar-theme-sleeve > .bar-workspace-row")];
   if (!rows.length) return;
@@ -199,24 +209,37 @@ function fit(bar: HTMLElement, { slots, most, onMost }: FlankShown) {
   const sides = sidesOf(bar, slots, widths);
   const whole = now === widest && !bar.querySelector("[data-without]");
   if (whole && sides.every(({ roomy }) => roomy())) return;
-  for (const { zones } of sides) give(zones, 0);
-  const flanks = sides.map((side): FlankSide => {
+  const before = fitted.get(bar);
+  const measured = sides.map((side, index): Measured => {
+    const past = before?.[index];
+    const contents = contentsOf(side);
+    if (past?.contents === contents && Math.abs(past.needs[past.given] + side.workspaces(now) - side.width()) <= SPARE) return past;
+    give(side.zones, 0);
+    return { contents, needs: [], given: 0 };
+  });
+  const flanks = sides.map((side, index): FlankSide => {
     const taken = side.workspaces(now);
-    const measured: number[] = [];
+    const { needs } = measured[index];
     return {
       room: side.room() + SPARE,
       workspaces: side.workspaces,
       needs: (count) => {
-        if (measured[count] === undefined) {
+        if (needs[count] === undefined) {
           give(side.zones, count);
-          measured[count] = side.width() - taken;
+          needs[count] = side.width() - taken;
         }
-        return measured[count];
+        return needs[count];
       },
     };
   });
   const found = flankRoom(flanks, widest);
-  sides.forEach(({ zones }, index) => give(zones, found.given[index]));
+  sides.forEach((side, index) => {
+    const given = found.given[index];
+    give(side.zones, given);
+    measured[index].given = given;
+    measured[index].contents = contentsOf(side);
+  });
+  fitted.set(bar, measured);
   const next = found.most < widest ? found.most : undefined;
   if (next !== most) onMost(next);
 }
@@ -225,6 +248,7 @@ function clear(bar: HTMLElement) {
   for (const zone of bar.querySelectorAll<HTMLElement>(".bar-preset-zone")) give([zone], 0);
   bar.style.removeProperty("--sleeve-half");
   known.delete(bar);
+  fitted.delete(bar);
 }
 
 export const FlankRoom = memo(function FlankRoom(shown: FlankShown) {

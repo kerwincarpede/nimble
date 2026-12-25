@@ -53,3 +53,25 @@ it("folds the Workspaces that don't fit beside the camera and brings them back w
   rerender(<Bar revision={3} />);
   expect(workspaces()).toEqual(roomy);
 });
+
+it("measures nothing again for a Workspace switch, and starts over when a widget goes", () => {
+  sideRoom(100);
+  const all = ember(1);
+  const Shown = ({ state }: { state: BarState }) => <SampleReadings><BarFace state={state} /></SampleReadings>;
+  const { rerender } = render(<Shown state={all} />);
+  const without = () => [...document.querySelectorAll<HTMLElement>(".bar-preset-zone")].map((zone) => zone.dataset.without);
+  const crowded = without();
+  expect(crowded.some(Boolean)).toBe(true);
+
+  const changes = new MutationObserver(() => {});
+  changes.observe(document.querySelector(".workspace-bar")!, { subtree: true, attributeFilter: ["data-without"] });
+  const rows = all.workspaces.rows.map((row) => ({ ...row, showing: row.name === "Empty" }));
+  rerender(<Shown state={{ ...all, revision: 2, workspaces: { ...all.workspaces, rows } }} />);
+  expect(changes.takeRecords()).toEqual([]);
+  expect(without()).toEqual(crowded);
+
+  const widgets = all.display.widgets.map((widget) => ({ ...widget, enabled: ["workspaces", "clock"].includes(widget.id) }));
+  const shape = { ...all.display.shape!, start: ["workspaces" as const], end: ["clock" as const] };
+  rerender(<Shown state={{ ...all, revision: 3, display: { ...all.display, widgets, shape } }} />);
+  expect(without()).not.toEqual(crowded);
+});
