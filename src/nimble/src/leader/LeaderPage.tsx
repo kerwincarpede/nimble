@@ -20,7 +20,7 @@ import { useKeyClipboard } from "./clipboard";
 import { freeKeyFor, insertAt, itemAt, labelOf, moveTo, newItem, pasteKey, pasted, rekey, removeAt, updateAt, type Kind } from "./keymap";
 import { keyText } from "./menuKeys";
 import MenuTree, { type Drop } from "./MenuTree";
-import { itemsAt } from "./navigation";
+import { followPath, itemsAt, openMenu } from "./navigation";
 import { capsLockTapStatusProblem, conflicts, countItems, leaderError, leaderSummary, suggestedTriggers, triggerPhrase } from "./triggers";
 import { canonicalLeader, HYPER_LEADER_NAME, leaderName, newLeader, type Leader, type MenuItem } from "./types";
 import QuickAssign from "./QuickAssign";
@@ -67,7 +67,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const layerActive = !!workspaces.snapshot && managesWorkspaces && workspaceLayer(workspaces.snapshot.tiling ?? {}).enabled && !workspaces.snapshot.status.shortcutError;
   const showingWorkspaceLayer = leaderId === WORKSPACE_LAYER_ID;
   const [selected, setSelected] = useState<string[] | "root">(focus?.keys ?? "root");
-  const [level, setLevel] = useState<string[]>(focus?.keys?.slice(0, -1) ?? []);
+  const [wantedLevel, setLevel] = useState<string[]>(focus?.keys?.slice(0, -1) ?? []);
   const [direction, setDirection] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -82,6 +82,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const addButton = useRef<HTMLButtonElement>(null);
   const centre = useRef<HTMLElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
+  const level = openMenu(leader?.items ?? [], wantedLevel);
   const clashing = conflicts(leaders);
   const hyperLeader = leaders.find((other) => other.trigger.mode === "hyper");
   const isHyper = leader?.trigger.mode === "hyper";
@@ -95,18 +96,18 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     return () => document.removeEventListener("mousedown", close);
   }, [addOpen]);
 
-  const depth = useRef(0);
+  const shownLevel = useRef(level);
   useEffect(() => {
-    depth.current = level.length;
-  }, [level]);
+    shownLevel.current = level;
+  });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (event.key !== "Backspace" || !depth.current || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg")) return;
+      if (event.key !== "Backspace" || !shownLevel.current.length || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg")) return;
       event.preventDefault();
       setDirection(-1);
       setAdding(null);
-      setLevel((current) => current.slice(0, -1));
+      setLevel(shownLevel.current.slice(0, -1));
       setSelected((current) => (current === "root" || current.length <= 1 ? "root" : current.slice(0, -1)));
     };
     window.addEventListener("keydown", onKey);
@@ -235,7 +236,9 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     const moved = moveTo(leader.items, from, drop.menu, drop.index);
     if (!moved) return;
     setItems(moved.items);
-    if (selected !== "root" && selected.join(" ") === from.join(" ")) select(moved.path);
+    if (selected !== "root" && selected.join(" ") === from.join(" ")) return select(moved.path);
+    setLevel(followPath(level, from, moved.path));
+    if (selected !== "root") setSelected(followPath(selected, from, moved.path));
   };
   const deleteKey = (key: string) => {
     if (!leader) return;
@@ -542,11 +545,17 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 workspaces={managesWorkspaces ? workspaces.snapshot?.workspaces : undefined}
                 onChange={(next) => {
                   setItems(updateAt(leader.items, selected, next));
-                  if (next.key !== selectedItem.key) setSelected([...selected.slice(0, -1), next.key]);
+                  if (next.key === selectedItem.key) return;
+                  const renamed = [...selected.slice(0, -1), next.key];
+                  setLevel(followPath(level, selected, renamed));
+                  setSelected(renamed);
                 }}
                 onDelete={() => {
-                  setItems(removeAt(leader.items, selected)[0]);
-                  setSelected(level.length ? level : "root");
+                  const items = removeAt(leader.items, selected)[0];
+                  const remaining = openMenu(items, level);
+                  setItems(items);
+                  setLevel(remaining);
+                  setSelected(remaining.length ? remaining : "root");
                   if (selected.slice(0, -1).join(" ") === level.join(" ")) {
                     centre.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(selected[selected.length - 1])}"]`)?.focus();
                   }

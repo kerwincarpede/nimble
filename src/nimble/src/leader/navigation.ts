@@ -21,6 +21,16 @@ export function itemsAt(items: MenuItem[], path: string[]): MenuItem[] | null {
   return current;
 }
 
+export function openMenu(items: MenuItem[], path: string[]): string[] {
+  let length = path.length;
+  while (length && !itemsAt(items, path.slice(0, length))) length -= 1;
+  return path.slice(0, length);
+}
+
+export function followPath(path: string[], from: string[], to: string[]): string[] {
+  return from.every((key, index) => path[index] === key) ? [...to, ...path.slice(from.length)] : path;
+}
+
 export function breadcrumbs(items: MenuItem[], path: string[]): string[] {
   const labels: string[] = [];
   let current = items;

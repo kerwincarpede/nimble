@@ -516,6 +516,37 @@ describe("LeaderPage", () => {
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
   });
 
+  it("goes back to the menu above when the open menu is deleted", async () => {
+    const user = userEvent.setup();
+    const { latest } = show();
+    await user.dblClick(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(within(inspector()).getByRole("button", { name: "Delete…" }));
+    await user.click(within(inspector()).getByRole("button", { name: "Delete with 2 items" }));
+    expect(latest()[0].items).toEqual([slack, desk]);
+    expect(here()).toHaveTextContent("Main");
+    expect(within(map()).getByLabelText("A, Website, Slack")).toBeInTheDocument();
+  });
+
+  it("goes back to the menu above when the open menu is gone after a reload", async () => {
+    const user = userEvent.setup();
+    show({ outside: { leaders: [{ ...main, items: [slack] }] } });
+    await user.dblClick(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(screen.getByRole("button", { name: "Reload from disk" }));
+    expect(here()).toHaveTextContent("Main");
+    expect(within(map()).getByLabelText("A, Website, Slack")).toBeInTheDocument();
+  });
+
+  it("stays in the open menu when its own key changes", async () => {
+    const user = userEvent.setup();
+    const { latest } = show();
+    await user.dblClick(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(within(inspector()).getByRole("button", { name: /^Key m\./ }));
+    await user.keyboard("z");
+    expect(latest()[0].items[1]).toMatchObject({ key: "z", label: "Tools" });
+    expect(here()).toHaveTextContent("Tools");
+    expect(within(map()).getByLabelText("T, App, Terminal")).toBeInTheDocument();
+  });
+
   it("saves optional leader descriptions through Add and Edit, shows them below the name, and handles cancel and reload", async () => {
     const user = userEvent.setup();
     const added: MenuItem = { ...term, key: "z" };
