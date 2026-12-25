@@ -353,7 +353,7 @@ pub(crate) fn keysym(code: Code) -> Option<u32> {
                 Code::NumpadSubtract => 0xffad,
                 Code::NumpadDecimal => 0xffae,
                 Code::NumpadDivide => 0xffaf,
-                Code::NumLock => 0xffbe,
+                Code::NumLock => 0xff7f,
                 Code::CapsLock => 0xffe5,
                 Code::Delete => 0xffff,
                 Code::AudioVolumeDown => 0x1008_ff11,
@@ -503,6 +503,15 @@ mod tests {
         let shortcuts = Shortcuts::start(move || Ok((connection, ROOT)));
         let events = listen(&shortcuts, "Control+Alt+Quote");
         server.key(server.keycode(0x27), CONTROL_ALT, true);
+        assert!(events.recv_timeout(LONG).unwrap().1);
+    }
+
+    #[test]
+    fn a_shortcut_on_num_lock_takes_the_num_lock_key() {
+        let (server, connection) = FakeServer::start(&[0xff7f], Vec::new());
+        let shortcuts = Shortcuts::start(move || Ok((connection, ROOT)));
+        let events = listen(&shortcuts, "Control+Alt+NumLock");
+        server.key(server.keycode(0xff7f), CONTROL_ALT, true);
         assert!(events.recv_timeout(LONG).unwrap().1);
     }
 
