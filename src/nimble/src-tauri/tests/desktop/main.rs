@@ -19,7 +19,7 @@ mod gnome;
 mod hyprland;
 #[cfg(target_os = "linux")]
 mod kwin;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod resize_limits;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod scrolling;

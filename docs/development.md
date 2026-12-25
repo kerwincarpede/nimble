@@ -151,7 +151,7 @@ To run a platform you don't have, use the [main build on your branch](#main-buil
 | `NIMBLE_TEST_WINDOW_PREFIX` | Changes the title prefix of the windows `cargo run --example test-windows` opens |
 | `NIMBLE_DESKTOP_PROBE` | Set by the suite: hides the main window and answers test requests on standard input |
 
-The cases are in `src-tauri/tests/desktop/`. The test build uses the `desktop-tests` Cargo feature, which includes `simulated-keys`: it accepts keys posted by other programs and has its own app identifier. A release build with `simulated-keys` fails.
+The cases are in `src-tauri/tests/desktop/`. The test build uses the `desktop-tests` Cargo feature, which includes `simulated-keys`: it accepts keys, and on Windows move-key drags, posted by other programs and has its own app identifier. A release build with `simulated-keys` fails.
 
 To start the test build by hand, run `src-tauri/target/debug/nimble` with `HOME` (`USERPROFILE` on Windows) set to a new folder. On Windows, create `AppData\Roaming` and `AppData\Local` in it first, or Nimble stops at startup.
 
