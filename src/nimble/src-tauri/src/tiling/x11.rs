@@ -178,6 +178,7 @@ pub(crate) fn resize_steps(hints: &[u32]) -> (i32, i32) {
     (step(9), step(10))
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) struct SizeLimits {
     pub smallest: Option<(i32, i32)>,
     pub largest: Option<(i32, i32)>,
