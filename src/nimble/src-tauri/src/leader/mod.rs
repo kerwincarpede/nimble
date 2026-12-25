@@ -1415,23 +1415,20 @@ fn save_config<R: Runtime>(
         Ok(refused) => shortcut::refusal(&shortcut::newly_refused(refused, &old)),
         Err(error) => Some(error.clone()),
     };
+    let restore = || {
+        let restored = use_triggers(app, &old);
+        lock(&state.bindings).error = old_error.or_else(|| refusal(&restored));
+        let _ = app.emit(TRIGGER_STATUS_EVENT, ());
+    };
     if let Some(error) = problem {
-        let restore = use_triggers(app, &old);
-        if was_recording {
-            lock(&state.bindings).error = old_error.or_else(|| refusal(&restore));
-            let _ = app.emit(TRIGGER_STATUS_EVENT, ());
-        }
+        restore();
         return Err(error);
     }
     let saved = store.save_namespace("leader", value, based_on);
     let revision = match saved {
         Ok(revision) => revision,
         Err(error) => {
-            let restore = use_triggers(app, &old);
-            if was_recording {
-                lock(&state.bindings).error = old_error.or_else(|| refusal(&restore));
-                let _ = app.emit(TRIGGER_STATUS_EVENT, ());
-            }
+            restore();
             return Err(error.to_string());
         }
     };
@@ -2714,6 +2711,12 @@ mod tests {
         assert!(save(&[taken, free, "Control+Alt+KeyD"]).is_err());
         assert_eq!(status(app).refused, ["a"]);
         assert!(keys.holds(free) && keys.holds("Control+Alt+KeyC"));
+
+        keys.free(taken);
+        assert!(save(&[taken, free, "Control+Alt+KeyD"]).is_err());
+        assert!(status(app).refused.is_empty());
+        assert_eq!(status(app).error, None);
+        assert!(keys.holds(taken) && keys.holds(free));
 
         save(&["Control+Alt+KeyE", free]).unwrap();
         assert!(status(app).refused.is_empty());
