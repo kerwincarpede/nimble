@@ -2549,10 +2549,8 @@ fn bar_gallery_dark() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn bar_gallery(dark: bool) -> Result<(), String> {
     let system = System::open()?;
-    let was_dark = system.set_dark(dark)?;
-    let result = capture_gallery(&system, dark);
-    let restored = system.set_dark(was_dark).map(|_| ());
-    result.and(restored)
+    system.set_dark(dark)?;
+    capture_gallery(&system, dark)
 }
 
 #[cfg(target_os = "windows")]

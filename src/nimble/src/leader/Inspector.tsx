@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import FileText from "../app/FileText";
+import { seconds } from "../app/format";
 import { InlineConfirm, NameField } from "../app/forms";
 import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
@@ -114,7 +115,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     : tapOrHold(trigger)
       ? `Tap or hold ${keyLabel(trigger.key, platform)} anywhere to open this menu.`
       : trigger.mode === "hold"
-      ? `Hold ${keyLabel(trigger.key, platform)} for ${(trigger.holdMs / 1000).toFixed(trigger.holdMs % 100 ? 2 : 1)} s anywhere to open this menu.`
+      ? `Hold ${keyLabel(trigger.key, platform)} for ${seconds(trigger.holdMs)} anywhere to open this menu.`
       : `${trigger.mode === "tap" ? "Tap" : "Press"} ${keyLabel(trigger.key, platform)} anywhere to open this menu.`;
 
   return (

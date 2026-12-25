@@ -7,6 +7,7 @@ import { resetSettings, setting } from "../../runtime/settingStore";
 import {
   HISENSE, MACBOOK, ownerSetup, STUDIO, threeDisplaySetup, topOnlySetup,
 } from "../../test/mockBarSettings";
+import { setLocale } from "../../test/locale";
 import { barBackend, NO_BAR, openWorkspaces, type FakeBar } from "../../test/barPages";
 import type { Page } from "../page";
 
@@ -386,6 +387,14 @@ describe("the bar on every display", () => {
     await waitFor(() => expect(bar.setup().enabled).toBe(true));
     expect(screen.getByRole("heading", { name: "Themes", level: 1 })).toHaveFocus();
     expect(screen.getByRole("switch", { name: "Show the Workspace bar" })).toBeChecked();
+  });
+
+  it("says how long layout changes stay with the system's decimal mark", async () => {
+    setLocale("de-DE");
+    backend(ownerSetup());
+    open();
+    await themes();
+    expect(row("Layout changes")).toHaveTextContent("Drop · stays 1,5 s");
   });
 
   it("sums up layout changes, and picks their style and how long they stay in a dialog", async () => {

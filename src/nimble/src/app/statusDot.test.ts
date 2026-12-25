@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { readCss } from "../test/css";
 
-const styles = readFileSync("src/App.css", "utf8");
+const styles = readCss("src/App.css");
 
 it("wakes the page only when the status dot's ring visibly changes", () => {
   expect(/\n\.live \{[^}]*\}/.exec(styles)?.[0]).toContain("animation: live-steps 2.6s step-end infinite;");

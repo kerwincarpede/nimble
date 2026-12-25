@@ -941,9 +941,11 @@ fn add_settings(home: &Path, extra: &str) -> Result<(), String> {
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn new_home() -> Result<PathBuf, String> {
+    let folder =
+        std::env::var_os("NIMBLE_DESKTOP_HOMES").map_or_else(std::env::temp_dir, PathBuf::from);
     let home = tempfile::Builder::new()
         .prefix("nimble-desktop-home-")
-        .tempdir()
+        .tempdir_in(folder)
         .map_err(|error| error.to_string())?
         .keep();
     lock(&HOMES).push(home.clone());

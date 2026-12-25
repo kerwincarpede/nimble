@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Fader, Switch } from "../../app/controls";
 import Dialog from "../../app/Dialog";
+import { decimal } from "../../app/format";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../../bar/api";
 import SettingRow from "../themes-page/SettingRow";
 
@@ -59,7 +60,7 @@ export default function LayoutChanges({ value, onChange }: { value: LayoutNotice
   return (
     <>
       <SettingRow title="Layout changes" picture={<NoticePicture style={value.style} />}
-        line={value.enabled ? `${style.label} · stays ${(value.stayMs / 1000).toFixed(1)} s` : "Off"}>
+        line={value.enabled ? `${style.label} · stays ${decimal(value.stayMs / 1000, 1)} s` : "Off"}>
         <button type="button" className="btn sm" aria-label="Change layout changes" aria-haspopup="dialog" onClick={() => setOpen(true)}>Change…</button>
         <Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />
       </SettingRow>

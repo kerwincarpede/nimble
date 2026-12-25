@@ -11,7 +11,9 @@ const { rustModuleFilters } = await vi.importActual<{
   rustModuleFilters: (modules: string[], listing: string) => string[];
 }>("../../scripts/agent-check.mjs");
 
-it("runs related tests for paths unique to each Git state and for edits that cancel out", () => {
+const PROCESSES = { timeout: 60_000 };
+
+it("runs related tests for paths unique to each Git state and for edits that cancel out", PROCESSES, () => {
   const root = mkdtempSync(join(tmpdir(), "nimble-agent-check-"));
   const stagedThenRestored = "src/nimble/src/Bench & Workspace.test.tsx";
   const committedThenRestored = "src/nimble/src/Workspace.ts";

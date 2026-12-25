@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setLocale } from "../../test/locale";
 import { dividers, dividerLabel, mergeZones, moveDivider, neighbours, reorderZones, setZoneSize, sliceAt, sliceAxis, snapDivider, splitZone, stepDivider, zoneAt, zonesWithin, zoneToward } from "./edits";
 import { transpose, zoneFrame, zoneGeometry } from "./geometry";
 import { HALVES, MIN_ZONE } from "./presets";
@@ -10,6 +11,13 @@ const geometry = zoneGeometry(display, { top: 12, bottom: 20, left: 15, right: 5
 const [left, right] = HALVES.zones;
 
 describe("zone edits", () => {
+  it("labels a divider with the system's decimal mark", () => {
+    expect(dividerLabel(4100)).toBe("41%");
+    expect(dividerLabel(4120)).toBe("41.2%");
+    setLocale("de-DE");
+    expect(dividerLabel(4120)).toBe("41,2%");
+  });
+
   it("moves a straight line through a corner and stops at the minimum width", () => {
     const upper = splitZone(HALVES.zones, right, "y", 0.5, "new");
     const full = splitZone(upper, left, "y", 0.5, "left-below");

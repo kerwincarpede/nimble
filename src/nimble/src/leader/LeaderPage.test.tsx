@@ -58,7 +58,7 @@ interface Options {
 function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live }: Options = {}) {
   const calls = mockCommands({
     leader_request: () => null,
-    ...(live && { live_workspace_request: () => live }),
+    ...(live && { live_workspace_request: ({ request }) => request.kind === "status" ? live.status : live }),
     runtime_request: ({ request }) => {
       if (request.kind === "permissions") return { accessibility: "allowed", inputMonitoring: "allowed" };
       if (request.kind === "setSetting") return null;
