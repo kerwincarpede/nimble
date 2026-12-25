@@ -990,9 +990,14 @@ impl BarWindows for Win32<'_> {
 impl Win32<'_> {
     fn hold_strip(&self, bar: &mut Bar, frame: Frame) {
         let wanted = to_screen(frame, bar.scale, desktop_height(self.measured));
+        let lost = bar.strip.is_some_and(|strip| {
+            self.measured.iter().any(|monitor| {
+                monitor.bounds == bar.monitor && appbar::lost_strip(strip, monitor.work)
+            })
+        });
         match appbar::strip_for(bar.layout, wanted, bar.monitor, bar.scale) {
             Some((edge, thickness)) => {
-                if bar.edge.is_some_and(|held| held != edge) {
+                if lost || bar.edge.is_some_and(|held| held != edge) {
                     unregister(bar);
                 }
                 bar.strip = register(bar.hwnd(), bar.monitor, edge, thickness, bar.strip);

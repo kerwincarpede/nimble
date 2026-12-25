@@ -481,6 +481,13 @@ pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRe
     }
 }
 
+pub(super) const fn lost_strip(strip: ScreenRect, work: ScreenRect) -> bool {
+    strip.left < work.right
+        && strip.right > work.left
+        && strip.top < work.bottom
+        && strip.bottom > work.top
+}
+
 /// Windows the shell draws itself: the desktop, taskbars, the taskbar's
 /// thumbnail previews, Start, Task View and the notification area.
 const SHELL_CLASSES: &[&str] = &[
@@ -1273,6 +1280,42 @@ mod tests {
         assert_eq!(without_own(MONITOR, taskbar_and_bar, &[]).top, 80);
         let elsewhere = request(SECOND, 32);
         assert_eq!(without_own(MONITOR, taskbar_and_bar, &[elsewhere]).top, 80);
+    }
+
+    #[test]
+    fn a_restarted_shell_that_forgot_a_strip_is_asked_for_it_again() {
+        let taskbar = ScreenRect {
+            bottom: MONITOR.bottom - 48,
+            ..MONITOR
+        };
+        for (edge, held) in [
+            (Edge::Top, ScreenRect { top: 40, ..taskbar }),
+            (
+                Edge::Bottom,
+                ScreenRect {
+                    bottom: taskbar.bottom - 40,
+                    ..taskbar
+                },
+            ),
+            (
+                Edge::Left,
+                ScreenRect {
+                    left: 40,
+                    ..taskbar
+                },
+            ),
+            (
+                Edge::Right,
+                ScreenRect {
+                    right: MONITOR.right - 40,
+                    ..taskbar
+                },
+            ),
+        ] {
+            let strip = settle_edge(MONITOR, edge, request_edge(taskbar, edge, 40), 40);
+            assert!(!lost_strip(strip, held), "{edge:?} still holds its space");
+            assert!(lost_strip(strip, taskbar), "{edge:?} lost its space");
+        }
     }
 
     #[test]
