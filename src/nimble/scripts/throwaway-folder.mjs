@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -21,6 +21,28 @@ export function createThrowawayFolder() {
       XDG_STATE_HOME: join(home, '.local', 'state'),
     },
   };
+}
+
+// Holds the home of every Nimble a Windows run starts. WebView2 keeps files in a
+// home open for a while after its Nimble closes, so some homes outlive the suite.
+export function createHomesFolder() {
+  return mkdtempSync(join(realpathSync(tmpdir()), 'nd-'));
+}
+
+export async function removeHomesFolder(path, { limit = 30000, remove = (folder) => rmSync(folder, { recursive: true, force: true }) } = {}) {
+  const deadline = Date.now() + limit;
+  for (;;) {
+    try {
+      remove(path);
+      return;
+    } catch (error) {
+      if (Date.now() >= deadline) {
+        console.error(`Left ${path} in place: ${error.message}`);
+        return;
+      }
+      await delay(Math.min(250, limit));
+    }
+  }
 }
 
 function unescapeMount(path) {

@@ -9,6 +9,8 @@ mod cases;
 #[cfg(target_os = "macos")]
 #[path = "macos_cases.rs"]
 mod cases;
+#[cfg(target_os = "windows")]
+mod changed;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod drag_cases;
 #[cfg(target_os = "linux")]
@@ -199,6 +201,12 @@ mod runner {
             outcomes.push(outcome);
         }
 
+        // A case that ran out of time goes on in its thread, so it can change a
+        // setting after the first restore.
+        #[cfg(target_os = "windows")]
+        if stuck && let Err(error) = crate::system::let_go() {
+            eprintln!("{error}");
+        }
         let passed = !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.result.is_ok());
         let path = folder.join("report.md");
         fs::write(&path, report(&outcomes, &leftovers, passed, &commit(root)))

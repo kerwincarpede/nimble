@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { failedCases, firstFailure, mergeReports, warning } from './desktop-retry.mjs';
-import { createThrowawayFolder, removeThrowawayFolder } from './throwaway-folder.mjs';
+import { createHomesFolder, createThrowawayFolder, removeHomesFolder, removeThrowawayFolder } from './throwaway-folder.mjs';
 
 const project = join(dirname(fileURLToPath(import.meta.url)), '..');
 const report = join(project, '..', '..', '.playwright-mcp', 'desktop-tests');
@@ -14,6 +14,7 @@ const cargo = ['--manifest-path', join('src-tauri', 'Cargo.toml'), '--features',
 const running = new Set();
 let throwaway;
 let shortRuntime;
+let homes;
 let stopping;
 
 function start(program, args, options = {}) {
@@ -308,6 +309,7 @@ function stop() {
     await Promise.all(children.map((child) => child.closed));
     clearTimeout(force);
     if (throwaway) await removeThrowawayFolder(throwaway.path);
+    if (homes) await removeHomesFolder(homes);
     if (shortRuntime) rmSync(shortRuntime, { recursive: true, force: true });
   })();
   return stopping;
@@ -343,7 +345,8 @@ try {
       sway: swayDesktop, hyprland: hyprlandDesktop, kwin: () => kwinDesktop(false), 'kwin-virtual': () => kwinDesktop(true),
       gnome: () => gnomeDesktop(false), 'gnome-older-extension': () => gnomeDesktop(true),
     };
-    const env = process.platform === 'linux' ? await (sessions[process.env.NIMBLE_DESKTOP_SESSION] ?? virtualDesktop)() : process.env;
+    const env = process.platform === 'linux' ? await (sessions[process.env.NIMBLE_DESKTOP_SESSION] ?? virtualDesktop)() : { ...process.env };
+    if (windows) env.NIMBLE_DESKTOP_HOMES = homes = createHomesFolder();
     await test(prebuilt, process.argv.slice(2), env);
   }
 } catch (error) {
