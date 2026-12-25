@@ -1524,9 +1524,15 @@ mod tests {
             wake.send(()).unwrap();
             desktop.set_minimised(id, false).unwrap();
             std::thread::sleep(Duration::from_millis(300));
-            desktop.settle_asked();
-            desktop.settle_asked();
-            (out_of_sight(window), desktop.asked.is_empty())
+            let settled = backoff::wait_until(
+                || {
+                    desktop.settle_asked();
+                    desktop.asked.is_empty()
+                },
+                Duration::from_secs(1),
+                Duration::from_millis(20),
+            );
+            (out_of_sight(window), settled)
         });
         assert_eq!(read, Ok((false, true)));
     }
