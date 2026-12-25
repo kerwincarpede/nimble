@@ -360,6 +360,22 @@ describe("FirstRun", () => {
     expect(snapshot().status.enabled).toBe(true);
   });
 
+  it("adds the app found when Enter is pressed in the search, instead of finishing setup", async () => {
+    const user = userEvent.setup();
+    const { state } = backend({ ownership: "unsupported" });
+    await show(WAYLAND);
+    await press(user, /^Set it up my way/);
+    await heading("Leader and apps");
+    const firefox = await screen.findByRole("checkbox", { name: /Firefox/ });
+    expect(firefox).not.toBeChecked();
+    await user.type(screen.getByRole("searchbox", { name: "Search installed apps" }), "firef{Enter}");
+    expect(await heading("Leader and apps")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /Firefox/ })).toBeChecked();
+    await press(user, /^Finish/);
+    await helpImprove(user);
+    expect(state.leaders.leaders[0].items).toHaveLength(1);
+  });
+
   it("shows each app's own icon, and initials for an app without one", async () => {
     const user = userEvent.setup();
     backend({ ownership: "unsupported" });

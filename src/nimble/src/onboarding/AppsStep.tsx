@@ -91,6 +91,13 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     if (own) onApps(Object.fromEntries(Object.entries(apps).filter(([key]) => key !== own)));
     else if (letter) onApps({ ...apps, [letter]: app });
   };
+  const addMatch = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || !query.trim()) return;
+    event.preventDefault();
+    if (event.nativeEvent.isComposing) return;
+    const [match] = listed;
+    if (match && !letterFor(apps, match) && !menu.some((item) => opens(item, match))) toggle(match, letterFor(letters, match));
+  };
   const picked = options.some((choice) => sameTrigger(trigger, choice));
   return (
     <>
@@ -112,7 +119,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
       {problem && <p className="msg bad" role="alert">{problem}</p>}
       <div className="ob-pair"><b>Add app keys</b><small role="status">{count} selected · {free} letters free</small></div>
       <label className="search-field"><Icon name="search" />
-        <input type="search" aria-label="Search installed apps" placeholder="Search installed apps" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input type="search" aria-label="Search installed apps" placeholder="Search installed apps" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={addMatch} />
       </label>
       <ul className="ob-apps" aria-label="Apps">
         {listed.map((app) => {
