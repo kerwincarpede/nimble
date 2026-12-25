@@ -30,12 +30,13 @@ use windows::Win32::UI::Shell::{
     APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST,
-    IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GUI_POPUPMENUMODE, GUITHREADINFO, GWL_EXSTYLE,
+    GWL_STYLE, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible,
+    MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT,
 };
 use windows::core::PCWSTR;
 
@@ -1602,7 +1603,11 @@ const HAND_BACK: Duration = Duration::from_millis(100);
 /// app that had it. `front` must be read while `desktop` is held, so a panel
 /// opening on another thread is never judged against an older foreground.
 fn keep_app_in_front(desktop: &mut Desktop, front: isize) {
-    if front == 0 || remember_app_in_front(desktop, front) {
+    let tray = is_tray(HWND(front as *mut core::ffi::c_void));
+    if front == 0
+        || (tray && menu_open(HWND(front as *mut core::ffi::c_void)))
+        || (!tray && remember_app_in_front(desktop, front))
+    {
         desktop.in_front = None;
         return;
     }
@@ -1613,7 +1618,7 @@ fn keep_app_in_front(desktop: &mut Desktop, front: isize) {
     }
     // A click brings the bar forward before its page asks for the panel.
     let since = *desktop.in_front.get_or_insert_with(Instant::now);
-    if desktop.bars.values().any(pointer_on) && since.elapsed() < CLICK_GRACE {
+    if (tray || desktop.bars.values().any(pointer_on)) && since.elapsed() < CLICK_GRACE {
         return;
     }
     let app = HWND(app as *mut core::ffi::c_void);
@@ -1640,6 +1645,24 @@ fn remember_app_in_front(desktop: &Desktop, front: isize) -> bool {
     }
     LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
     true
+}
+
+const TRAY_CLASS: &str = "tray_icon_app";
+
+fn menu_open(window: HWND) -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    let thread = unsafe { GetWindowThreadProcessId(window, None) };
+    unsafe { GetGUIThreadInfo(thread, &raw mut info) }.is_ok()
+        && info.flags.contains(GUI_POPUPMENUMODE)
+}
+
+fn is_tray(window: HWND) -> bool {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    pid == std::process::id() && crate::win32_window::class_name(window) == TRAY_CLASS
 }
 
 /// Whether `window` is one of Nimble's own overlays that let every click
@@ -2050,6 +2073,91 @@ mod tests {
         assert!(!overlay_style(inactive | layered));
         assert!(!overlay_style(through | layered));
         assert!(!overlay_style(0));
+    }
+
+    #[test]
+    fn an_open_tray_menu_keeps_the_keyboard() {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{
+                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+                DestroyWindow, MF_STRING, PostMessageW, RegisterClassW, TPM_NONOTIFY,
+                TrackPopupMenu, WM_CANCELMODE, WNDCLASSW, WS_POPUP,
+            },
+            core::w,
+        };
+        unsafe extern "system" fn answer(
+            window: HWND,
+            message: u32,
+            wparam: windows::Win32::Foundation::WPARAM,
+            lparam: LPARAM,
+        ) -> windows::Win32::Foundation::LRESULT {
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
+        fn open(class: PCWSTR, style: WINDOW_EX_STYLE) -> HWND {
+            unsafe {
+                CreateWindowExW(
+                    style,
+                    class,
+                    w!("Test"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .unwrap()
+        }
+        let (opened, tray) = mpsc::channel();
+        let (dismissed, closed) = mpsc::channel();
+        let (finish, finished) = mpsc::channel::<()>();
+        let owner = std::thread::spawn(move || unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(answer),
+                lpszClassName: w!("tray_icon_app"),
+                ..Default::default()
+            });
+            let window = open(
+                w!("tray_icon_app"),
+                WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
+            );
+            let menu = CreatePopupMenu().unwrap();
+            AppendMenuW(menu, MF_STRING, 1, w!("Quit")).unwrap();
+            opened.send(window.0 as isize).unwrap();
+            let _ = TrackPopupMenu(menu, TPM_NONOTIFY, 0, 0, None, window, None);
+            dismissed.send(()).unwrap();
+            let _ = finished.recv();
+            let _ = DestroyMenu(menu);
+            let _ = DestroyWindow(window);
+        });
+        let tray = tray.recv().unwrap();
+        let window = HWND(tray as *mut core::ffi::c_void);
+        let wait = Duration::from_secs(5);
+        let poll = Duration::from_millis(20);
+        assert!(crate::backoff::wait_until(|| menu_open(window), wait, poll));
+        let app = open(w!("STATIC"), WINDOW_EX_STYLE(0));
+        let mut desktop = Desktop::new();
+
+        keep_app_in_front(&mut desktop, app.0 as isize);
+        keep_app_in_front(&mut desktop, tray);
+        assert!(desktop.in_front.is_none(), "the menu lost the keyboard");
+
+        unsafe { PostMessageW(Some(window), WM_CANCELMODE, Default::default(), LPARAM(0)) }
+            .unwrap();
+        closed.recv_timeout(wait).unwrap();
+        keep_app_in_front(&mut desktop, tray);
+        assert!(
+            desktop.in_front.is_some(),
+            "the closed menu kept the keyboard"
+        );
+
+        finish.send(()).unwrap();
+        owner.join().unwrap();
+        let _ = unsafe { DestroyWindow(app) };
     }
 
     #[test]

@@ -231,6 +231,8 @@ pub const CASES: &[(&str, Case)] = &[
         "a login start stays quiet, even after an update that was not installed",
         login_start_stays_quiet,
     ),
+    #[cfg(target_os = "windows")]
+    ("a tray icon that Windows lost comes back", lost_tray_icon),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "an update after a login start keeps managing windows",
@@ -2230,6 +2232,24 @@ fn login_start_stays_quiet() -> Result<(), String> {
     nimble.open_again(&[])?;
     wait_until("opening Nimble again shows the main window", || {
         main_window(&mut nimble, "mainWindowShown")
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn lost_tray_icon() -> Result<(), String> {
+    if !crate::system::has_taskbar() {
+        return Ok(());
+    }
+    let mut nimble = Nimble::start()?;
+    let wait = Duration::from_secs(40);
+    wait_within(wait, "Nimble's icon is in the notification area", || {
+        main_window(&mut nimble, "trayRegistered")
+    })?;
+    if !main_window(&mut nimble, "loseTrayIcon")? {
+        return Err("The icon could not be removed.".into());
+    }
+    wait_within(wait, "the icon comes back", || {
+        main_window(&mut nimble, "trayRegistered")
     })
 }
 

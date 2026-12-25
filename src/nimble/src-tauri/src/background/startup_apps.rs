@@ -1,3 +1,11 @@
+#[cfg(windows)]
+const RUN: windows::core::PCWSTR =
+    windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+#[cfg(windows)]
+const APPROVED: windows::core::PCWSTR = windows::core::w!(
+    "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+);
+
 #[cfg(any(test, windows))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Registered {
@@ -27,7 +35,7 @@ fn approval(name: &str, registered: Registered) -> Option<Vec<u8>> {
                 HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_BINARY, RegGetValueW,
             },
         },
-        core::{HSTRING, w},
+        core::HSTRING,
     };
 
     let root = match registered {
@@ -40,7 +48,7 @@ fn approval(name: &str, registered: Registered) -> Option<Vec<u8>> {
     let result = unsafe {
         RegGetValueW(
             root,
-            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"),
+            APPROVED,
             &name,
             RRF_RT_REG_BINARY,
             None,
@@ -55,6 +63,53 @@ fn approval(name: &str, registered: Registered) -> Option<Vec<u8>> {
 #[cfg(windows)]
 pub(super) fn turned_off(name: &str) -> bool {
     off_in_either(|registered| approval(name, registered))
+}
+
+#[cfg(any(test, windows))]
+fn opens(command: &str, program: &str) -> bool {
+    let command = command.trim_start().trim_start_matches('"').to_lowercase();
+    command
+        .strip_prefix(&program.to_lowercase())
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['"', ' ']))
+}
+
+#[cfg(windows)]
+fn command(name: &windows::core::HSTRING, root: windows::Win32::System::Registry::HKEY) -> String {
+    use windows::Win32::System::Registry::{RRF_RT_REG_SZ, RegGetValueW};
+
+    let mut text = vec![0_u16; 2048];
+    let mut size = size_of_val(text.as_slice()) as u32;
+    let result = unsafe {
+        RegGetValueW(
+            root,
+            RUN,
+            name,
+            RRF_RT_REG_SZ,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    if result.is_err() {
+        return String::new();
+    }
+    String::from_utf16_lossy(text.split(|unit| *unit == 0).next().unwrap_or_default())
+}
+
+#[cfg(windows)]
+pub(crate) fn remove(name: &str, program: &str) {
+    use windows::Win32::System::Registry::{
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RegDeleteKeyValueW,
+    };
+
+    let name = windows::core::HSTRING::from(name);
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        if opens(&command(&name, root), program) {
+            for key in [RUN, APPROVED] {
+                let _ = unsafe { RegDeleteKeyValueW(root, key, &name) };
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -87,6 +142,25 @@ mod tests {
             assert!(!only(ON), "{registered:?}");
         }
         assert!(!off_in_either(|_| None));
+    }
+
+    #[test]
+    fn only_an_entry_that_opens_this_nimble_is_removed_with_it() {
+        let program = r"C:\Program Files\Nimble\nimble.exe";
+        for command in [
+            r"C:\Program Files\Nimble\nimble.exe --nimble-login-item",
+            r#""c:\program files\nimble\NIMBLE.exe" --nimble-login-item"#,
+            program,
+        ] {
+            assert!(opens(command, program), "{command}");
+        }
+        for command in [
+            "",
+            r"D:\Nimble\nimble.exe",
+            r"C:\Program Files\Nimble\nimble.exe.old",
+        ] {
+            assert!(!opens(command, program), "{command}");
+        }
     }
 
     #[test]
