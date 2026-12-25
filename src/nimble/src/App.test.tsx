@@ -9,7 +9,7 @@ import App from "./App";
 import type { LeaderRequest } from "./leader/api";
 import type { Leader, LeaderConfig } from "./leader/types";
 import type { Host } from "./app/platform";
-import { MAIN_SHOWN_EVENT, RULE_FROM_WINDOW_EVENT, SHOW_KEYS_EVENT } from "./runtime/api";
+import { CONFIG_CHANGED_EVENT, MAIN_SHOWN_EVENT, RULE_FROM_WINDOW_EVENT, SHOW_KEYS_EVENT } from "./runtime/api";
 import type { Platform } from "./runtime/types";
 import { emitTo } from "./test/emitTo";
 import { SWAY } from "./test/compositors";
@@ -40,6 +40,7 @@ interface Backend {
   leaders?: LeaderConfig;
   benches?: WorkspaceSnapshot;
   textScale?: number;
+  savedScale?: () => number;
   textScaleFails?: boolean;
   saveFails?: boolean;
   excluded?: boolean;
@@ -59,7 +60,7 @@ const NOT_MANAGING: LiveSnapshot = {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, textScaleFails = false, saveFails = false, excluded = false, bar, liveWorkspaces, host, statisticsConfirmed = true }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, savedScale, textScaleFails = false, saveFails = false, excluded = false, bar, liveWorkspaces, host, statisticsConfirmed = true }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
@@ -77,7 +78,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
     },
     ...(bar && { bar_settings: () => bar }),
     app_info: () => ({ name: "Nimble", version: "0.4.0" }),
-    text_scale: () => scale,
+    text_scale: () => savedScale?.() ?? scale,
     set_text_scale: (args) => (scale = args.scale),
     theme: () => "system",
     step_text_scale: ({ step }) => {
@@ -831,6 +832,20 @@ describe("App", () => {
       { step: "smaller" },
       { step: "reset" },
     ]);
+  });
+
+  it("shows a text size changed in the configuration in Settings", async () => {
+    const user = userEvent.setup();
+    let scale = 110;
+    backend({ platform: "linux", savedScale: () => scale });
+    render(<App />);
+    await ready("Ctrl+,");
+    await user.keyboard("{Control>},{/Control}");
+    await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Appearance" }));
+    expect(screen.getByRole("slider", { name: "Text size" })).toHaveValue("110");
+    scale = 130;
+    await act(() => emit(CONFIG_CHANGED_EVENT, { file: "settings.toml" }));
+    await waitFor(() => expect(screen.getByRole("slider", { name: "Text size" })).toHaveValue("130"));
   });
 
   it("says why a text size key couldn't save the new size", async () => {
