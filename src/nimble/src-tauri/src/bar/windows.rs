@@ -1602,7 +1602,10 @@ const HAND_BACK: Duration = Duration::from_millis(100);
 /// app that had it. `front` must be read while `desktop` is held, so a panel
 /// opening on another thread is never judged against an older foreground.
 fn keep_app_in_front(desktop: &mut Desktop, front: isize) {
-    if front == 0 || remember_app_in_front(desktop, front) {
+    if front == 0
+        || is_tray(HWND(front as *mut core::ffi::c_void))
+        || remember_app_in_front(desktop, front)
+    {
         desktop.in_front = None;
         return;
     }
@@ -1640,6 +1643,14 @@ fn remember_app_in_front(desktop: &Desktop, front: isize) -> bool {
     }
     LAST_APP.store(front, std::sync::atomic::Ordering::Relaxed);
     true
+}
+
+const TRAY_CLASS: &str = "tray_icon_app";
+
+fn is_tray(window: HWND) -> bool {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    pid == std::process::id() && crate::win32_window::class_name(window) == TRAY_CLASS
 }
 
 /// Whether `window` is one of Nimble's own overlays that let every click
@@ -2050,6 +2061,65 @@ mod tests {
         assert!(!overlay_style(inactive | layered));
         assert!(!overlay_style(through | layered));
         assert!(!overlay_style(0));
+    }
+
+    #[test]
+    fn an_open_tray_menu_keeps_the_keyboard() {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WNDCLASSW, WS_POPUP,
+            },
+            core::w,
+        };
+        unsafe extern "system" fn answer(
+            window: HWND,
+            message: u32,
+            wparam: windows::Win32::Foundation::WPARAM,
+            lparam: LPARAM,
+        ) -> windows::Win32::Foundation::LRESULT {
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
+        let open = |class, style| {
+            unsafe {
+                CreateWindowExW(
+                    style,
+                    class,
+                    w!("Test"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .unwrap()
+        };
+        unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(answer),
+                lpszClassName: w!("tray_icon_app"),
+                ..Default::default()
+            })
+        };
+        let through = WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+        let app = open(w!("STATIC"), WINDOW_EX_STYLE(0));
+        let tray = open(w!("tray_icon_app"), through);
+        let highlight = open(w!("STATIC"), through);
+        let mut desktop = Desktop::new();
+
+        keep_app_in_front(&mut desktop, app.0 as isize);
+        keep_app_in_front(&mut desktop, tray.0 as isize);
+        assert!(desktop.in_front.is_none(), "the menu lost the keyboard");
+        keep_app_in_front(&mut desktop, highlight.0 as isize);
+        assert!(desktop.in_front.is_some(), "an overlay kept the keyboard");
+
+        for window in [highlight, tray, app] {
+            let _ = unsafe { DestroyWindow(window) };
+        }
     }
 
     #[test]
