@@ -7,8 +7,8 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 
+mod last_run;
 mod login_preference;
-mod restart;
 mod startup_apps;
 mod tray_menu;
 
@@ -113,7 +113,7 @@ pub fn dismisses_on_blur(label: &str) -> bool {
     label == crate::leader::OVERLAY
 }
 
-static RESTART_NOTE: OnceLock<PathBuf> = OnceLock::new();
+static LAST_RUN: OnceLock<(PathBuf, String)> = OnceLock::new();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Launch {
@@ -122,10 +122,10 @@ pub struct Launch {
 }
 
 impl Launch {
-    fn new(marked: bool, restarted: Option<bool>) -> Self {
+    fn new(marked: bool, updated: Option<bool>) -> Self {
         Self {
-            login: marked && restarted != Some(true),
-            quiet: marked && restarted.is_none(),
+            login: marked && updated != Some(true),
+            quiet: marked && updated.is_none(),
         }
     }
 }
@@ -138,34 +138,42 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) -> Launch {
     let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() else {
         return Launch::new(marked, None);
     };
-    let note = runtime.data_folder().join(restart::FILE);
-    let restarted = restart::take(&note, std::time::SystemTime::now());
-    if marked {
-        let _ = RESTART_NOTE.set(note);
-    }
-    Launch::new(marked, restarted)
+    let file = runtime.data_folder().join(last_run::FILE);
+    let version = crate::app_version(app.package_info());
+    let updated = last_run::after_update(&file, &version).unwrap_or_else(|error| {
+        eprintln!("Nimble could not save which version it is: {error}");
+        None
+    });
+    let _ = LAST_RUN.set((file, version));
+    Launch::new(marked, updated)
 }
 
 pub(crate) fn note_restart(managing: bool) {
-    if let Some(note) = RESTART_NOTE.get()
-        && let Err(error) = restart::note(note, managing)
+    if let Some((file, version)) = LAST_RUN.get()
+        && let Err(error) = last_run::note_update(file, version, managing)
     {
         eprintln!("Nimble could not save that it is restarting: {error}");
     }
 }
 
 pub(crate) fn forget_restart() {
-    if let Some(note) = RESTART_NOTE.get() {
-        restart::forget(note);
+    if let Some((file, version)) = LAST_RUN.get()
+        && let Err(error) = last_run::forget_update(file, version)
+    {
+        eprintln!("Nimble could not save that it did not restart: {error}");
     }
 }
 
-#[cfg(any(test, not(target_os = "macos")))]
+fn starts_quietly(args: &[String]) -> bool {
+    cfg!(windows) && has_login_item_marker(args)
+}
+
+#[cfg(any(test, windows))]
 pub(crate) fn start_hidden_at_login(
     windows: &mut [tauri::utils::config::WindowConfig],
     args: &[String],
 ) {
-    if !has_login_item_marker(args) {
+    if !starts_quietly(args) {
         return;
     }
     for window in windows.iter_mut().filter(|window| window.label == MAIN) {
@@ -181,7 +189,7 @@ pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], launch: 
         #[cfg(target_os = "macos")]
         follow_main_window(app, false);
         crate::leader::activate(app);
-    } else if cfg!(not(target_os = "macos")) && has_login_item_marker(args) {
+    } else if starts_quietly(args) {
         if launch.quiet {
             crate::main_window::went_away();
         } else {
@@ -197,7 +205,7 @@ pub fn opens_leader(args: &[String]) -> bool {
 pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
     if opens_leader(args) {
         crate::leader::activate(app);
-    } else {
+    } else if !starts_quietly(args) {
         reopen(app);
     }
 }
@@ -565,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_login_launch_starts_with_the_main_window_hidden() {
+    fn only_a_login_launch_on_windows_starts_with_the_main_window_hidden() {
         use tauri::utils::config::WindowConfig;
 
         let shown = |args: &[&str]| {
@@ -577,19 +585,19 @@ mod tests {
             start_hidden_at_login(&mut windows, &args);
             windows.map(|window| window.visible)
         };
-        assert_eq!(shown(&["nimble", LOGIN_ARG]), [false, true]);
+        assert_eq!(shown(&["nimble", LOGIN_ARG]), [!cfg!(windows), true]);
         assert_eq!(shown(&["nimble"]), [true, true]);
         assert_eq!(shown(&["nimble", "--leader"]), [true, true]);
     }
 
     #[test]
-    fn a_restart_after_a_login_launch_is_not_another_login() {
+    fn an_update_after_a_login_launch_is_not_another_login() {
         let launch = |login, quiet| Launch { login, quiet };
         assert_eq!(Launch::new(true, None), launch(true, true));
         assert_eq!(Launch::new(true, Some(true)), launch(false, false));
         assert_eq!(Launch::new(true, Some(false)), launch(true, false));
-        for restarted in [None, Some(true), Some(false)] {
-            assert_eq!(Launch::new(false, restarted), launch(false, false));
+        for updated in [None, Some(true), Some(false)] {
+            assert_eq!(Launch::new(false, updated), launch(false, false));
         }
     }
 }

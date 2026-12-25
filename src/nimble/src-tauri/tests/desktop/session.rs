@@ -48,6 +48,8 @@ pub const TEST_BUNDLE_A: &str = "com.kerwincarpede.nimble.test-windows";
 pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 
 pub const LEADER_KEY: &str = "F9";
+#[cfg(target_os = "windows")]
+pub const LOGIN_ARG: &str = "--nimble-login-item";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const HELD_CUT_KEY: &str = "F8";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1066,6 +1068,24 @@ impl Nimble {
             .join("settings.toml")
     }
 
+    #[cfg(target_os = "windows")]
+    pub fn start_at_login(home: PathBuf) -> Result<Self, String> {
+        Self::start_home_with(home, &[], &[LOGIN_ARG])
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn open_again(&self, args: &[&str]) -> Result<(), String> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
+        isolate(&mut command, &self.home);
+        command.args(args).stdin(Stdio::null());
+        let opened = output_within(&mut command, "Nimble a second time")?;
+        if opened.status.success() {
+            Ok(())
+        } else {
+            Err(format!("The second Nimble ended with {}.", opened.status))
+        }
+    }
+
     /// Kills this Nimble without letting it clean up, as a crash would.
     #[cfg(target_os = "windows")]
     pub fn kill(self) {
@@ -1079,9 +1099,18 @@ impl Nimble {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn start_home(home: PathBuf, env: &[(&str, &str)]) -> Result<Self, String> {
+        Self::start_home_with(home, env, &[])
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn start_home_with(
+        home: PathBuf,
+        env: &[(&str, &str)],
+        args: &[&str],
+    ) -> Result<Self, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
-        command.envs(env.iter().copied());
+        command.args(args).envs(env.iter().copied());
         command
             .env(test_build::PROBE_VAR, "1")
             .env("NIMBLE_TEST_WINDOW_PREFIX", "Launched window")

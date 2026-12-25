@@ -69,9 +69,9 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
 }
 
 fn launch_context() -> tauri::Context<tauri::Wry> {
-    #[cfg_attr(target_os = "macos", allow(unused_mut))]
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut context = context();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     background::start_hidden_at_login(
         &mut context.config_mut().app.windows,
         &std::env::args().collect::<Vec<_>>(),
