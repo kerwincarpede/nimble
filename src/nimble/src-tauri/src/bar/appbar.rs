@@ -485,13 +485,6 @@ pub(super) const fn area_for_bar(monitor: ScreenRect, clear: ScreenRect) -> Scre
     }
 }
 
-const fn lost_strip(strip: ScreenRect, work: ScreenRect) -> bool {
-    strip.left < work.right
-        && strip.right > work.left
-        && strip.top < work.bottom
-        && strip.bottom > work.top
-}
-
 pub(super) trait Shell {
     fn add(&mut self) -> bool;
     fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect;
@@ -501,15 +494,12 @@ pub(super) trait Shell {
 
 pub(super) fn hold(
     shell: &mut impl Shell,
-    (monitor, work): (ScreenRect, ScreenRect),
+    monitor: ScreenRect,
     wanted: Option<(Edge, i32)>,
     mut held: Option<(Edge, ScreenRect)>,
-    reserved: &mut bool,
 ) -> Option<(Edge, ScreenRect)> {
     let moves = |edge: Edge| wanted.is_none_or(|(next, _)| next != edge);
-    let lost = held.is_some_and(|(_, strip)| lost_strip(strip, work));
-    *reserved |= held.is_some() && !lost;
-    if held.is_some_and(|(edge, _)| moves(edge)) || (lost && *reserved) {
+    if held.is_some_and(|(edge, _)| moves(edge)) {
         shell.remove();
         held = None;
     }
@@ -521,7 +511,6 @@ pub(super) fn hold(
     let strip = settle_edge(monitor, edge, answer, thickness);
     if held != Some((edge, strip)) {
         shell.set(edge, strip);
-        *reserved = false;
     }
     Some((edge, strip))
 }
@@ -1424,7 +1413,6 @@ mod tests {
         refuses: bool,
         added: bool,
         strip: Option<(Edge, ScreenRect)>,
-        changes: usize,
     }
 
     impl FakeShell {
@@ -1441,10 +1429,6 @@ mod tests {
                 None => {}
             }
             work
-        }
-
-        fn restart(&mut self) {
-            *self = Self::default();
         }
     }
 
@@ -1467,7 +1451,6 @@ mod tests {
         fn set(&mut self, edge: Edge, strip: ScreenRect) {
             if self.added {
                 self.strip = Some((edge, strip));
-                self.changes += 1;
             }
         }
 
@@ -1478,68 +1461,29 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_reserves_its_space_again_once_a_restarted_shell_forgets_it() {
-        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
-            let mut shell = FakeShell::default();
-            let mut reserved = false;
-            let wanted = Some((edge, 40));
-            let area = (MONITOR, shell.work());
-            let held = hold(&mut shell, area, wanted, None, &mut reserved);
-            assert!(held.is_some() && held == shell.strip, "{edge:?}");
-
-            let area = (MONITOR, shell.work());
-            assert_eq!(hold(&mut shell, area, wanted, held, &mut reserved), held);
-            assert_eq!(shell.changes, 1, "{edge:?} keeps a strip it still holds");
-
-            shell.restart();
-            let area = (MONITOR, shell.work());
-            assert_eq!(hold(&mut shell, area, wanted, held, &mut reserved), held);
-            assert_eq!(shell.strip, held, "{edge:?} is reserved again");
-        }
-    }
-
-    #[test]
-    fn a_bar_waits_for_a_slow_shell_to_reserve_its_space() {
+    fn a_bar_windows_refuses_can_ask_again() {
         let wanted = Some((Edge::Top, 40));
-        let mut shell = FakeShell::default();
-        let mut reserved = false;
-        let before = (MONITOR, shell.work());
-        let held = hold(&mut shell, before, wanted, None, &mut reserved);
-        for _ in 0..3 {
-            assert_eq!(hold(&mut shell, before, wanted, held, &mut reserved), held);
-        }
-        assert_eq!(shell.changes, 1);
-    }
-
-    #[test]
-    fn a_bar_a_restarting_shell_refuses_can_ask_again() {
-        let wanted = Some((Edge::Top, 40));
-        let mut shell = FakeShell::default();
-        let mut reserved = false;
-        let area = (MONITOR, shell.work());
-        let held = hold(&mut shell, area, wanted, None, &mut reserved);
-        let settled = (MONITOR, shell.work());
-        assert_eq!(hold(&mut shell, settled, wanted, held, &mut reserved), held);
-        shell.restart();
-        shell.refuses = true;
-        let refused = hold(&mut shell, area, wanted, held, &mut reserved);
+        let mut shell = FakeShell {
+            refuses: true,
+            ..FakeShell::default()
+        };
+        let refused = hold(&mut shell, MONITOR, wanted, None);
         assert_eq!((refused, shell.strip), (None, None));
         shell.refuses = false;
-        assert_eq!(hold(&mut shell, area, wanted, refused, &mut reserved), held);
+        let held = hold(&mut shell, MONITOR, wanted, refused);
+        assert!(held.is_some());
         assert_eq!(shell.strip, held);
+        assert_eq!(hold(&mut shell, MONITOR, wanted, held), held);
     }
 
     #[test]
     fn a_bar_gives_back_the_edge_it_leaves() {
         let mut shell = FakeShell::default();
-        let mut reserved = false;
-        let area = (MONITOR, shell.work());
-        let top = hold(&mut shell, area, Some((Edge::Top, 40)), None, &mut reserved);
-        let area = (MONITOR, shell.work());
-        let left = hold(&mut shell, area, Some((Edge::Left, 48)), top, &mut reserved);
+        let top = hold(&mut shell, MONITOR, Some((Edge::Top, 40)), None);
+        let left = hold(&mut shell, MONITOR, Some((Edge::Left, 48)), top);
         assert_eq!(shell.work().top, MONITOR.top);
         assert_eq!(shell.work().left, 48);
-        assert_eq!(hold(&mut shell, area, None, left, &mut reserved), None);
+        assert_eq!(hold(&mut shell, MONITOR, None, left), None);
         assert!(!shell.added);
     }
 
