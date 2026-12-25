@@ -69,6 +69,11 @@ fn start_drawing<R: Runtime>(app: AppHandle<R>, extension: bool) {
     platform::start(app);
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn dropped() {
+    windows::dropped();
+}
+
 /// Stops the extension's drawing and, where this system has one, the
 /// window watcher.
 fn stop_drawing(watcher: bool) {

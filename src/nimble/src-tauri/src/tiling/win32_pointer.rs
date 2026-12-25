@@ -368,6 +368,7 @@ fn follow(mut events: Events<Event>) {
                     config.modifier_drag_keys(Platform::Windows, keys)
                 });
                 pointer::set_dragging(drag.active());
+                crate::highlight::dropped();
             }
         }
     }

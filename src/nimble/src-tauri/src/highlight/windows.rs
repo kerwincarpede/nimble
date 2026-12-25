@@ -40,6 +40,7 @@ use crate::tiling::win32;
 
 const WM_REFRESH: u32 = WM_APP + 0x4e;
 pub(super) const WM_DRAW: u32 = WM_APP + 0x4f;
+const WM_DROPPED: u32 = WM_APP + 0x50;
 const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
@@ -60,6 +61,12 @@ pub(super) fn post_draw() {
 pub(super) fn wake() {
     if let Some(id) = *lock(&THREAD) {
         let _ = unsafe { PostThreadMessageW(id, WM_REFRESH, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+pub(super) fn dropped() {
+    if let Some(id) = *lock(&THREAD) {
+        let _ = unsafe { PostThreadMessageW(id, WM_DROPPED, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -241,6 +248,8 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                 refresh(GetForegroundWindow());
             } else if msg.message == WM_DRAW && msg.hwnd.0.is_null() {
                 super::windows_overlay::drain();
+            } else if msg.message == WM_DROPPED && msg.hwnd.0.is_null() {
+                report_moving(false);
             } else if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
                 super::windows_overlay::tick_glide();
             } else {
@@ -281,20 +290,13 @@ unsafe extern "system" fn on_event(
         EVENT_OBJECT_DESTROY => forget_identity(Some(hwnd.0 as isize)),
         _ => {}
     }
+    if let Some(moving) = moving_after(event, ours, crate::tiling::pointer::dragging()) {
+        report_moving(moving);
+    }
     match event {
         EVENT_SYSTEM_FOREGROUND => refresh(hwnd),
         EVENT_SYSTEM_MINIMIZEEND => refresh(unsafe { GetForegroundWindow() }),
-        EVENT_SYSTEM_MOVESIZESTART | EVENT_SYSTEM_MOVESIZEEND if ours => {
-            let dragging = event == EVENT_SYSTEM_MOVESIZESTART;
-            SINK.with_borrow(|sink| {
-                if let Some(sink) = sink {
-                    (sink.drag)(dragging);
-                }
-            });
-            if !dragging {
-                refresh(hwnd);
-            }
-        }
+        EVENT_SYSTEM_MOVESIZEEND if ours => refresh(hwnd),
         EVENT_SYSTEM_MINIMIZESTART | EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE if ours => {
             refresh(unsafe { GetForegroundWindow() })
         }
@@ -305,7 +307,34 @@ unsafe extern "system" fn on_event(
     }
 }
 
+fn moving_after(event: u32, ours: bool, move_key: bool) -> Option<bool> {
+    match event {
+        EVENT_SYSTEM_MOVESIZESTART if ours => Some(true),
+        EVENT_OBJECT_LOCATIONCHANGE if ours && move_key => Some(true),
+        EVENT_SYSTEM_MOVESIZEEND => Some(false),
+        EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE if ours => Some(false),
+        _ => None,
+    }
+}
+
+fn report_moving(moving: bool) {
+    SINK.with_borrow(|sink| {
+        if let Some(sink) = sink {
+            (sink.drag)(moving);
+        }
+    });
+}
+
+fn follow(hwnd: HWND) {
+    SINK.with_borrow_mut(|sink| {
+        if let Some(sink) = sink {
+            sink.foreground = hwnd.0 as isize;
+        }
+    });
+}
+
 fn refresh(hwnd: HWND) {
+    follow(hwnd);
     let layout = super::layout_refresh();
     if layout.is_none() && super::layout_hidden() {
         restore_border();
@@ -347,7 +376,6 @@ fn refresh(hwnd: HWND) {
     let mut report_focus = None;
     SINK.with_borrow_mut(|sink| {
         if let Some(sink) = sink {
-            sink.foreground = hwnd.0 as isize;
             if layout.is_some() {
                 sink.last = Some(focused);
             } else if sink.last.as_ref() != Some(&focused) {
@@ -554,6 +582,49 @@ mod tests {
         assert!(leaves_its_tile(win32::APP_FRAME, true));
         assert!(!dialog("Chrome_WidgetWin_1"));
         assert!(!dialog("Notepad"));
+    }
+
+    #[test]
+    fn a_window_moves_until_it_is_let_go_or_closes() {
+        for start in [EVENT_SYSTEM_MOVESIZESTART, EVENT_OBJECT_LOCATIONCHANGE] {
+            assert_eq!(moving_after(start, true, true), Some(true));
+            assert_eq!(moving_after(start, false, true), None, "another window");
+        }
+        assert_eq!(
+            moving_after(EVENT_OBJECT_LOCATIONCHANGE, true, false),
+            None,
+            "a window an app or Nimble places"
+        );
+        for ours in [true, false] {
+            assert_eq!(
+                moving_after(EVENT_SYSTEM_MOVESIZEEND, ours, false),
+                Some(false)
+            );
+        }
+        for gone in [EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE] {
+            assert_eq!(moving_after(gone, true, false), Some(false));
+            assert_eq!(moving_after(gone, false, false), None);
+        }
+    }
+
+    #[test]
+    fn the_window_that_took_focus_is_followed_while_a_layout_change_hides_the_mark() {
+        SINK.set(Some(Sink {
+            report: Box::new(|_| {}),
+            drag: Box::new(|_| {}),
+            border: Box::new(|_| None),
+            publish: Box::new(|| {}),
+            foreground: 7,
+            last: None,
+            identity: Identity::default(),
+        }));
+        crate::highlight::lock().layout.begin();
+        refresh(HWND(9 as *mut _));
+        let mut inner = crate::highlight::lock();
+        inner.layout.end();
+        inner.layout.hidden = false;
+        drop(inner);
+        assert_eq!(SINK.take().map(|sink| sink.foreground), Some(9));
     }
 
     #[test]
