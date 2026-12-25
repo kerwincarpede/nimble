@@ -157,6 +157,14 @@ describe("Overlay", () => {
     expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Main›Tools");
   });
 
+  it("takes a held key once, so it doesn't also choose from the menu it opened", () => {
+    const { menu, press } = open(leaderWith("always"));
+    press("m");
+    fireEvent.keyDown(menu, { key: "m", repeat: true });
+    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Main›Tools");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
   it("says when nothing is on a key, and keeps its place", () => {
     const { press } = open(leaderWith("always"), { initialPath: ["m"] });
     press("x");
