@@ -330,7 +330,7 @@ desktopMoveDragModifier = "off"
 
 ### Wheel and buttons
 
-Hold a key and scroll, or press the middle, back or forward button, to run any [command key](#command-keys) command or a shell command of your own. List them on **Mouse and trackpad**, in the **Wheel and buttons** card, or set them here. They work on macOS, Windows and X11; on Sway and Hyprland, [bind the wheel in your own config](/nimble/compositors/#workspace-keys). Under `[tiling.gestures]`:
+Hold a key and scroll, or press the middle, back or forward button, to run any [command key](#command-keys) command or a shell command of your own. List them on **Mouse and trackpad**, in the **Wheel and buttons** card, or set them here. They work on macOS and X11, but Nimble can't read them on Windows yet; on Sway and Hyprland, [bind the wheel in your own config](/nimble/compositors/#workspace-keys). Under `[tiling.gestures]`:
 
 ```toml
 [tiling.gestures]
@@ -382,7 +382,7 @@ Until you bind them yourself, swipes run:
 | `Swipe4Up` | `bar-panel overview`, which opens the Workspaces overview | macOS and X11 |
 | `Swipe4Down` | `bar-panel overview`, only to close an open overview | macOS and X11 |
 
-A swipe runs a `bar-panel` command once, however long it is. A swipe down only closes that panel and any other swipe only opens it. Windows starts with four fingers up and down unbound, as the bar can't take the keyboard there.
+A swipe runs a `bar-panel` command once, however long it is. A swipe down only closes that panel and any other swipe only opens it.
 
 ### Pointer
 
