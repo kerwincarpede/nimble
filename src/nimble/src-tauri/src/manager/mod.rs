@@ -3900,8 +3900,7 @@ fn tiling_settings(
     crate::tiling::TilingConfig::from_namespace(tiling.as_ref())
 }
 
-pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
-    let marked_for_login = crate::background::has_login_item_marker(args);
+pub(crate) fn start(app: tauri::AppHandle, marked_for_login: bool) {
     std::thread::spawn(install::set_up_at_startup);
     std::thread::spawn(move || {
         #[cfg(target_os = "macos")]
@@ -5459,6 +5458,7 @@ pub(crate) fn stay_off_until_chosen<R: tauri::Runtime>(
 }
 
 pub(crate) async fn prepare_for_restart() {
+    crate::background::note_restart(managing());
     if let Some(manager) = MANAGER.get() {
         match tauri::async_runtime::spawn_blocking(move || manager.exit()).await {
             Ok(Ok(())) => {}
@@ -5482,6 +5482,7 @@ pub(crate) fn managing() -> bool {
 /// it could not.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn resume_after_failed_install(managing: bool) -> Option<String> {
+    crate::background::forget_restart();
     let manager = MANAGER.get()?;
     manager
         .resume_after_failed_install(managing)

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
@@ -6,6 +8,7 @@ use tauri::{AppHandle, Manager, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 
 mod login_preference;
+mod restart;
 mod tray_menu;
 
 pub use tray_menu::TrayCommand;
@@ -109,7 +112,67 @@ pub fn dismisses_on_blur(label: &str) -> bool {
     label == crate::leader::OVERLAY
 }
 
-pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
+static RESTART_NOTE: OnceLock<PathBuf> = OnceLock::new();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Launch {
+    pub login: bool,
+    pub quiet: bool,
+}
+
+impl Launch {
+    fn new(marked: bool, restarted: Option<bool>) -> Self {
+        Self {
+            login: marked && restarted != Some(true),
+            quiet: marked && restarted.is_none(),
+        }
+    }
+}
+
+pub fn launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) -> Launch {
+    let marked = has_login_item_marker(args);
+    if cfg!(target_os = "macos") {
+        return Launch::new(marked, None);
+    }
+    let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() else {
+        return Launch::new(marked, None);
+    };
+    let note = runtime.data_folder().join(restart::FILE);
+    let restarted = restart::take(&note, std::time::SystemTime::now());
+    if marked {
+        let _ = RESTART_NOTE.set(note);
+    }
+    Launch::new(marked, restarted)
+}
+
+pub(crate) fn note_restart(managing: bool) {
+    if let Some(note) = RESTART_NOTE.get()
+        && let Err(error) = restart::note(note, managing)
+    {
+        eprintln!("Nimble could not save that it is restarting: {error}");
+    }
+}
+
+pub(crate) fn forget_restart() {
+    if let Some(note) = RESTART_NOTE.get() {
+        restart::forget(note);
+    }
+}
+
+#[cfg(any(test, not(target_os = "macos")))]
+pub(crate) fn start_hidden_at_login(
+    windows: &mut [tauri::utils::config::WindowConfig],
+    args: &[String],
+) {
+    if !has_login_item_marker(args) {
+        return;
+    }
+    for window in windows.iter_mut().filter(|window| window.label == MAIN) {
+        window.visible = false;
+    }
+}
+
+pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], launch: Launch) {
     if opens_leader(args) {
         if let Some(window) = app.get_webview_window(MAIN) {
             let _ = window.hide();
@@ -117,6 +180,12 @@ pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
         #[cfg(target_os = "macos")]
         follow_main_window(app, false);
         crate::leader::activate(app);
+    } else if cfg!(not(target_os = "macos")) && has_login_item_marker(args) {
+        if launch.quiet {
+            crate::main_window::went_away();
+        } else {
+            crate::main_window::show(app);
+        }
     }
 }
 
@@ -472,5 +541,34 @@ mod tests {
         assert!(!opens_leader(&marked));
         assert!(!has_login_item_marker(&["nimble".into()]));
         assert!(!has_login_item_marker(&[LOGIN_ARG.into()]));
+    }
+
+    #[test]
+    fn only_a_login_launch_starts_with_the_main_window_hidden() {
+        use tauri::utils::config::WindowConfig;
+
+        let shown = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            let mut windows = [MAIN, "other"].map(|label| WindowConfig {
+                label: label.into(),
+                ..WindowConfig::default()
+            });
+            start_hidden_at_login(&mut windows, &args);
+            windows.map(|window| window.visible)
+        };
+        assert_eq!(shown(&["nimble", LOGIN_ARG]), [false, true]);
+        assert_eq!(shown(&["nimble"]), [true, true]);
+        assert_eq!(shown(&["nimble", "--leader"]), [true, true]);
+    }
+
+    #[test]
+    fn a_restart_after_a_login_launch_is_not_another_login() {
+        let launch = |login, quiet| Launch { login, quiet };
+        assert_eq!(Launch::new(true, None), launch(true, true));
+        assert_eq!(Launch::new(true, Some(true)), launch(false, false));
+        assert_eq!(Launch::new(true, Some(false)), launch(true, false));
+        for restarted in [None, Some(true), Some(false)] {
+            assert_eq!(Launch::new(false, restarted), launch(false, false));
+        }
     }
 }
