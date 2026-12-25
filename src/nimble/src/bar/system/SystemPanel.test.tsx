@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { HostContext, type Host } from "../../app/platform";
+import { setLocale } from "../../test/locale";
 import { mockCommands } from "../../test/mockCommands";
 import type { SystemReading } from "./api";
 import { CpuPanel, MemoryPanel } from "./SystemPanel";
@@ -68,6 +69,17 @@ const linuxReading: SystemReading = {
 };
 
 describe("SystemPanel across platforms", () => {
+  it("writes memory and busy apps with the system's decimal mark", () => {
+    setLocale("de-DE");
+    const host: Host = { platform: "windows", wayland: false };
+    const { unmount } = renderPanel(host, windowsReading, "memory");
+    expect(screen.getByText("14,2")).toBeInTheDocument();
+    expect(screen.getByText("1,5 of 8 GB")).toBeInTheDocument();
+    unmount();
+    renderPanel(host, windowsReading, "cpu");
+    expect(screen.getByText("14,2%")).toBeInTheDocument();
+  });
+
   it("shows Windows wording, page file, uniform cores and Task Manager without macOS-only rows", async () => {
     const user = userEvent.setup();
     const calls = mockCommands({ open_activity_monitor: () => null });

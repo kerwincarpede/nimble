@@ -497,6 +497,7 @@ pub struct Engine {
     reopen_shapes: BTreeMap<WindowId, Shape>,
     recalling: Recalling,
     held_move: Option<WindowId>,
+    held_covered: bool,
     dropped: Option<Drop>,
     button: bool,
     born_held: BTreeSet<WindowId>,
@@ -657,6 +658,15 @@ impl Drop {
 }
 
 impl Engine {
+    fn shows(&self, id: WindowId) -> bool {
+        !self.parked.contains(&id)
+            && self
+                .desks
+                .members
+                .get(&id)
+                .is_none_or(|desk| self.desks.shown(desk))
+    }
+
     fn is_excluded(&self, window: &Observed, config: &TilingConfig) -> bool {
         config.excludes_beside_overlay(window.app(), &self.overlay)
     }
@@ -1564,7 +1574,12 @@ impl Engine {
             })
         });
         if let Some(drop) = &self.dropped {
-            self.covering.remove(&drop.id);
+            let cancelled = matches!(drop.gesture, placement::Gesture::Cancel);
+            if cancelled && self.held_covered && self.covering.contains(&drop.id) {
+                self.dropped = None;
+            } else {
+                self.covering.remove(&drop.id);
+            }
         }
         if screens.is_empty() {
             self.focus_display = None;
@@ -2580,6 +2595,9 @@ impl Engine {
             .drag_target(id)
             .is_some_and(|target| !resized(frame, target) && !frame.near(target, TOLERANCE))
         {
+            if self.held_move != Some(id) {
+                self.held_covered = self.covering.contains(&id);
+            }
             self.held_move = Some(id);
         }
         self.held_move == Some(id)
@@ -3592,7 +3610,7 @@ impl Tiler {
         let ids: Vec<WindowId> = self
             .observed
             .iter()
-            .filter(|window| !self.engine.parked.contains(&window.id))
+            .filter(|window| self.engine.shows(window.id))
             .filter(|window| display_of(screens, window.frame).is_some_and(|s| s.id == screen.id))
             .map(|window| window.id)
             .collect();
@@ -4121,14 +4139,8 @@ impl Tiler {
     /// where they were.
     pub(crate) fn refresh_hover(&mut self, screens: &[Screen]) {
         let engine = &self.engine;
-        self.hover.refresh_shown(screens, &self.observed, |window| {
-            !engine.parked.contains(&window.id)
-                && engine
-                    .desks
-                    .members
-                    .get(&window.id)
-                    .is_none_or(|desk| engine.desks.shown(desk))
-        });
+        self.hover
+            .refresh_shown(screens, &self.observed, |window| engine.shows(window.id));
     }
 
     /// Reads the pointer once and focuses the window it crossed into once it
@@ -12143,6 +12155,49 @@ mod tests {
         assert_eq!(frames, tiles);
     }
 
+    #[test]
+    fn a_maximised_tile_put_back_by_escape_stays_maximised() {
+        let area = rect(0, 0, 1200, 600);
+        let screens = vec![screen("A", "Built-in", area, true)];
+        let windows = vec![
+            window(1, "Editor", rect(10, 10, 300, 300)),
+            window(2, "Notes", rect(20, 10, 300, 300)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (_, tiles) = scenario.step();
+        let carried = Rect {
+            x: tiles[&2].x - 200,
+            y: tiles[&2].y + 80,
+            ..tiles[&2]
+        };
+        let mut drag = |maximised_at_first: bool| {
+            if maximised_at_first {
+                scenario.windows[1].frame = area;
+                scenario.engine.covering = [2].into();
+            } else {
+                scenario.windows[1].frame = tiles[&2];
+                scenario.engine.covering.clear();
+            }
+            scenario.step();
+            assert!(scenario.engine.track_drag(2, carried));
+            scenario.windows[1].frame = carried;
+            scenario.engine.covering.clear();
+            scenario.engine.button = true;
+            scenario.step();
+            scenario.windows[1].frame = area;
+            scenario.engine.covering = [2].into();
+            scenario.step();
+            scenario.engine.button = false;
+            scenario.engine.record_drop(2, area, 600, 300);
+            scenario.engine.dropped.as_mut().unwrap().gesture = placement::Gesture::Cancel;
+            scenario.step();
+            scenario.step().1
+        };
+        assert_eq!(drag(true)[&2], area);
+        assert_eq!(drag(false), tiles);
+    }
+
     fn three_uneven_tiles() -> (Scenario, BTreeMap<WindowId, Rect>) {
         use actions::Action;
         let area = rect(0, 0, 1200, 600);
@@ -13635,12 +13690,12 @@ mod tests {
         assert_eq!(hover(&mut tiler, 900), Some(2));
     }
 
-    struct UnderMenu {
+    struct Held {
         desktop: Pointing,
-        menu: Arc<Mutex<bool>>,
+        holds: Arc<Mutex<pointer::Holds>>,
     }
 
-    impl Desktop for UnderMenu {
+    impl Desktop for Held {
         fn windows(&mut self) -> Result<Vec<Observed>, String> {
             self.desktop.windows()
         }
@@ -13657,19 +13712,15 @@ mod tests {
             self.desktop.pointer()
         }
         fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
-            pointer::Holds {
-                surface: *self.menu.lock().unwrap(),
-                ..pointer::Holds::default()
-            }
+            *self.holds.lock().unwrap()
         }
     }
 
-    #[test]
-    fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
+    fn crossing_held_for(held: pointer::Holds, until: u64) -> (Option<WindowId>, WindowId) {
         let (mut tiler, focused, _) = pointing(true);
         let pointer = Arc::new(Mutex::new((10, 10)));
-        let menu = Arc::new(Mutex::new(true));
-        tiler.desktop = Box::new(UnderMenu {
+        let holds = Arc::new(Mutex::new(pointer::Holds::default()));
+        tiler.desktop = Box::new(Held {
             desktop: Pointing {
                 windows: vec![
                     window(1, "Editor", rect(0, 0, 100, 100)),
@@ -13680,7 +13731,7 @@ mod tests {
                 moved: Arc::default(),
                 moves: true,
             },
-            menu: menu.clone(),
+            holds: holds.clone(),
         });
         let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
         let config = pointer::PointerConfig {
@@ -13701,11 +13752,38 @@ mod tests {
         };
         assert_eq!(hover(0), None);
         *pointer.lock().unwrap() = rect(500, 0, 500, 500).centre();
-        assert_eq!(hover(10), None);
-        *menu.lock().unwrap() = false;
-        assert_eq!(hover(100), None);
-        assert_eq!(hover(200), None);
-        assert_eq!(*focused.lock().unwrap(), 1);
+        *holds.lock().unwrap() = held;
+        let followed = (1..=40).map(|check| check * 25).find_map(|after| {
+            if after >= until {
+                *holds.lock().unwrap() = pointer::Holds::default();
+            }
+            hover(after)
+        });
+        let now = *focused.lock().unwrap();
+        (followed, now)
+    }
+
+    #[test]
+    fn a_pointer_at_rest_still_brings_focus_after_something_covers_it_for_a_moment() {
+        let covered = pointer::Holds {
+            covered: true,
+            ..pointer::Holds::default()
+        };
+        assert_eq!(crossing_held_for(covered, 50), (Some(2), 2));
+        assert_eq!(
+            crossing_held_for(covered, 500),
+            (None, 1),
+            "a dialog that closes under the pointer leaves focus alone"
+        );
+    }
+
+    #[test]
+    fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
+        let menu = pointer::Holds {
+            surface: true,
+            ..pointer::Holds::default()
+        };
+        assert_eq!(crossing_held_for(menu, 50), (None, 1));
     }
 
     #[test]

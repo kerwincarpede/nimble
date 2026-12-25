@@ -86,6 +86,10 @@ fn claim_last_input() -> Result<(), String> {
     })
 }
 
+pub fn has_taskbar() -> bool {
+    unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.is_ok()
+}
+
 impl System {
     pub fn open() -> Result<Self, String> {
         let previous =
@@ -219,7 +223,7 @@ impl System {
     }
 
     pub fn set_dark(&self, dark: bool) -> Result<(), String> {
-        APPS_LIGHT_IF_SET.remember_if_first(apps_light()?);
+        APPS_LIGHT_IF_SET.remember_if_first(apps_light()?)?;
         set_apps_light(Some(u32::from(!dark)))
     }
 
@@ -274,6 +278,21 @@ impl System {
             }
             .is_ok()
         }))
+    }
+
+    pub fn place(&self, title: &str, frame: Frame) -> Result<(), String> {
+        unsafe {
+            SetWindowPos(
+                self.require(title)?,
+                None,
+                frame.x,
+                frame.y,
+                frame.width,
+                frame.height,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+        .map_err(text)
     }
 
     pub fn resize(&self, title: &str, width: i32) -> Result<(), String> {
@@ -519,6 +538,19 @@ impl System {
         followed
     }
 
+    pub fn reachable(&self, title: &str, (x, y): (i32, i32)) -> Result<bool, String> {
+        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
+        let window = self.require(title)?;
+        let point = windows::Win32::Foundation::POINT { x, y };
+        Ok(unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } == window)
+    }
+
+    pub fn display_at(&self, (x, y): (i32, i32)) -> bool {
+        use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+        let point = windows::Win32::Foundation::POINT { x, y };
+        !unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONULL) }.is_invalid()
+    }
+
     /// How many test windows are open, whichever case opened them.
     pub fn window_count(&self) -> usize {
         visible_titles().map_or(0, |titles| {
@@ -545,7 +577,7 @@ impl System {
             )
         }
         .map_err(text)?;
-        ANIMATIONS.remember_if_first(before.as_bool());
+        ANIMATIONS.remember_if_first(before.as_bool())?;
         animate(on)
     }
 
@@ -570,7 +602,7 @@ impl System {
             )
         }
         .map_err(text)?;
-        if DRAG_CONTENTS.remember_if_first(before.as_bool()) {
+        if DRAG_CONTENTS.remember_if_first(before.as_bool())? {
             println!(
                 "Show window contents while dragging was {} before this case.",
                 if before.as_bool() { "on" } else { "off" }
@@ -952,9 +984,13 @@ fn visible_titles() -> Result<Vec<String>, String> {
 }
 
 /// The **Animation effects** setting a case changed.
-static ANIMATIONS: Changed<bool> = Changed::new();
+static ANIMATIONS: Changed<bool> = Changed::new("animation-effects", settings_before);
 
-static APPS_LIGHT_IF_SET: Changed<Option<u32>> = Changed::new();
+static APPS_LIGHT_IF_SET: Changed<Option<u32>> = Changed::new("app-theme", settings_before);
+
+fn settings_before() -> std::path::PathBuf {
+    std::env::temp_dir().join("nimble-desktop-settings-before")
+}
 
 const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
 const APPS_LIGHT: PCWSTR = w!("AppsUseLightTheme");
@@ -1024,7 +1060,7 @@ fn animate(on: bool) -> Result<(), String> {
     .map_err(text)
 }
 
-static DRAG_CONTENTS: Changed<bool> = Changed::new();
+static DRAG_CONTENTS: Changed<bool> = Changed::new("drag-full-windows", settings_before);
 
 fn drag_contents(on: bool) -> Result<(), String> {
     unsafe {

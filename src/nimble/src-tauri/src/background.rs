@@ -11,10 +11,17 @@ mod last_run;
 mod login_preference;
 mod startup_apps;
 mod tray_menu;
+#[cfg(any(test, windows))]
+mod tray_register;
 #[cfg(any(test, target_os = "linux"))]
 mod tray_wait;
+mod updated;
 
+#[cfg(windows)]
+pub(crate) use startup_apps::remove as remove_login_entry;
 pub use tray_menu::TrayCommand;
+#[cfg(all(windows, feature = "desktop-tests"))]
+pub(crate) use tray_register::{probe_lose, probe_registered};
 
 #[cfg(target_os = "macos")]
 mod app_menu;
@@ -141,10 +148,11 @@ pub fn launch<R: Runtime>(app: &AppHandle<R>, login_start: bool) -> Launch {
     };
     let file = runtime.data_folder().join(last_run::FILE);
     let version = crate::app_version(app.package_info());
-    let updated = last_run::after_update(&file, &version).unwrap_or_else(|error| {
-        eprintln!("Nimble could not save which version it is: {error}");
-        None
-    });
+    let updated = last_run::after_update(&file, &version, updated::restarted_after_update)
+        .unwrap_or_else(|error| {
+            eprintln!("Nimble could not save which version it is: {error}");
+            None
+        });
     let _ = LAST_RUN.set((file, version));
     Launch::new(login_start, updated)
 }
@@ -201,6 +209,8 @@ pub fn on_first_launch<R: Runtime>(
     login_start: bool,
     launch: Launch,
 ) {
+    #[cfg(windows)]
+    tray_register::start(app, launch.quiet && !opens_leader(args));
     if opens_leader(args) {
         if let Some(window) = app.get_webview_window(MAIN) {
             let _ = window.hide();

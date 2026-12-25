@@ -105,6 +105,13 @@ describe("layout helpers", () => {
     expect(sameAppIdentity({ kind: "bundleId", id: "a" }, { kind: "desktopId", id: "a" })).toBe(false);
   });
 
+  it("treats every version folder of a self-updating app as the same app", () => {
+    const chat = { kind: "exe", path: "C:\\Apps\\Chat\\app-1.0.9\\Chat.exe" } as const;
+    expect(sameAppIdentity(chat, { kind: "exe", path: "c:/apps/chat/app-1.0.10/chat.exe" })).toBe(true);
+    expect(sameAppIdentity(chat, { kind: "exe", path: "C:\\Apps\\Talk\\app-1.0.9\\Chat.exe" })).toBe(false);
+    expect(sameAppIdentity(chat, { kind: "exe", path: "C:\\Apps\\Chat\\app-1.0.9\\Helper.exe" })).toBe(false);
+  });
+
   it("validates topologies, placement selectors, rectangles, and Wayland commands", () => {
     const base = profileWithApp();
     expect(appItemsForPlatform(base, "linux")).toHaveLength(1);

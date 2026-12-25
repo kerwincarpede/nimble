@@ -1,4 +1,12 @@
-use std::{ffi::c_void, mem::size_of, path::Path, thread};
+use std::{
+    collections::BTreeMap,
+    ffi::c_void,
+    mem::size_of,
+    path::Path,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
 
 use windows::{
     Win32::{
@@ -35,6 +43,7 @@ use crate::win32_handle::{OwnedHandle, open_process};
 use super::{InstalledApp, is_helper};
 
 const MAX_ENTRIES: usize = 5000;
+const UPDATER_READ_FOR: Duration = Duration::from_secs(60);
 
 struct ShellEntry {
     name: String,
@@ -75,14 +84,83 @@ fn started_by_updater<'a>(program: &str, args: &'a [String]) -> Option<&'a str> 
     args.get(flag + 1).map(String::as_str)
 }
 
+pub(crate) fn current_program(path: &str, args: &[String]) -> Option<String> {
+    let program = Path::new(path);
+    let folder = program.parent()?;
+    let name = program.file_name()?.to_str()?;
+    if let Some((root, _, _)) = versioned(path)
+        && Path::new(root).join("Update.exe").is_file()
+    {
+        return newest_version(Path::new(root), name);
+    }
+    if name.eq_ignore_ascii_case("Update.exe") && args.is_empty() && program.is_absolute() {
+        return newest_version(folder, &remembered_program(path)?);
+    }
+    None
+}
+
+fn remembered_program(updater: &str) -> Option<String> {
+    static FOUND: Mutex<BTreeMap<String, (Instant, Option<String>)>> = Mutex::new(BTreeMap::new());
+    let mut found = FOUND.lock().unwrap();
+    if let Some((read, name)) = found.get(updater)
+        && read.elapsed() < UPDATER_READ_FOR
+    {
+        return name.clone();
+    }
+    let name = program_updated_by(updater, &apps_folder());
+    found.insert(updater.to_owned(), (Instant::now(), name.clone()));
+    name
+}
+
+fn program_updated_by(updater: &str, entries: &[ShellEntry]) -> Option<String> {
+    let mut found: Option<String> = None;
+    for entry in entries {
+        let Some(target) = entry
+            .target
+            .as_deref()
+            .filter(|path| same_path(path, updater))
+        else {
+            continue;
+        };
+        let args = split_arguments(entry.arguments.as_deref().unwrap_or_default());
+        let Some(name) = started_by_updater(target, &args) else {
+            continue;
+        };
+        match &found {
+            Some(other) if !other.eq_ignore_ascii_case(name) => return None,
+            _ => found = Some(name.to_owned()),
+        }
+    }
+    found
+}
+
+fn versioned(path: &str) -> Option<(&str, Vec<u64>, &str)> {
+    let (folder, name) = path.rsplit_once(['\\', '/'])?;
+    let (root, version) = folder.rsplit_once(['\\', '/'])?;
+    Some((root, version_numbers(version)?, name))
+}
+
+fn version_numbers(folder: &str) -> Option<Vec<u64>> {
+    let numbers: Vec<u64> = folder
+        .strip_prefix("app-")?
+        .split(['.', '-'])
+        .map_while(|part| part.parse().ok())
+        .collect();
+    (!numbers.is_empty()).then_some(numbers)
+}
+
+fn same_program(saved: &str, running: &str) -> bool {
+    same_path(saved, running)
+        || versioned(saved).zip(versioned(running)).is_some_and(
+            |((root, _, name), (other_root, _, other_name))| {
+                same_path(root, other_root) && same_path(name, other_name)
+            },
+        )
+}
+
 fn newest_version(folder: &Path, name: &str) -> Option<String> {
     let version = |entry: std::fs::DirEntry| {
-        let folder = entry.file_name().into_string().ok()?;
-        let numbers: Vec<u64> = folder
-            .strip_prefix("app-")?
-            .split(['.', '-'])
-            .map_while(|part| part.parse().ok())
-            .collect();
+        let numbers = version_numbers(entry.file_name().to_str()?)?;
         let program = entry.path().join(name);
         program.is_file().then_some((numbers, program))
     };
@@ -156,7 +234,10 @@ pub(super) fn check(apps: &[AppId]) -> Vec<bool> {
     apps.iter()
         .map(|app| match app {
             AppId::Exe { path } if !Path::new(path).is_absolute() => true,
-            AppId::Exe { path } => is_program(path) && Path::new(path).is_file(),
+            AppId::Exe { path } => {
+                is_program(path)
+                    && (Path::new(path).is_file() || current_program(path, &[]).is_some())
+            }
             AppId::Aumid { id } => packaged.contains(&id.to_lowercase()),
             _ => false,
         })
@@ -190,28 +271,27 @@ fn read_apps_folder() -> windows::core::Result<Vec<ShellEntry>> {
         let Some(item) = batch[0].take() else {
             break;
         };
-        let name = unsafe { item.GetDisplayName(SIGDN_NORMALDISPLAY) }
-            .ok()
-            .and_then(|value| unsafe { take(value) });
-        let parsing = unsafe { item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING) }
-            .ok()
-            .and_then(|value| unsafe { take(value) });
-        let (Some(name), Some(parsing)) = (name, parsing) else {
-            continue;
-        };
-        let link = item.cast::<IShellItem2>().ok();
-        let property = |key: &PROPERTYKEY| {
-            let value = unsafe { link.as_ref()?.GetString(key) }.ok()?;
-            unsafe { take(value) }
-        };
-        entries.push(ShellEntry {
-            name,
-            parsing,
-            target: property(&PKEY_Link_TargetParsingPath),
-            arguments: property(&PKEY_Link_Arguments),
-        });
+        entries.extend(read_entry(&item));
     }
     Ok(entries)
+}
+
+fn read_entry(item: &IShellItem) -> Option<ShellEntry> {
+    let text = |kind| {
+        let value = unsafe { item.GetDisplayName(kind) }.ok()?;
+        unsafe { take(value) }
+    };
+    let link = item.cast::<IShellItem2>().ok();
+    let property = |key: &PROPERTYKEY| {
+        let value = unsafe { link.as_ref()?.GetString(key) }.ok()?;
+        unsafe { take(value) }
+    };
+    Some(ShellEntry {
+        name: text(SIGDN_NORMALDISPLAY)?,
+        parsing: text(SIGDN_PARENTRELATIVEPARSING)?,
+        target: property(&PKEY_Link_TargetParsingPath),
+        arguments: property(&PKEY_Link_Arguments),
+    })
 }
 
 unsafe fn take(value: PWSTR) -> Option<String> {
@@ -276,8 +356,8 @@ fn is_file_explorer(app: &AppId) -> bool {
     let AppId::Exe { path } = app else {
         return false;
     };
-    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    file.eq_ignore_ascii_case("explorer.exe")
+    let system = std::env::var("SystemRoot").unwrap_or_default();
+    same_path(path, "explorer.exe") || same_path(path, &format!("{system}\\explorer.exe"))
 }
 
 fn file_explorer_open() -> bool {
@@ -331,7 +411,7 @@ pub(in crate::workspace) fn process_matches(pid: u32, app: &AppId, buffer: &mut 
             };
             result.is_ok()
                 && String::from_utf16(&buffer[..size as usize])
-                    .is_ok_and(|running| same_path(path, &running))
+                    .is_ok_and(|running| same_program(path, &running))
         }
         AppId::Aumid { id } => {
             let result = unsafe { GetApplicationUserModelId(handle.0, &mut size, Some(output)) };
@@ -351,11 +431,139 @@ mod tests {
     #[test]
     fn file_explorer_counts_as_running_only_while_one_of_its_windows_is_open() {
         let exe = |path: &str| AppId::Exe { path: path.into() };
-        let explorer = exe("C:\\Windows\\explorer.exe");
+        let system = std::env::var("SystemRoot").unwrap();
+        let explorer = exe(&format!("{system}\\explorer.exe"));
         assert!(is_file_explorer(&explorer));
-        assert!(is_file_explorer(&exe("c:/windows/Explorer.EXE")));
-        assert!(!is_file_explorer(&exe("C:\\Tools\\my-explorer.exe")));
+        assert!(is_file_explorer(&exe("Explorer.EXE")));
+        assert!(is_file_explorer(&exe(
+            &format!("{system}/Explorer.EXE").to_lowercase()
+        )));
         assert_eq!(is_running(&explorer), file_explorer_open());
+        for other in ["C:\\Tools\\my-explorer.exe", "C:\\Tools\\explorer.exe"] {
+            assert!(!is_file_explorer(&exe(other)), "{other}");
+            assert!(!is_running(&exe(other)), "{other}");
+        }
+    }
+
+    fn updated_app(root: &Path, versions: &[&str]) -> String {
+        for version in versions {
+            std::fs::create_dir(root.join(version)).unwrap();
+            std::fs::write(root.join(version).join("Chat.exe"), "").unwrap();
+        }
+        let updater = root.join("Update.exe");
+        std::fs::write(&updater, "").unwrap();
+        updater.to_str().unwrap().into()
+    }
+
+    #[test]
+    fn a_saved_version_folder_leads_to_the_version_installed_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |version: &str| {
+            let path = dir.path().join(version).join("Chat.exe");
+            path.to_str().unwrap().to_owned()
+        };
+        updated_app(dir.path(), &["app-1.0.10", "app-1.0.11"]);
+        for saved in ["app-1.0.9", "app-1.0.10", "app-1.0.11"] {
+            assert_eq!(
+                current_program(&path(saved), &[]),
+                Some(path("app-1.0.11")),
+                "{saved}"
+            );
+        }
+        let gone = AppId::Exe {
+            path: path("app-1.0.9"),
+        };
+        assert_eq!(check(&[gone]), [true]);
+        assert_eq!(current_program(&path("beta"), &[]), None);
+        std::fs::remove_file(dir.path().join("Update.exe")).unwrap();
+        assert_eq!(current_program(&path("app-1.0.9"), &[]), None);
+    }
+
+    #[test]
+    fn a_running_app_is_recognised_whichever_version_was_saved() {
+        let running = "C:\\Apps\\Chat\\app-1.0.9\\Chat.exe";
+        assert!(same_program("c:/apps/chat/app-1.0.10/chat.exe", running));
+        for other in [
+            "C:\\Apps\\Chat\\app-1.0.10\\Helper.exe",
+            "C:\\Apps\\Talk\\app-1.0.9\\Chat.exe",
+            "C:\\Apps\\Chat\\app-beta\\Chat.exe",
+            "C:\\Apps\\Chat\\Chat.exe",
+        ] {
+            assert!(!same_program(other, running), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_saved_updater_leads_to_the_only_app_it_starts() {
+        let updater = "C:\\Apps\\Chat\\Update.exe";
+        let entry = |target: &str, arguments: Option<&str>| ShellEntry {
+            name: "Chat".into(),
+            parsing: "Chat".into(),
+            target: Some(target.into()),
+            arguments: arguments.map(Into::into),
+        };
+        let chat = || {
+            entry(
+                "c:\\apps\\chat\\update.exe",
+                Some("--processStart Chat.exe"),
+            )
+        };
+        let again = || entry(updater, Some("--processStart \"chat.exe\" --hidden"));
+        let bare = || entry(updater, None);
+        let elsewhere = || {
+            entry(
+                "C:\\Apps\\Talk\\Update.exe",
+                Some("--processStart Talk.exe"),
+            )
+        };
+        let entries = [elsewhere(), bare(), chat(), again()];
+        assert_eq!(
+            program_updated_by(updater, &entries).as_deref(),
+            Some("chat.exe")
+        );
+        let second = entry(updater, Some("--processStart Notes.exe"));
+        assert_eq!(program_updated_by(updater, &[chat(), second]), None);
+        assert_eq!(program_updated_by(updater, &[bare()]), None);
+    }
+
+    #[test]
+    fn a_shortcut_gives_its_program_and_arguments() {
+        use windows::Win32::System::Com::{
+            CLSCTX_INPROC_SERVER, CoCreateInstance, IBindCtx, IPersistFile,
+        };
+        use windows::Win32::UI::Shell::{IShellLinkW, SHCreateItemFromParsingName, ShellLink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let updater = updated_app(dir.path(), &["app-1.0.10"]);
+        let shortcut = dir.path().join("Chat.lnk");
+        let entry = thread::spawn(move || unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).unwrap();
+            let entry = {
+                let file = HSTRING::from(shortcut.as_os_str());
+                let link: IShellLinkW =
+                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                link.SetPath(&HSTRING::from(&updater)).unwrap();
+                link.SetArguments(w!("--processStart Chat.exe")).unwrap();
+                link.cast::<IPersistFile>()
+                    .unwrap()
+                    .Save(&file, true)
+                    .unwrap();
+                let item: IShellItem =
+                    SHCreateItemFromParsingName(&file, None::<&IBindCtx>).unwrap();
+                read_entry(&item).unwrap()
+            };
+            CoUninitialize();
+            entry
+        })
+        .join()
+        .unwrap();
+        assert_eq!(entry.arguments.as_deref(), Some("--processStart Chat.exe"));
+        let current = dir.path().join("app-1.0.10").join("Chat.exe");
+        let Some(AppId::Exe { path }) = listed(entry).map(|listed| listed.app) else {
+            panic!("the shortcut names no program");
+        };
+        let same_file = |path: &Path| std::fs::canonicalize(path).unwrap();
+        assert_eq!(same_file(Path::new(&path)), same_file(&current));
     }
 
     #[test]

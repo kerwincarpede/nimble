@@ -7,5 +7,9 @@
         <File Id="NimbleComFile" Name="nimble.com" Source="..\..\nimble-cli.exe" KeyPath="yes" />
       </Component>
     </DirectoryRef>
+    <CustomAction Id="NimbleRemoved" FileKey="Path" ExeCommand="--nimble-removed" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="NimbleRemoved" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
   </Fragment>
 </Wix>

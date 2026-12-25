@@ -97,6 +97,16 @@ describe("recordedKey", () => {
     expect(recorded("KeyY", 90, "macos")).toBe("Control+Alt+KeyY");
   });
 
+  it("keeps a UK keyboard's backtick apart from its apostrophe on Windows", () => {
+    const typed = (code: string, key: string, keyCode: number) => ({ ...press(code, { ctrlKey: true, altKey: true, keyCode }), key });
+    const recorded = (code: string, key: string, keyCode: number) => recordedKey(typed(code, key, keyCode), "shortcut", "windows");
+    expect(recorded("Quote", "'", 192)).toBe("Control+Alt+Backquote");
+    expect(recorded("Backslash", "#", 222)).toBe("Control+Alt+Quote");
+    expect(recorded("Backquote", "`", 223)).toBeNull();
+    expect(unusableKey(typed("Backquote", "`", 223), "windows")).toBe("Nimble can't use the ` key in a shortcut. Press another key.");
+    expect(recorded("Slash", "!", 223)).toBeNull();
+  });
+
   it("records the name Linux grabs a key by", () => {
     const typed = (code: string, key: string) => ({ ...press(code, { ctrlKey: true, altKey: true }), key });
     const recorded = (code: string, key: string) => recordedKey(typed(code, key), "shortcut", "linux");

@@ -133,6 +133,16 @@ impl Candidate {
     }
 }
 
+pub(crate) fn carried(dialog: Rect, from: Rect, to: Rect, area: Rect) -> Rect {
+    let (was, now) = (from.centre(), to.centre());
+    let within = |at: i32, size: i32, start: i32, room: i32| at.min(start + room - size).max(start);
+    Rect {
+        x: within(dialog.x + now.0 - was.0, dialog.width, area.x, area.width),
+        y: within(dialog.y + now.1 - was.1, dialog.height, area.y, area.height),
+        ..dialog
+    }
+}
+
 /// What a window scan does with one window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Listing {
@@ -449,6 +459,32 @@ mod tests {
             class: "Notepad".into(),
             ..Candidate::default()
         }
+    }
+
+    #[test]
+    fn a_dialog_keeps_its_place_over_a_window_that_changes_display() {
+        let rect = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let (from, to) = (rect(8, 8, 1268, 1424), rect(2568, -224, 1064, 948));
+        let area = rect(2560, -232, 1080, 1920);
+        assert_eq!(
+            carried(rect(522, 640, 240, 160), from, to, area),
+            rect(2980, 170, 240, 160)
+        );
+        assert_eq!(
+            carried(rect(10, 1200, 900, 200), from, to, area),
+            rect(2560, 730, 900, 200),
+            "it stays on the display"
+        );
+        assert_eq!(
+            carried(rect(100, 100, 1200, 200), from, to, area).x,
+            2560,
+            "a wider dialog shows its left edge"
+        );
     }
 
     #[test]

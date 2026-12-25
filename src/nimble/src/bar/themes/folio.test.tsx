@@ -1,6 +1,7 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
+import { afterNextFrame } from "../../test/frames";
 import type { BarShape, BarState, LayoutNotice } from "../api";
 import { AiUsagePanel } from "../ai-usage/AiUsagePanel";
 import { limit, provider, usage } from "../ai-usage/fixtures";
@@ -130,7 +131,8 @@ describe("Folio", () => {
       const bar = view.container.querySelector("main")!;
       expect(visible(bar)).toEqual(NAMES);
       view.rerender(late(WIDGET_SAMPLES.network));
-      await waitFor(() => expect(visible(bar)).toEqual(["Code", "Design"]));
+      await afterNextFrame();
+      expect(visible(bar)).toEqual(["Code", "Design"]);
     });
 
     it("leaves no trace of the fit when the theme changes", () => {

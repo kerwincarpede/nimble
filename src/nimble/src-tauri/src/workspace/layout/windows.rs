@@ -62,7 +62,7 @@ use crate::{
     },
     workspace::apps::{
         self,
-        windows::{app_of_pid, process_matches},
+        windows::{app_of_pid, current_program, process_matches},
     },
 };
 
@@ -522,8 +522,20 @@ unsafe extern "system" fn collect_display(
 
 struct WindowQuery<'a> {
     app: &'a AppId,
-    windows: Vec<Window<(HWND, u32, String)>>,
+    windows: Vec<Window<AppWindow>>,
     buffer: Vec<u16>,
+}
+
+fn windows_of(app: &AppId) -> Result<Vec<Window<AppWindow>>, String> {
+    let _com = ComApartment::enter();
+    let mut query = WindowQuery {
+        app,
+        windows: Vec::new(),
+        buffer: vec![0; 32_768],
+    };
+    unsafe { EnumWindows(Some(collect_window), LPARAM(&raw mut query as isize)) }
+        .map_err(|error| format!("Could not read Windows application windows. {error}"))?;
+    Ok(query.windows)
 }
 
 impl WindowAccess for Desktop {
@@ -596,15 +608,7 @@ impl WindowAccess for Desktop {
     }
 
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String> {
-        let _com = ComApartment::enter();
-        let mut query = WindowQuery {
-            app,
-            windows: Vec::new(),
-            buffer: vec![0; 32_768],
-        };
-        unsafe { EnumWindows(Some(collect_window), LPARAM(&raw mut query as isize)) }
-            .map_err(|error| format!("Could not read Windows application windows. {error}"))?;
-        Ok(query.windows)
+        windows_of(app)
     }
 
     fn place(
@@ -871,7 +875,7 @@ fn resolve_leader_app(app: &AppId) -> Option<AppId> {
         return None;
     };
     if std::path::Path::new(path).is_absolute() {
-        return None;
+        return current_program(path, &[]).map(|path| AppId::Exe { path });
     }
     let mut buffer = vec![0; 32_768];
     let len = unsafe {
@@ -947,6 +951,12 @@ unsafe extern "system" fn collect_top(window: HWND, data: LPARAM) -> BOOL {
     true.into()
 }
 
+fn helper_window(window: HWND) -> bool {
+    let helper = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0;
+    let style = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
+    style & helper == helper
+}
+
 unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
     let query = unsafe { &mut *(data.0 as *mut WindowQuery<'_>) };
     let mut pid = 0;
@@ -962,6 +972,7 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
         if IsWindowVisible(window).as_bool()
             && cloaked == 0
             && pid != std::process::id()
+            && !helper_window(window)
             && !ignored_class(&class_name(window))
             && window_matches(
                 &mut LiveWindow {
@@ -987,6 +998,103 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_explorer_windows_leave_out_the_taskbar_and_the_desktop() {
+        let system = std::env::var("SystemRoot").unwrap();
+        let explorer = AppId::Exe {
+            path: format!("{system}\\explorer.exe"),
+        };
+        for window in windows_of(&explorer).unwrap() {
+            let class = class_name(window.handle.0);
+            assert!(!ignored_class(&class), "{class}");
+        }
+    }
+
+    #[test]
+    fn an_apps_invisible_helper_window_does_not_count_as_a_second_window() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, SW_SHOWNOACTIVATE, ShowWindow, WINDOW_EX_STYLE, WS_EX_LAYERED,
+            WS_EX_TRANSPARENT, WS_POPUP,
+        };
+        use windows::core::w;
+
+        const APP: &str = "NIMBLE_TEST_APP_WITH_HELPER";
+        if std::env::var_os(APP).is_some() {
+            let helper = WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+            for (style, title) in [(helper, w!("")), (WINDOW_EX_STYLE(0), w!("Notes"))] {
+                unsafe {
+                    let window = CreateWindowExW(
+                        style,
+                        w!("Static"),
+                        title,
+                        WS_POPUP,
+                        -30_000,
+                        -30_000,
+                        40,
+                        40,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+                    .unwrap();
+                    let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+                }
+            }
+            println!("\nwindows open");
+            let _ = std::io::stdin().read_line(&mut String::new());
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("notes.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let name = "workspace::layout::windows::tests::\
+            an_apps_invisible_helper_window_does_not_count_as_a_second_window";
+        let mut running = Command::new(&program)
+            .args(["--exact", name, "--nocapture"])
+            .env(APP, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = BufReader::new(running.stdout.take().unwrap());
+        assert!(
+            output
+                .lines()
+                .map_while(Result::ok)
+                .any(|line| line == "windows open")
+        );
+        let app = AppId::Exe {
+            path: program.to_str().unwrap().into(),
+        };
+        let titles: Vec<_> = windows_of(&app)
+            .unwrap()
+            .into_iter()
+            .map(|window| window.title)
+            .collect();
+        drop(running.stdin.take());
+        running.wait().unwrap();
+        assert_eq!(titles, ["Notes"]);
+    }
+
+    #[test]
+    fn a_leader_cut_finds_the_version_of_an_app_installed_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("app-1.0.10");
+        std::fs::create_dir(&current).unwrap();
+        std::fs::write(current.join("Chat.exe"), "").unwrap();
+        std::fs::write(dir.path().join("Update.exe"), "").unwrap();
+        let exe = |path: std::path::PathBuf| AppId::Exe {
+            path: path.to_str().unwrap().into(),
+        };
+        assert_eq!(
+            resolve_leader_app(&exe(dir.path().join("app-1.0.9").join("Chat.exe"))),
+            Some(exe(current.join("Chat.exe")))
+        );
+    }
 
     #[test]
     fn running_apps_fall_back_to_readable_names() {

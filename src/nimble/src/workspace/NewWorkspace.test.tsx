@@ -52,7 +52,7 @@ function show(start: Start | undefined, profiles: Profile[] = existing) {
   return { onCreate, onClose };
 }
 
-const create = () => screen.getByRole("button", { name: "Create Bench" });
+const create = () => screen.getByText("Create Bench", { selector: "button" });
 const tab = (name: RegExp) => within(screen.getByRole("navigation", { name: "Steps" })).getByRole("button", { name });
 
 describe("NewWorkspace", () => {

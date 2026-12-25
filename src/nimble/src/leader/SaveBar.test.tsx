@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
+import { passTime, startClock, stopClock } from "../test/stoppedClock";
 import { resetSettings } from "../runtime/settingStore";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../app/toasts";
 import { mockCommands } from "../test/mockCommands";
 import type { LeaderRequest } from "./api";
@@ -145,15 +146,18 @@ describe("SaveBar with autosave off", () => {
 });
 
 describe("SaveBar with autosave on", () => {
-  beforeEach(() => resetSettings());
+  beforeEach(() => {
+    resetSettings();
+    stopClock();
+  });
+  afterEach(startClock);
 
   const saves = (requests: () => LeaderRequest[]) => requests().filter(({ kind }) => kind === "saveConfig");
   const leaders = () => within(screen.getByRole("complementary", { name: "Leaders" }));
   const saveState = () => leaders().queryByRole("status");
-  const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
   it("saves once, 600 ms after the last edit, staying quiet with no bar or idle Saved text", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { requests } = start(() => ({ revision: "rev-2" }));
     await screen.findByDisplayValue("Main");
     expect(saveState()).toBeNull();
@@ -163,10 +167,10 @@ describe("SaveBar with autosave on", () => {
     expect(saveState()).toBeNull();
     expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
     expect(bar()).not.toBeInTheDocument();
-    await pause(300);
+    await passTime(599);
     expect(saves(requests)).toHaveLength(0);
-
-    await waitFor(() => expect(saves(requests)).toHaveLength(1), { timeout: 2000 });
+    await passTime(1);
+    expect(saves(requests)).toHaveLength(1);
     expect(saves(requests)[0]).toEqual({ kind: "saveConfig", config: { leaders: [leader("Code")] }, basedOn: "rev-1" });
     expect(saveState()).toBeNull();
     expect(screen.queryByText("Saved")).not.toBeInTheDocument();
@@ -175,57 +179,57 @@ describe("SaveBar with autosave on", () => {
   });
 
   it("waits while a problem blocks saving and says why", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { requests } = start(() => ({ revision: "rev-2" }));
     await rename(user, "");
     expect(saveState()).toHaveTextContent("Not saved: Name each leader.");
     expect(within(leaders().getByRole("status")).getByText("Not saved: Name each leader.")).toHaveClass("save-why");
     expect(bar()).not.toBeInTheDocument();
-    await pause(900);
+    await passTime(900);
     expect(saves(requests)).toHaveLength(0);
 
     await replaceText(user, screen.getByLabelText("Leader name"), "Code");
-    await waitFor(() => expect(saves(requests)).toHaveLength(1), { timeout: 2000 });
+    await waitFor(() => expect(saves(requests)).toHaveLength(1));
     await waitFor(() => expect(saveState()).toBeNull());
   });
 
   it("stops after a failed save until the next edit", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     let fail = true;
     const { requests } = start(() => {
       if (fail) throw new Error("The disk is full.");
       return { revision: "rev-2" };
     });
     await rename(user, "Code");
-    await waitFor(() => expect(saveState()).toHaveTextContent("The disk is full."), { timeout: 2000 });
+    await waitFor(() => expect(saveState()).toHaveTextContent("The disk is full."));
     expect(bar()).not.toBeInTheDocument();
-    await pause(900);
+    await passTime(900);
     expect(saves(requests)).toHaveLength(1);
 
     fail = false;
     await replaceText(user, screen.getByLabelText("Leader name"), "Coder");
-    await waitFor(() => expect(saves(requests)).toHaveLength(2), { timeout: 2000 });
+    await waitFor(() => expect(saves(requests)).toHaveLength(2));
     await waitFor(() => expect(saveState()).toBeNull());
   });
 
   it("keeps the refusal short when the last good copy's notice already says where leaders.toml is broken", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     start(() => {
       throw new Error("leaders.toml has a mistake on line 20, column 10: invalid string. Fix it in your editor; Nimble saves nothing to it until then.");
     }, [{ ...loaded("Main", "rev-1"), recoveredFrom: "leaders.toml has a mistake on line 20, column 10: invalid string." }]);
     await rename(user, "Code");
-    await waitFor(() => expect(saveState()).toHaveTextContent("Not saved: fix leaders.toml in your editor first."), { timeout: 2000 });
+    await waitFor(() => expect(saveState()).toHaveTextContent("Not saved: fix leaders.toml in your editor first."));
     expect(within(leaders().getByRole("status")).getByText("leaders.toml", { selector: "code" })).toBeInTheDocument();
   });
 
   it("offers Reload by the status after the file changed outside Nimble", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { requests } = start(() => {
       throw new Error("The configuration changed outside Nimble.");
     }, [loaded("Main", "rev-1"), loaded("Outside", "rev-5")]);
     await rename(user, "Code");
-    await waitFor(() => expect(saveState()).toHaveTextContent("Not saved: The configuration changed outside Nimble."), { timeout: 2000 });
-    await pause(900);
+    await waitFor(() => expect(saveState()).toHaveTextContent("Not saved: The configuration changed outside Nimble."));
+    await passTime(900);
     expect(saves(requests)).toHaveLength(1);
     expect(bar()).not.toBeInTheDocument();
 
@@ -235,16 +239,16 @@ describe("SaveBar with autosave on", () => {
   });
 
   it("keeps typing done while a save runs, then saves it too", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     let finish: (value: { revision: string }) => void = () => {};
     const { requests } = start(() => new Promise((resolve) => (finish = resolve)));
     await rename(user, "Code");
-    await waitFor(() => expect(saves(requests)).toHaveLength(1), { timeout: 2000 });
+    await waitFor(() => expect(saves(requests)).toHaveLength(1));
     await replaceText(user, screen.getByLabelText("Leader name"), "Coder");
     await act(async () => finish({ revision: "rev-2" }));
     expect(screen.getByLabelText("Leader name")).toHaveValue("Coder");
 
-    await waitFor(() => expect(saves(requests)).toHaveLength(2), { timeout: 2000 });
+    await waitFor(() => expect(saves(requests)).toHaveLength(2));
     expect(saves(requests)[1]).toEqual({ kind: "saveConfig", config: { leaders: [leader("Coder")] }, basedOn: "rev-2" });
     await act(async () => finish({ revision: "rev-3" }));
     expect(saveState()).toBeNull();

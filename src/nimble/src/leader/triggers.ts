@@ -57,6 +57,8 @@ const WINDOWS_SYMBOLS: Record<number, string> = {
   222: "Quote",
 };
 
+const VK_OEM_8 = 223;
+
 function linuxCode({ code, key }: Pick<KeyboardEvent, "code" | "key">): string | null {
   const recorded = recordedName(code, key);
   if (recorded !== undefined) return recorded;
@@ -66,6 +68,7 @@ function linuxCode({ code, key }: Pick<KeyboardEvent, "code" | "key">): string |
 export function registeredCode(event: Pick<KeyboardEvent, "code" | "key" | "keyCode">, platform: Platform): string | null {
   if (platform === "linux") return linuxCode(event);
   if (platform !== "windows" || event.code.startsWith("Numpad")) return event.code;
+  if (event.keyCode === VK_OEM_8) return null;
   const typed = String.fromCharCode(event.keyCode);
   if (/^[A-Z]$/.test(typed)) return `Key${typed}`;
   if (/^[0-9]$/.test(typed)) return `Digit${typed}`;

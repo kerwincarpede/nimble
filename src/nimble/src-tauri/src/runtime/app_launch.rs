@@ -164,6 +164,25 @@ mod tests {
     }
 
     #[test]
+    fn programs_that_may_ask_for_administrator_rights_open_through_windows() {
+        let system = env::var("SystemRoot").unwrap();
+        let editor = format!("{system}\\regedit.exe");
+        let console = format!("{system}\\System32\\mmc.exe");
+        for (program, found) in [
+            (editor.as_str(), &editor),
+            ("regedit", &editor),
+            ("REGEDIT.exe", &editor),
+            ("mmc.exe", &console),
+        ] {
+            let route = locate(program);
+            assert!(
+                route.is_some_and(|path| path.eq_ignore_ascii_case(found)),
+                "{program}"
+            );
+        }
+    }
+
+    #[test]
     fn only_programs_open_through_the_shell() {
         let dir = tempfile::tempdir().unwrap();
         for name in ["code.cmd", "code.bat", "notes.js", "notes.lnk", "tool"] {

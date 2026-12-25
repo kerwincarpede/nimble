@@ -1363,9 +1363,9 @@ impl Manager {
         }
     }
 
-    fn record_keys(&self, recording: bool) {
+    fn record_keys(&self, recording: bool, on_screen: bool) {
         self.state.lock().unwrap().keys_held_until =
-            recording.then(|| std::time::Instant::now() + RECORD_KEYS_FOR);
+            (recording && on_screen).then(|| std::time::Instant::now() + RECORD_KEYS_FOR);
         self.wake();
     }
 
@@ -3589,7 +3589,14 @@ impl Manager {
                 .or_else(|| Some(screens.first()?.id.clone()))
                 .ok_or("No displays available.")?;
             let target = crate::tiling::display_toward(&screens, &here, toward)?;
+            let elsewhere = focused.is_some_and(|(_, frame)| {
+                crate::tiling::display_of(&screens, frame)
+                    .is_some_and(|screen| screen.id != target.id)
+            });
             match state.desks.active_on(&target.id, &screens) {
+                Some(desk) if !send && elsewhere && desk == state.desks.focus().0 => {
+                    return tiler.focus_on_display(target, &screens);
+                }
                 Some(desk) => (desk.to_owned(), focused.map(|(id, _)| id), target.clone()),
                 None if send => {
                     let (id, _) = focused.ok_or("No eligible window has focus.")?;
@@ -5716,6 +5723,19 @@ mod tests {
     }
 
     #[test]
+    fn unfinished_setup_in_a_hidden_window_leaves_nimble_s_keys_working() {
+        let manager = Manager::new(observation);
+        manager.management(true).unwrap();
+        let now = std::time::Instant::now();
+        manager.record_keys(true, false);
+        assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::All);
+        manager.record_keys(true, true);
+        assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::Off);
+        manager.record_keys(true, false);
+        assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::All);
+    }
+
+    #[test]
     fn recording_a_key_releases_nimble_s_keys_for_a_while() {
         let manager = Manager::new(observation);
         manager.update(|state| {
@@ -5724,12 +5744,12 @@ mod tests {
         });
         let now = std::time::Instant::now();
         assert!(manager.state.lock().unwrap().keys_active(now));
-        manager.record_keys(true);
+        manager.record_keys(true, true);
         let state = manager.state.lock().unwrap();
         assert!(!state.keys_active(now));
         assert!(state.keys_active(now + RECORD_KEYS_FOR + std::time::Duration::from_secs(1)));
         drop(state);
-        manager.record_keys(false);
+        manager.record_keys(false, true);
         assert!(manager.state.lock().unwrap().keys_active(now));
         manager.pause(true);
         assert!(!manager.state.lock().unwrap().keys_active(now));
@@ -11567,6 +11587,33 @@ mod tests {
         tile();
         assert!(!on_the_second_display(&setup, 1));
         assert_eq!(snapshot(&setup.manager)["tiledWindows"], 2);
+    }
+
+    #[test]
+    fn focusing_a_display_reaches_its_windows_while_their_workspace_has_a_window_elsewhere() {
+        let setup = EditorSetup::new(
+            "version = 1\n[workspaces]\nnamed = [{ name = '1' }, { name = '2' }]\n",
+            two_windows(),
+        );
+        let tile = || {
+            setup
+                .manager
+                .tile(&mut Default::default(), || Ok(Default::default()))
+        };
+        tile();
+        setup.desktop.lock().unwrap().focused = Some(1);
+        setup.manager.display_action(Toward::Next, true).unwrap();
+        for _ in 0..3 {
+            tile();
+        }
+        assert!(on_the_second_display(&setup, 1) && !on_the_second_display(&setup, 2));
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(2));
+        tile();
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
     }
 
     #[test]

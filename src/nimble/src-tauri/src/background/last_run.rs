@@ -36,12 +36,16 @@ pub(super) fn forget_update(file: &Path, version: &str) -> Result<(), String> {
     save(file, version, None)
 }
 
-pub(super) fn after_update(file: &Path, version: &str) -> Result<Option<bool>, String> {
+pub(super) fn after_update(
+    file: &Path,
+    version: &str,
+    restarted: impl FnOnce() -> bool,
+) -> Result<Option<bool>, String> {
     let unrecorded = !file.exists();
     let last = read(file);
     save(file, version, None)?;
     if unrecorded {
-        return Ok(Some(true));
+        return Ok(restarted().then_some(true));
     }
     Ok(last
         .filter(|run| run.version != version)
@@ -61,31 +65,39 @@ mod tests {
     #[test]
     fn the_update_from_a_version_that_left_no_note_is_recognised_once() {
         let (_folder, file) = file();
-        assert_eq!(after_update(&file, "1.0.0"), Ok(Some(true)));
-        assert_eq!(after_update(&file, "1.0.0"), Ok(None));
+        assert_eq!(after_update(&file, "1.0.0", || true), Ok(Some(true)));
+        assert_eq!(after_update(&file, "1.0.0", || true), Ok(None));
+    }
+
+    #[test]
+    fn a_sign_in_without_a_record_is_not_an_update() {
+        let (_folder, file) = file();
+        assert_eq!(after_update(&file, "1.0.0", || false), Ok(None));
+        note_update(&file, "1.0.0", true).unwrap();
+        assert_eq!(after_update(&file, "1.1.0", || false), Ok(Some(true)));
     }
 
     #[test]
     fn an_update_is_followed_by_one_launch_that_knows_if_windows_were_managed() {
         let (_folder, file) = file();
-        after_update(&file, "1.0.0").unwrap();
+        after_update(&file, "1.0.0", || true).unwrap();
         for (managing, from, to) in [(true, "1.0.0", "1.1.0"), (false, "1.1.0", "1.2.0")] {
             note_update(&file, from, managing).unwrap();
-            assert_eq!(after_update(&file, to), Ok(Some(managing)));
-            assert_eq!(after_update(&file, to), Ok(None));
+            assert_eq!(after_update(&file, to, || true), Ok(Some(managing)));
+            assert_eq!(after_update(&file, to, || true), Ok(None));
         }
     }
 
     #[test]
     fn an_update_that_was_never_installed_does_not_change_the_next_login() {
         let (_folder, file) = file();
-        after_update(&file, "1.0.0").unwrap();
+        after_update(&file, "1.0.0", || true).unwrap();
         note_update(&file, "1.0.0", true).unwrap();
-        assert_eq!(after_update(&file, "1.0.0"), Ok(None));
-        assert_eq!(after_update(&file, "1.1.0"), Ok(None));
+        assert_eq!(after_update(&file, "1.0.0", || true), Ok(None));
+        assert_eq!(after_update(&file, "1.1.0", || true), Ok(None));
         note_update(&file, "1.1.0", true).unwrap();
         forget_update(&file, "1.1.0").unwrap();
-        assert_eq!(after_update(&file, "1.2.0"), Ok(None));
+        assert_eq!(after_update(&file, "1.2.0", || true), Ok(None));
     }
 
     #[test]
@@ -93,16 +105,16 @@ mod tests {
         let (_folder, file) = file();
         note_update(&file, "1.0.0", true).unwrap();
         note_update(&file, "1.0.0", false).unwrap();
-        assert_eq!(after_update(&file, "1.1.0"), Ok(Some(true)));
+        assert_eq!(after_update(&file, "1.1.0", || true), Ok(Some(true)));
     }
 
     #[test]
     fn a_broken_or_unwritable_record_is_not_an_update() {
         let (folder, file) = file();
         std::fs::write(&file, "{").unwrap();
-        assert_eq!(after_update(&file, "1.0.0"), Ok(None));
+        assert_eq!(after_update(&file, "1.0.0", || true), Ok(None));
         let blocked = folder.path().join("blocked");
         std::fs::write(&blocked, "").unwrap();
-        assert!(after_update(&blocked.join(FILE), "1.0.0").is_err());
+        assert!(after_update(&blocked.join(FILE), "1.0.0", || true).is_err());
     }
 }

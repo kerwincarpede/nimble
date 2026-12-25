@@ -248,6 +248,10 @@ mod probe {
                 app.state::<crate::runtime::RuntimeState>().data_folder()
             )),
             #[cfg(target_os = "windows")]
+            "trayRegistered" => Ok(json!(crate::background::probe_registered(app))),
+            #[cfg(target_os = "windows")]
+            "loseTrayIcon" => Ok(json!(crate::background::probe_lose(app))),
+            #[cfg(target_os = "windows")]
             "mainWindow" => {
                 let shown = value
                     .get("shown")

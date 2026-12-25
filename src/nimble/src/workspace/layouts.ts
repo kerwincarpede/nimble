@@ -284,13 +284,17 @@ function normalizeDesktopId(id: string): string {
   return id.endsWith(".desktop") ? id.slice(0, -".desktop".length) : id;
 }
 
+function programKey(path: string): string {
+  return path.replace(/\//g, "\\").toLowerCase().replace(/\\app-\d[^\\]*(\\[^\\]+)$/, "\\app-*$1");
+}
+
 export function sameAppIdentity(left: AppId, right: AppId): boolean {
   if (left.kind !== right.kind) return false;
   switch (left.kind) {
     case "desktopId":
       return right.kind === "desktopId" && normalizeDesktopId(left.id) === normalizeDesktopId(right.id);
     case "exe":
-      return right.kind === "exe" && left.path.replace(/\//g, "\\").toLowerCase() === right.path.replace(/\//g, "\\").toLowerCase();
+      return right.kind === "exe" && programKey(left.path) === programKey(right.path);
     case "bundleId":
     case "aumid":
       return right.kind === left.kind && left.id === right.id;

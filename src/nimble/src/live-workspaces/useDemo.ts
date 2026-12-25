@@ -104,12 +104,26 @@ export function useDemo(style: StyleId, bound: BoundKey[], workspaces: string[],
   }, [active, platform]);
   useEffect(() => {
     if (!active) return;
-    const hold = (recording: boolean) => void liveWorkspaces({ kind: "recordKeys", recording }).catch(() => {});
-    hold(true);
-    const timer = window.setInterval(() => hold(true), HOLD_KEYS_EVERY_MS);
+    let holding = false;
+    const hold = (recording: boolean) => {
+      holding = recording;
+      void liveWorkspaces({ kind: "recordKeys", recording }).catch(() => {});
+    };
+    const follow = () => {
+      if (document.visibilityState !== "hidden" && document.hasFocus()) hold(true);
+      else if (holding) hold(false);
+    };
+    follow();
+    const timer = window.setInterval(follow, HOLD_KEYS_EVERY_MS);
+    window.addEventListener("focus", follow);
+    window.addEventListener("blur", follow);
+    document.addEventListener("visibilitychange", follow);
     return () => {
       window.clearInterval(timer);
-      hold(false);
+      window.removeEventListener("focus", follow);
+      window.removeEventListener("blur", follow);
+      document.removeEventListener("visibilitychange", follow);
+      if (holding) hold(false);
     };
   }, [active]);
   useEffect(() => {

@@ -639,6 +639,17 @@ describe("App rules", () => {
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: id }]));
   });
 
+  it("takes the quotes off an overlay app path copied from File Explorer", async () => {
+    const user = userEvent.setup();
+    const fake = backend({ platform: "windows" });
+    await openRules(user, "windows");
+    await user.click(await screen.findByRole("button", { name: "Change app" }));
+    await user.click(screen.getByRole("textbox", { name: "Or enter its executable or AUMID" }));
+    await user.paste("\"C:\\My Tools\\Whispr.exe\"");
+    await user.click(screen.getByRole("button", { name: "Use this app" }));
+    await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "C:\\My Tools\\Whispr.exe" }]));
+  });
+
   it("names the overlay app chosen by its program on Windows", async () => {
     const user = userEvent.setup();
     backend({ platform: "windows", last: null, overlay: "c:/tools/whispr.exe", apps: [{ name: "Whispr", app: { kind: "exe", path: "C:\\Tools\\Whispr.exe" } }] });

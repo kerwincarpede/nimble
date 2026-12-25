@@ -171,6 +171,15 @@ describe("LeaderSettings", () => {
     expect(onChange).toHaveBeenCalledWith({ ...code, trigger: { ...code.trigger, key: "Control+Alt+Comma" } });
   });
 
+  it("says a UK keyboard's backtick can't be a shortcut on Windows", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onChange } = showLeader({ leader: code }, { platform: "windows", wayland: false });
+    fireEvent.keyDown(await listen(user), { code: "Backquote", key: "`", keyCode: 223, ctrlKey: true, altKey: true });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByText("Nimble can't use the ` key in a shortcut. Press another key.")).toBeInTheDocument();
+  });
+
   it("stops listening on Esc and on blur", async () => {
     const user = userEvent.setup();
     backend();
