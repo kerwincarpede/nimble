@@ -1553,6 +1553,7 @@ mod tests {
             id: "a".into(),
             name: "Display".into(),
             full,
+            bar_area: None,
             visible: Frame {
                 y: 48.0,
                 height: 1032.0,

@@ -141,6 +141,7 @@ pub(super) struct DisplayArea {
     pub id: String,
     pub name: String,
     pub full: Frame,
+    pub bar_area: Option<Frame>,
     pub visible: Frame,
     /// The height of the camera housing, or 0 without one.
     pub notch_height: f64,

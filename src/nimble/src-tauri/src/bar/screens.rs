@@ -99,6 +99,7 @@ pub(super) fn plan_in(
                 id,
                 name,
                 full,
+                bar_area,
                 visible,
                 notch_height,
                 notch_left,
@@ -129,6 +130,7 @@ pub(super) fn plan_in(
             } else {
                 chosen.away_from_main(|widget| homes.shows_on(widget, &id) == Some(true))
             };
+            let bar_area = bar_area.unwrap_or(full);
             let camera = notch_height;
             let (notch_width, notch_height, notch_offset) = if chosen.drawn_notch {
                 (DRAWN_NOTCH.width, DRAWN_NOTCH.height, 0.0)
@@ -145,7 +147,7 @@ pub(super) fn plan_in(
             let frame_for = |placed: Placed| {
                 let geometry = layout::geometry_with_row(
                     placed.layout,
-                    full,
+                    bar_area,
                     visible,
                     notch_height,
                     desktop_top,
@@ -154,12 +156,12 @@ pub(super) fn plan_in(
                 let Geometry { frame, reservation } = match (placed.side_bar, placed.row) {
                     (Some(rail), _) => layout::fit_rail(geometry, placed.layout, visible, rail),
                     (None, Some(row)) => {
-                        layout::fit_full(geometry, full, notch_height, desktop_top, row)
+                        layout::fit_full(geometry, bar_area, notch_height, desktop_top, row)
                     }
                     (None, None) => geometry,
                 };
                 let reservation = if choice.notch == NotchChoice::None {
-                    layout::clear_of_camera(reservation, full, camera, desktop_top)
+                    layout::clear_of_camera(reservation, bar_area, camera, desktop_top)
                 } else {
                     reservation
                 };
@@ -172,14 +174,14 @@ pub(super) fn plan_in(
                 row: chosen.row,
                 capsule_row: chosen.capsule_row,
             });
-            let window_sides = sides(&id, full.x, full.width);
+            let window_sides = sides(&id, bar_area.x, bar_area.width);
             let display = Display {
                 id,
                 notch_width,
                 notch_height,
                 notch_offset,
                 layout: layout.name(),
-                narrow: layout::is_narrow(full.width),
+                narrow: layout::is_narrow(bar_area.width),
                 widgets: chosen.widgets,
                 preset: chosen.look,
                 bar_preset: chosen.id,
@@ -916,6 +918,7 @@ mod tests {
                 width: 1512.0,
                 height: 982.0,
             },
+            bar_area: None,
             visible: Frame {
                 x: 0.0,
                 y: 0.0,
@@ -952,6 +955,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             full: frame,
+            bar_area: None,
             visible: frame,
             notch_height: 0.0,
             notch_left: 0.0,

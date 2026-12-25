@@ -214,6 +214,7 @@ impl BarWindows for X11<'_> {
                 id: area.id.clone(),
                 name: area.id.clone(),
                 full: frame(area_for_bar(area.bounds, area.clear)),
+                bar_area: None,
                 visible: frame(area.clear),
                 notch_height: 0.0,
                 notch_left: 0.0,

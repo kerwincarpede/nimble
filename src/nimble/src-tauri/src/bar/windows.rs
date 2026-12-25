@@ -817,6 +817,32 @@ pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
     }
 }
 
+fn areas(measured: &[Monitor], own: &[ScreenRect]) -> (Vec<DisplayArea>, f64) {
+    let desktop_top = desktop_height(measured);
+    let areas = measured
+        .iter()
+        .map(|monitor| {
+            let clear = appbar::without_own(monitor.bounds, monitor.work, own);
+            let bar_area = appbar::area_for_bar(monitor.bounds, clear);
+            let frame = |rect| to_frame(rect, monitor.scale, desktop_top);
+            DisplayArea {
+                id: monitor.id.clone(),
+                name: monitor.name.clone(),
+                full: frame(monitor.bounds),
+                bar_area: Some(frame(bar_area)),
+                visible: frame(clear),
+                notch_height: 0.0,
+                notch_left: 0.0,
+                notch_right: 0.0,
+                primary: monitor.primary,
+                full_screen: monitor.full_screen,
+                built_in: monitor.built_in,
+            }
+        })
+        .collect();
+    (areas, desktop_top)
+}
+
 /// The Win32 side of the bar: real windows and real monitors.
 struct Win32<'a> {
     app: &'a AppHandle,
@@ -830,28 +856,7 @@ impl BarWindows for Win32<'_> {
     type Window = Bar;
 
     fn displays(&mut self) -> (Vec<DisplayArea>, f64) {
-        let desktop_top = desktop_height(self.measured);
-        let areas = self
-            .measured
-            .iter()
-            .map(|monitor| {
-                let clear = appbar::without_own(monitor.bounds, monitor.work, &self.own);
-                let area = appbar::area_for_bar(monitor.bounds, clear);
-                DisplayArea {
-                    id: monitor.id.clone(),
-                    name: monitor.name.clone(),
-                    full: to_frame(area, monitor.scale, desktop_top),
-                    visible: to_frame(clear, monitor.scale, desktop_top),
-                    notch_height: 0.0,
-                    notch_left: 0.0,
-                    notch_right: 0.0,
-                    primary: monitor.primary,
-                    full_screen: monitor.full_screen,
-                    built_in: monitor.built_in,
-                }
-            })
-            .collect();
-        (areas, desktop_top)
+        areas(self.measured, &self.own)
     }
 
     fn create(&mut self, label: &str) -> Option<Bar> {
@@ -2029,5 +2034,79 @@ mod tests {
             let frame = to_frame(rect, scale, 1440.0 / 1.5);
             assert_eq!(to_screen(frame, scale, 1440.0 / 1.5), rect);
         }
+    }
+
+    fn beside_taskbars() -> Vec<Monitor> {
+        let monitor = |id: &str, bounds: ScreenRect, work: ScreenRect, primary: bool| Monitor {
+            id: id.into(),
+            name: id.into(),
+            bounds,
+            work,
+            scale: 1.0,
+            primary,
+            full_screen: false,
+            built_in: false,
+        };
+        let main = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1080,
+        };
+        let side = ScreenRect {
+            left: 2560,
+            top: 0,
+            right: 4480,
+            bottom: 1080,
+        };
+        vec![
+            monitor("main", main, ScreenRect { left: 62, ..main }, true),
+            monitor("side", side, ScreenRect { top: 48, ..side }, false),
+        ]
+    }
+
+    #[test]
+    fn a_bar_stays_clear_of_a_taskbar_beside_it_or_above_it() {
+        let monitors = beside_taskbars();
+        for (theme, side) in [
+            ("ember", "top"),
+            ("ember", "bottom"),
+            ("ember", "left"),
+            ("ember", "right"),
+            ("monolith", "top"),
+            ("monolith", "left"),
+        ] {
+            let preset = format!("{theme}:{side}");
+            let mut saved = BarSettings::default();
+            saved.theme.id = theme.into();
+            saved.rules.external.clone_from(&preset);
+            saved.rules.ultrawide.clone_from(&preset);
+            let (areas, desktop_top) = areas(&monitors, &[]);
+            let planned = screens::plan(areas, desktop_top, &saved, false, |_, _, _| None);
+            assert_eq!(planned.len(), 2, "{preset}");
+            for (screen, monitor) in planned.iter().zip(&monitors) {
+                let bar = to_screen(screen.frame, monitor.scale, desktop_top);
+                let work = monitor.work;
+                assert!(
+                    bar.left >= work.left
+                        && bar.top >= work.top
+                        && bar.right <= work.right
+                        && bar.bottom <= work.bottom,
+                    "{preset} covers the taskbar on {}: {bar:?}",
+                    monitor.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_taskbar_leaves_the_size_a_display_is_known_by_alone() {
+        let (areas, desktop_top) = areas(&beside_taskbars(), &[]);
+        let saved = BarSettings::default();
+        let planned = screens::plan(areas, desktop_top, &saved, false, |_, _, _| None);
+        assert_eq!(planned[0].display.kind, "ultrawide");
+        assert_eq!(planned[0].display.area, [0.0, 0.0, 2560.0, 1080.0]);
+        assert_eq!(planned[1].display.kind, "external");
+        assert_eq!(planned[1].display.area, [2560.0, 0.0, 1920.0, 1080.0]);
     }
 }
