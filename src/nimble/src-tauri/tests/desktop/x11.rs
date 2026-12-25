@@ -680,6 +680,12 @@ impl System {
         self.key(key, false)
     }
 
+    pub fn hold(&self, key: &str, time: Duration) -> Result<(), String> {
+        self.key(key, true)?;
+        std::thread::sleep(time);
+        self.key(key, false)
+    }
+
     pub fn alt_tab(&self) -> Result<(), String> {
         let before = self.openbox_windows()?;
         self.key("Alt", true)?;

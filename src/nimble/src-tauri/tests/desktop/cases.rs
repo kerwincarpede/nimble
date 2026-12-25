@@ -3769,7 +3769,6 @@ fn leader_held_shortcut() -> Result<(), String> {
     expect_field(&mut windows, 2, "a")
 }
 
-#[cfg(target_os = "windows")]
 fn expect_no_mistake(nimble: &mut Nimble) -> Result<(), String> {
     let view = menu_view(nimble)?;
     if view.to_string().contains("No key for") {
@@ -3819,12 +3818,7 @@ fn leaders_ready(nimble: &mut Nimble) -> Result<(), String> {
     })
 }
 
-fn leader_focused_fallback() -> Result<(), String> {
-    let system = System::open()?;
-    let mut nimble = Nimble::start()?;
-    let mut windows = nimble.open_windows(&system, 2)?;
-    leaders_ready(&mut nimble)?;
-    focus_field(&system, &mut windows, 2)?;
+fn open_focused_menu(system: &System, nimble: &mut Nimble) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         system.hold_keyboard(true)?;
@@ -3847,14 +3841,27 @@ fn leader_focused_fallback() -> Result<(), String> {
     })?;
     #[cfg(target_os = "linux")]
     system.hold_keyboard(false)?;
-    expect_choices(&system, &mut nimble, "More choices")?;
-    #[cfg(target_os = "windows")]
+    expect_choices(system, nimble, "More choices")
+}
+
+fn leader_focused_fallback() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    leaders_ready(&mut nimble)?;
+    focus_field(&system, &mut windows, 2)?;
+    open_focused_menu(&system, &mut nimble)?;
     system.hold("P", Duration::from_millis(800))?;
-    #[cfg(not(target_os = "windows"))]
-    system.tap("P")?;
     expect_choices(&system, &mut nimble, "Named key")?;
-    #[cfg(target_os = "windows")]
     expect_no_mistake(&mut nimble)?;
+    #[cfg(target_os = "linux")]
+    {
+        system.key("Escape", true)?;
+        let closed = closed_or_state(&system, &mut nimble);
+        system.key("Escape", false)?;
+        closed?;
+        open_focused_menu(&system, &mut nimble)?;
+    }
     system.tap("Escape")?;
     closed_or_state(&system, &mut nimble)?;
     focus_field(&system, &mut windows, 2)?;

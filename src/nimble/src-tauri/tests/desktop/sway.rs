@@ -39,6 +39,10 @@ pub const CASES: &[(&str, Case)] = &[
         leader_menu,
     ),
     (
+        "Sway: the leader menu takes a held key once and a fresh press again",
+        || on_sway(|_| leader_menu_held_keys()),
+    ),
+    (
         "Sway: a clicked bar panel takes keys, closes on Escape and gives them back",
         bar_panel_click_away,
     ),
@@ -784,10 +788,12 @@ fn click_away(nimble: &mut Nimble) -> Result<Vec<String>, String> {
         .unwrap_or_default())
 }
 
+const MS_UNTIL_WINDOW_GETS_KEYBOARD: &str = "300";
+
 /// A key through the virtual keyboard protocol.
 fn key(name: &str) -> Result<(), String> {
     let status = Command::new("wtype")
-        .args(["-k", name])
+        .args(["-s", MS_UNTIL_WINDOW_GETS_KEYBOARD, "-k", name])
         .status()
         .map_err(|error| format!("Could not run wtype. {error}"))?;
     if status.success() {
@@ -851,6 +857,82 @@ fn leader_menu() -> Result<(), String> {
         Ok(click_away(&mut nimble)?.is_empty())
     })?;
     keys_reach_app("again", &typed)?;
+    nimble.stop()
+}
+
+struct KeyboardLeftPluggedIn(std::process::Child);
+
+impl KeyboardLeftPluggedIn {
+    fn new() -> Result<Self, String> {
+        Command::new("wtype")
+            .args(["-s", "120000"])
+            .spawn()
+            .map(Self)
+            .map_err(|error| format!("Could not run wtype. {error}"))
+    }
+}
+
+impl Drop for KeyboardLeftPluggedIn {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn hold(name: &str, time: Duration) -> Result<std::process::Child, String> {
+    let time = time.as_millis().to_string();
+    Command::new("wtype")
+        .args(["-s", MS_UNTIL_WINDOW_GETS_KEYBOARD])
+        .args(["-P", name, "-s", &time, "-p", name])
+        .spawn()
+        .map_err(|error| format!("Could not run wtype. {error}"))
+}
+
+fn leader_menu_held_keys() -> Result<(), String> {
+    let _keyboard = KeyboardLeftPluggedIn::new()?;
+    let mut nimble = start("", &[])?;
+    let typed = typing_file("release");
+    open_typing_app(&typed)?;
+    let centre = (640, 400);
+    wait_until("the app is drawn", || {
+        Ok(pixel(centre.0, centre.1)?.iter().all(|&shade| shade < 40))
+    })?;
+    let behind = pixel(centre.0, centre.1)?;
+    let open = |nimble: &mut Nimble| -> Result<(), String> {
+        nimble.leader(json!({ "kind": "open", "leaderId": "main" }))?;
+        wait_until("the menu shows in the middle of the display", || {
+            Ok(pixel(centre.0, centre.1)? != behind)
+        })
+    };
+    let closes = |nimble: &mut Nimble, how: &str| {
+        wait_until(&format!("the menu closes on {how}"), || {
+            Ok(pixel(centre.0, centre.1)? == behind && click_away(nimble)?.is_empty())
+        })
+    };
+    open(&mut nimble)?;
+    hold("p", Duration::from_millis(1200))?
+        .wait()
+        .map_err(|error| error.to_string())?;
+    let view = nimble.request(&json!({ "probe": "leaderMenuView" }))?;
+    if view["path"] != json!(["Tap menu", "More choices"]) || view["status"] != "" {
+        return Err(format!("A held P did not stop at its submenu: {view}."));
+    }
+    let mut held = hold("Escape", Duration::from_millis(1500))?;
+    let closed = closes(&mut nimble, "a held Escape");
+    let still_held = held
+        .try_wait()
+        .map_err(|error| error.to_string())?
+        .is_none();
+    held.wait().map_err(|error| error.to_string())?;
+    closed?;
+    if !still_held {
+        return Err("The menu closed only after Escape was released.".into());
+    }
+    open(&mut nimble)?;
+    hold("Escape", Duration::from_millis(50))?
+        .wait()
+        .map_err(|error| error.to_string())?;
+    closes(&mut nimble, "a fresh Escape")?;
     nimble.stop()
 }
 
