@@ -9,7 +9,7 @@ import App from "./App";
 import type { LeaderRequest } from "./leader/api";
 import type { Leader, LeaderConfig } from "./leader/types";
 import type { Host } from "./app/platform";
-import { MAIN_SHOWN_EVENT, SHOW_KEYS_EVENT } from "./runtime/api";
+import { MAIN_SHOWN_EVENT, RULE_FROM_WINDOW_EVENT, SHOW_KEYS_EVENT } from "./runtime/api";
 import type { Platform } from "./runtime/types";
 import { emitTo } from "./test/emitTo";
 import { SWAY } from "./test/compositors";
@@ -627,6 +627,47 @@ describe("App", () => {
     expect(screen.getByRole("searchbox", { name: "Find a key or action" })).toHaveFocus();
     await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
     expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
+  });
+
+  it("shows the cheat sheet over Settings and gives Settings the keyboard back", async () => {
+    const user = userEvent.setup();
+    backend();
+    render(<App />);
+    await ready("Ctrl+,");
+    await user.keyboard("{Control>},{/Control}");
+    const settings = screen.getByRole("dialog", { name: "Settings" });
+    await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
+    const sheet = await screen.findByRole("dialog", { name: "Your keys" });
+    expect(settings.compareDocumentPosition(sheet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
+    expect(settings).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("puts the cheat sheet away for Settings, a rule from a window and the bar's pages", async () => {
+    const user = userEvent.setup();
+    backend({ platform: "macos", liveWorkspaces: NOT_MANAGING });
+    render(<App />);
+    await ready("⌘ ,");
+    const sheet = () => screen.queryByRole("dialog", { name: "Your keys" });
+    const show = async () => {
+      await act(() => emit(SHOW_KEYS_EVENT, { toggle: false }));
+      expect(sheet()).toBeInTheDocument();
+    };
+    await show();
+    await act(() => emit(BAR_OPEN_WORKSPACES_EVENT));
+    expect(sheet()).not.toBeInTheDocument();
+    await show();
+    await act(() => emit(BAR_OPEN_BENCHES_EVENT, null));
+    expect(sheet()).not.toBeInTheDocument();
+    await show();
+    await user.keyboard("{Meta>},{/Meta}");
+    expect(sheet()).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await show();
+    await act(() => emit(RULE_FROM_WINDOW_EVENT, { appName: "Rider", title: "Settings", kind: "dialog", placedBy: [] }));
+    expect(sheet()).not.toBeInTheDocument();
   });
 
   it("keeps the cheat sheet closed until setup reaches Done, then shows it on top", async () => {
