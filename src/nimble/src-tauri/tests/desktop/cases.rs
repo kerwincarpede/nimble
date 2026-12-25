@@ -69,6 +69,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "leader shortcut held down does not choose from its menu",
+        leader_held_shortcut,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "leaders work beside a shortcut another app uses",
+        leader_beside_taken_shortcut,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "leader session lock releases the Windows keyboard",
         leader_session_lock,
     ),
@@ -3443,6 +3453,53 @@ fn leader_idle_limit() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+fn leader_held_shortcut() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    leaders_ready(&mut nimble)?;
+    focus_field(&system, &mut windows, 2)?;
+    system.key("Control", true)?;
+    system.key("Alt", true)?;
+    let held = system.hold("K", Duration::from_millis(3000));
+    system.key("Alt", false)?;
+    system.key("Control", false)?;
+    held?;
+    expect_choices(&system, &mut nimble, "More choices")?;
+    expect_no_mistake(&mut nimble)?;
+    system.tap("P")?;
+    expect_choices(&system, &mut nimble, "Named key")?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)?;
+    system.tap("A")?;
+    expect_field(&mut windows, 2, "a")
+}
+
+#[cfg(target_os = "windows")]
+fn expect_no_mistake(nimble: &mut Nimble) -> Result<(), String> {
+    let view = menu_view(nimble)?;
+    if view.to_string().contains("No key for") {
+        return Err(format!("The menu reports a wrong key. View: {view}."));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn leader_beside_taken_shortcut() -> Result<(), String> {
+    let system = System::open()?;
+    let _taken = system.take_shortcut()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    open_leader_menu(&system, &mut nimble)?;
+    expect_choices(&system, &mut nimble, "More choices")?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)?;
+    system.tap("A")?;
+    expect_field(&mut windows, 2, "a")
+}
+
+#[cfg(target_os = "windows")]
 fn leader_session_lock() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
@@ -3452,7 +3509,12 @@ fn leader_session_lock() -> Result<(), String> {
     nimble.request(&json!({ "probe": "leaderSessionLock" }))?;
     closed_or_state(&system, &mut nimble)?;
     system.tap("A")?;
-    expect_field(&mut windows, 2, "a")
+    expect_field(&mut windows, 2, "a")?;
+    nimble.request(&json!({ "probe": "leaderSessionUnlock" }))?;
+    std::thread::sleep(Duration::from_millis(200));
+    open_leader_menu(&system, &mut nimble)?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)
 }
 
 /// Cases that press a leader once wait for Nimble to capture its key. Until then
@@ -3492,8 +3554,13 @@ fn leader_focused_fallback() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     system.hold_keyboard(false)?;
     expect_choices(&system, &mut nimble, "More choices")?;
+    #[cfg(target_os = "windows")]
+    system.hold("P", Duration::from_millis(800))?;
+    #[cfg(not(target_os = "windows"))]
     system.tap("P")?;
     expect_choices(&system, &mut nimble, "Named key")?;
+    #[cfg(target_os = "windows")]
+    expect_no_mistake(&mut nimble)?;
     system.tap("Escape")?;
     closed_or_state(&system, &mut nimble)?;
     focus_field(&system, &mut windows, 2)?;

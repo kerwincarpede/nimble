@@ -338,7 +338,7 @@ pub(super) fn simulate_capture_unavailable(input: &NativeInput) {
 }
 
 #[cfg(feature = "desktop-tests")]
-pub(super) fn simulate_session_lock(input: &NativeInput) -> Result<(), String> {
+pub(super) fn simulate_session_change(input: &NativeInput, locked: bool) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
     let window = input.windows_applied.session_window.load(Ordering::Acquire);
     if window == 0 {
@@ -348,7 +348,11 @@ pub(super) fn simulate_session_lock(input: &NativeInput) -> Result<(), String> {
         PostMessageW(
             Some(HWND(window as *mut _)),
             WM_WTSSESSION_CHANGE,
-            WPARAM(WTS_SESSION_LOCK as usize),
+            WPARAM(if locked {
+                WTS_SESSION_LOCK
+            } else {
+                WTS_SESSION_UNLOCK
+            } as usize),
             LPARAM(0),
         )
     }

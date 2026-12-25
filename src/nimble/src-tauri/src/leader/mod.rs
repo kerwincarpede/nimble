@@ -1118,8 +1118,10 @@ fn wait_for_close<R: Runtime>(app: &AppHandle<R>, settle: Duration) {
 }
 
 #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
-pub(crate) fn simulate_session_lock(app: &AppHandle) -> Result<(), String> {
-    app.state::<LeaderState>().native.simulate_session_lock()
+pub(crate) fn simulate_session_change(app: &AppHandle, locked: bool) -> Result<(), String> {
+    app.state::<LeaderState>()
+        .native
+        .simulate_session_change(locked)
 }
 
 #[cfg(all(target_os = "windows", feature = "desktop-tests"))]

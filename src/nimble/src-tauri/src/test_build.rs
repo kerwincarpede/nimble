@@ -137,8 +137,8 @@ mod probe {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderReady" => Ok(crate::leader::ready(app).into()),
             #[cfg(target_os = "windows")]
-            "leaderSessionLock" => {
-                crate::leader::simulate_session_lock(app)?;
+            "leaderSessionLock" | "leaderSessionUnlock" => {
+                crate::leader::simulate_session_change(app, kind == "leaderSessionLock")?;
                 Ok(Value::Null)
             }
             #[cfg(target_os = "windows")]
