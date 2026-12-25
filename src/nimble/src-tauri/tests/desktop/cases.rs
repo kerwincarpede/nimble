@@ -372,6 +372,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "Workspace bar gives its space back only once when Nimble quits",
+        bar_gives_space_back_once,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar Card at the top keeps clear of the taskbar and the tiles",
         card_at_the_top,
     ),
@@ -3058,6 +3063,41 @@ fn floating_side_bar_keeps_its_margin() -> Result<(), String> {
             }
         }
         nimble.stop()?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn bar_gives_space_back_once() -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let system = System::open()?;
+    let whole = system.work_area()?;
+    for _ in 0..2 {
+        let mut nimble = Nimble::start_with_bar()?;
+        shown_bars(&mut nimble)?;
+        let stopped = AtomicBool::new(false);
+        let seen = std::thread::scope(|scope| {
+            let watch = scope.spawn(|| {
+                let system = System::open()?;
+                let mut seen = vec![system.work_area()?];
+                while !stopped.load(Ordering::Relaxed) {
+                    let work = system.work_area()?;
+                    if seen.last() != Some(&work) {
+                        seen.push(work);
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok::<_, String>(seen)
+            });
+            let result = nimble.stop();
+            std::thread::sleep(Duration::from_secs(1));
+            stopped.store(true, Ordering::Relaxed);
+            let seen = watch.join().map_err(|_| "The watch stopped.")??;
+            result.map(|()| seen)
+        })?;
+        if seen.len() != 2 || seen[1] != whole {
+            return Err(format!("The work area went through {seen:?}."));
+        }
     }
     Ok(())
 }

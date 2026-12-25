@@ -177,6 +177,7 @@ impl Bar {
 
 struct Desktop {
     enabled: bool,
+    closing: bool,
     settings: Option<BarSettings>,
     ai_configured: bool,
     measured: Vec<Monitor>,
@@ -189,6 +190,7 @@ impl Desktop {
     const fn new() -> Self {
         Self {
             enabled: false,
+            closing: false,
             settings: None,
             ai_configured: false,
             measured: Vec::new(),
@@ -320,6 +322,7 @@ pub(super) fn shutdown() {
         crate::backoff::FIRST_STEP,
     );
     if let Some(mut desktop) = held {
+        desktop.closing = true;
         for bar in desktop.bars.values_mut() {
             unregister(bar);
         }
@@ -362,6 +365,9 @@ fn apply(app: &AppHandle) {
 
 fn reconcile(app: &AppHandle) {
     let mut desktop = desktop();
+    if desktop.closing {
+        return;
+    }
     let enabled = desktop.enabled;
     let saved = desktop.settings.clone().unwrap_or_default();
     let ai_configured = desktop.ai_configured;
@@ -487,6 +493,9 @@ fn reconcile(app: &AppHandle) {
 
 fn ask_for_missing_strips(app: &AppHandle) {
     let mut desktop = desktop();
+    if desktop.closing {
+        return;
+    }
     let Desktop { measured, bars, .. } = &mut *desktop;
     let backend = Win32 {
         app,
