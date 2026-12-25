@@ -362,6 +362,31 @@ describe("App rules", () => {
     expect(fake.changes).toEqual([{
       label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "useWorkspaceLayout", workspace: "chat", minWidth: 600,
     }]);
+    expect(screen.getByText("Rider: New windows open on Chat, at the sizes you set. "
+      + "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].")).toBeInTheDocument();
+    expect(screen.queryByText(/^Removed the rule/)).not.toBeInTheDocument();
+  });
+
+  it("starts afresh for another app after Back", async () => {
+    const user = userEvent.setup();
+    const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const fake = backend({ workspaces: [chat] });
+    const from = { appName: "Rider", title: "Plugin Settings", kind: "dialog" as const, placedBy: ["[[tiling.rules]] rule 1: floats it"] };
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><WorkspacesPage start={{ kind: "rules", from }} request={1} /></HostContext.Provider>);
+    const first = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.selectOptions(within(first).getByRole("combobox", { name: "Workspace" }), "Chat");
+    await user.click(within(first).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(first).getByRole("button", { name: "Back" }));
+    const picker = await screen.findByRole("dialog", { name: "Add rule" });
+    expect(within(picker).queryByText(/Rider window/)).not.toBeInTheDocument();
+    await user.click(await within(picker).findByRole("button", { name: /GarageBand/ }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for GarageBand" });
+    expect(within(rule).queryByRole("region", { name: "What placed this window" })).not.toBeInTheDocument();
+    expect(within(rule).getByRole("textbox", { name: "Window title" })).toHaveValue("");
+    expect(within(rule).getByRole("combobox", { name: "Window kind" })).toHaveValue("");
+    expect(within(rule).getByRole("combobox", { name: "Workspace" })).toHaveValue("");
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
+    expect(fake.changes).toEqual([]);
   });
 
   it("turns off where and how big for an excluded app, and saves none of it", async () => {

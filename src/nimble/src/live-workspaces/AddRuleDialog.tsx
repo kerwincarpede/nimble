@@ -202,6 +202,7 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
   const [title, setTitle] = useState(source?.title ?? "");
   const [pattern, setPattern] = useState(false);
   const [kind, setKind] = useState<WindowKind | "">(source && source.kind !== "normal" ? source.kind : "");
+  const [from, setFrom] = useState(source);
   const [sourceMissing, setSourceMissing] = useState(false);
   // New rule from this window: find the focused window among the open ones to know its app.
   useEffect(() => {
@@ -213,7 +214,7 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
         const windows = found?.windows ?? [];
         const same = windows.filter((window) => window.appName === source.appName);
         const window = same.find((candidate) => candidate.title === source.title) ?? same[0];
-        if (window) setPicked({ label: window.appName, ids: [ruleForApp(window.app)] });
+        if (window) setPicked((current) => current ?? { label: window.appName, ids: [ruleForApp(window.app)] });
         else setSourceMissing(true);
       })
       .catch(() => current && setSourceMissing(true));
@@ -272,6 +273,15 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
       bundleId: bundleIdForName(rule, platform),
     });
   };
+  const back = () => {
+    setPicked(null);
+    setChoice(null);
+    setTitle("");
+    setPattern(false);
+    setKind("");
+    setPlacement(NO_PLACEMENT);
+    setFrom(undefined);
+  };
   const lastRow = last ? rowForApp(rows, platform, last) : undefined;
 
   if (!picked) {
@@ -279,10 +289,10 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
       <Dialog title="Add rule" eyebrow="App rules" onClose={onClose} className="ar-dialog"
         footer={<button type="button" className="btn ghost" onClick={onClose}>Cancel</button>}>
         <div className="dlg-body ar-add">
-          {source && (sourceMissing
-            ? <p className="ws-muted" role="status">Nimble can’t find the {source.appName} window any more. Choose its app below.</p>
-            : <p className="ws-muted" role="status">Finding the {source.appName} window…</p>)}
-          {source && <PlacedBy source={source} />}
+          {from && (sourceMissing
+            ? <p className="ws-muted" role="status">Nimble can’t find the {from.appName} window any more. Choose its app below.</p>
+            : <p className="ws-muted" role="status">Finding the {from.appName} window…</p>)}
+          {from && <PlacedBy source={from} />}
           {last && (
             <section className="ar-last" aria-label="The app you used last">
               <AppTile name={last.name} size={32} />
@@ -324,13 +334,13 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
     <Dialog title={`Rule for ${picked.label}`} eyebrow="Add rule" onClose={() => { if (!saving) onClose(); }} scrimCloses={!saving} className="ar-dialog"
       footer={<>
         <span className="ws-muted ar-applies">Applies within a second.{managing ? "" : " No window moves until management is on."}</span>
-        <button type="button" className="btn" disabled={saving} onClick={() => setPicked(null)}>Back</button>
+        <button type="button" className="btn" disabled={saving} onClick={back}>Back</button>
         <button type="button" className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
         <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || tileNeedsPlacement} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
       </>}>
       <div className="dlg-body ar-add">
         <p className="ws-muted mono">{picked.ids.map(ruleIdText).join(" · ")}</p>
-        {source && <PlacedBy source={source} />}
+        {from && <PlacedBy source={from} />}
         <fieldset className="ar-match">
           <legend>Which of its windows?</legend>
           <label htmlFor={`${ids}-title`}>Window title</label>

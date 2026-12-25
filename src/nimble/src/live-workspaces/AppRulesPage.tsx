@@ -218,6 +218,16 @@ function narrowedName(rule: RuleChange, name: string): string | null {
   return `${windows} ${rule.titleRegex ? "with titles matching" : "titled"} ${title}`;
 }
 
+const NOT_LISTED = "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].";
+
+function tiledPlacement(rule: RuleChange, workspaces: RuleWorkspace[] = []): string {
+  const sized = rule.width || rule.height || rule.minWidth || rule.minHeight;
+  const size = sized ? "the sizes you set" : "";
+  if (!rule.workspace) return size && `Opens at ${size}`;
+  const name = workspaces.find(({ id }) => id === rule.workspace)?.name ?? rule.workspace;
+  return `${rule.windows === "first" ? "Its first window opens" : "New windows open"} on ${name}${size && `, at ${size}`}`;
+}
+
 export default function AppRulesPanel({ state, platform, workspaces, fromWindow, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
   state: AppRulesState;
   /** The window **New rule from this window** opens **Add rule** for. */
@@ -288,11 +298,13 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
     if (await switchReturnReopened(on)) setAnnouncement(on ? "Reopened apps return to their Workspace." : "Reopened apps open on the Workspace you are on.");
   };
   const describe = (rule: RuleChange, name = rule.label ?? "The app") => {
+    const placed = rule.rule === "useWorkspaceLayout" ? tiledPlacement(rule, workspaces) : "";
+    if (placed) return `${narrowedName(rule, name) ?? name}: ${placed}. ${NOT_LISTED}`;
     if (rule.rule === "useWorkspaceLayout") return `Removed the rule for ${name}. It uses the Workspace layout.`;
     const placement = rule.rule === "floatOnWorkspace" ? SHORT_RULE_NAMES.float : SHORT_RULE_NAMES.exclude;
     const narrowed = narrowedName(rule, name);
     return narrowed
-      ? `${narrowed}: ${placement}. Other ${name} windows keep their rule. This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].`
+      ? `${narrowed}: ${placement}. Other ${name} windows keep their rule. ${NOT_LISTED}`
       : `${name}: ${placement}.`;
   };
   const counts = { all: rows.length, float: rows.filter((row) => row.kind === "float").length, exclude: rows.filter((row) => row.kind === "exclude").length };
