@@ -5,6 +5,7 @@
 use windows::Win32::{
     Foundation::{CloseHandle, HANDLE},
     System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+    UI::WindowsAndMessaging::{HHOOK, UnhookWindowsHookEx},
 };
 
 pub(crate) struct OwnedHandle(pub(crate) HANDLE);
@@ -21,4 +22,10 @@ pub(crate) fn open_process(pid: u32) -> Option<OwnedHandle> {
     unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
         .ok()
         .map(OwnedHandle)
+}
+
+pub(crate) fn renew_hook(hook: &mut HHOOK, install: impl FnOnce() -> windows::core::Result<HHOOK>) {
+    if let Ok(renewed) = install() {
+        let _ = unsafe { UnhookWindowsHookEx(std::mem::replace(hook, renewed)) };
+    }
 }
