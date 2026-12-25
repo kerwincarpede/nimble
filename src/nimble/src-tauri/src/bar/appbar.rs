@@ -550,13 +550,34 @@ pub(super) struct AppWindow {
     pub monitor: ScreenRect,
     pub frame: ScreenRect,
     pub topmost: bool,
+    pub titled_and_maximised: bool,
+}
+
+pub(super) const fn is_titled_and_maximised(style: u32) -> bool {
+    const WS_MAXIMIZE: u32 = 0x0100_0000;
+    const WS_CAPTION: u32 = 0x00C0_0000;
+    const BOTH: u32 = WS_MAXIMIZE | WS_CAPTION;
+    style & BOTH == BOTH
+}
+
+const fn overhangs_every_edge(window: ScreenRect, monitor: ScreenRect) -> bool {
+    window.left < monitor.left
+        && window.top < monitor.top
+        && window.right > monitor.right
+        && window.bottom > monitor.bottom
+}
+
+fn is_fullscreen_app(window: &AppWindow) -> bool {
+    let only_maximised =
+        window.titled_and_maximised && overhangs_every_edge(window.frame, window.monitor);
+    !only_maximised && is_fullscreen(window.frame, window.monitor, false)
 }
 
 pub(super) fn covered(monitor: ScreenRect, front_to_back: &[AppWindow]) -> bool {
     front_to_back
         .iter()
         .filter(|window| window.monitor == monitor)
-        .map(|window| (window, is_fullscreen(window.frame, monitor, false)))
+        .map(|window| (window, is_fullscreen_app(window)))
         .find(|(window, full)| *full || !window.topmost)
         .is_some_and(|(_, full)| full)
 }
@@ -646,6 +667,7 @@ mod tests {
             monitor,
             frame,
             topmost,
+            titled_and_maximised: false,
         };
         let small = ScreenRect {
             right: SECOND.left + 400,
@@ -662,6 +684,60 @@ mod tests {
             "a floating player on top"
         );
         assert!(!covered(SECOND, &[]));
+    }
+
+    const ORDINARY: u32 = 0x14CF_0000;
+    const MAXIMISED: u32 = ORDINARY | 0x0100_0000;
+    const BORDERLESS: u32 = 0x9400_0000;
+    const BORDERLESS_MAXIMISED: u32 = BORDERLESS | 0x0100_0000;
+
+    fn styled(monitor: ScreenRect, overhang: i32, style: u32) -> AppWindow {
+        AppWindow {
+            monitor,
+            frame: ScreenRect {
+                left: monitor.left - overhang,
+                top: monitor.top - overhang,
+                right: monitor.right + overhang,
+                bottom: monitor.bottom + overhang,
+            },
+            topmost: false,
+            titled_and_maximised: is_titled_and_maximised(style),
+        }
+    }
+
+    #[test]
+    fn a_maximised_window_never_counts_as_fullscreen_where_no_space_is_reserved() {
+        for monitor in [MONITOR, SECOND] {
+            for overhang in [1, 7, 8, 12, 16] {
+                assert!(
+                    !covered(monitor, &[styled(monitor, overhang, MAXIMISED)]),
+                    "{overhang} pixels past {monitor:?}"
+                );
+            }
+        }
+        let video = styled(SECOND, 0, BORDERLESS);
+        let browser = styled(SECOND, 8, MAXIMISED);
+        assert!(!covered(SECOND, &[browser, video]));
+        assert!(covered(SECOND, &[video, browser]));
+    }
+
+    #[test]
+    fn a_fullscreen_window_covers_its_display_whatever_its_style_says() {
+        for monitor in [MONITOR, SECOND] {
+            for (overhang, style, app) in [
+                (0, BORDERLESS, "a game or video"),
+                (8, BORDERLESS, "a borderless window past every edge"),
+                (0, BORDERLESS_MAXIMISED, "a browser kept maximised in F11"),
+                (8, BORDERLESS_MAXIMISED, "a borderless maximised window"),
+                (0, MAXIMISED, "an app that keeps its title bar style"),
+                (8, ORDINARY, "a titled window that is not maximised"),
+            ] {
+                assert!(
+                    covered(monitor, &[styled(monitor, overhang, style)]),
+                    "{app} on {monitor:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -1973,6 +1973,9 @@ fn app_window(window: HWND) -> Option<AppWindow> {
                 monitor: from_rect(info.rcMonitor),
                 frame,
                 topmost: has(WS_EX_TOPMOST),
+                titled_and_maximised: appbar::is_titled_and_maximised(GetWindowLongPtrW(
+                    window, GWL_STYLE,
+                ) as u32),
             })
     }
 }

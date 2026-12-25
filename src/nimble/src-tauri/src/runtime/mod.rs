@@ -175,10 +175,16 @@ pub fn start_watch<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+fn users_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        panic!("A test must open its own settings folder with RuntimeState::open_in.");
+    }
+    config::home_folder().map(|home| config::default_folder(&home))
+}
+
 impl RuntimeState {
     pub fn open(app_config: PathBuf, app_data: PathBuf, workspace_data: PathBuf) -> Self {
-        let default = config::home_folder()
-            .map_or_else(|| app_config.clone(), |home| config::default_folder(&home));
+        let default = users_folder().unwrap_or_else(|| app_config.clone());
         Self::open_in(app_config, app_data, workspace_data, &default)
     }
 
@@ -1447,6 +1453,12 @@ mod tests {
         assert!(unwritable.contains("read-only"), "{unwritable}");
         let seeded = upgrade_reason(UpgradeStep::Seed, &ConfigError::Io("denied".into()));
         assert!(seeded.contains("earlier built-in Workspaces"), "{seeded}");
+    }
+
+    #[test]
+    #[should_panic(expected = "RuntimeState::open_in")]
+    fn tests_never_reach_the_users_own_settings() {
+        users_folder();
     }
 
     #[test]
