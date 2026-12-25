@@ -13635,12 +13635,12 @@ mod tests {
         assert_eq!(hover(&mut tiler, 900), Some(2));
     }
 
-    struct UnderMenu {
+    struct Held {
         desktop: Pointing,
-        menu: Arc<Mutex<bool>>,
+        holds: Arc<Mutex<pointer::Holds>>,
     }
 
-    impl Desktop for UnderMenu {
+    impl Desktop for Held {
         fn windows(&mut self) -> Result<Vec<Observed>, String> {
             self.desktop.windows()
         }
@@ -13657,19 +13657,15 @@ mod tests {
             self.desktop.pointer()
         }
         fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
-            pointer::Holds {
-                surface: *self.menu.lock().unwrap(),
-                ..pointer::Holds::default()
-            }
+            *self.holds.lock().unwrap()
         }
     }
 
-    #[test]
-    fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
+    fn crossing_held_for(held: pointer::Holds, until: u64) -> (Option<WindowId>, WindowId) {
         let (mut tiler, focused, _) = pointing(true);
         let pointer = Arc::new(Mutex::new((10, 10)));
-        let menu = Arc::new(Mutex::new(true));
-        tiler.desktop = Box::new(UnderMenu {
+        let holds = Arc::new(Mutex::new(pointer::Holds::default()));
+        tiler.desktop = Box::new(Held {
             desktop: Pointing {
                 windows: vec![
                     window(1, "Editor", rect(0, 0, 100, 100)),
@@ -13680,7 +13676,7 @@ mod tests {
                 moved: Arc::default(),
                 moves: true,
             },
-            menu: menu.clone(),
+            holds: holds.clone(),
         });
         let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
         let config = pointer::PointerConfig {
@@ -13701,11 +13697,38 @@ mod tests {
         };
         assert_eq!(hover(0), None);
         *pointer.lock().unwrap() = rect(500, 0, 500, 500).centre();
-        assert_eq!(hover(10), None);
-        *menu.lock().unwrap() = false;
-        assert_eq!(hover(100), None);
-        assert_eq!(hover(200), None);
-        assert_eq!(*focused.lock().unwrap(), 1);
+        *holds.lock().unwrap() = held;
+        let followed = (1..=40).map(|check| check * 25).find_map(|after| {
+            if after >= until {
+                *holds.lock().unwrap() = pointer::Holds::default();
+            }
+            hover(after)
+        });
+        let now = *focused.lock().unwrap();
+        (followed, now)
+    }
+
+    #[test]
+    fn a_pointer_at_rest_still_brings_focus_after_something_covers_it_for_a_moment() {
+        let covered = pointer::Holds {
+            covered: true,
+            ..pointer::Holds::default()
+        };
+        assert_eq!(crossing_held_for(covered, 50), (Some(2), 2));
+        assert_eq!(
+            crossing_held_for(covered, 500),
+            (None, 1),
+            "a dialog that closes under the pointer leaves focus alone"
+        );
+    }
+
+    #[test]
+    fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
+        let menu = pointer::Holds {
+            surface: true,
+            ..pointer::Holds::default()
+        };
+        assert_eq!(crossing_held_for(menu, 50), (None, 1));
     }
 
     #[test]

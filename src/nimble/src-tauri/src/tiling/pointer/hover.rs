@@ -255,15 +255,14 @@ impl Hover {
             self.pending = None;
             return None;
         }
-        if holds.covered {
-            self.over = None;
-            self.pending = None;
-            return None;
-        }
         if now.duration_since(since) < wait {
             return None;
         }
         self.pending = None;
+        if holds.covered {
+            self.over = None;
+            return None;
+        }
         Some(id)
     }
 }
