@@ -14,9 +14,7 @@ impl Config {
     }
 
     pub fn overlay(&self, window: &Observed) -> bool {
-        !self.overlay.is_empty()
-            && (window.app_name.eq_ignore_ascii_case(&self.overlay)
-                || window.bundle_id.as_deref() == Some(&self.overlay))
+        crate::tiling::rules::names_overlay(&self.overlay, window.app())
     }
 }
 
@@ -2188,6 +2186,25 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(switched.focus, Some(9));
+    }
+
+    #[test]
+    fn an_overlay_chosen_by_its_program_joins_no_workspace() {
+        let mut overlay = window(3, "Whispr", 80);
+        overlay.app_ids.push(crate::runtime::action::AppId::Exe {
+            path: "C:\\Program Files\\Whispr\\whispr.exe".into(),
+        });
+        let windows = [window(1, "Editor", 10), window(2, "Mail", 20), overlay];
+        let mut desks = Desks {
+            config: Config {
+                overlay: "c:/program files/whispr/Whispr.exe".into(),
+                ..Config::legacy()
+            },
+            ..Desks::default()
+        };
+        desks.observe(&windows, Some(2), &screens());
+        assert!(desks.members.contains_key(&2));
+        assert!(!desks.members.contains_key(&3));
     }
 
     #[test]
