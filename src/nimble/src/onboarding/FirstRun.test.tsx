@@ -897,6 +897,20 @@ describe("FirstRun", () => {
     expect(state.leaders.leaders[0].trigger).toMatchObject({ key: "Control+Alt+KeyZ", mode: "shortcut" });
   });
 
+  it("takes a fresh press of a leader shortcut on Linux that WebKit marks as a repeat", async () => {
+    const user = userEvent.setup();
+    backend();
+    await show(X11);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await heading("Leader and apps");
+    await user.click(setup().getByRole("button", { name: "Shortcut…" }));
+    fireEvent.keyDown(await setup().findByRole("button", { name: /^Press keys/ }), { code: "KeyL", key: "l", ctrlKey: true, altKey: true, repeat: true });
+    expect(setup().queryByRole("button", { name: /^Press keys/ })).not.toBeInTheDocument();
+  });
+
   it("holds the key list back until setup reaches Done, and only then closes with Escape", async () => {
     const user = userEvent.setup();
     backend();

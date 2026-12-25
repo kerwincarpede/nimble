@@ -25,6 +25,7 @@ import { capsLockTapAvailable } from "./hyperOptions";
 import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, leaderError, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, registeredCode, tapOrHold, triggerPhrase, triggerProblem, unusableKey } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
 import { useAutosave } from "./useAutosave";
+import { useHeldKeys } from "./useHeldKeys";
 
 interface LeaderProps {
   leader: Leader;
@@ -50,6 +51,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
   const [message, setMessage] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const cap = useRef<HTMLButtonElement>(null);
+  const stillHeld = useHeldKeys(platform);
   const trigger = leader.trigger;
   const clash = conflicts(leaders).has(leader.id);
   const problem = triggerProblem(trigger, platform, wayland, status?.hyper);
@@ -82,7 +84,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     if (!listening) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     if (event.code === "Escape") {
       setListening(false);
       return;
@@ -310,6 +312,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const ids = useId();
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const stillHeld = useHeldKeys(platform);
   const apps = useInstalledApps();
   const kind = kindOf(item, platform);
   const duplicate = siblings.filter((sibling) => sibling.key === item.key).length > 1;
@@ -326,7 +329,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
     if (!listening) return;
     if (isModifierKey(event.key)) return;
     event.preventDefault();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     if (event.key === "Escape") {
       setListening(false);
       return;

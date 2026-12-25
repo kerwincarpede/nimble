@@ -7,6 +7,7 @@ import { leader as request } from "../leader/api";
 import { keyLabel } from "../app/keys";
 import LeaderCaps from "../leader/LeaderCaps";
 import { keyCap } from "../leader/menuKeys";
+import { useHeldKeys } from "../leader/useHeldKeys";
 import { holdsCommandModifier, recordedKey, triggerPhrase, triggerProblem, unusableKey } from "../leader/triggers";
 import { DEFAULT_HOLD_MS, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { chordId, reservedBy } from "../live-workspaces/keyBindings";
@@ -50,6 +51,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
   const [problem, setProblem] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const record = useRef<HTMLButtonElement>(null);
+  const stillHeld = useHeldKeys(platform);
   useEffect(() => {
     if (!listening) return;
     return () => void request({ kind: "recordTrigger", enabled: false }).catch(() => {});
@@ -60,7 +62,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     Promise.all([request({ kind: "recordTrigger", enabled: true }), readyToRecord(platform)]).then(() => setListening(true)).catch((error: unknown) => setProblem(String(error)));
   };
   const onRecord = (event: KeyboardEvent) => {
-    if (!listening || event.repeat) return;
+    if (!listening || stillHeld(event)) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.code === "Escape") return setListening(false);

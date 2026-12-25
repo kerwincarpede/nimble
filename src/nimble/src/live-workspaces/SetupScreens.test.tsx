@@ -544,6 +544,22 @@ describe("Keys", () => {
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+Z": "focus left" });
   });
 
+  it("ignores the key held on Linux since recording started, and takes a fresh press that WebKit marks as a repeat", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    page("linux");
+    await open(user, /^Keys/);
+    key("Focus left").focus();
+    await user.keyboard("{Enter>}");
+    expect(key("Focus left")).toHaveTextContent("Press keys…");
+    fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
+    expect(key("Focus left")).toHaveTextContent("Press keys…");
+    expect(saves).toHaveLength(0);
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ", altKey: true, repeat: true });
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+J": "focus left" });
+  });
+
   it("says keys are kept for the computers that manage windows elsewhere", async () => {
     const user = userEvent.setup();
     backend({ status: { ownership: "unsupported" } });

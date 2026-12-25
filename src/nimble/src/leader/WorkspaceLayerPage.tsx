@@ -19,6 +19,7 @@ import { itemsAt } from "./navigation";
 import { recordedKey, unusableKey } from "./triggers";
 import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader, type MenuItem } from "./types";
 import ActionPicker from "./ActionPicker";
+import { useHeldKeys } from "./useHeldKeys";
 import { rowOptions, workspaceActions, type ActionGroup } from "./workspaceActions";
 import { useHeldShift } from "./useHeldShift";
 import type { WorkspaceLayerEditor } from "./useWorkspaceLayerEditor";
@@ -209,6 +210,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
   const ids = useId();
   const [recording, setRecording] = useState(false);
   const [ready, setReady] = useState(false);
+  const stillHeld = useHeldKeys(platform);
   const { setError, settings, snapshot } = editor;
   const { chord, value } = binding;
   const desk = typeof value === "string" ? parseDesk(value) : null;
@@ -241,7 +243,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     if (!recording) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat) return;
+    if (stillHeld(event)) return;
     if (event.key === "Escape") return setRecording(false);
     const recorded = ready && recordedKey(event, "shortcut", platform);
     if (!recorded) return setError(ready ? unusableKey(event, platform) : null);

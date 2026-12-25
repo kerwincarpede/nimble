@@ -11,6 +11,7 @@ import { mainLeader, startTiling, stopTiling, turnOnHyper } from "../onboarding/
 import { setupDismissed, tilesLater } from "../onboarding/dismissed";
 import { hyperKeyCap } from "../leader/hyperOptions";
 import LeaderCaps from "../leader/LeaderCaps";
+import { useHeldKeys } from "../leader/useHeldKeys";
 import { useLeaders } from "../leader/useLeaders";
 import { useNeeds } from "../onboarding/useNeeds";
 import PermissionsDialog from "../onboarding/PermissionsDialog";
@@ -65,7 +66,7 @@ function cellName(cell: KeyCell): string {
 
 const HELD = [["ctrlKey", "Control"], ["altKey", "Alt"], ["shiftKey", "Shift"], ["metaKey", "Super"]] as const;
 
-function ChordButton({ cell, chords, builtIn, platform, recording, refused, disabled, onStart, onStop, onKeep, onRecord, onUnusable, onClear }: {
+function ChordButton({ cell, chords, builtIn, platform, recording, refused, disabled, stillHeld, onStart, onStop, onKeep, onRecord, onUnusable, onClear }: {
   cell: KeyCell;
   chords: string[];
   builtIn: boolean;
@@ -73,6 +74,7 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
   recording: boolean;
   refused: boolean;
   disabled: boolean;
+  stillHeld: (event: KeyboardEvent) => boolean;
   onStart: () => void;
   onStop: () => void;
   onKeep: () => void;
@@ -91,7 +93,7 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
     const listen = (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
-      if (event.repeat) return;
+      if (stillHeld(event)) return;
       const { onStop, onKeep, onRecord, onUnusable, onClear } = handlers.current;
       if (event.key === "Escape") return onStop();
       const modifiers = HELD.filter(([flag]) => event[flag]).map(([, name]) => name);
@@ -118,7 +120,7 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
       window.removeEventListener("keydown", listen, true);
       window.removeEventListener("pointerdown", away, true);
     };
-  }, [recording, platform]);
+  }, [recording, platform, stillHeld]);
   const label = chords.length ? keyLabel(chords[0], platform) : "No key";
   return (
     <span className="ws-chord">
@@ -171,6 +173,7 @@ const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", split: "
 export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
   const host = useHost();
   const { platform } = host;
+  const stillHeld = useHeldKeys(platform);
   const tiling = snapshot.tiling;
   const names = snapshot.workspaces.map((row) => row.name);
   const labels = workspaceLabels(snapshot.workspaces);
@@ -287,7 +290,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         : null;
     const chords = builtIn ? [builtIn] : saved;
     return {
-      cell, chords, platform, disabled, builtIn: !!builtIn,
+      cell, chords, platform, disabled, stillHeld, builtIn: !!builtIn,
       recording: recording === id,
       refused: chords.some((chord) => refused.includes(chordId(chord))),
       onStart: () => {
