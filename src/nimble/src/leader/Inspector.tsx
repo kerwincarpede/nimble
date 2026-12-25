@@ -96,7 +96,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
         setMessage("Tap and Hold use one key on its own. Choose Shortcut for a combination.");
       } else if (trigger.mode === "shortcut") {
         if (/^(Shift|Control|Alt|Meta)/.test(event.code)) return;
-        setMessage(unusableKey(event, platform) ?? "Press the main key of the shortcut while holding any modifiers.");
+        setMessage(unusableKey(event, platform) ?? problem ?? "Press the main key of the shortcut while holding any modifiers.");
       } else {
         setMessage(problem || nativeKeyHelp(platform));
       }

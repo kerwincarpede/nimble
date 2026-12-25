@@ -106,6 +106,8 @@ export function holdsCommandModifier(chord: string): boolean {
   return /(^|\+)(Control|Alt|Super|Hyper)\+/.test(chord);
 }
 
+const TYPED_ALONE = /^(Shift\+)?(Key[A-Z]|Digit\d|Arrow\w+|Space|Tab|Enter|Delete|Semicolon|Equal|Comma|Minus|Period|Slash|Backquote|Bracket\w+|Backslash|IntlBackslash|Quote)$/;
+
 export function quickKeys(platform: Platform, hyper = false): string[] {
   return [...NATIVE_KEYS[platform], ...(hyper ? [CAPS_LOCK] : [])];
 }
@@ -186,6 +188,10 @@ export function conflicts(leaders: Leader[]): Set<string> {
 
 export function triggerProblem(trigger: Trigger, platform: Platform, wayland = false, hyper?: HyperStatus): string | null {
   const problem = portableTriggerProblem(trigger, platform);
+  if (!problem && trigger.mode === "shortcut" && TYPED_ALONE.test(trigger.key)) {
+    const held = platform === "macos" ? "⌃, ⌥ or ⌘" : `Ctrl, Alt or ${platform === "windows" ? "Win" : "Super"}`;
+    return `As a shortcut, ${keyLabel(trigger.key, platform)} would stop working in every app. Hold ${held} with it.`;
+  }
   if (problem || !trigger.key || trigger.mode === "shortcut" || trigger.mode === "hyper") return problem;
   if (wayland) return "Tap and Hold need X11. Choose Shortcut on Wayland.";
   if (trigger.key === CAPS_LOCK && !capsLockTapAvailable(hyper)) {

@@ -84,6 +84,15 @@ describe("recordedKey", () => {
     expect(recordedKey(press(""), "shortcut", "windows")).toBeNull();
   });
 
+  it("asks for a modifier when a shortcut would take a typing key from every app", () => {
+    const problem = (key: string, platform: Platform = "linux") => triggerProblem({ key, mode: "shortcut", holdMs: 300 }, platform);
+    expect(problem("KeyK")).toBe("As a shortcut, K would stop working in every app. Hold Ctrl, Alt or Super with it.");
+    expect(problem("Space", "windows")).toMatch(/Hold Ctrl, Alt or Win with it\.$/);
+    expect(problem("Tab", "macos")).toMatch(/Hold ⌃, ⌥ or ⌘ with it\.$/);
+    expect(problem("Shift+KeyK")).toMatch(/would stop working/);
+    for (const key of ["F12", "Shift+F5", "Pause", "Numpad5", "PageUp", "Alt+Space", "Control+Alt+KeyK", "Hyper+KeyK", ""]) expect(problem(key), key).toBeNull();
+  });
+
   it("records the key Windows registers when the layout moves it", () => {
     const held = { ctrlKey: true, altKey: true };
     const recorded = (code: string, keyCode: number, platform: Platform = "windows") => recordedKey(press(code, { ...held, keyCode }), "shortcut", platform);

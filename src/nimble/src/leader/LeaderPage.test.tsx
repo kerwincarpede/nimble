@@ -783,6 +783,20 @@ describe("LeaderPage", () => {
     expect(here()).toHaveTextContent("Tools");
   });
 
+  it("doesn't add a shortcut leader on a plain key", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Add leader" }));
+    await user.click(within(dialog()).getByRole("radio", { name: "Shortcut" }));
+    await user.click(within(dialog()).getByRole("button", { name: "Change shortcut" }));
+    fireEvent.keyDown(await within(dialog()).findByRole("button", { name: /^Listening/ }), { key: "k", code: "KeyK" });
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent("As a shortcut, K would stop working in every app.");
+    fireEvent.keyUp(window, { key: "k", code: "KeyK" });
+    fireEvent.keyDown(within(dialog()).getByRole("button", { name: /^Listening/ }), { key: "k", code: "KeyK", ctrlKey: true });
+    expect(within(dialog()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(dialog()).getByRole("button", { name: "Add leader" })).toBeEnabled();
+  });
+
   it("chooses Tab directly for a new Tap leader", async () => {
     const user = userEvent.setup();
     const { latest } = show();
