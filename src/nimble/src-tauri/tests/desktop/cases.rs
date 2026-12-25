@@ -1617,6 +1617,10 @@ fn pointer_over_a_dialog() -> Result<(), String> {
     system.point_at((middle(second).0, second.y + second.height - 40))?;
     wait_until("leaving the dialog focuses the window behind it", || {
         Ok(system.focused()? == title(2))
+    })?;
+    system.point_at(middle(first))?;
+    wait_until("pointing at the blocked window focuses its dialog", || {
+        Ok(system.focused()? == DIALOG)
     })
 }
 
