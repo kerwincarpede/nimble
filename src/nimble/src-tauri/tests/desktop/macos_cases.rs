@@ -32,8 +32,8 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     ("drag swap insert and zones", drag_swap_insert_and_zones),
     (
-        "a move-key resize past an app's smallest size holds the far edges",
-        resize_past_the_smallest_size,
+        "a move-key resize past an app's size limits holds the far edges",
+        resize_past_the_size_limits,
     ),
     (
         "recovery after force quit and bring all back",
@@ -1074,7 +1074,7 @@ fn wait_dragged(system: &System, name: &str, from: Frame, to_x: i32) -> Result<(
     })
 }
 
-fn resize_past_the_smallest_size() -> Result<(), String> {
+fn resize_past_the_size_limits() -> Result<(), String> {
     let (system, nimble) = start_managed_with_tiling(false, "", &resize_limits::float_rule())?;
     let windows = nimble.open_windows(&system, 1)?;
     resize_limits::far_edges_stay(&system, &nimble, &windows)

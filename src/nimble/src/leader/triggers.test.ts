@@ -28,6 +28,20 @@ import {
 } from "./triggers";
 import type { Leader, MenuItem, Trigger, TriggerMode } from "./types";
 
+const TYPED: Record<"us" | "de" | "fr", Record<string, [types: string[], name: string | null]>> = {
+  us: {
+    KeyY: [["y", "Y"], "KeyY"], Slash: [["/", "?"], "Slash"], Semicolon: [[";", ":"], "Semicolon"],
+  },
+  de: {
+    KeyY: [["z", "Z"], "KeyZ"], Slash: [["-", "_"], "Minus"], Semicolon: [["ö", "Ö"], null], Period: [[".", ":"], "Period"],
+    Digit7: [["7", "/", "{"], "Digit7"], Minus: [["ß", "?", "\\"], null], Backslash: [["#", "'"], null],
+    BracketRight: [["+", "*", "~"], null], Equal: [["Dead", "Dead"], null], IntlBackslash: [["<", ">", "|"], null],
+  },
+  fr: {
+    KeyM: [[",", "?"], "Comma"], Semicolon: [["m", "M"], "KeyM"], Digit1: [["&", "1"], "Digit1"], Digit6: [["-", "6", "|"], "Minus"],
+  },
+};
+
 type Mods = Partial<Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "keyCode">>;
 
 function press(code: string, mods: Mods = {}): KeyboardEvent {
@@ -97,6 +111,64 @@ describe("recordedKey", () => {
     rememberRecordedKeys(keyLayouts["x11-fr"].recorded);
     expect(recorded("Digit1", "&")).toBe("Control+Alt+Digit1");
     expect(recorded("Semicolon", "m")).toBe("Control+Alt+KeyM");
+  });
+
+  describe("on Wayland", () => {
+    const recorded = (code: string, key: string, mods: Mods = {}) => recordedKey({ ...press(code, { ctrlKey: true, altKey: true, ...mods }), key }, "shortcut", "linux");
+    const refusal = (code: string, key: string) => unusableKey({ ...press(code), key }, "linux");
+    const use = (...layouts: (keyof typeof TYPED)[]) => rememberRecordedKeys({}, Object.fromEntries(
+      Object.keys(TYPED[layouts[0]]).map((code) => [code, layouts.map((layout) => {
+        const [types, name] = TYPED[layout][code];
+        return { types, name };
+      })]),
+    ));
+
+    it("records the key a German keyboard types", () => {
+      use("de");
+      expect(recorded("KeyY", "z")).toBe("Control+Alt+KeyZ");
+      expect(recorded("Slash", "-")).toBe("Control+Alt+Minus");
+      expect(recorded("Period", ".")).toBe("Control+Alt+Period");
+      expect(recorded("Digit7", "7")).toBe("Control+Alt+Digit7");
+      expect(recorded("Space", " ")).toBe("Control+Alt+Space");
+      expect(recorded("F5", "F5")).toBe("Control+Alt+F5");
+      expect(recorded("Numpad1", "1")).toBe("Control+Alt+Numpad1");
+    });
+
+    it("records the key itself when Shift changes what it types", () => {
+      use("us");
+      expect(recorded("Slash", "?", { shiftKey: true })).toBe("Control+Alt+Shift+Slash");
+      use("de");
+      expect(recorded("Digit7", "/", { shiftKey: true })).toBe("Control+Alt+Shift+Digit7");
+      expect(recorded("Slash", "_", { shiftKey: true })).toBe("Control+Alt+Shift+Minus");
+    });
+
+    it("says when a key can't be used in a shortcut", () => {
+      use("de");
+      for (const [code, key] of [["Semicolon", "ö"], ["Minus", "ß"], ["Backslash", "#"], ["BracketRight", "+"], ["IntlBackslash", "<"]]) {
+        expect(recorded(code, key)).toBeNull();
+        expect(refusal(code, key)).toBe(`Nimble can't use the ${key} key in a shortcut. Press another key.`);
+      }
+      expect(refusal("Equal", "Dead")).toBe("Nimble can't use that key in a shortcut. Press another key.");
+      expect(refusal("KeyY", "z")).toBeNull();
+    });
+
+    it("records the keys a French keyboard types, and its digits without Shift", () => {
+      use("fr");
+      expect(recorded("KeyM", ",")).toBe("Control+Alt+Comma");
+      expect(recorded("Semicolon", "m")).toBe("Control+Alt+KeyM");
+      expect(recorded("Digit1", "&")).toBe("Control+Alt+Digit1");
+      expect(recorded("Digit6", "-")).toBe("Control+Alt+Minus");
+    });
+
+    it("follows the layout in use when the keyboard has several", () => {
+      use("us", "de");
+      expect(recorded("KeyY", "y")).toBe("Control+Alt+KeyY");
+      expect(recorded("KeyY", "z")).toBe("Control+Alt+KeyZ");
+      expect(recorded("Slash", "/")).toBe("Control+Alt+Slash");
+      expect(recorded("Slash", "-")).toBe("Control+Alt+Minus");
+      expect(recorded("Semicolon", ";")).toBe("Control+Alt+Semicolon");
+      expect(recorded("Semicolon", "ö")).toBeNull();
+    });
   });
 
   it("records the letter typed on Linux when Nimble can't read the keyboard's keys", () => {

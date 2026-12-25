@@ -1,6 +1,6 @@
 use crate::x11_shortcuts::keysym;
 
-const PLACES: [(u8, &str); 48] = [
+pub(crate) const PLACES: [(u8, &str); 48] = [
     (10, "Digit1"),
     (11, "Digit2"),
     (12, "Digit3"),
@@ -51,7 +51,7 @@ const PLACES: [(u8, &str); 48] = [
     (94, "IntlBackslash"),
 ];
 
-fn unshifted_symbol(symbol: u32) -> u32 {
+pub(crate) fn unshifted_symbol(symbol: u32) -> u32 {
     match symbol {
         0x41..=0x5a => symbol + 0x20,
         _ => symbol,

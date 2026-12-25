@@ -191,6 +191,11 @@ export function changeApp(target: Target, app: AppId): Target {
   };
 }
 
+export interface TypedKey {
+  types: string[];
+  name: string | null;
+}
+
 export interface KeyLayout {
   labels: Partial<Record<string, string>>;
   missing: string[];
@@ -199,4 +204,5 @@ export interface KeyLayout {
   gnome: boolean;
   places: Partial<Record<string, number>>;
   recorded: Partial<Record<string, string | null>>;
+  typed?: Partial<Record<string, TypedKey[]>>;
 }
