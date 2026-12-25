@@ -15,7 +15,7 @@ use super::{
     Rect, WindowId,
     glide::{Glider, Lag},
     win32::Insets,
-    win32_desktop::{Post, hwnd, move_outer, outer_frame, visible_frame},
+    win32_desktop::{hwnd, move_outer, outer_frame, visible_frame},
     win32_drag::button_down,
 };
 
@@ -61,7 +61,7 @@ impl Flying {
 
     fn send(&mut self, frame: Rect, live: Rect) {
         let now = Instant::now();
-        move_outer(hwnd(self.id), self.insets.outer(frame), Post::Queued);
+        move_outer(hwnd(self.id), self.insets.outer(frame));
         self.landing = Some(Landing {
             sent: now,
             last: live,
@@ -88,7 +88,7 @@ impl Glider for Win32Glider {
         // A window that has not answered the last move gets no more of them,
         // or it would replay them all once it does.
         if behind.is_zero() {
-            move_outer(window, asked, Post::Queued);
+            move_outer(window, asked);
         }
         behind
     }

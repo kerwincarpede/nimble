@@ -351,6 +351,12 @@ pub(crate) trait Surface {
     fn frame(&self, window: &WindowHandle) -> Option<Rect>;
     fn set_frame(&self, window: &WindowHandle, frame: Rect);
     fn settled(&self);
+    fn loosen(&self, _: &WindowHandle, _: Gesture, _: (i32, i32)) -> Option<Rect> {
+        None
+    }
+    fn tighten(&self, window: &WindowHandle, held: Rect) {
+        self.set_frame(window, held);
+    }
 }
 
 struct Held {
@@ -358,6 +364,7 @@ struct Held {
     gesture: Gesture,
     corner: Corner,
     start: Rect,
+    loosened: Option<Rect>,
     grabbed: (i32, i32),
     moved: bool,
     cancelled: bool,
@@ -373,6 +380,13 @@ impl Held {
                 ..self.start
             },
             Gesture::Resize => self.corner.resize(self.start, by),
+        }
+    }
+
+    fn put_back(&self, surface: &impl Surface) {
+        match self.loosened {
+            Some(held) => surface.tighten(&self.window, held),
+            None => surface.set_frame(&self.window, self.start),
         }
     }
 
@@ -417,6 +431,7 @@ impl ModifierDrag {
             window,
             gesture,
             start,
+            loosened: None,
             grabbed: pointer,
             moved: false,
             cancelled: false,
@@ -435,8 +450,15 @@ impl ModifierDrag {
             return;
         };
         if !state.cancelled {
-            let frame = state.frame(pointer);
-            state.moved |= frame != state.start;
+            let mut frame = state.frame(pointer);
+            if !state.moved && frame != state.start {
+                state.moved = true;
+                if let Some(start) = surface.loosen(&state.window, state.gesture, state.grabbed) {
+                    state.loosened = Some(state.start);
+                    state.start = start;
+                    frame = state.frame(pointer);
+                }
+            }
             if state.moved {
                 surface.set_frame(&state.window, frame);
             }
@@ -460,7 +482,7 @@ impl ModifierDrag {
         }
         state.cancelled = true;
         if state.moved {
-            surface.set_frame(&state.window, state.start);
+            state.put_back(surface);
         }
         if state.gesture == Gesture::Move {
             self.session.step(host, &state.reading(true), held);
@@ -488,7 +510,7 @@ impl ModifierDrag {
     pub(crate) fn cancel(&mut self, host: &impl Host, surface: &impl Surface) {
         if let Some(state) = self.held.take() {
             if state.moved && !state.cancelled {
-                surface.set_frame(&state.window, state.start);
+                state.put_back(surface);
             }
             self.session.cancel(host);
         }
@@ -820,12 +842,14 @@ mod tests {
         Preview(Option<Modifiers>),
         Drop(Modifiers, bool),
         Frame(Rect),
+        Tighten(Rect),
         Settled,
     }
 
     #[derive(Default)]
     struct Desk {
         frame: Cell<Option<Rect>>,
+        restored: Cell<Option<Rect>>,
         calls: RefCell<Vec<Call>>,
     }
 
@@ -876,6 +900,12 @@ mod tests {
         }
         fn settled(&self) {
             self.calls.borrow_mut().push(Call::Settled);
+        }
+        fn loosen(&self, _: &WindowHandle, _: Gesture, _: (i32, i32)) -> Option<Rect> {
+            self.restored.take()
+        }
+        fn tighten(&self, _: &WindowHandle, held: Rect) {
+            self.calls.borrow_mut().push(Call::Tighten(held));
         }
     }
 
@@ -1021,6 +1051,34 @@ mod tests {
     }
 
     #[test]
+    fn a_maximised_window_is_restored_once_the_drag_moves_it() {
+        let desk = Desk::tiled();
+        let restored = Rect {
+            x: 200,
+            y: 150,
+            width: 400,
+            height: 300,
+        };
+        desk.restored.set(Some(restored));
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (400, 300), keys_for(CONTROL_OPTION));
+        assert_eq!(desk.restored.get(), Some(restored));
+        drag.motion(&desk, &desk, (410, 300), keys_for(CONTROL_OPTION));
+        drag.motion(&desk, &desk, (420, 310), keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.frames(),
+            [
+                Rect { x: 210, ..restored },
+                Rect {
+                    x: 220,
+                    y: 160,
+                    ..restored
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn escape_puts_the_window_back_and_cancels_the_drop() {
         let desk = Desk::tiled();
         let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
@@ -1042,6 +1100,22 @@ mod tests {
             ]
         );
         assert_eq!(desk.frame.get(), Some(TILE));
+    }
+
+    #[test]
+    fn escape_puts_a_maximised_window_back_as_it_was() {
+        let desk = Desk::tiled();
+        desk.restored.set(Some(Rect {
+            x: 200,
+            y: 150,
+            width: 400,
+            height: 300,
+        }));
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (600, 300), keys_for(CONTROL_OPTION));
+        desk.calls();
+        drag.escape(&desk, &desk, keys_for(CONTROL_OPTION));
+        assert_eq!(desk.calls()[0], Call::Tighten(TILE));
     }
 
     #[test]
