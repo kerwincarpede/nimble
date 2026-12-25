@@ -54,9 +54,9 @@ use windows::{
                 SM_CXMINTRACK, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYMAXTRACK, SM_CYMINTRACK,
                 SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
                 SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-                SWP_NOZORDER, SendMessageTimeoutW, SetCursorPos, SetWindowPlacement, SetWindowPos,
-                ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WM_GETMINMAXINFO, WS_CAPTION, WS_CHILD,
-                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
+                SWP_NOZORDER, SendMessageTimeoutW, SetCursorPos, SetWindowPos, ShowWindow,
+                WINDOWPLACEMENT, WM_CLOSE, WM_GETMINMAXINFO, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -112,7 +112,6 @@ pub(crate) struct Win32Desktop {
     covering: BTreeSet<WindowId>,
     glides: Glides<Win32Glider>,
     placed: BTreeMap<WindowId, Rect>,
-    maximised: BTreeMap<WindowId, (Rect, WINDOWPLACEMENT)>,
     app: Option<tauri::AppHandle>,
 }
 
@@ -159,7 +158,6 @@ impl Win32Desktop {
             covering: BTreeSet::new(),
             glides: Glides::new(Win32Glider),
             placed: BTreeMap::new(),
-            maximised: BTreeMap::new(),
             elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
             app: None,
         }
@@ -403,22 +401,6 @@ impl Win32Desktop {
         ))
     }
 
-    fn unmaximise(&mut self, id: WindowId, window: HWND) {
-        if unsafe { IsZoomed(window) }.as_bool()
-            && !self.placed.contains_key(&id)
-            && let Some(frame) = visible_frame(window)
-        {
-            let mut placement = WINDOWPLACEMENT {
-                length: size_of::<WINDOWPLACEMENT>() as u32,
-                ..Default::default()
-            };
-            if unsafe { GetWindowPlacement(window, &raw mut placement) }.is_ok() {
-                self.maximised.entry(id).or_insert((frame, placement));
-            }
-        }
-        restore(window);
-    }
-
     fn handle(&self, id: WindowId) -> Result<HWND, String> {
         let window = hwnd(id);
         let known = self
@@ -588,7 +570,6 @@ impl Desktop for Win32Desktop {
         self.hidden.retain(|id| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
-        self.maximised.retain(|id, _| live.contains(id));
         let maximised_tile = |window: HWND| {
             self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool()
         };
@@ -829,21 +810,6 @@ impl Desktop for Win32Desktop {
         finished
     }
 
-    fn place_back(&mut self, moves: &[Move]) -> Result<(), String> {
-        self.place(moves)?;
-        for change in moves {
-            let Some((frame, placement)) = self.maximised.remove(&change.id) else {
-                continue;
-            };
-            if frame.near(change.frame, TOLERANCE)
-                && let Ok(window) = self.handle(change.id)
-            {
-                let _ = unsafe { SetWindowPlacement(window, &raw const placement) };
-            }
-        }
-        Ok(())
-    }
-
     fn apply_animated(&mut self, moves: &[Move], animation: &AnimationConfig) {
         if moves.is_empty() {
             return;
@@ -858,7 +824,7 @@ impl Desktop for Win32Desktop {
             let Ok(window) = self.handle(change.id) else {
                 continue;
             };
-            self.unmaximise(change.id, window);
+            restore(window);
             let gliding =
                 outer_frame(window)
                     .zip(visible_frame(window))
@@ -894,7 +860,7 @@ impl Desktop for Win32Desktop {
             let Ok(window) = self.handle(change.id) else {
                 continue;
             };
-            self.unmaximise(change.id, window);
+            restore(window);
             let Some(outer) = outer_frame(window) else {
                 continue;
             };
@@ -1348,9 +1314,8 @@ mod tests {
             UI::{
                 HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
                 WindowsAndMessaging::{
-                    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SW_MAXIMIZE,
-                    WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSW, WS_DISABLED, WS_EX_LAYERED,
-                    WS_OVERLAPPEDWINDOW,
+                    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW,
+                    WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSW,
                 },
             },
         },
@@ -1433,70 +1398,6 @@ mod tests {
         desktop.hidden.remove(&id);
         assert_eq!(desktop.managed_owner(save_as), Some(id));
         let _ = unsafe { DestroyWindow(editor) };
-    }
-
-    #[test]
-    fn a_window_that_was_maximised_goes_back_to_maximised() {
-        let window = unsafe {
-            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE,
-                w!("STATIC"),
-                w!(""),
-                WS_OVERLAPPEDWINDOW | WS_DISABLED,
-                120,
-                130,
-                640,
-                480,
-                None,
-                None,
-                None,
-                None,
-            )
-        }
-        .unwrap();
-        show(window, SW_MAXIMIZE);
-        let placement = || {
-            let mut placement = WINDOWPLACEMENT {
-                length: size_of::<WINDOWPLACEMENT>() as u32,
-                ..Default::default()
-            };
-            unsafe { GetWindowPlacement(window, &raw mut placement) }.unwrap();
-            (placement.showCmd, placement.rcNormalPosition)
-        };
-        let before = placement();
-        let maximised = visible_frame(window).unwrap();
-        let tile = Rect {
-            x: 60,
-            y: 70,
-            width: 700,
-            height: 500,
-        };
-        let id = id_of(window);
-        let pid = std::process::id();
-        let mut desktop = Win32Desktop::new();
-        desktop.known.insert(
-            id,
-            Known {
-                started: process_start(pid).unwrap(),
-                ..known(pid, false)
-            },
-        );
-        let to = |frame| [Move { id, frame }];
-        let zoomed = || unsafe { IsZoomed(window) }.as_bool();
-        for _ in 0..2 {
-            desktop.apply(&to(tile));
-            assert!(!zoomed());
-        }
-        desktop.place_back(&to(maximised)).unwrap();
-        let after = (zoomed(), placement());
-        desktop.apply(&to(tile));
-        desktop.placed.clear();
-        desktop.place_back(&to(tile)).unwrap();
-        let elsewhere = zoomed();
-        let _ = unsafe { DestroyWindow(window) };
-        assert_eq!(after, (true, before));
-        assert!(!elsewhere);
     }
 
     unsafe extern "system" fn limited(
