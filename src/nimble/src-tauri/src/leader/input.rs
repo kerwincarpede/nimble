@@ -634,7 +634,7 @@ pub fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     macos::start(driver);
     #[cfg(target_os = "windows")]
-    windows::start(driver, crate::tiling::renew_pointer_hooks);
+    windows::start(driver);
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     driver.capability(
         false,
