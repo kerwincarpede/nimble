@@ -116,6 +116,7 @@ struct Bar {
     closed_frame: Option<Frame>,
     visible_frame: Option<Frame>,
     gap: f64,
+    reserved: bool,
     /// The app window to hand the keyboard back to when a clicked panel
     /// closes: the last app in front before the click.
     return_to: Option<isize>,
@@ -944,6 +945,7 @@ impl BarWindows for Win32<'_> {
             closed_frame: None,
             visible_frame: None,
             gap: 0.0,
+            reserved: false,
             return_to: None,
             clicked: false,
             unfocused: false,
@@ -1042,6 +1044,7 @@ impl Win32<'_> {
             (monitor.bounds, monitor.work),
             wanted,
             bar.edge.zip(bar.strip),
+            &mut bar.reserved,
         );
         (bar.edge, bar.strip) = held.unzip();
     }
