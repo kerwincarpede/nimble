@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Rect } from "../map/layout";
 import {
   dividerLabel, dividers, mergeBounds, moveDivider, proportion, sliceAt, sliceAxis, snapDivider, splitZone, stepDivider, zoneAt, zonesWithin, zoneToward,
@@ -55,6 +55,16 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onSele
   const span = (axis: Axis) => axis === "x" ? area.width : area.height;
   const focusZone = (id: string) => Array.from(canvas.current?.querySelectorAll<HTMLButtonElement>(".zone-badge[data-zone]") ?? [])
     .find((button) => button.dataset.zone === id)?.focus();
+  const focusKept = useEffectEvent(() => {
+    if (document.activeElement === document.body) focusZone(selected[0] ?? zones[0]?.id);
+  });
+  const zoneIds = zones.map(({ id }) => id).join(" ");
+  const shownIds = useRef(zoneIds);
+  useEffect(() => {
+    if (shownIds.current === zoneIds) return;
+    shownIds.current = zoneIds;
+    focusKept();
+  }, [zoneIds]);
   useEffect(() => {
     const track = (event: globalThis.KeyboardEvent) => { if (event.key === "Shift") setFlip(event.type === "keydown"); };
     window.addEventListener("keydown", track);

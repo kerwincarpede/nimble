@@ -34,6 +34,11 @@ function SizeInput({ label, size, onCommit }: { label: string; size: number; onC
             event.preventDefault();
             event.currentTarget.blur();
             event.currentTarget.focus();
+          } else if (event.key === "Escape" && value !== null) {
+            event.preventDefault();
+            event.stopPropagation();
+            edited.current = false;
+            setValue(null);
           }
         }} />
       <span aria-hidden="true">pt</span>

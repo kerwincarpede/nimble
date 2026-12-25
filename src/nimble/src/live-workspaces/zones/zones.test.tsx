@@ -224,6 +224,56 @@ describe("zone editor", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it("takes back a typed size on Escape and keeps the other edits", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={close} />);
+    const area = within(screen.getByRole("dialog"));
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
+    await user.click(area.getByRole("button", { name: "Top and bottom" }));
+    const width = area.getByRole("spinbutton", { name: "Width" });
+    const before = Number((width as HTMLInputElement).value);
+    await replaceText(user, width, "900");
+    await user.keyboard("{Escape}");
+    expect(close).not.toHaveBeenCalled();
+    expect(width).toHaveValue(before);
+    await user.tab();
+    expect(area.getByRole("button", { name: new RegExp(`^Zone 1, ${before} by`) })).toBeVisible();
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+    width.focus();
+    await user.keyboard("{Escape}");
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the keyboard on the zone that takes over from a removed one", async () => {
+    const user = userEvent.setup();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const area = within(screen.getByRole("dialog"));
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    area.getByRole("button", { name: /^Zone 2,/ }).focus();
+    await user.keyboard("{Backspace}");
+    expect(area.queryByRole("button", { name: /^Zone 2,/ })).toBeNull();
+    expect(area.getByRole("button", { name: /^Zone 1,/ })).toHaveFocus();
+    await user.keyboard("{Control>}z{/Control}");
+    expect(area.getByRole("button", { name: /^Zone 2,/ })).toBeVisible();
+  });
+
+  it("leaves undo in the Layout name field to the field", async () => {
+    const user = userEvent.setup();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const area = within(screen.getByRole("dialog"));
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
+    await user.click(area.getByRole("button", { name: "Top and bottom" }));
+    await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
+    const name = area.getByRole("textbox", { name: "Layout name" });
+    await user.type(name, " wide");
+    expect(fireEvent.keyDown(name, { key: "z", ctrlKey: true })).toBe(true);
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+    expect(name).toHaveValue("Halves wide");
+  });
+
   it.each(["Only Built-in", "Change all 3"])("asks before changing a shared layout and honours %s", async (choice) => {
     const user = userEvent.setup();
     const onApply = vi.fn().mockResolvedValue(undefined);
