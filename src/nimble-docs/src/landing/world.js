@@ -26,7 +26,13 @@ const stage = document.querySelector('.stage'),
 // plays it in step with the scroll. Only what a finger is moving is still drawn frame by frame.
 // Samsung's phones call their screens touchpads that can hover, so the first touch settles it whatever a device says.
 const touch = matchMedia('(hover: none), (pointer: coarse)').matches;
-let ahead = false;
+// A phone, folded or open, has too little to spare for springs and moving light, so it gets plainer flights: see hop().
+// An iPad runs the whole page well, and the smallest is wider than an open phone, so it is told apart by name.
+const pad = /iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1),
+  phone = !pad && Math.min(screen.width, screen.height) < 900 && (touch || /Android|iPhone|iPod|Mobile/.test(navigator.userAgent)),
+  STEP = 1000 / 60;
+let ahead = false,
+  lite = false;
 const W = { P, objs: [], reduced: false, touch, mx: 0, my: 0, cx: 0, cy: 0, eye: 0, clamp };
 // Drifting repeats after this long, so that it can be handed over as one loop.
 const LOOP = 54,
@@ -103,7 +109,7 @@ class Obj {
       const dist = Math.hypot(t.x - this.v.x, t.y - this.v.y);
       for (const k of KEYS) if (k in t) this.t[k] = t[k];
       this.mass = clamp(((t.w || 300) * (t.h || 300)) / 170000, 0.75, 1.5);
-      if (this.light && !W.reduced && dist > 40 && !this.held && !this.calm) this.p.z += Math.min(dist, 700) * 1.1; // lift off before travelling
+      if (this.light && !W.reduced && !lite && dist > 40 && !this.held && !this.calm) this.p.z += Math.min(dist, 700) * 1.1; // lift off before travelling
       this.wake();
     };
     if (W.reduced || !delay) go();
@@ -182,7 +188,7 @@ class Obj {
   pose(now, full, lit = this.light) {
     const v = this.at,
       p = this.speed,
-      f = W.reduced ? 0 : v.d,
+      f = W.reduced || lite ? 0 : v.d,
       a = now / 1000 + this.ph;
     const x = v.x,
       y = v.y + Math.sin(a * SWAY.y) * 7 * f,
@@ -215,20 +221,21 @@ class Obj {
           opacity: o,
         },
       };
-    if (!lit) return out;
+    if (!lit || (lite && full)) return out;
     const sx = Math.sin(rx * RAD),
       sy = Math.sin(ry * RAD);
     // Key light from the upper left, in front. Turning away from it darkens a sheet, and distance hazes it.
     const key = -0.5 * sy + 0.55 * sx + 0.67 * Math.cos(rx * RAD) * Math.cos(ry * RAD),
       haze = z < -120 ? clamp((-z - 120) / 2700, 0, 0.7) : 0;
     out.shade = { opacity: clamp(v.s + haze + (0.67 - key) * 0.72, 0, 0.93).toFixed(3) };
+    out.edge = { transform: `translate(${(-sy * 9).toFixed(2)}px,${(sx * 9).toFixed(2)}px)` };
+    if (lite) return out; // a phone has no sheen, shadow or glow to place
     const t = ry - rx * 0.8 + rz * 0.5,
       turn = Math.min(1, Math.hypot(rx, ry) / 14);
     out.sheen = {
       opacity: (turn * (1 - haze) * (0.22 + 0.78 * Math.min(1, (Math.abs(p.rx) + Math.abs(p.ry) + Math.abs(this.bx) * 4) / 70))).toFixed(3),
       transform: `translate(${w * (0.5 + t * 0.032) - 60}px,${h / 2 - 60}px) rotate(18deg) scale(${(w / 90).toFixed(2)},${(h / 42).toFixed(2)})`,
     };
-    out.edge = { transform: `translate(${(-sy * 9).toFixed(2)}px,${(sx * 9).toFixed(2)}px)` };
     const e = v.e,
       back = Math.min(z, 0) - 2;
     const behind = (dx, dy) => {
@@ -306,9 +313,12 @@ class Obj {
     this.size(t);
     const states = [],
       shots = [];
-    for (let ms = 0, busy = true; ;) {
+    const keep = (ms) => {
       states.push({ ms, at: { ...at }, speed: { ...this.speed }, bx: this.bx, by: this.by, eye: this.eye });
       shots.push(this.pose(now + ms, true));
+    };
+    for (let ms = 0, busy = true; !lite; ) {
+      keep(ms);
       if (!busy || ms > 4000) break;
       const dt = ms < 400 ? 1 / 60 : 1 / 30; // finer while it is quick
       busy = this.move(dt);
@@ -319,6 +329,7 @@ class Obj {
       } else this.eye = W.eye;
       ms += dt * 1000;
     }
+    if (lite) this.hop(keep);
     const len = states.at(-1).ms;
     this.draw(now + len); // where it ends, for when the flight is over
     if (states.length < 3 || states.every((q) => !q.at.o)) return this.drift();
@@ -341,9 +352,44 @@ class Obj {
       this.drift();
     };
   }
+  // A phone's flight: no springs, no lean and no light. A sheet slides straight to its place and slows as it arrives.
+  // One left behind in another section does not cross the page: it fades where it is and comes up in the new one.
+  hop(keep) {
+    const { at, t } = this,
+      from = { ...at },
+      eye = this.eye,
+      away = Math.abs(W.eye - eye) > innerHeight / 2,
+      out = away && from.o > 0.004 ? 110 : 0,
+      start = away ? { ...t, y: t.y + 16, o: 0 } : from,
+      slide = away ? 260 : 240 + Math.min(Math.hypot(t.x - from.x, t.y - from.y), 700) * 0.2,
+      land = () => {
+        for (const k of KEYS) at[k] = t[k];
+        this.eye = W.eye;
+      };
+    KEYS.forEach((k) => (this.speed[k] = 0));
+    this.bx = this.by = 0;
+    if (W.reduced || (!away && Math.abs(W.eye - eye) < 0.5 && KEYS.every((k) => Math.abs(t[k] - from[k]) < 1e-3))) {
+      land();
+      return keep(0);
+    }
+    for (let ms = 0; ms < out; ms += STEP) {
+      at.o = from.o * (1 - ms / out);
+      keep(ms);
+    }
+    at.o = out ? 0 : at.o;
+    if (out || away) keep(out); // the last moment in the old place: the next is in the new one, with nothing in between
+    for (let ms = away ? 0 : STEP; ms < slide; ms += STEP) {
+      const f = 1 - (1 - ms / slide) ** 3;
+      this.eye = away ? W.eye : eye + (W.eye - eye) * f;
+      for (const k of KEYS) at[k] = start[k] + (t[k] - start[k]) * f;
+      keep(out + ms);
+    }
+    land();
+    keep(out + slide);
+  }
   // Afloat, until it is sent somewhere else.
   drift() {
-    if (!this.at.d || !this.at.o || W.reduced) return;
+    if (!this.at.d || !this.at.o || W.reduced || lite) return;
     const n = 72,
       loop = this.el.animate(
         Array.from({ length: n + 1 }, (_, i) => ({ transform: this.pose((i / n) * LOOP * 1000, true, false).el.transform })),
@@ -446,8 +492,8 @@ const send = (now, dt) => {
       o.eye = W.eye;
       if (o.step(dt, now)) busy = true;
       else o.asleep = true;
-    } else if (o.later && o.tape)
-      continue; // about to leave: it keeps its flight until then
+    } else if (o.later && (o.tape || lite))
+      continue; // about to leave: it keeps its flight until then, and on a phone it stays where it is
     // The rest can leave a frame later, so that working flights out never holds up a tap.
     else if (o.cut === null && performance.now() - began > 6) busy = true;
     else o.fly(now);
@@ -468,7 +514,9 @@ const beat = (now) => {
 const lead = () => {
   if (ahead) return;
   W.ahead = ahead = true;
+  lite = phone;
   document.documentElement.classList.add('ahead');
+  document.documentElement.classList.toggle('lite', lite);
   stage.style.perspective = casts.style.perspective = 'none';
   for (const o of W.objs) {
     o.eye = eye;
