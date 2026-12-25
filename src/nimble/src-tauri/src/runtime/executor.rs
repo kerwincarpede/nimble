@@ -57,6 +57,10 @@ impl Launcher for SystemLauncher {
 }
 
 pub fn spawn_watched(program: &str, args: &[String], grace: Duration) -> Result<u32, String> {
+    #[cfg(target_os = "windows")]
+    if std::path::Path::new(program).is_absolute() {
+        return super::app_launch::open(program, args, grace);
+    }
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -87,8 +91,9 @@ pub fn spawn_watched(program: &str, args: &[String], grace: Duration) -> Result<
     }
 }
 
-fn reports_failure_by_exit(program: &str) -> bool {
-    !program.eq_ignore_ascii_case("explorer.exe")
+pub(super) fn reports_failure_by_exit(program: &str) -> bool {
+    let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    !file.eq_ignore_ascii_case("explorer.exe")
 }
 
 pub fn exit_problem(program: &str, code: i32) -> String {
@@ -712,9 +717,37 @@ mod tests {
             "no app is set up to open it (xdg-open exited with code 3)"
         );
         assert!(exit_problem("gtk-launch", 1).starts_with("no app has that desktop entry ID"));
-        assert!(!reports_failure_by_exit("explorer.exe"));
         let ok = ["-c".to_string(), "exit 0".to_string()];
         assert!(spawn_watched("sh", &ok, Duration::from_secs(2)).is_ok());
+    }
+
+    #[test]
+    fn file_explorer_opens_even_though_it_exits_with_an_error() {
+        for program in [
+            "explorer.exe",
+            "C:\\Windows\\explorer.exe",
+            "C:/Windows/Explorer.EXE",
+        ] {
+            assert!(!reports_failure_by_exit(program), "{program}");
+        }
+        assert!(reports_failure_by_exit("C:\\Tools\\my-explorer.exe"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_shell_opened_as_an_app_stays_open_and_a_failing_one_says_why() {
+        let shell = std::env::var("ComSpec").unwrap();
+        let id = spawn_watched(&shell, &[], Duration::from_secs(1)).unwrap();
+        let stopped = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &id.to_string()])
+            .output()
+            .unwrap();
+        assert!(stopped.status.success(), "the shell closed at once");
+        let args = ["/C".to_string(), "exit 3".to_string()];
+        assert_eq!(
+            spawn_watched(&shell, &args, Duration::from_secs(10)),
+            Err(format!("{shell} exited with code 3"))
+        );
     }
 
     #[cfg(target_os = "linux")]
