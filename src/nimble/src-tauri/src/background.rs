@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
@@ -5,7 +7,9 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 
+mod last_run;
 mod login_preference;
+mod startup_apps;
 mod tray_menu;
 
 pub use tray_menu::TrayCommand;
@@ -109,7 +113,75 @@ pub fn dismisses_on_blur(label: &str) -> bool {
     label == crate::leader::OVERLAY
 }
 
-pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
+static LAST_RUN: OnceLock<(PathBuf, String)> = OnceLock::new();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Launch {
+    pub login: bool,
+    pub quiet: bool,
+}
+
+impl Launch {
+    fn new(marked: bool, updated: Option<bool>) -> Self {
+        Self {
+            login: marked && updated != Some(true),
+            quiet: marked && updated.is_none(),
+        }
+    }
+}
+
+pub fn launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) -> Launch {
+    let marked = has_login_item_marker(args);
+    if cfg!(target_os = "macos") {
+        return Launch::new(marked, None);
+    }
+    let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() else {
+        return Launch::new(marked, None);
+    };
+    let file = runtime.data_folder().join(last_run::FILE);
+    let version = crate::app_version(app.package_info());
+    let updated = last_run::after_update(&file, &version).unwrap_or_else(|error| {
+        eprintln!("Nimble could not save which version it is: {error}");
+        None
+    });
+    let _ = LAST_RUN.set((file, version));
+    Launch::new(marked, updated)
+}
+
+pub(crate) fn note_restart(managing: bool) {
+    if let Some((file, version)) = LAST_RUN.get()
+        && let Err(error) = last_run::note_update(file, version, managing)
+    {
+        eprintln!("Nimble could not save that it is restarting: {error}");
+    }
+}
+
+pub(crate) fn forget_restart() {
+    if let Some((file, version)) = LAST_RUN.get()
+        && let Err(error) = last_run::forget_update(file, version)
+    {
+        eprintln!("Nimble could not save that it did not restart: {error}");
+    }
+}
+
+fn starts_quietly(args: &[String]) -> bool {
+    cfg!(windows) && has_login_item_marker(args)
+}
+
+#[cfg(any(test, windows))]
+pub(crate) fn start_hidden_at_login(
+    windows: &mut [tauri::utils::config::WindowConfig],
+    args: &[String],
+) {
+    if !starts_quietly(args) {
+        return;
+    }
+    for window in windows.iter_mut().filter(|window| window.label == MAIN) {
+        window.visible = false;
+    }
+}
+
+pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String], launch: Launch) {
     if opens_leader(args) {
         if let Some(window) = app.get_webview_window(MAIN) {
             let _ = window.hide();
@@ -117,6 +189,12 @@ pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
         #[cfg(target_os = "macos")]
         follow_main_window(app, false);
         crate::leader::activate(app);
+    } else if starts_quietly(args) {
+        if launch.quiet {
+            crate::main_window::went_away();
+        } else {
+            crate::main_window::show(app);
+        }
     }
 }
 
@@ -127,7 +205,7 @@ pub fn opens_leader(args: &[String]) -> bool {
 pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
     if opens_leader(args) {
         crate::leader::activate(app);
-    } else {
+    } else if !starts_quietly(args) {
         reopen(app);
     }
 }
@@ -301,6 +379,14 @@ pub fn apply_start_at_login<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+fn changes_login_entry(
+    wanted: bool,
+    enabled: Option<bool>,
+    turned_off: impl FnOnce() -> bool,
+) -> bool {
+    enabled != Some(wanted) && !(wanted && turned_off())
+}
+
 fn sync_start_at_login<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let Some(wanted) = app
         .try_state::<crate::runtime::RuntimeState>()
@@ -309,7 +395,9 @@ fn sync_start_at_login<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     else {
         return Ok(());
     };
-    if start_at_login(app).ok() == Some(wanted) {
+    let enabled = start_at_login(app).ok();
+    let turned_off = || startup_apps::turned_off(&app.package_info().name);
+    if !changes_login_entry(wanted, enabled, turned_off) {
         return Ok(());
     }
     let manager = app.autolaunch();
@@ -453,6 +541,16 @@ mod tests {
     }
 
     #[test]
+    fn saved_settings_do_not_undo_turning_nimble_off_in_task_manager() {
+        assert!(!changes_login_entry(true, Some(false), || true));
+        assert!(changes_login_entry(true, Some(false), || false));
+        assert!(changes_login_entry(true, None, || false));
+        assert!(changes_login_entry(false, Some(true), || true));
+        assert!(!changes_login_entry(true, Some(true), || false));
+        assert!(!changes_login_entry(false, Some(false), || true));
+    }
+
+    #[test]
     fn only_the_overlay_closes_on_blur() {
         assert!(dismisses_on_blur("overlay"));
         assert!(!dismisses_on_blur("main"));
@@ -472,5 +570,34 @@ mod tests {
         assert!(!opens_leader(&marked));
         assert!(!has_login_item_marker(&["nimble".into()]));
         assert!(!has_login_item_marker(&[LOGIN_ARG.into()]));
+    }
+
+    #[test]
+    fn only_a_login_launch_on_windows_starts_with_the_main_window_hidden() {
+        use tauri::utils::config::WindowConfig;
+
+        let shown = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            let mut windows = [MAIN, "other"].map(|label| WindowConfig {
+                label: label.into(),
+                ..WindowConfig::default()
+            });
+            start_hidden_at_login(&mut windows, &args);
+            windows.map(|window| window.visible)
+        };
+        assert_eq!(shown(&["nimble", LOGIN_ARG]), [!cfg!(windows), true]);
+        assert_eq!(shown(&["nimble"]), [true, true]);
+        assert_eq!(shown(&["nimble", "--leader"]), [true, true]);
+    }
+
+    #[test]
+    fn an_update_after_a_login_launch_is_not_another_login() {
+        let launch = |login, quiet| Launch { login, quiet };
+        assert_eq!(Launch::new(true, None), launch(true, true));
+        assert_eq!(Launch::new(true, Some(true)), launch(false, false));
+        assert_eq!(Launch::new(true, Some(false)), launch(true, false));
+        for updated in [None, Some(true), Some(false)] {
+            assert_eq!(Launch::new(false, updated), launch(false, false));
+        }
     }
 }

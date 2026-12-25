@@ -68,6 +68,17 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
     context
 }
 
+fn launch_context() -> tauri::Context<tauri::Wry> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut context = context();
+    #[cfg(windows)]
+    background::start_hidden_at_login(
+        &mut context.config_mut().app.windows,
+        &std::env::args().collect::<Vec<_>>(),
+    );
+    context
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -89,12 +100,13 @@ pub fn run() {
             appearance::start(app.handle());
             runtime::start_watch(app.handle());
             let args: Vec<String> = std::env::args().collect();
+            let launch = background::launch(app.handle(), &args);
             bar::start(app.handle());
-            manager::start(app.handle().clone(), &args);
+            manager::start(app.handle().clone(), launch.login);
             background::start(app.handle());
             leader::start(app.handle());
             highlight::start(app.handle());
-            background::on_first_launch(app.handle(), &args);
+            background::on_first_launch(app.handle(), &args, launch);
             statistics::start(app.handle());
             #[cfg(target_os = "linux")]
             wayland::start(app.handle());
@@ -201,7 +213,7 @@ pub fn run() {
             tiling::zone_overlay::zone_overlay_finish,
             tiling::zone_overlay::zone_overlay_cancel,
         ])
-        .build(context())
+        .build(launch_context())
         .expect("error while building Nimble")
         .run(|app, event| {
             #[cfg(target_os = "macos")]

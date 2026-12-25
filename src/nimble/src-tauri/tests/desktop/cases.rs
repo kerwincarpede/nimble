@@ -1,9 +1,13 @@
+#[cfg(target_os = "windows")]
+use std::path::PathBuf;
 use std::time::Duration;
 #[cfg(target_os = "linux")]
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
+#[cfg(target_os = "windows")]
+use crate::session::LOGIN_ARG;
 use crate::{
     scrolling::{self, Strip},
     session::{
@@ -158,6 +162,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
+    #[cfg(target_os = "windows")]
+    (
+        "a login start stays quiet, even after an update that was not installed",
+        login_start_stays_quiet,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "an update after a login start keeps managing windows",
+        update_after_login_start,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Bench fills two Workspaces and lands in one",
@@ -1883,6 +1897,60 @@ fn workspace_recovery() -> Result<(), String> {
     wait_until("Bring all windows back shows both windows", || {
         Ok(shown(&system, 1)? && shown(&system, 2)?)
     })
+}
+
+#[cfg(target_os = "windows")]
+fn main_window(nimble: &mut Nimble, probe: &str) -> Result<bool, String> {
+    let shown = nimble.request(&json!({ "probe": probe }))?;
+    shown
+        .as_bool()
+        .ok_or_else(|| format!("{probe} answered {shown}."))
+}
+
+#[cfg(target_os = "windows")]
+fn login_start_stays_quiet() -> Result<(), String> {
+    let mut managed = Nimble::start_managed()?;
+    managed.request(&json!({ "probe": "prepareRestart" }))?;
+    let mut nimble = Nimble::start_at_login(managed.force_quit()?)?;
+    wait_until("window management stays off at login", || {
+        Ok(nimble.cli(&["status"])?["loginManagementReason"]
+            == "Resume window management at login is off.")
+    })?;
+    if main_window(&mut nimble, "mainWindowOpened")? {
+        return Err("A login start opened the main window.".into());
+    }
+    nimble.open_again(&[LOGIN_ARG])?;
+    if main_window(&mut nimble, "mainWindowShown")? {
+        return Err("A second login start opened the main window.".into());
+    }
+    nimble.open_again(&[])?;
+    wait_until("opening Nimble again shows the main window", || {
+        main_window(&mut nimble, "mainWindowShown")
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn update_after_login_start() -> Result<(), String> {
+    let mut nimble = Nimble::start_managed()?;
+    let folder: PathBuf =
+        serde_json::from_value(nimble.request(&json!({ "probe": "dataFolder" }))?)
+            .map_err(|error| error.to_string())?;
+    let record = folder.join("last-run.json");
+    nimble.request(&json!({ "probe": "prepareRestart" }))?;
+    let home = nimble.force_quit()?;
+    let text = std::fs::read(&record).map_err(|error| error.to_string())?;
+    let mut run: Value = serde_json::from_slice(&text).map_err(|error| error.to_string())?;
+    run["version"] = json!("0.0.1");
+    std::fs::write(&record, run.to_string()).map_err(|error| error.to_string())?;
+    let mut nimble = Nimble::start_at_login(home)?;
+    wait_until("Nimble manages windows again after the update", || {
+        Ok(nimble.cli(&["status"])?["ownership"] == "manager")
+    })?;
+    if main_window(&mut nimble, "mainWindowOpened")? {
+        Ok(())
+    } else {
+        Err("The main window stayed hidden after the update.".into())
+    }
 }
 
 /// The other app starts from a shell, so it has no desktop entry and
