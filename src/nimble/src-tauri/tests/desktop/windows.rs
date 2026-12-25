@@ -538,6 +538,13 @@ impl System {
         followed
     }
 
+    pub fn reachable(&self, title: &str, (x, y): (i32, i32)) -> Result<bool, String> {
+        use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
+        let window = self.require(title)?;
+        let point = windows::Win32::Foundation::POINT { x, y };
+        Ok(unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } == window)
+    }
+
     pub fn display_at(&self, (x, y): (i32, i32)) -> bool {
         use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
         let point = windows::Win32::Foundation::POINT { x, y };
