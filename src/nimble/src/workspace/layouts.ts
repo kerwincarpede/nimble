@@ -678,6 +678,28 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
   return { ...profile, items, layouts };
 }
 
+export function recaptureWindows(
+  profile: Profile, open: OpenWindows, last: { chosen: Set<string>; assignments: boolean }, chosen: Set<string>, platform: SavedLayout["platform"], assignments: boolean,
+): Profile {
+  const ticked = open.windows.filter((window) => chosen.has(window.id));
+  const ownedBy = (window: OpenWindow) => new Set(profile.items.filter((item) => {
+    const target = item.targets[platform];
+    return target.type === "app" && !target.folder && sameAppIdentity(target.app, window.app);
+  }).map(({ id }) => id));
+  const gone = new Set<string>();
+  let layouts = profile.layouts ?? [];
+  for (const window of open.windows.filter(({ id }) => last.chosen.has(id) && !chosen.has(id))) {
+    const owners = ownedBy(window);
+    if (!ticked.some(({ app }) => sameAppIdentity(app, window.app))) owners.forEach((id) => gone.add(id));
+    layouts = layouts.map((layout) => ({
+      ...layout, placements: layout.placements.filter(({ itemId, title }) => !gone.has(itemId) && !(owners.has(itemId) && title.trim() && title.trim() === window.title.trim())),
+    }));
+  }
+  const kept = { ...profile, items: profile.items.filter(({ id }) => !gone.has(id)), layouts };
+  const added = assignments === last.assignments ? new Set([...chosen].filter((id) => !last.chosen.has(id))) : chosen;
+  return added.size ? mergeCapturedWindows(kept, open, added, platform, assignments) : kept;
+}
+
 export function captureItems(open: OpenWindows, chosen: Set<string>, platform: SavedLayout["platform"], assignments = false): { items: Action[]; layouts: SavedLayout[] } {
   const picked = orderedCapture(open, chosen, assignments);
   const groups: { app: OpenWindow["app"]; name: string; windows: OpenWindow[] }[] = [];

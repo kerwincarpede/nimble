@@ -306,6 +306,37 @@ describe("NewWorkspace", () => {
     await act(async () => {});
   });
 
+  it("keeps what you added and removed when you go back to change the ticks", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onCreate } = show("capture");
+    const box = async (name: RegExp) => within(await screen.findByRole("list", { name: "Open now" })).getByRole("checkbox", { name });
+    await user.click(await box(/Homepage/));
+    await user.click(await box(/Slack/));
+    await user.click(screen.getByRole("button", { name: "Continue with 2 things" }));
+    await user.type(screen.getByLabelText("Name"), "Design");
+    await user.click(tab(/What opens/));
+    await user.click(screen.getByRole("button", { name: /Website/ }));
+    await user.type(screen.getByLabelText("Address"), "https://example.com{Enter}");
+    expect(tab(/What opens/)).toHaveTextContent("3 things");
+
+    await user.click(tab(/Name/));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await box(/Homepage/);
+    await user.click(screen.getByRole("button", { name: "Continue with 2 things" }));
+    expect(tab(/What opens/)).toHaveTextContent("3 things");
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(await box(/Slack/));
+    await user.click(await box(/Icons/));
+    await user.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
+    await user.click(create());
+    const made = onCreate.mock.lastCall?.[0];
+    expect(made?.items.map((item) => item.label)).toEqual(["Figma", "example.com"]);
+    expect(made?.layouts?.[0].placements.map(({ title }) => title)).toEqual(["Homepage", "Icons"]);
+    await act(async () => {});
+  });
+
   it("captures workspace and order only for ticked rows when opted in", async () => {
     const user = userEvent.setup();
     backend(() => ({ ...windowsOpen, windows: windowsOpen.windows.map((window, index) => ({ ...window, assignment: { state: "managed", desk: "Code", order: 2 - index } })) }));

@@ -10,7 +10,7 @@ import { Adder } from "./AddItem";
 import Arrange, { Canvas } from "./Arrange";
 import { healthOf, useHealthChecks } from "./health";
 import Items from "./Items";
-import { captureItems } from "./layouts";
+import { captureItems, recaptureWindows } from "./layouts";
 import { Glyph } from "./Plate";
 import { COLOURS, GLYPHS, addKinds, appsOf, duplicateName, plural, profileProblem, removeProfileItem, toggleProfileRerun, type AddKind } from "./profile";
 
@@ -51,6 +51,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   const [open, setOpen] = useState<OpenWindows | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [assignments, setAssignments] = useState(false);
+  const [captured, setCaptured] = useState({ chosen: new Set<string>(), assignments: false });
   const [profile, setProfile] = useState<Profile>(() => ({ id: crypto.randomUUID(), name: "", items: [], layouts: [], waylandCommand: null, color: nextColour(profiles), glyph: "ring" }));
   const checks = useHealthChecks(profile.items, platform);
 
@@ -135,8 +136,8 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
           <button type="button" className="btn" onClick={back}><Icon name="back" />Back</button>
           <button type="button" className="btn ink" disabled={!apps} onClick={() => {
             if (!open) return;
-            const captured = captureItems(open, chosen, platform, assignments);
-            setProfile({ ...profile, items: captured.items, layouts: captured.layouts });
+            setProfile(recaptureWindows(profile, open, captured, chosen, platform, assignments));
+            setCaptured({ chosen, assignments });
             setPhase("steps");
             setStep(0);
           }}>
