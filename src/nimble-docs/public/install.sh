@@ -8,8 +8,8 @@
 #
 #   macOS  the .app.tar.gz, unpacked into /Applications (Apple silicon only).
 #   Linux  the .deb with apt, or the .rpm with dnf or zypper (through sudo
-#          unless run as root); otherwise the AppImage in ~/.local/bin with
-#          an app menu entry.
+#          unless run as root); otherwise, or when that fails, the AppImage
+#          in ~/.local/bin with an app menu entry.
 #
 # On macOS and with the AppImage, it then runs `nimble install-cli`, which
 # links the nimble command into ~/.local/bin and adds that folder to PATH in
@@ -35,8 +35,8 @@ Usage:
 
 macOS: installs Nimble.app into /Applications (Apple silicon only).
 Linux: installs the .deb (apt) or .rpm (dnf, zypper), using sudo when not
-       root; otherwise installs the AppImage into ~/.local/bin and adds
-       Nimble to the app menu.
+       root; otherwise, or when that fails, installs the AppImage into
+       ~/.local/bin and adds Nimble to the app menu.
 
 Needs curl, tar, and jq or python3.
 EOF
@@ -191,6 +191,8 @@ pick_linux_native() {
 }
 
 # .deb with apt, or .rpm with dnf or zypper, as chosen by pick_linux_native.
+# Returns 1 when the package manager or sudo refuses, so main() can use the
+# AppImage. `set -e` is off in here because main() tests the result.
 install_linux_native() {
   say "Downloading Nimble $version (.$kind)..."
   pkg="$tmp/nimble.$kind"
@@ -204,16 +206,17 @@ install_linux_native() {
     deb)
       # Refresh the package lists first: the .deb needs libraries (WebKitGTK,
       # GTK) that a missing or stale index cannot find.
-      as_root apt-get update
-      as_root apt-get install -y "$pkg"
+      as_root apt-get update ||
+        say "Could not refresh every package list. Trying the install anyway."
+      as_root apt-get install -y "$pkg" || return 1
       bin=$(dpkg-deb -c "$pkg" | awk '{print $NF}' | sed -n 's|^\./usr/bin/|/usr/bin/|p' | head -n 1)
       ;;
     rpm)
       if has dnf; then
-        as_root dnf install -y "$pkg"
+        as_root dnf install -y "$pkg" || return 1
       else
         # The .rpm is not GPG-signed; its download is verified by HTTPS.
-        as_root zypper --non-interactive install --allow-unsigned-rpm "$pkg"
+        as_root zypper --non-interactive install --allow-unsigned-rpm "$pkg" || return 1
       fi
       bin=$(rpm -qlp "$pkg" 2>/dev/null | grep '^/usr/bin/' | head -n 1 || true)
       ;;
@@ -300,10 +303,12 @@ main() {
   else
     pick_linux_native
     if [ -n "$kind" ]; then
-      install_linux_native
-    else
-      install_linux_appimage
+      if install_linux_native; then
+        return 0
+      fi
+      say "The .$kind could not be installed, so Nimble uses the AppImage instead."
     fi
+    install_linux_appimage
   fi
 }
 
