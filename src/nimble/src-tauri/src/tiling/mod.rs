@@ -3275,6 +3275,9 @@ pub trait Desktop: Send {
         self.apply(moves);
         Ok(())
     }
+    fn place_back(&mut self, moves: &[Move]) -> Result<(), String> {
+        self.place(moves)
+    }
     fn gliding(&self) -> BTreeSet<WindowId> {
         BTreeSet::new()
     }
@@ -5551,7 +5554,7 @@ impl Tiler {
                             m.frame.y = area.y;
                         }
                     }
-                    self.desktop.place(&moves)?;
+                    self.desktop.place_back(&moves)?;
                     let after = self.desktop.windows()?;
                     let stranded = unplaced(screens, &moves, &after, &self.desktop.stale());
                     if !stranded.is_empty() {
@@ -6575,6 +6578,45 @@ mod tests {
                 settle(windows, moves);
             }
         }
+    }
+
+    struct Returning(Fake, Arc<Mutex<Vec<WindowId>>>);
+
+    impl Desktop for Returning {
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            self.0.windows()
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            self.0.apply(moves);
+        }
+        fn place_back(&mut self, moves: &[Move]) -> Result<(), String> {
+            self.1.lock().unwrap().extend(moves.iter().map(|m| m.id));
+            self.place(moves)
+        }
+    }
+
+    #[test]
+    fn only_bringing_windows_back_returns_them_to_how_they_were() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let windows = Arc::new(Mutex::new(Ok(vec![window(
+            1,
+            "Editor",
+            rect(5, 5, 50, 50),
+        )])));
+        let returned = Arc::new(Mutex::new(Vec::new()));
+        let mut tiler = Tiler::new(Box::new(Returning(
+            Fake {
+                windows,
+                applied: Arc::default(),
+            },
+            returned.clone(),
+        )));
+        let config = no_gaps();
+        let active = Command::Tick { active: true };
+        assert_eq!(tiler.run(active, &screens, &config), Ok(1));
+        assert!(returned.lock().unwrap().is_empty());
+        assert_eq!(tiler.run(Command::Restore, &screens, &config), Ok(0));
+        assert_eq!(*returned.lock().unwrap(), [1]);
     }
 
     #[test]
