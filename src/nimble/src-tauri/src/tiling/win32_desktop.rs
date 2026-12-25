@@ -1116,23 +1116,28 @@ fn drawn_at_the_display_scale(window: HWND) -> bool {
     read.is_ok() && x == unsafe { GetDpiForWindow(window) }
 }
 
-pub(super) fn smallest_outer(window: HWND) -> Option<(i32, i32)> {
+pub(super) struct SizeLimits {
+    pub smallest: (i32, i32),
+    pub largest: (i32, i32),
+}
+
+pub(super) fn outer_limits(window: HWND) -> Option<SizeLimits> {
     const ASK: u32 = 100;
     if !drawn_at_the_display_scale(window) {
         return None;
     }
     let metric = |index| unsafe { GetSystemMetricsForDpi(index, GetDpiForWindow(window)) };
-    let largest = POINT {
+    let unlimited = POINT {
         x: metric(SM_CXMAXTRACK),
         y: metric(SM_CYMAXTRACK),
     };
     let mut limits = MINMAXINFO {
-        ptMaxSize: largest,
+        ptMaxSize: unlimited,
         ptMinTrackSize: POINT {
             x: metric(SM_CXMINTRACK),
             y: metric(SM_CYMINTRACK),
         },
-        ptMaxTrackSize: largest,
+        ptMaxTrackSize: unlimited,
         ..Default::default()
     };
     let answered = unsafe {
@@ -1146,8 +1151,21 @@ pub(super) fn smallest_outer(window: HWND) -> Option<(i32, i32)> {
             None,
         )
     };
-    let smallest = limits.ptMinTrackSize;
-    (answered.0 != 0).then_some((smallest.x, smallest.y))
+    let (smallest, largest) = (limits.ptMinTrackSize, limits.ptMaxTrackSize);
+    let chosen = |largest, unlimited| {
+        if largest == unlimited {
+            i32::MAX
+        } else {
+            largest
+        }
+    };
+    (answered.0 != 0).then_some(SizeLimits {
+        smallest: (smallest.x, smallest.y),
+        largest: (
+            chosen(largest.x, unlimited.x),
+            chosen(largest.y, unlimited.y),
+        ),
+    })
 }
 
 fn titled(window: HWND) -> bool {
@@ -1336,7 +1354,7 @@ mod tests {
                 },
             },
         },
-        core::w,
+        core::{PCWSTR, w},
     };
 
     use super::*;
@@ -1490,51 +1508,71 @@ mod tests {
         if message == WM_GETMINMAXINFO {
             let limits = unsafe { &mut *(second.0 as *mut MINMAXINFO) };
             limits.ptMinTrackSize = POINT { x: 500, y: 400 };
+            limits.ptMaxTrackSize = POINT { x: 700, y: 600 };
             return LRESULT(0);
         }
         unsafe { DefWindowProcW(window, message, first, second) }
     }
 
-    #[test]
-    fn a_window_says_the_smallest_size_its_app_allows() {
-        let class = w!("NimbleLimitedTest");
-        let window = unsafe {
-            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            RegisterClassW(&WNDCLASSW {
-                lpfnWndProc: Some(limited),
-                lpszClassName: class,
-                ..Default::default()
-            });
+    fn resizable_window(class: PCWSTR) -> HWND {
+        unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 class,
-                w!("Limited"),
+                w!("Resizable"),
                 WS_THICKFRAME,
                 0,
                 0,
-                800,
                 600,
+                500,
                 None,
                 None,
                 None,
                 None,
             )
         }
-        .unwrap();
-        assert_eq!(smallest_outer(window), Some((500, 400)));
-        move_outer(
-            window,
-            Rect {
-                x: 0,
-                y: 0,
-                width: 100,
-                height: 100,
-            },
-            Post::Now,
-        );
-        let held = outer_frame(window).map(|frame| (frame.width, frame.height));
+        .unwrap()
+    }
+
+    fn size_after_asking(window: HWND, (width, height): (i32, i32)) -> Option<(i32, i32)> {
+        let asked = Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        move_outer(window, asked, Post::Now);
+        outer_frame(window).map(|frame| (frame.width, frame.height))
+    }
+
+    #[test]
+    fn a_window_says_the_sizes_its_app_allows() {
+        let class = w!("NimbleLimitedTest");
+        unsafe {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(limited),
+                lpszClassName: class,
+                ..Default::default()
+            });
+        }
+        let window = resizable_window(class);
+        let limits = outer_limits(window).map(|limits| (limits.smallest, limits.largest));
+        let shrunk = size_after_asking(window, (100, 100));
+        let grown = size_after_asking(window, (900, 900));
         let _ = unsafe { DestroyWindow(window) };
-        assert_eq!(held, Some((500, 400)));
+        assert_eq!(limits, Some(((500, 400), (700, 600))));
+        assert_eq!(shrunk, Some((500, 400)));
+        assert_eq!(grown, Some((700, 600)));
+    }
+
+    #[test]
+    fn a_window_whose_app_sets_no_largest_size_has_none() {
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let window = resizable_window(w!("STATIC"));
+        let largest = outer_limits(window).map(|limits| limits.largest);
+        let _ = unsafe { DestroyWindow(window) };
+        assert_eq!(largest, Some((i32::MAX, i32::MAX)));
     }
 
     #[test]

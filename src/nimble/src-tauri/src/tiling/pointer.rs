@@ -178,9 +178,17 @@ impl Corner {
         }
     }
 
-    pub fn resize(self, start: Rect, (dx, dy): (i32, i32), smallest: (i32, i32)) -> Rect {
-        let (x, width) = stretch(start.x, start.width, dx, self.left, smallest.0);
-        let (y, height) = stretch(start.y, start.height, dy, self.top, smallest.1);
+    pub fn resize(
+        self,
+        start: Rect,
+        (dx, dy): (i32, i32),
+        smallest: (i32, i32),
+        largest: (i32, i32),
+    ) -> Rect {
+        let across = (smallest.0, largest.0);
+        let down = (smallest.1, largest.1);
+        let (x, width) = stretch(start.x, start.width, dx, self.left, across);
+        let (y, height) = stretch(start.y, start.height, dy, self.top, down);
         Rect {
             x,
             y,
@@ -206,13 +214,20 @@ impl Corner {
     }
 }
 
-fn stretch(origin: i32, length: i32, by: i32, leading: bool, smallest: i32) -> (i32, i32) {
+fn stretch(
+    origin: i32,
+    length: i32,
+    by: i32,
+    leading: bool,
+    (smallest, largest): (i32, i32),
+) -> (i32, i32) {
     let smallest = smallest.max(SMALLEST).min(length);
+    let largest = largest.max(length);
     if leading {
-        let stretched = (length - by).max(smallest);
+        let stretched = (length - by).clamp(smallest, largest);
         (origin + length - stretched, stretched)
     } else {
-        (origin, (length + by).max(smallest))
+        (origin, (length + by).clamp(smallest, largest))
     }
 }
 
@@ -370,6 +385,9 @@ pub(crate) trait Surface {
     fn smallest(&self, _: &WindowHandle) -> Option<(i32, i32)> {
         None
     }
+    fn largest(&self, _: &WindowHandle) -> Option<(i32, i32)> {
+        None
+    }
     fn resize(&self, window: &WindowHandle, frame: Rect, _: Corner) {
         self.set_frame(window, frame);
     }
@@ -387,6 +405,7 @@ struct Held {
     corner: Corner,
     start: Rect,
     smallest: (i32, i32),
+    largest: (i32, i32),
     loosened: Option<Rect>,
     grabbed: (i32, i32),
     moved: bool,
@@ -402,7 +421,9 @@ impl Held {
                 y: self.start.y + by.1,
                 ..self.start
             },
-            Gesture::Resize => self.corner.resize(self.start, by, self.smallest),
+            Gesture::Resize => self
+                .corner
+                .resize(self.start, by, self.smallest, self.largest),
         }
     }
 
@@ -455,6 +476,7 @@ impl ModifierDrag {
             gesture,
             start,
             smallest: (SMALLEST, SMALLEST),
+            largest: (i32::MAX, i32::MAX),
             loosened: None,
             grabbed: pointer,
             moved: false,
@@ -481,10 +503,9 @@ impl ModifierDrag {
                     state.loosened = Some(state.start);
                     state.start = start;
                 }
-                if state.gesture == Gesture::Resize
-                    && let Some(smallest) = surface.smallest(&state.window)
-                {
-                    state.smallest = smallest;
+                if state.gesture == Gesture::Resize {
+                    state.smallest = surface.smallest(&state.window).unwrap_or(state.smallest);
+                    state.largest = surface.largest(&state.window).unwrap_or(state.largest);
                 }
                 frame = state.frame(pointer);
             }
@@ -951,6 +972,9 @@ mod tests {
         fn smallest(&self, _: &WindowHandle) -> Option<(i32, i32)> {
             self.app_smallest.get()
         }
+        fn largest(&self, _: &WindowHandle) -> Option<(i32, i32)> {
+            self.app_largest.get()
+        }
         fn loosen(&self, _: &WindowHandle, _: Gesture, _: (i32, i32)) -> Option<Rect> {
             self.restored.take()
         }
@@ -1140,6 +1164,47 @@ mod tests {
                 width: 650,
                 height: 550,
             })
+        );
+    }
+
+    #[test]
+    fn a_left_edge_drag_outwards_past_the_apps_largest_size_holds_the_right_edge() {
+        let desk = Desk::tiled();
+        desk.app_largest.set(Some((900, 700)));
+        let mut drag = start(&desk, Button::Secondary, CONTROL_OPTION, (100, 100));
+        for pointer in [(50, 50), (-100, -50), (-400, -300), (50, 60)] {
+            drag.motion(&desk, &desk, pointer, keys_for(CONTROL_OPTION));
+            assert_eq!(far_edges(&desk), (TILE.width, TILE.height), "{pointer:?}");
+        }
+        assert_eq!(
+            desk.frame.get(),
+            Some(Rect {
+                x: -50,
+                y: -40,
+                width: 850,
+                height: 640,
+            })
+        );
+    }
+
+    #[test]
+    fn a_window_already_larger_than_its_app_says_keeps_its_size_as_the_limit() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Secondary, CONTROL_OPTION, (100, 100));
+        desk.app_largest.set(Some((400, 300)));
+        drag.motion(&desk, &desk, (50, 50), keys_for(CONTROL_OPTION));
+        drag.motion(&desk, &desk, (200, 200), keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.frames(),
+            [
+                TILE,
+                Rect {
+                    x: 100,
+                    y: 100,
+                    width: 700,
+                    height: 500,
+                },
+            ]
         );
     }
 

@@ -642,6 +642,16 @@ pub fn keys_after_a_desktop_click() -> Result<(), String> {
     let beside_the_tiles = (desk.left.x - GAP / 2, desk.left.y + desk.left.height / 2);
 
     desk.system.focus(&left)?;
+    let focused = desk.system.id(&left)?;
+    wait_until("Nimble sees the left tile take focus", || {
+        let status = desk.nimble.cli(&["status"])?;
+        let seen = &status["workspaces"][0]["lastFocusedWindow"];
+        if *seen == focused {
+            Ok(true)
+        } else {
+            Err(format!("Nimble last saw {seen} focused, not {focused}."))
+        }
+    })?;
     click_desktop(beside_the_tiles)?;
     desk.nimble.cli(&["focus", "right"])?;
     desk.expect_front("Focus moves on from the last focused tile", &right)?;
