@@ -634,11 +634,6 @@ impl Desktop for Win32Desktop {
         }
     }
 
-    fn nimble_in_front(&self) -> Option<bool> {
-        let window = unsafe { GetForegroundWindow() };
-        Some(!window.is_invalid() && window_pid(window) == std::process::id())
-    }
-
     fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }
             .map_err(|error| format!("Windows refused to move the pointer. {error}"))

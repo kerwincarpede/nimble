@@ -13,7 +13,6 @@ pub(crate) const DESKTOP_DECIDES: &str =
 pub const DEFAULT_DELAY_MS: u32 = 150;
 pub const MAX_DELAY_MS: u32 = 1000;
 const KEY_HOLD: Duration = Duration::from_millis(500);
-const TILES_CATCH_UP: Duration = Duration::from_millis(1500);
 
 /// The tiling table with `[tiling.pointer] focusFollows` set, keeping
 /// everything else.
@@ -64,7 +63,6 @@ pub struct Hover {
     last: Option<(i32, i32)>,
     over: Option<WindowId>,
     pending: Option<(WindowId, Instant)>,
-    unsure: bool,
     key_until: Option<Instant>,
 }
 
@@ -176,15 +174,7 @@ impl Hover {
                 }
             }
         }
-        self.follow_tiles();
-    }
-
-    fn follow_tiles(&mut self) {
-        let waited = self.pending.filter(|_| self.unsure);
         self.settle(self.last);
-        if let (Some((_, since)), Some(over)) = (waited, self.over) {
-            self.pending = Some((over, since));
-        }
     }
 
     /// The pointer is at `at` without the user moving it, such as after
@@ -234,10 +224,12 @@ impl Hover {
             return;
         }
         self.over = id;
-        self.pending = under
-            .filter(|target| Some(target.id) != focused)
-            .map(|target| (target.id, now));
-        self.unsure = under.is_some_and(|target| !target.takes_focus);
+        self.pending = match under {
+            Some(target) if target.takes_focus && Some(target.id) != focused => {
+                Some((target.id, now))
+            }
+            _ => None,
+        };
     }
 
     pub fn at(&self) -> Option<(i32, i32)> {
@@ -258,22 +250,11 @@ impl Hover {
         now: Instant,
     ) -> Option<WindowId> {
         let (id, since) = self.pending?;
-        let takes_focus = self
-            .targets
-            .iter()
-            .any(|target| target.id == id && target.takes_focus);
         let typing = self.key_until.is_some_and(|until| now < until);
         if Some(id) == focused || holds.button || holds.key || holds.surface || typing {
             self.pending = None;
             return None;
         }
-        if !takes_focus {
-            if now.duration_since(since) >= TILES_CATCH_UP {
-                self.pending = None;
-            }
-            return None;
-        }
-        self.unsure = false;
         if now.duration_since(since) < wait {
             return None;
         }
@@ -395,26 +376,6 @@ mod tests {
         assert_eq!(desk.wait(Duration::from_millis(100)), None);
         assert_eq!(desk.wait(Duration::from_millis(50)), Some(2));
         desk.point((700, 300));
-        assert_eq!(desk.wait(WAIT), None);
-    }
-
-    #[test]
-    fn a_crossing_among_overlapping_windows_goes_to_the_tile_that_lands_there() {
-        let mut desk = Pointing::new(vec![
-            window(1, "Editor", rect(0, 0, 100, 100)),
-            window(2, "Browser", rect(200, 0, 800, 800)),
-            window(3, "Mail", rect(300, 0, 700, 700)),
-        ]);
-        desk.point((50, 50));
-        desk.point((900, 600));
-        assert_eq!(desk.wait(WAIT), None);
-        desk.windows[1].frame = rect(200, 0, 300, 800);
-        desk.windows[2].frame = rect(500, 0, 500, 800);
-        desk.refresh();
-        assert_eq!(desk.wait(Duration::ZERO), Some(3));
-        desk.windows[1].frame = rect(500, 0, 500, 800);
-        desk.windows[2].frame = rect(200, 0, 300, 800);
-        desk.refresh();
         assert_eq!(desk.wait(WAIT), None);
     }
 
