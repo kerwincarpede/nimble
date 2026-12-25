@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    SendInput, VIRTUAL_KEY,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, IsWindowEnabled, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetForegroundWindow, GetLastActivePopup,
-    GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW,
+    GetWindowLongPtrW, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 const ATTEMPTS: usize = 5;
@@ -84,7 +84,19 @@ pub(crate) fn is_front(window: HWND) -> bool {
     front == window || (!front.is_invalid() && front == unsafe { GetLastActivePopup(window) })
 }
 
+fn receiver<T>(window: T, enabled: bool, dialog: Option<T>) -> T {
+    dialog.filter(|_| !enabled).unwrap_or(window)
+}
+
+fn keyboard_receiver(window: HWND) -> HWND {
+    let enabled = |window| unsafe { IsWindowEnabled(window) }.as_bool();
+    let popup = unsafe { GetLastActivePopup(window) };
+    let open = unsafe { IsWindowVisible(popup) }.as_bool() && enabled(popup);
+    receiver(window, enabled(window), open.then_some(popup))
+}
+
 pub(crate) fn activate(window: HWND) -> bool {
+    let window = keyboard_receiver(window);
     for attempt in 0..ATTEMPTS {
         if is_front(window) {
             return true;
@@ -109,6 +121,13 @@ pub(crate) fn activate(window: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keyboard_goes_to_the_dialog_that_blocks_a_window() {
+        assert_eq!(receiver("editor", false, Some("save as")), "save as");
+        assert_eq!(receiver("editor", true, Some("find")), "editor");
+        assert_eq!(receiver("editor", false, None), "editor");
+    }
 
     #[test]
     fn an_overlay_is_left_out_of_the_window_switcher() {
