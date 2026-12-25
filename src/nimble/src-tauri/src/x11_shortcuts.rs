@@ -267,15 +267,13 @@ impl Listener {
     }
 
     fn ungrab(&self, keycode: u8, mods: u16) {
-        for locks in LOCKS {
-            if let Ok(sent) =
-                self.connection
-                    .ungrab_key(keycode, self.root, ModMask::from(mods | locks))
-            {
-                sent.ignore_error();
-            }
+        let sent = LOCKS.map(|locks| {
+            self.connection
+                .ungrab_key(keycode, self.root, ModMask::from(mods | locks))
+        });
+        for ungrab in sent.into_iter().flatten() {
+            let _ = ungrab.check();
         }
-        let _ = self.connection.flush();
     }
 
     fn keycode(&self, symbol: u32) -> Result<Option<u8>, ReplyError> {
@@ -522,6 +520,14 @@ mod tests {
         assert_eq!(server.grabbed(), with_locks(f1, 0));
         server.key(f1, 0, true);
         assert!(again.recv_timeout(LONG).unwrap().1);
+    }
+
+    #[test]
+    fn another_client_can_take_a_shortcut_as_soon_as_it_is_unregistered() {
+        let (server, shortcuts) = start(Vec::new());
+        listen(&shortcuts, "F1");
+        shortcuts.unregister(key("F1")).unwrap();
+        assert_eq!(server.grabbed(), []);
     }
 
     #[test]

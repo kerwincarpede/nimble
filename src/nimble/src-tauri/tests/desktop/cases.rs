@@ -95,6 +95,11 @@ pub const CASES: &[(&str, Case)] = &[
         "leaders work beside a held key another app uses",
         leaders_beside_taken_key,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "a leader changes between tap and shortcut beside a refused one",
+        leader_changes_mode_beside_refused,
+    ),
     #[cfg(target_os = "windows")]
     (
         "leaders work beside a shortcut another app uses",
@@ -3903,6 +3908,35 @@ fn leaders_beside_taken_key() -> Result<(), String> {
         .replace(&format!("\"{LEADER_KEY}\""), "\"F2\"");
     std::fs::write(&leaders, edited).map_err(|error| error.to_string())?;
     expect_others(&mut nimble, "F2")
+}
+
+#[cfg(target_os = "linux")]
+fn leader_changes_mode_beside_refused() -> Result<(), String> {
+    let other_app = System::open()?;
+    other_app.take_key(ModMask::CONTROL | ModMask::M1, "K")?;
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    expect_leader_opens(&system, &mut nimble, &[LEADER_KEY])?;
+    for mode in ["shortcut", "tap"] {
+        let mut saved = nimble.leader(json!({ "kind": "load" }))?;
+        let tapped = saved["config"]["leaders"]
+            .as_array_mut()
+            .and_then(|leaders| leaders.iter_mut().find(|leader| leader["id"] == "main"))
+            .ok_or("The main leader is missing.")?;
+        tapped["trigger"]["mode"] = mode.into();
+        nimble
+            .leader(json!({
+                "kind": "saveConfig",
+                "config": saved["config"],
+                "basedOn": saved["revision"],
+            }))
+            .map_err(|error| format!("Changing {LEADER_KEY} to {mode} failed. {error}"))?;
+        expect_leader_opens(&system, &mut nimble, &[LEADER_KEY])?;
+        expect_refused(&mut nimble, &["shortcut"], Duration::from_secs(5))?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
