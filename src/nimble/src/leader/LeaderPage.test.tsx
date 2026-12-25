@@ -335,6 +335,17 @@ describe("LeaderPage", () => {
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Open website");
   });
 
+  it("adds to the menu on the map when another menu is selected", async () => {
+    const user = userEvent.setup();
+    const { latest } = show();
+    await user.click(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(within(map()).getByLabelText("Q, free"));
+    await user.click(screen.getByRole("menuitem", { name: "Open website" }));
+    expect(latest()[0].items[1]).toEqual(tools);
+    expect(latest()[0].items[3]).toMatchObject({ type: "action", key: "q", action: { label: "Open website" } });
+    expect(within(map()).getByLabelText("Q, Website, Open website")).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("selects a typed key, opens a menu and goes back up with ⌫ and the breadcrumbs", async () => {
     const user = userEvent.setup();
     show();

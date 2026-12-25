@@ -218,7 +218,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   };
   const addItem = (kind: Kind, key?: string) => {
     if (!leader) return;
-    const menu = selected !== "root" && itemAt(leader.items, selected)?.type === "submenu" ? selected : level;
+    const menu = !key && selected !== "root" && itemAt(leader.items, selected)?.type === "submenu" ? selected : level;
     const siblings = itemsAt(leader.items, menu) ?? [];
     const free = key ?? freeKeyFor(siblings);
     if (!free) {
