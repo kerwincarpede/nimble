@@ -1,3 +1,4 @@
+import { ENGLISH_DATES } from "../../app/format";
 import type { Platform } from "../../runtime/types";
 import type { AiBalance, AiLimit, AiProvider, AiSummary, AiWarning } from "./api";
 
@@ -51,7 +52,7 @@ export function runsOutText(at: number, now: Date = new Date()): string {
   if (sameDay(when, now)) {
     return `at ${when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
   }
-  return `on ${when.toLocaleDateString(undefined, { weekday: "long" })}`;
+  return `on ${when.toLocaleDateString(ENGLISH_DATES, { weekday: "long" })}`;
 }
 
 export function nextCheckText(at: number): string {
