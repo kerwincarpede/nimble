@@ -55,6 +55,10 @@ main :is(a, button, code) { pointer-events: auto; }
 .spill { background: radial-gradient(closest-side, rgb(var(--tint) / 30%), rgb(var(--tint) / 11%) 50%, transparent); opacity: 0; }
 .obj { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
 .ahead .win .edge { will-change: auto; } /* a phone has memory for fewer layers, and world.js sets this once a flight there */
+/* A phone has a plainer room, see hop() in world.js: no shadow, glow or sheen to move, and the dimming is part of the sheet. */
+.lite :is(.cast, .spill, .win .sheen) { display: none; }
+.lite .win .shade { will-change: auto; }
+.lite .win:not(.held) .shade { transition: opacity 0.3s ease; }
 .nav { position: fixed; z-index: 20; inset: 0 0 auto; height: var(--nav); padding: 0 var(--pad); display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .nav::before { content: ''; position: absolute; inset: 0 0 -26px; background: linear-gradient(rgb(17 18 20 / 92%) 40%, transparent); opacity: 0; transition: opacity 0.25s; }
 .scrolled .nav::before { opacity: 1; }
