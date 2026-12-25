@@ -9,6 +9,7 @@ import { unavailableTargets, type Permissions, type Target } from "../runtime/ty
 import { choose } from "../test/choose";
 import { setLocale } from "../test/locale";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
+import { NO_LAYOUT } from "../live-workspaces/keyStyles";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
 import { resetSettings } from "../runtime/settingStore";
@@ -46,6 +47,13 @@ function backend(handlers: CommandHandlers = {}, permissions: Permissions = allo
     ...handlers,
   });
 }
+
+const german: CommandHandlers = {
+  runtime_request: ({ request }) => {
+    if (request.kind === "keyLayout") return { ...NO_LAYOUT, recorded: { KeyY: "KeyZ", KeyZ: "KeyY", Comma: "Comma", Semicolon: null } };
+    throw new Error(`Unexpected ${request.kind}`);
+  },
+};
 
 type LeaderProps = Parameters<typeof LeaderSettings>[0];
 
@@ -133,6 +141,26 @@ describe("LeaderSettings", () => {
     const { onChange } = showLeader({ leader: code }, { platform: "windows", wayland: false });
     fireEvent.keyDown(await listen(user), { code: "KeyY", key: "z", keyCode: 90, ctrlKey: true, altKey: true });
     expect(onChange).toHaveBeenCalledWith({ ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyZ" } });
+  });
+
+  it("records the letter a German keyboard types on Linux", async () => {
+    const user = userEvent.setup();
+    backend(german);
+    const { onChange } = showLeader({ leader: code }, { platform: "linux", wayland: false });
+    fireEvent.keyDown(await listen(user), { code: "KeyY", key: "z", keyCode: 90, ctrlKey: true, altKey: true });
+    expect(onChange).toHaveBeenCalledWith({ ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyZ" } });
+  });
+
+  it("says when a Linux keyboard's key can't be used in a shortcut, and keeps listening", async () => {
+    const user = userEvent.setup();
+    backend(german);
+    const { onChange } = showLeader({ leader: code }, { platform: "linux", wayland: false });
+    const key = await listen(user);
+    fireEvent.keyDown(key, { code: "Semicolon", key: "ö", ctrlKey: true, altKey: true });
+    expect(screen.getByRole("alert")).toHaveTextContent("Nimble can't use the ö key in a shortcut. Press another key.");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(key, { code: "Comma", key: ",", ctrlKey: true, altKey: true });
+    expect(onChange).toHaveBeenCalledWith({ ...code, trigger: { ...code.trigger, key: "Control+Alt+Comma" } });
   });
 
   it("stops listening on Esc and on blur", async () => {
@@ -726,6 +754,18 @@ describe("ItemSettings", () => {
     const { onChange } = showItem({ physicalKey: physicalMenuKey }, { platform: "windows", wayland: false });
     await user.click(screen.getByRole("button", { name: /^Key a/ }));
     fireEvent.keyDown(screen.getByRole("button", { name: /^Listening/ }), { key: "z", code: "KeyY", keyCode: 90 });
+    expect(onChange).toHaveBeenCalledWith({ ...slack, key: "z" });
+  });
+
+  it("records the Workspace key a German keyboard types on Linux", async () => {
+    const user = userEvent.setup();
+    backend(german);
+    const { onChange } = showItem({ physicalKey: physicalMenuKey }, { platform: "linux", wayland: false });
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    const listening = await screen.findByRole("button", { name: /^Listening/ });
+    fireEvent.keyDown(listening, { key: "ö", code: "Semicolon" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Nimble can't use the ö key in a shortcut. Press another key.");
+    fireEvent.keyDown(listening, { key: "z", code: "KeyY" });
     expect(onChange).toHaveBeenCalledWith({ ...slack, key: "z" });
   });
 

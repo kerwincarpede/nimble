@@ -40,6 +40,8 @@ mod x11_client;
 #[cfg(target_os = "linux")]
 mod x11_displays;
 #[cfg(target_os = "linux")]
+mod x11_keys;
+#[cfg(target_os = "linux")]
 pub mod x11_shortcuts;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from "react";
-import { HYPER_PARTS, keyLabel } from "../app/keys";
+import { HYPER_PARTS, keyLabel, recordedName } from "../app/keys";
 import { seconds } from "../app/format";
 import type { Platform } from "../runtime/types";
 import type { Profile } from "../workspace/api";
@@ -57,12 +57,25 @@ const WINDOWS_SYMBOLS: Record<number, string> = {
   222: "Quote",
 };
 
-export function registeredCode(event: Pick<KeyboardEvent, "code" | "keyCode">, platform: Platform): string {
+function linuxCode({ code, key }: Pick<KeyboardEvent, "code" | "key">): string | null {
+  const recorded = recordedName(code);
+  if (recorded !== undefined) return recorded;
+  return /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : code;
+}
+
+export function registeredCode(event: Pick<KeyboardEvent, "code" | "key" | "keyCode">, platform: Platform): string | null {
+  if (platform === "linux") return linuxCode(event);
   if (platform !== "windows" || event.code.startsWith("Numpad")) return event.code;
   const typed = String.fromCharCode(event.keyCode);
   if (/^[A-Z]$/.test(typed)) return `Key${typed}`;
   if (/^[0-9]$/.test(typed)) return `Digit${typed}`;
   return WINDOWS_SYMBOLS[event.keyCode] ?? event.code;
+}
+
+export function unusableKey(event: Pick<KeyboardEvent, "code" | "key" | "keyCode">, platform: Platform): string | null {
+  if (registeredCode(event, platform) !== null) return null;
+  const key = [...event.key].length === 1 ? `the ${event.key} key` : "that key";
+  return `Nimble can't use ${key} in a shortcut. Press another key.`;
 }
 
 export function recordedKey(event: Pick<KeyboardEvent, "code" | "keyCode" | "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"> & Partial<Pick<KeyboardEvent, "getModifierState">>, mode: TriggerMode, platform: Platform): string | null {
@@ -74,6 +87,7 @@ export function recordedKey(event: Pick<KeyboardEvent, "code" | "keyCode" | "key
   }
   if (!event.code || event.code === "Unidentified" || MODIFIERS.test(event.code)) return null;
   const code = registeredCode(event, platform);
+  if (code === null) return null;
   const altGr = platform === "windows" && !!event.getModifierState?.("AltGraph");
   const modifiers = [
     (event.ctrlKey || altGr) && "Control",

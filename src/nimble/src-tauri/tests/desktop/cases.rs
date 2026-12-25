@@ -7,7 +7,11 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 #[cfg(target_os = "linux")]
-use crate::{login_start::MAIN_WINDOW, session::TEAMS_WINDOW, system::Edge};
+use crate::{
+    login_start::MAIN_WINDOW,
+    session::TEAMS_WINDOW,
+    system::{Edge, KeyboardLayout},
+};
 use crate::{
     scrolling::{self, Strip},
     session::{
@@ -58,6 +62,16 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "leader shortcut held down opens once without focus",
         leader_held_shortcut,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "leader shortcut answers to the key it was recorded on: German",
+        || leader_recorded_shortcut("de", "KeyY", 29),
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "leader shortcut answers to the key it was recorded on: German second",
+        || leader_recorded_shortcut("us,de", "KeyZ", 52),
     ),
     #[cfg(target_os = "linux")]
     (
@@ -3681,6 +3695,46 @@ fn leader_held_shortcut() -> Result<(), String> {
     closed_or_state(&system, &mut nimble)?;
     system.tap("A")?;
     expect_field(&mut windows, 2, "a")
+}
+
+#[cfg(target_os = "linux")]
+fn leader_recorded_shortcut(layout: &str, place: &str, keycode: u8) -> Result<(), String> {
+    let system = System::open()?;
+    let _layout = KeyboardLayout::set(layout)?;
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let keys = nimble.request(&json!({ "probe": "keyLayout" }))?;
+    let name = keys["recorded"][place]
+        .as_str()
+        .ok_or_else(|| format!("Nimble has no name for {place} on {layout}."))?;
+    let mut loaded = nimble.leader(json!({ "kind": "load" }))?;
+    let leader = loaded["config"]["leaders"]
+        .as_array_mut()
+        .and_then(|leaders| leaders.iter_mut().find(|leader| leader["id"] == "shortcut"))
+        .ok_or("Nimble lists no shortcut leader.")?;
+    leader["trigger"]["key"] = format!("Control+Alt+{name}").into();
+    nimble.leader(json!({
+        "kind": "saveConfig",
+        "config": loaded["config"],
+        "basedOn": loaded["revision"],
+    }))?;
+    leaders_ready(&mut nimble)?;
+    system.focus(&title(2))?;
+    system.key("Control", true)?;
+    system.key("Alt", true)?;
+    let pressed = system
+        .key_at(keycode, true)
+        .and_then(|()| system.key_at(keycode, false));
+    system.key("Alt", false)?;
+    system.key("Control", false)?;
+    pressed?;
+    wait_until(
+        &format!("the menu opens for the key recorded as {name} on {layout}"),
+        || system.shown(LEADER_MENU),
+    )?;
+    expect_choices(&system, &mut nimble, "More choices")?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)
 }
 
 #[cfg(target_os = "linux")]

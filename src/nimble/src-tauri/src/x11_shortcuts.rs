@@ -19,6 +19,8 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
+use crate::x11_keys::Mapping;
+
 #[cfg(test)]
 mod fake_server;
 
@@ -283,11 +285,12 @@ impl Listener {
             .connection
             .get_keyboard_mapping(first, last - first + 1)?
             .reply()?;
-        Ok(mapping
-            .keysyms
-            .chunks(usize::from(mapping.keysyms_per_keycode.max(1)))
-            .zip(first..=last)
-            .find_map(|(symbols, keycode)| symbols.contains(&symbol).then_some(keycode)))
+        Ok(Mapping {
+            first_keycode: first,
+            keysyms: &mapping.keysyms,
+            columns: usize::from(mapping.keysyms_per_keycode),
+        }
+        .keycode(symbol))
     }
 }
 
@@ -303,7 +306,7 @@ fn x11_mods(modifiers: Modifiers) -> u16 {
     .fold(0, |mods, (_, mask)| mods | u16::from(mask))
 }
 
-fn keysym(code: Code) -> Option<u32> {
+pub(crate) fn keysym(code: Code) -> Option<u32> {
     let name = code.to_string();
     let numbered = |prefix: &str, first: u32, numbers: std::ops::RangeInclusive<u32>| {
         let number = name.strip_prefix(prefix)?.parse().ok()?;
@@ -327,7 +330,7 @@ fn keysym(code: Code) -> Option<u32> {
                 Code::Equal => 0x3d,
                 Code::Minus => 0x2d,
                 Code::Period => 0x2e,
-                Code::Quote => 0x0ad0,
+                Code::Quote => 0x27,
                 Code::Semicolon => 0x3b,
                 Code::Slash => 0x2f,
                 Code::Space => 0x20,
@@ -494,6 +497,15 @@ mod tests {
             let refused = shortcuts.register(key(text), |_| {}).unwrap_err();
             assert!(matches!(refused, Refusal::Failed(_)), "{refused}");
         }
+    }
+
+    #[test]
+    fn a_shortcut_on_the_apostrophe_key_works() {
+        let (server, connection) = FakeServer::start(&[0x27], Vec::new());
+        let shortcuts = Shortcuts::start(move || Ok((connection, ROOT)));
+        let events = listen(&shortcuts, "Control+Alt+Quote");
+        server.key(server.keycode(0x27), CONTROL_ALT, true);
+        assert!(events.recv_timeout(LONG).unwrap().1);
     }
 
     #[test]

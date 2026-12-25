@@ -5,7 +5,7 @@ import type { KeyLayout } from "../runtime/types";
 import KeyboardView from "./KeyboardView";
 import { planStyle } from "./keyStyles";
 
-const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
+const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {}, recorded: {} };
 
 it("has a tab for each set of modifiers and moves between them with the arrow keys", async () => {
   const user = userEvent.setup();

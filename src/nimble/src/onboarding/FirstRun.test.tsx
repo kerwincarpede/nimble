@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GnomeExtensionState } from "../app/gnomeExtension";
@@ -25,7 +25,7 @@ const BAR = { showsBar: true, menuBar: false, reservesSpace: true };
 const WINDOWS: Host = { platform: "windows", wayland: false, bar: BAR };
 const X11: Host = { platform: "linux", wayland: false, bar: BAR };
 const WAYLAND: Host = { platform: "linux", wayland: true };
-const LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
+const LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {}, recorded: {} };
 const APPS = ["Calendar", "Firefox", "Terminal"].map((name) => ({ name, app: { name } }));
 
 const FIREFOX_ICON = "data:image/png;base64,AA==";
@@ -874,6 +874,27 @@ describe("FirstRun", () => {
     await helpImprove(user);
     await heading("You’re set");
     expect(state.leaders.leaders[0].trigger).toMatchObject({ key: "Control+Super+KeyL", mode: "shortcut" });
+  });
+
+  it("records the leader shortcut a German keyboard types on Linux, and says when a key can't be used", async () => {
+    const user = userEvent.setup();
+    const { state } = backend({ layout: { recorded: { KeyY: "KeyZ", Semicolon: null } } });
+    await show(X11);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await heading("Leader and apps");
+    await user.click(setup().getByRole("button", { name: "Shortcut…" }));
+    const listening = await setup().findByRole("button", { name: /^Press keys/ });
+    fireEvent.keyDown(listening, { code: "Semicolon", key: "ö", ctrlKey: true, altKey: true });
+    expect(screen.getByRole("alert")).toHaveTextContent("Nimble can't use the ö key in a shortcut. Press another key.");
+    fireEvent.keyDown(listening, { code: "KeyY", key: "z", ctrlKey: true, altKey: true });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await press(user, /^Finish/);
+    await helpImprove(user);
+    await heading("You’re set");
+    expect(state.leaders.leaders[0].trigger).toMatchObject({ key: "Control+Alt+KeyZ", mode: "shortcut" });
   });
 
   it("holds the key list back until setup reaches Done, and only then closes with Escape", async () => {

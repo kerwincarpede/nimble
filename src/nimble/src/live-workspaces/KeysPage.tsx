@@ -3,6 +3,7 @@ import Dialog from "../app/Dialog";
 import { Segmented } from "../app/controls";
 import { OpenSetupContext } from "../app/openSetup";
 import { Icon } from "../app/icons";
+import { readyToRecord } from "../app/keyLayout";
 import { keyLabel } from "../app/keys";
 import { useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
@@ -13,7 +14,7 @@ import LeaderCaps from "../leader/LeaderCaps";
 import { useLeaders } from "../leader/useLeaders";
 import { useNeeds } from "../onboarding/useNeeds";
 import PermissionsDialog from "../onboarding/PermissionsDialog";
-import { recordedKey } from "../leader/triggers";
+import { recordedKey, unusableKey } from "../leader/triggers";
 import { liveWorkspaces, type WorkspaceLayout } from "./api";
 import type { Platform } from "../runtime/types";
 import {
@@ -64,7 +65,7 @@ function cellName(cell: KeyCell): string {
 
 const HELD = [["ctrlKey", "Control"], ["altKey", "Alt"], ["shiftKey", "Shift"], ["metaKey", "Super"]] as const;
 
-function ChordButton({ cell, chords, builtIn, platform, recording, refused, disabled, onStart, onStop, onKeep, onRecord, onClear }: {
+function ChordButton({ cell, chords, builtIn, platform, recording, refused, disabled, onStart, onStop, onKeep, onRecord, onUnusable, onClear }: {
   cell: KeyCell;
   chords: string[];
   builtIn: boolean;
@@ -76,13 +77,14 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
   onStop: () => void;
   onKeep: () => void;
   onRecord: (chord: string) => void;
+  onUnusable: (text: string) => void;
   onClear: () => void;
 }) {
   const [held, setHeld] = useState("");
   const button = useRef<HTMLButtonElement>(null);
-  const handlers = useRef({ onStop, onKeep, onRecord, onClear });
+  const handlers = useRef({ onStop, onKeep, onRecord, onUnusable, onClear });
   useEffect(() => {
-    handlers.current = { onStop, onKeep, onRecord, onClear };
+    handlers.current = { onStop, onKeep, onRecord, onUnusable, onClear };
   });
   useEffect(() => {
     if (!recording) return;
@@ -90,7 +92,7 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;
-      const { onStop, onKeep, onRecord, onClear } = handlers.current;
+      const { onStop, onKeep, onRecord, onUnusable, onClear } = handlers.current;
       if (event.key === "Escape") return onStop();
       const modifiers = HELD.filter(([flag]) => event[flag]).map(([, name]) => name);
       if ((event.key === "Backspace" || event.key === "Delete") && !modifiers.length) {
@@ -98,6 +100,8 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
         return onStop();
       }
       const chord = recordedKey(event, "shortcut", platform);
+      const unusable = unusableKey(event, platform);
+      if (unusable) return onUnusable(unusable);
       if (!chord) {
         setHeld(modifiers.length ? keyLabel(`${modifiers.join("+")}+…`, platform) : "");
         onKeep();
@@ -290,6 +294,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         setNotice(null);
         setClash(null);
         setRecording(id);
+        void readyToRecord(platform);
         holdKeys(true);
       },
       onStop: () => {
@@ -301,6 +306,11 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         holdKeys(true);
       },
       onRecord: (chord: string) => record(cell, chord),
+      onUnusable: (text: string) => {
+        setRecording(null);
+        holdKeys(false);
+        setNotice({ cell: id, text });
+      },
       onClear: () => { if (saved.length) void apply((current) => unbind(current, cell, platform), id); },
     };
   };

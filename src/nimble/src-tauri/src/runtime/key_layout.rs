@@ -8,6 +8,7 @@ pub struct KeyLayout {
     pub labels: BTreeMap<&'static str, String>,
     pub missing: Vec<&'static str>,
     pub places: BTreeMap<&'static str, u16>,
+    pub recorded: BTreeMap<&'static str, Option<&'static str>>,
     pub modifier_types: bool,
     pub question: Option<&'static str>,
     pub gnome: bool,
@@ -238,6 +239,7 @@ mod macos {
             question: named_keys()
                 .find(|name| code(name).is_some_and(|key| typed(layout, key, SHIFT) == "?")),
             gnome: false,
+            recorded: Default::default(),
         })
     }
 }
@@ -296,6 +298,7 @@ mod windows_keys {
             question: named_keys()
                 .find(|name| held == SHIFT && virtual_key(name) == Some(u32::from(key))),
             gnome: false,
+            recorded: Default::default(),
         }
     }
 
@@ -329,6 +332,7 @@ mod x11 {
     use x11rb::protocol::xproto::ConnectionExt;
 
     use super::{KeyLayout, PUNCTUATION, named_keys, printable};
+    use crate::{x11_keys::Mapping, x11_shortcuts::keysym};
 
     pub(super) fn current() -> Option<KeyLayout> {
         let (connection, _) = x11rb::connect(None).ok()?;
@@ -339,30 +343,20 @@ mod x11 {
             .ok()?
             .reply()
             .ok()?;
-        Some(read(
-            &mapping.keysyms,
-            usize::from(mapping.keysyms_per_keycode),
-        ))
+        Some(read(&Mapping {
+            first_keycode: first,
+            keysyms: &mapping.keysyms,
+            columns: usize::from(mapping.keysyms_per_keycode),
+        }))
     }
 
-    fn keysym(name: &str) -> Option<u32> {
-        Some(u32::from(match name {
-            "BracketLeft" => b'[',
-            "BracketRight" => b']',
-            "Semicolon" => b';',
-            "Quote" => b'\'',
-            "Backquote" => b'`',
-            "Comma" => b',',
-            "Period" => b'.',
-            "Slash" => b'/',
-            "Backslash" => b'\\',
-            "Minus" => b'-',
-            "Equal" => b'=',
-            _ => match name.as_bytes() {
-                [key] => *key,
-                _ => return None,
-            },
-        }))
+    fn symbol(name: &str) -> Option<u32> {
+        let code = match name.as_bytes() {
+            [b'0'..=b'9'] => format!("Digit{name}"),
+            [_] => format!("Key{name}"),
+            _ => name.to_owned(),
+        };
+        keysym(code.parse().ok()?)
     }
 
     fn character(keysym: u32) -> Option<char> {
@@ -378,28 +372,32 @@ mod x11 {
         }
     }
 
-    pub(super) fn read(keysyms: &[u32], columns: usize) -> KeyLayout {
-        let mut layout = KeyLayout::default();
-        let keys = || keysyms.chunks_exact(columns);
+    pub(super) fn read(mapping: &Mapping) -> KeyLayout {
+        let mut layout = KeyLayout {
+            recorded: mapping.recorded_names().collect(),
+            ..KeyLayout::default()
+        };
+        let place = |keycode: u8| u16::from(keycode - mapping.first_keycode);
         for name in named_keys() {
-            let Some(wanted) = keysym(name) else {
-                continue;
-            };
-            let Some((place, key)) = keys().enumerate().find(|(_, key)| key.contains(&wanted))
-            else {
+            let Some(keycode) = symbol(name).and_then(|symbol| mapping.keycode(symbol)) else {
                 layout.missing.push(name);
                 continue;
             };
-            layout.places.insert(name, place as u16);
+            layout.places.insert(name, place(keycode));
             if PUNCTUATION.contains(&name)
-                && let Some(label) = character(key[0]).and_then(printable)
+                && let Some(label) = mapping
+                    .keys()
+                    .find(|(key, _)| *key == keycode)
+                    .and_then(|(_, symbols)| character(symbols[0]))
+                    .and_then(printable)
             {
                 layout.labels.insert(name, label);
             }
         }
-        let question = keys()
-            .position(|key| key.get(1) == Some(&u32::from(b'?')))
-            .map(|place| place as u16);
+        let question = mapping
+            .keys()
+            .find(|(_, symbols)| symbols.get(1) == Some(&u32::from(b'?')))
+            .map(|(keycode, _)| place(keycode));
         layout.question = named_keys()
             .find(|name| question.is_some() && layout.places.get(name).copied() == question);
         layout
@@ -540,6 +538,15 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    fn mapping(keysyms: &[u32], columns: usize) -> crate::x11_keys::Mapping<'_> {
+        crate::x11_keys::Mapping {
+            first_keycode: 8,
+            keysyms,
+            columns,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     fn x11_layouts() -> BTreeMap<String, KeyLayout> {
         type Keyboard = BTreeMap<u8, Vec<u32>>;
         let keyboards: BTreeMap<String, Keyboard> =
@@ -556,7 +563,10 @@ mod tests {
                         keysyms[at + column] = level(index);
                     }
                 }
-                (format!("x11-{name}"), x11::read(&keysyms, COLUMNS))
+                (
+                    format!("x11-{name}"),
+                    x11::read(&mapping(&keysyms, COLUMNS)),
+                )
             })
             .collect()
     }
@@ -574,6 +584,50 @@ mod tests {
         assert_eq!(cz.places["BracketLeft"], cz.places["Slash"]);
         assert_eq!(layouts["x11-us"].question, Some("Slash"));
         assert_eq!(layouts["x11-us"].places.len(), 47);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_records_each_key_under_the_name_that_grabs_it() {
+        let layouts = x11_layouts();
+        let recorded = |layout: &str, key: &str| layouts[layout].recorded[key];
+        for key in ["KeyY", "KeyZ", "Quote", "Semicolon", "Digit1", "Slash"] {
+            assert_eq!(recorded("x11-us", key), Some(key));
+        }
+        assert_eq!(recorded("x11-de", "KeyY"), Some("KeyZ"));
+        assert_eq!(recorded("x11-de", "KeyZ"), Some("KeyY"));
+        assert_eq!(recorded("x11-de", "Slash"), Some("Minus"));
+        assert_eq!(recorded("x11-de", "Comma"), Some("Comma"));
+        assert_eq!(recorded("x11-de", "Digit7"), Some("Digit7"));
+        for key in ["Semicolon", "Quote", "BracketLeft"] {
+            assert_eq!(recorded("x11-de", key), None);
+        }
+        assert_eq!(recorded("x11-fr", "Digit1"), Some("Digit1"));
+        assert_eq!(recorded("x11-fr", "KeyA"), Some("KeyQ"));
+        assert_eq!(recorded("x11-fr", "Semicolon"), Some("KeyM"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_recorded_x11_name_grabs_the_key_that_was_pressed() {
+        const INTL_BACKSLASH: u16 = 86;
+        let layouts = x11_layouts();
+        let short = |name: &'static str| name.trim_start_matches("Key").trim_start_matches("Digit");
+        for (layout, keys) in &layouts {
+            for (place, name) in &keys.recorded {
+                let Some(name) = name else { continue };
+                let pressed = layouts["x11-us"]
+                    .places
+                    .get(short(place))
+                    .copied()
+                    .unwrap_or(INTL_BACKSLASH);
+                assert_eq!(
+                    keys.places[short(name)],
+                    pressed,
+                    "{layout}: {place} recorded as {name}"
+                );
+            }
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -599,7 +653,7 @@ mod tests {
             [u32::from(b'-'), u32::from(b'_'), 0],
         ]
         .concat();
-        let layout = x11::read(&keys, 3);
+        let layout = x11::read(&mapping(&keys, 3));
         assert_eq!(layout.labels["BracketLeft"], "8");
         assert_eq!(layout.labels["Comma"], ",");
         assert_eq!(layout.labels["Semicolon"], ",");

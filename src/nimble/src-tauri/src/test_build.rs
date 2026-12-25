@@ -138,6 +138,11 @@ mod probe {
                 .map_err(|error| error.to_string()),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderMenuView" => leader_menu_view(app),
+            #[cfg(target_os = "linux")]
+            "keyLayout" => tauri::async_runtime::block_on(crate::runtime::runtime_request(
+                app.clone(),
+                crate::runtime::RuntimeRequest::KeyLayout,
+            )),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderCapture" => Ok(crate::leader::capture_state(app)),
             #[cfg(any(target_os = "linux", target_os = "windows"))]

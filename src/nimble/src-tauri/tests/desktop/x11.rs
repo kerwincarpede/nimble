@@ -818,6 +818,12 @@ impl System {
         Ok(())
     }
 
+    pub fn key_at(&self, keycode: u8, down: bool) -> Result<(), String> {
+        self.send_key(keycode, down)?;
+        std::thread::sleep(Duration::from_millis(30));
+        Ok(())
+    }
+
     fn key_code(&self, key: &str) -> Result<u8, String> {
         let symbol = match key {
             "F2" => 0xffbf,
@@ -1034,6 +1040,35 @@ impl System {
 pub enum Edge {
     Top,
     Bottom,
+}
+
+pub struct KeyboardLayout(());
+
+impl KeyboardLayout {
+    pub fn set(layout: &str) -> Result<Self, String> {
+        set_keyboard_layout(layout)?;
+        Ok(Self(()))
+    }
+}
+
+impl Drop for KeyboardLayout {
+    fn drop(&mut self) {
+        let _ = set_keyboard_layout("us");
+    }
+}
+
+fn set_keyboard_layout(layout: &str) -> Result<(), String> {
+    let set = std::process::Command::new("setxkbmap")
+        .arg(layout)
+        .output()
+        .map_err(|error| format!("Could not run setxkbmap: {error}"))?;
+    if set.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "setxkbmap could not set {layout}: {}",
+        String::from_utf8_lossy(&set.stderr)
+    ))
 }
 
 pub struct Panel {
