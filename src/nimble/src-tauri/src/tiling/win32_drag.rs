@@ -19,22 +19,23 @@ use std::{
 
 use windows::Win32::{
     Foundation::{HWND, LPARAM, POINT, WPARAM},
+    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LWIN, VK_MENU,
             VK_RBUTTON, VK_RWIN, VK_SHIFT,
         },
         WindowsAndMessaging::{
-            CURSORINFO, GetCursorInfo, GetCursorPos, GetSystemMetrics, HTBOTTOMRIGHT, HTLEFT,
-            IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, LoadCursorW, SM_SWAPBUTTON,
-            SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NCHITTEST,
+            CURSORINFO, GetCursorInfo, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
+            HTBOTTOMRIGHT, HTLEFT, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, LoadCursorW,
+            SM_SWAPBUTTON, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NCHITTEST,
         },
     },
 };
 
 use super::{
     WindowHandle, WindowId,
-    drag::{self, Reading, Session, Windows},
+    drag::{self, Host, Reading, Session, Windows},
     tree::Rect,
     win32,
     win32_desktop::{hwnd, id_of, visible_frame},
@@ -46,6 +47,61 @@ use super::{
 const STILL: Duration = Duration::from_millis(100);
 /// Looks without the button before a drag whose end never came is over.
 const LOST: u8 = 20;
+const SNAP_ASSIST: &[&str] = &["MultitaskingViewFrame", "XamlExplorerHostIslandWindow"];
+const SNAP_ASSIST_OPENS: Duration = Duration::from_millis(500);
+const SNAP_ASSIST_LOOK: Duration = Duration::from_millis(20);
+const SNAP_EDGE: i32 = 16;
+
+fn at_edge(display: Rect, (x, y): (i32, i32)) -> bool {
+    let near = |at: i32, start: i32, length: i32| {
+        at < start + SNAP_EDGE || at >= start + length - SNAP_EDGE
+    };
+    near(x, display.x, display.width) || near(y, display.y, display.height)
+}
+
+fn dropped_at_edge() -> bool {
+    let Some((x, y)) = pointer() else {
+        return false;
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    unsafe {
+        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &raw mut info).as_bool() {
+            return false;
+        }
+    }
+    let area = info.rcMonitor;
+    let display = Rect {
+        x: area.left,
+        y: area.top,
+        width: area.right - area.left,
+        height: area.bottom - area.top,
+    };
+    at_edge(display, (x, y))
+}
+
+fn snap_assist(class: &str) -> bool {
+    SNAP_ASSIST.contains(&class)
+}
+
+fn close_snap_assist(window: HWND) {
+    let shown = || {
+        snap_assist(&crate::win32_window::class_name(unsafe {
+            GetForegroundWindow()
+        }))
+    };
+    crate::backoff::wait_until(
+        || button_down() || shown(),
+        SNAP_ASSIST_OPENS,
+        SNAP_ASSIST_LOOK,
+    );
+    if shown() && !button_down() {
+        crate::foreground::activate(window);
+    }
+}
 
 /// The window last picked up, where it was then. The manager looks about once
 /// a second, so a window can be picked up before the manager has seen it on
@@ -171,6 +227,7 @@ struct Held {
     cancelled: bool,
     /// How many looks in a row found the button up.
     released: u8,
+    tiled: bool,
 }
 
 /// Tells the drag thread about window events, from the thread that hears
@@ -262,6 +319,7 @@ fn run(events: &mpsc::Receiver<Event>) {
                     start,
                     cancelled: false,
                     released: 0,
+                    tiled: false,
                 });
             }
             Ok(Event::Ended { cancelled: false }) => follower.finish(),
@@ -284,6 +342,7 @@ impl Follower {
         };
         if button_down() {
             held.released = 0;
+            held.tiled = held.tiled || Windows.track(Some(&WindowHandle::new(held.id)));
             self.step(true);
         } else {
             held.released += 1;
@@ -310,11 +369,17 @@ impl Follower {
 
     fn finish(&mut self) {
         self.step(false);
-        self.held = None;
+        let snapped = self
+            .held
+            .take()
+            .filter(|held| held.tiled && !held.cancelled && dropped_at_edge());
         carry(None);
         crate::manager::window_settled();
         std::thread::sleep(STILL);
         crate::manager::window_settled();
+        if let Some(held) = snapped {
+            close_snap_assist(hwnd(held.id));
+        }
     }
 
     fn forget(&mut self) {
@@ -373,6 +438,22 @@ mod tests {
         start: TILE,
         grabbed: (250, 20),
     };
+
+    #[test]
+    fn windows_offers_to_fill_the_other_half_only_after_a_drop_at_a_display_edge() {
+        let portrait = Rect {
+            x: 2560,
+            y: -232,
+            width: 1080,
+            height: 1920,
+        };
+        for at in [(2560, 700), (3639, 700), (3100, -232), (3100, 1687)] {
+            assert!(at_edge(portrait, at), "{at:?}");
+        }
+        assert!(!at_edge(portrait, (3100, 700)));
+        assert!(snap_assist("MultitaskingViewFrame"));
+        assert!(!snap_assist("Progman"));
+    }
 
     #[test]
     fn an_outline_drag_carries_the_window_with_the_pointer() {

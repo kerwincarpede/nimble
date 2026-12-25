@@ -13,6 +13,7 @@ use crate::{
 const HELD: Duration = Duration::from_millis(1400);
 /// Nimble's answer when focus is already at the end of the strip.
 const STRIP_END: &str = "No tiled window in that direction.";
+const STAYS: Duration = Duration::from_millis(1500);
 /// The most the gap beside the centred window adds, on a scaled display.
 const MOST_GAP: i32 = 30;
 
@@ -26,6 +27,9 @@ pub trait Stage {
     fn highlighted(&self, around: Frame) -> Result<bool, String>;
     #[cfg(target_os = "macos")]
     fn picture(&self, path: &std::path::Path) -> Result<(), String>;
+    fn display_to_the_right(&self, _area: Frame) -> bool {
+        false
+    }
 }
 
 pub type Lift<'a> = Box<dyn FnOnce() -> Result<(), String> + 'a>;
@@ -45,6 +49,11 @@ impl Stage for System {
 
     fn focus(&self, title: &str) -> Result<(), String> {
         System::focus(self, title)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn display_to_the_right(&self, area: Frame) -> bool {
+        self.display_at((right(area) + 1, area.y + area.height / 2))
     }
 
     fn hold(&self, point: (i32, i32)) -> Result<Option<Lift<'_>>, String> {
@@ -136,9 +145,12 @@ impl Strip<'_> {
                     && right(frame) >= main.x - slack
                     && right(frame) <= right(main) + slack
             } else if index == centre + 1 {
-                (0..=MOST_GAP).contains(&(frame.x - right(main) + slack))
-                    && right(frame) > right(area)
-                    && frame.width.abs_diff(main.width) <= self.tolerance
+                let fits = if self.system.display_to_the_right(area) {
+                    (-slack..=MOST_GAP).contains(&(right(area) - right(frame)))
+                } else {
+                    right(frame) > right(area) && frame.width.abs_diff(main.width) <= self.tolerance
+                };
+                fits && (0..=MOST_GAP).contains(&(frame.x - right(main) + slack))
             } else {
                 frame.x >= main.x - slack && right(frame) <= right(main) + slack
             };
@@ -234,16 +246,37 @@ fn step(system: &dyn Stage, nimble: &Nimble, direction: &str) -> Result<Option<u
     if matches!(&answer, Err(error) if error.contains(STRIP_END)) {
         return Ok(None);
     }
+    let may_leave = answer.is_ok() && displays(nimble)? > 1;
+    let pressed = Instant::now();
     let mut reached = before;
+    let mut left = false;
     wait_until(&format!("focus moves {direction}"), || {
         reached = focused_window(system)?;
+        left = may_leave && pressed.elapsed() > STAYS;
         match &answer {
-            _ if reached != before => Ok(true),
+            _ if reached != before || left => Ok(true),
             Ok(_) => Ok(false),
             Err(error) => Err(error.clone()),
         }
     })?;
-    Ok(Some(reached))
+    if reached != before {
+        return Ok(Some(reached));
+    }
+    let back = if direction == "right" {
+        "left"
+    } else {
+        "right"
+    };
+    nimble.cli(&["focus", back])?;
+    wait_until("focus comes back from the empty display", || {
+        Ok(focused_window(system)? == before)
+    })?;
+    Ok(None)
+}
+
+fn displays(nimble: &Nimble) -> Result<usize, String> {
+    let status = nimble.cli(&["status"])?;
+    Ok(status["displays"].as_array().map_or(1, Vec::len))
 }
 
 pub fn scroll(system: &dyn Stage, nimble: &Nimble, direction: &str) -> Result<usize, String> {

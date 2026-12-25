@@ -497,6 +497,7 @@ pub struct Engine {
     reopen_shapes: BTreeMap<WindowId, Shape>,
     recalling: Recalling,
     held_move: Option<WindowId>,
+    held_covered: bool,
     dropped: Option<Drop>,
     button: bool,
     born_held: BTreeSet<WindowId>,
@@ -1564,7 +1565,12 @@ impl Engine {
             })
         });
         if let Some(drop) = &self.dropped {
-            self.covering.remove(&drop.id);
+            let cancelled = matches!(drop.gesture, placement::Gesture::Cancel);
+            if cancelled && self.held_covered && self.covering.contains(&drop.id) {
+                self.dropped = None;
+            } else {
+                self.covering.remove(&drop.id);
+            }
         }
         if screens.is_empty() {
             self.focus_display = None;
@@ -2580,6 +2586,9 @@ impl Engine {
             .drag_target(id)
             .is_some_and(|target| !resized(frame, target) && !frame.near(target, TOLERANCE))
         {
+            if self.held_move != Some(id) {
+                self.held_covered = self.covering.contains(&id);
+            }
             self.held_move = Some(id);
         }
         self.held_move == Some(id)
@@ -12183,6 +12192,49 @@ mod tests {
         scenario.step();
         let (_, frames) = scenario.step();
         assert_eq!(frames, tiles);
+    }
+
+    #[test]
+    fn a_maximised_tile_put_back_by_escape_stays_maximised() {
+        let area = rect(0, 0, 1200, 600);
+        let screens = vec![screen("A", "Built-in", area, true)];
+        let windows = vec![
+            window(1, "Editor", rect(10, 10, 300, 300)),
+            window(2, "Notes", rect(20, 10, 300, 300)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (_, tiles) = scenario.step();
+        let carried = Rect {
+            x: tiles[&2].x - 200,
+            y: tiles[&2].y + 80,
+            ..tiles[&2]
+        };
+        let mut drag = |maximised_at_first: bool| {
+            if maximised_at_first {
+                scenario.windows[1].frame = area;
+                scenario.engine.covering = [2].into();
+            } else {
+                scenario.windows[1].frame = tiles[&2];
+                scenario.engine.covering.clear();
+            }
+            scenario.step();
+            assert!(scenario.engine.track_drag(2, carried));
+            scenario.windows[1].frame = carried;
+            scenario.engine.covering.clear();
+            scenario.engine.button = true;
+            scenario.step();
+            scenario.windows[1].frame = area;
+            scenario.engine.covering = [2].into();
+            scenario.step();
+            scenario.engine.button = false;
+            scenario.engine.record_drop(2, area, 600, 300);
+            scenario.engine.dropped.as_mut().unwrap().gesture = placement::Gesture::Cancel;
+            scenario.step();
+            scenario.step().1
+        };
+        assert_eq!(drag(true)[&2], area);
+        assert_eq!(drag(false), tiles);
     }
 
     fn three_uneven_tiles() -> (Scenario, BTreeMap<WindowId, Rect>) {
