@@ -70,6 +70,23 @@ fn zoomed(rects: Vec<GlassRect>, zoom: f64) -> Vec<GlassRect> {
         .collect()
 }
 
+fn hung(rects: Vec<GlassRect>) -> Vec<GlassRect> {
+    rects
+        .into_iter()
+        .map(|rect| {
+            if rect.y > 0.5 || rect.top_radius >= rect.radius {
+                return rect;
+            }
+            GlassRect {
+                y: rect.y - rect.radius,
+                height: rect.height + rect.radius,
+                top_radius: rect.radius,
+                ..rect
+            }
+        })
+        .collect()
+}
+
 fn origin(rect: &GlassRect, parent_height: f64, flipped: bool) -> (f64, f64) {
     let y = if flipped {
         rect.y
@@ -108,6 +125,7 @@ fn update(window: tauri::WebviewWindow, rects: Vec<GlassRect>) -> Result<(), Str
     } else {
         rects
     };
+    let rects = hung(rects);
     let target = window.clone();
     window
         .run_on_main_thread(move || native::apply(&target, rects))
@@ -333,7 +351,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{GlassRect, LIMIT, origin, sanitised, zoomed};
+    use super::{GlassRect, LIMIT, hung, origin, sanitised, zoomed};
 
     fn rect(x: f64, y: f64, width: f64, height: f64, radius: f64) -> GlassRect {
         GlassRect {
@@ -352,6 +370,21 @@ mod tests {
         let capsule = rect(8.0, 4.0, 120.0, 32.0, 10.0);
         assert_eq!(origin(&capsule, 36.0, false), (8.0, 0.0));
         assert_eq!(origin(&capsule, 36.0, true), (8.0, 4.0));
+    }
+
+    #[test]
+    fn a_pane_square_at_the_windows_top_edge_reaches_past_it_with_even_corners() {
+        let ears = GlassRect {
+            top_radius: 0.0,
+            ..rect(500.0, 0.0, 756.0, 38.0, 18.0)
+        };
+        assert_eq!(hung(vec![ears]), [rect(500.0, -18.0, 756.0, 56.0, 18.0)]);
+        let lower = GlassRect {
+            top_radius: 0.0,
+            ..rect(500.0, 38.0, 400.0, 200.0, 18.0)
+        };
+        let pill = rect(400.0, 0.0, 700.0, 34.0, 17.0);
+        assert_eq!(hung(vec![lower, pill]), [lower, pill]);
     }
 
     #[test]

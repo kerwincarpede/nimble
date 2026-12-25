@@ -548,7 +548,8 @@
 .bar-preset[data-skin="monolith"] .bar-device-battery:is([data-power="charging"], [data-power="full"]) { color: var(--theme-ok); }
 /* Both themes draw a low battery's value in the bad tone with its icon. */
 .workspace-bar.bar-preset[data-skin] .bar-device-battery[data-power="low"] { color: var(--theme-bad); }
-.bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) .bar-system-glyph-clip[data-blank] { display: none; }
+.bar-preset:is([data-skin="monolith"], [data-skin="ember"]):is([data-side="left"], [data-side="right"]) .bar-system-glyph-clip[data-blank] { display: none; }
+.bar-preset:is([data-skin="monolith"], [data-skin="ember"]):is([data-side="left"], [data-side="right"]) .bar-system-value { justify-content: center; }
 .bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) :is(.bar-system-reading, .bar-device-widget) {
   align-items: center;
   text-align: center;

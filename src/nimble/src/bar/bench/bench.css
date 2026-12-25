@@ -138,6 +138,7 @@
 .bench-card[data-phase="folding"] .bench-inside { animation: bench-fold 260ms var(--fold) 48ms both; }
 .bench-card[data-phase="folding"]::before { animation: bench-vanish 60ms var(--ease) 248ms forwards; }
 .bench-card[data-phase="folding"] .bench-inside > * { animation: bench-vanish 110ms var(--ease) forwards; }
+.sk-overdrive .bench-card[data-phase="folding"] { filter: none; }
 .sk-overdrive .bench-card[data-phase="folding"] .bench-inside { animation: bench-fold 160ms cubic-bezier(.2, 0, 0, 1) 60ms both; }
 .sk-overdrive .bench-card[data-phase="folding"]::before { animation-delay: 160ms; }
 .sk-overdrive .bench-card[data-phase="folding"] .bench-inside > * { animation-duration: 60ms; }

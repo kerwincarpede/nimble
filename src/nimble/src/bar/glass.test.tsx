@@ -86,6 +86,16 @@ it("gives Dynamic Capsule beside a camera one pane as wide as its two ears, not 
   lone.remove();
 });
 
+it("keeps Dynamic Capsule's glass inside the part of the bar that has unfolded", () => {
+  const root = dynamicCapsule(true, { surface: new DOMRect(236, 0, 1020, 38), start: new DOMRect(500, 0, 246, 38), end: new DOMRect(746, 0, 510, 38) });
+  const surface = root.querySelector<HTMLElement>(".bar-preset-surface")!;
+  Object.defineProperties(surface, { offsetWidth: { value: 1020 }, offsetHeight: { value: 38 } });
+  surface.style.clipPath = "inset(0px 300px 0px 300px round 17px)";
+  surface.style.opacity = "0.5";
+  expect(glassRects(root, "glass", "black", "capsule")).toEqual([{ x: 536, y: 0, width: 420, height: 38, radius: 18, topRadius: 0, alpha: 0.5 }]);
+  root.remove();
+});
+
 it("gives Dynamic Capsule away from a camera one pane behind the whole pill", () => {
   const root = dynamicCapsule(false, { surface: new DOMRect(400, 8, 700, 34), start: new DOMRect(404, 8, 200, 34), end: new DOMRect(700, 8, 390, 34) });
   expect(glassRects(root, "glass", "black", "capsule")).toEqual([{ x: 400, y: 8, width: 700, height: 34, radius: 17, topRadius: 17, alpha: 1 }]);

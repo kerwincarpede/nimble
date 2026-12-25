@@ -498,6 +498,23 @@ describe("The Workspace under the pointer", () => {
     expect(lit()).toEqual([]);
   });
 
+  it("stays lit under a still pointer when a panel it passed on the way closes", async () => {
+    const state = emptyWorkspaces();
+    mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    const five = await screen.findByRole("button", { name: "Workspace 5" });
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, panel: openPanel }));
+    document.elementFromPoint = () => five;
+    await act(() => emit(BAR_POINTER_EVENT, [120, 12]));
+    expect(lit()).toEqual(["Workspace 5"]);
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3 }));
+    expect(lit()).toEqual(["Workspace 5"]);
+
+    await act(() => emit(BAR_POINTER_LEFT_EVENT));
+    expect(lit()).toEqual([]);
+  });
+
   it("trusts the system over a late event WebKit makes up at a place the pointer has left", async () => {
     mockCommands({ bar_state: emptyWorkspaces });
     render(<BarWindow />);

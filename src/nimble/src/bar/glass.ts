@@ -93,26 +93,29 @@ function measureGlassElement(element: HTMLElement): GlassRect | null {
   };
 }
 
+function withinSurface(ears: GlassRect, surface: GlassRect | null): GlassRect | null {
+  if (!surface) return null;
+  const left = Math.max(ears.x, surface.x);
+  const right = Math.min(ears.x + ears.width, surface.x + surface.width);
+  return right - left < 1 ? null : { ...ears, x: left, width: right - left, alpha: Math.min(ears.alpha, surface.alpha) };
+}
+
+function measureEars(ears: HTMLElement[]): GlassRect | null {
+  const rects = ears.map(measureGlassElement).filter((rect) => rect !== null);
+  if (!rects.length) return null;
+  const left = Math.min(...rects.map((rect) => rect.x));
+  const right = Math.max(...rects.map((rect) => rect.x + rect.width));
+  const joined = { ...rects[0], x: left, width: right - left, radius: Math.max(...rects.map((rect) => rect.radius)) };
+  return withinSurface(joined, ears[0].parentElement && measureGlassElement(ears[0].parentElement));
+}
+
 export function measureGlassTargets(targets: Iterable<HTMLElement>): GlassRect[] {
-  const rects: GlassRect[] = [];
-  let ears: GlassRect | null = null;
-  for (const element of targets) {
-    if (!element.isConnected) continue;
-    const rect = measureGlassElement(element);
-    if (!rect) continue;
-    if (element.matches(CAPSULE_EARS)) {
-      if (ears) {
-        const right = Math.max(ears.x + ears.width, rect.x + rect.width);
-        ears.x = Math.min(ears.x, rect.x);
-        ears.width = right - ears.x;
-        ears.radius = Math.max(ears.radius, rect.radius);
-        continue;
-      }
-      ears = rect;
-    }
-    rects.push(rect);
-  }
-  return rects;
+  const shown = [...targets].filter((element) => element.isConnected);
+  const ears = shown.filter((element) => element.matches(CAPSULE_EARS));
+  return shown.flatMap((element) => {
+    if (ears.includes(element) && element !== ears[0]) return [];
+    return (ears.includes(element) ? measureEars(ears) : measureGlassElement(element)) ?? [];
+  });
 }
 
 export function glassRects(root: HTMLElement, theme: string, sleeve: string, skin?: string): GlassRect[] {

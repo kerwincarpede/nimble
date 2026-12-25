@@ -184,8 +184,8 @@ function Bar() {
   const paired = state?.display.layout === "notch-tab" || (state?.platform === "macos" && state.display.notchHeight > 0
     && (state.display.layout === "rail-left" || state.display.layout === "rail-right"));
   const panelSession = panel?.session ?? null;
-  const [pointerSession, setPointerSession] = useState<number | null | undefined>(undefined);
-  const hovering = pointerSession === panelSession;
+  const [pointerSession, setPointerSession] = useState<number | null | undefined | "reported">(undefined);
+  const hovering = pointerSession === "reported" || pointerSession === panelSession;
   const pointed = useRef<Element[]>([]);
   const pointerIs = useRef<[number, number] | null>(null);
   const systemReports = useRef(false);
@@ -283,7 +283,7 @@ function Bar() {
     pointerAtRef.current = (x, y) => {
       systemReports.current = true;
       pointerIs.current = [x, y];
-      if (!hovering) setPointerSession(panelSession);
+      setPointerSession("reported");
       const target = document.elementFromPoint(x, y);
       point(target);
       hoverMoved({ target, clientX: x, clientY: y });
