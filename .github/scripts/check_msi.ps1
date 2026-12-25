@@ -79,12 +79,10 @@ function Invoke-Msi([string]$Arguments) {
     }
 }
 
-# Copies the installer as a newer version: the same files under a new product,
-# version and package code.
 function New-Upgrade([string]$Version) {
     $path = Join-Path $work "nimble-$Version.msi"
     Copy-Item $packages[0].FullName $path
-    $copy = Invoke-Com $installer 'OpenDatabase' 'InvokeMethod' @($path, 1)
+    $copy = Invoke-Com $installer 'OpenDatabase' 'InvokeMethod' ([object[]]([string]$path, 1))
     $values = @{ ProductVersion = $Version; ProductCode = "{$([guid]::NewGuid().ToString().ToUpper())}" }
     foreach ($name in $values.Keys) {
         $sql = "UPDATE ``Property`` SET ``Value`` = '$($values[$name])' WHERE ``Property`` = '$name'"
@@ -128,7 +126,6 @@ function Get-UserPath {
     @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | ForEach-Object { $_.TrimEnd('\') })
 }
 
-# What the in-app updater runs, which ends Nimble before the installer starts.
 function Update-Nimble([string]$Package) {
     Stop-Nimble
     Invoke-Msi "/i `"$Package`" /passive /promptrestart AUTOLAUNCHAPP=True LAUNCHAPPARGS=`"$signIn`""
@@ -140,6 +137,17 @@ function Update-Nimble([string]$Package) {
     Wait-For 'Nimble answers' { Get-Status }
 }
 
+Add-Type -Namespace Nimble -Name Windows -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr FindWindow(string type, string title);
+[DllImport("user32.dll")]
+public static extern bool IsWindowVisible(IntPtr window);
+'@
+
+function Test-MainWindow {
+    [Nimble.Windows]::IsWindowVisible([Nimble.Windows]::FindWindow("Tauri Window", "Nimble"))
+}
+
 function Test-Managing {
     for ($try = 0; $try -lt 40; $try++) {
         if ((Get-Status).ownership -eq 'manager') { return $true }
@@ -149,7 +157,7 @@ function Test-Managing {
 }
 
 $null = New-Item -ItemType Directory -Force $work
-$upgrades = '900.0.1', '900.0.2' | ForEach-Object { New-Upgrade $_ }
+$upgrades = '250.0.1', '250.0.2' | ForEach-Object { New-Upgrade $_ }
 $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
 $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)
 [GC]::Collect()
@@ -183,6 +191,7 @@ foreach ($step in @(
     $choice = Get-Entry 'HKEY_CURRENT_USER' $approved
     Update-Nimble $step.Package
     Assert-That (Test-Managing) 'Nimble goes on managing windows after the update'
+    Assert-That (Test-MainWindow) 'the main window is open again after the update'
     Assert-That ((Get-Entry 'HKEY_CURRENT_USER' $run) -eq $entry) 'the update keeps Start at login'
     Assert-That ((Get-Entry 'HKEY_CURRENT_USER' $approved) -eq $choice) 'the update keeps the choice in Task Manager'
     Assert-That ((Get-UserPath) -contains $app) 'the update keeps nimble on PATH'
@@ -204,7 +213,7 @@ Write-Output "started by $(if ($parent) { $parent.Name } else { 'a program that 
 Wait-For 'Nimble answers' { Get-Status }
 Start-Sleep 5
 Assert-That ((Get-Status).ownership -ne 'manager') 'a sign-in does not turn on window management'
-Assert-That ((Get-Process nimble).MainWindowHandle -eq 0) 'a sign-in does not open the main window'
+Assert-That (-not (Test-MainWindow)) 'a sign-in does not open the main window'
 Assert-That (Test-Path $record) 'Nimble records its version'
 
 Write-Output 'Uninstall'
