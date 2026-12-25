@@ -11,7 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, EnumThreadWindows, GW_ENABLEDPOPUP, GW_OWNER, GWL_EXSTYLE,
     GetForegroundWindow, GetLastActivePopup, GetShellWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW,
     SwitchToThisWindow, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
@@ -113,6 +113,7 @@ fn ownerless_dialog(window: HWND) -> Option<HWND> {
     }
     let mut dialogs = windows.into_iter().filter(|other| unsafe {
         IsWindowVisible(*other).as_bool()
+            && !IsIconic(*other).as_bool()
             && IsWindowEnabled(*other).as_bool()
             && !GetWindow(*other, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
             && crate::win32_window::class_name(*other) == "#32770"
@@ -185,7 +186,8 @@ mod tests {
         Win32::UI::{
             Input::KeyboardAndMouse::EnableWindow,
             WindowsAndMessaging::{
-                CreateWindowExW, DestroyWindow, WS_EX_NOACTIVATE, WS_POPUP, WS_VISIBLE,
+                CreateWindowExW, DestroyWindow, SW_SHOWMINNOACTIVE, ShowWindow, WS_EX_NOACTIVATE,
+                WS_POPUP, WS_VISIBLE,
             },
         },
         core::w,
@@ -267,6 +269,19 @@ mod tests {
         let second = dialog();
         assert_eq!(keyboard_receiver(app), app, "either could block it");
         for window in [second, question, other, app] {
+            let _ = unsafe { DestroyWindow(window) };
+        }
+    }
+
+    #[test]
+    fn a_minimised_dialog_that_names_no_owner_never_takes_the_keyboard() {
+        let app = window_owned_by(None);
+        let question = dialog();
+        let _ = unsafe { EnableWindow(app, false) };
+        assert_eq!(keyboard_receiver(app), question);
+        let _ = unsafe { ShowWindow(question, SW_SHOWMINNOACTIVE) };
+        assert_eq!(keyboard_receiver(app), app);
+        for window in [question, app] {
             let _ = unsafe { DestroyWindow(window) };
         }
     }
