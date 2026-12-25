@@ -57,6 +57,7 @@ struct Hook {
     deferred: Option<KBDLLHOOKSTRUCT>,
     altgr_control_swallowed: bool,
     frontless: Frontless,
+    unheard: Unheard,
     menu_keys: HashMap<u32, KBDLLHOOKSTRUCT>,
     menu_clicks: HashMap<(u32, u32), u64>,
 }
@@ -670,6 +671,30 @@ impl Frontless {
     }
 }
 
+#[derive(Default)]
+struct Unheard {
+    front: usize,
+    front_unheard: bool,
+    unheard: bool,
+}
+
+impl Unheard {
+    fn begins(
+        &mut self,
+        front: usize,
+        frontless: bool,
+        supports_capture: impl FnOnce() -> bool,
+    ) -> bool {
+        if self.front != front {
+            self.front = front;
+            self.front_unheard = front != 0 && !supports_capture();
+        }
+        let unheard = frontless || self.front_unheard;
+        let before = std::mem::replace(&mut self.unheard, unheard);
+        unheard && !before
+    }
+}
+
 enum Output {
     Native(Decision, Option<KBDLLHOOKSTRUCT>),
     Consume(Vec<INPUT>),
@@ -689,6 +714,7 @@ impl Hook {
             deferred: None,
             altgr_control_swallowed: false,
             frontless: Frontless::default(),
+            unheard: Unheard::default(),
             menu_keys: HashMap::new(),
             menu_clicks: HashMap::new(),
         }
@@ -711,24 +737,33 @@ impl Hook {
 
     fn tick(&mut self) -> (u64, Vec<KBDLLHOOKSTRUCT>) {
         let (version, mut releases) = self.sync();
-        let frontless = self.frontless.lasts(
-            unsafe { GetForegroundWindow() }.is_invalid(),
-            Instant::now(),
-        );
-        if frontless
-            && (self.hyper.source.is_some()
-                || !self.hyper.chords.is_empty()
-                || !self.hyper.swallowed.is_empty()
-                || self.altgr_control_swallowed)
-        {
-            self.hyper.gate = HyperGate::default();
-            releases.extend(self.hyper.cancel());
-            self.hyper.swallowed.clear();
-            self.altgr_control_swallowed = false;
+        let front = unsafe { GetForegroundWindow() };
+        let frontless = self.frontless.lasts(front.is_invalid(), Instant::now());
+        let unheard = self.unheard.begins(front.0 as usize, frontless, || {
+            supports_capture(front) == Some(true)
+        });
+        let hyper_held = self.hyper.source.is_some()
+            || !self.hyper.chords.is_empty()
+            || !self.hyper.swallowed.is_empty()
+            || self.altgr_control_swallowed;
+        if unheard || (frontless && hyper_held) {
+            releases.extend(self.forget_held());
         }
         self.active_menu();
         self.driver.tick(&mut self.gate);
         (version, releases)
+    }
+
+    fn forget_held(&mut self) -> Vec<KBDLLHOOKSTRUCT> {
+        self.hyper.gate = HyperGate::default();
+        let releases = self.hyper.cancel();
+        self.hyper.swallowed.clear();
+        self.altgr_control_swallowed = false;
+        self.gate = InputGate::default();
+        self.deferred = None;
+        self.menu_keys.clear();
+        self.menu_clicks.clear();
+        releases
     }
 
     fn altgr_control(&mut self, down: bool, is_down: impl Fn(u32) -> bool) -> bool {
@@ -1330,6 +1365,45 @@ mod tests {
         assert_swallowed(hook.event(space, |_| false));
         assert_eq!(chosen.try_recv().unwrap(), "Space");
         assert_swallowed(hook.event(key_release(space), |_| false));
+    }
+
+    #[test]
+    fn an_administrator_window_ends_key_capture_once_when_it_comes_to_the_front() {
+        let mut unheard = Unheard::default();
+        assert!(!unheard.begins(1, false, || true));
+        assert!(unheard.begins(2, false, || false));
+        assert!(!unheard.begins(2, false, || panic!("the same window was checked again")));
+        assert!(!unheard.begins(1, false, || true));
+        assert!(!unheard.begins(0, false, || false));
+        assert!(unheard.begins(0, true, || false));
+        assert!(!unheard.begins(0, true, || false));
+    }
+
+    #[test]
+    fn keys_released_where_the_hook_cannot_hear_them_work_again_at_once() {
+        let (mut hook, activated) = test_hook(
+            hyper_config(HyperKey::CapsLock, QuickPress::None),
+            &[tap_trigger("pause", "Pause")],
+        );
+        let caps = key_press(VK_CAPITAL, 0x3a);
+        let pause = key_press(VIRTUAL_KEY(0x13), 0x45);
+        let letter = key_press(VIRTUAL_KEY(0x4b), 0x25);
+        open_menu(&hook);
+        assert_swallowed(hook.event(letter, |_| false));
+        hook.driver.input.desktop_menu.clear();
+        hook.gate.swallowed.insert(encoded(pause));
+        assert_swallowed(hook.event(caps, |_| false));
+
+        assert!(hook.forget_held().is_empty());
+
+        assert!(matches!(
+            hook.event(letter, |_| false),
+            Output::Native(Decision::Pass, None)
+        ));
+        hook.event(key_release(letter), |_| false);
+        hook.event(pause, |_| false);
+        hook.event(key_release(pause), |_| false);
+        assert_eq!(activated.try_recv().unwrap(), ["pause".to_string()]);
     }
 
     #[test]
