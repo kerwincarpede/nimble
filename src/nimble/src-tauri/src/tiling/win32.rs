@@ -360,6 +360,18 @@ impl Asked {
     }
 }
 
+pub(crate) fn picked_out(held: Rect, restored: Rect, grabbed: (i32, i32)) -> Rect {
+    let along = |at: i32, start: i32, length: i32, restored: i32| {
+        let share = i64::from(at - start) * i64::from(restored) / i64::from(length.max(1));
+        at - share as i32
+    };
+    Rect {
+        x: along(grabbed.0, held.x, held.width, restored.width),
+        y: along(grabbed.1, held.y, held.height, restored.height),
+        ..restored
+    }
+}
+
 /// Whether a shown window fills its whole monitor without a title bar, the
 /// way fullscreen games, videos and presentations do. A maximised window
 /// keeps its title bar and is tiled as usual.
@@ -511,6 +523,38 @@ mod tests {
         asked.show(true);
         assert!(!asked.settled(false, Some(tile)), "asked again");
         assert!(asked.settled(true, Some(tile)));
+    }
+
+    #[test]
+    fn a_maximised_window_picked_up_with_the_move_key_stays_under_the_pointer() {
+        let maximised = Rect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        };
+        let restored = Rect {
+            x: 700,
+            y: 500,
+            width: 800,
+            height: 600,
+        };
+        assert_eq!(
+            picked_out(maximised, restored, (1440, 520)),
+            Rect {
+                x: 840,
+                y: 220,
+                ..restored
+            }
+        );
+        assert_eq!(
+            picked_out(maximised, restored, (0, 0)),
+            Rect {
+                x: 0,
+                y: 0,
+                ..restored
+            }
+        );
     }
 
     #[test]

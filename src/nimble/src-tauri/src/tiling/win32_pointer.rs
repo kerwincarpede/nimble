@@ -23,8 +23,8 @@ use windows::Win32::{
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetMessageW, GetSystemMetrics,
             GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, LLMHF_INJECTED, MSG,
-            MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL,
-            WHEEL_DELTA, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+            MSLLHOOKSTRUCT, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SetWindowsHookExW, WH_KEYBOARD_LL,
+            WH_MOUSE_LL, WHEEL_DELTA, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
             WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
             WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
         },
@@ -38,7 +38,7 @@ use super::{
     pointer::{self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, Surface},
     tree::Rect,
     win32,
-    win32_desktop::{Post, hwnd, id_of, move_outer, outer_frame, visible_frame},
+    win32_desktop::{Post, arranged, hwnd, id_of, move_outer, outer_frame, show, visible_frame},
     zones::Modifiers,
 };
 use crate::runtime::action::Platform;
@@ -104,6 +104,18 @@ impl Surface for Win32 {
     }
     fn settled(&self) {
         crate::manager::window_settled();
+    }
+    fn loosen(&self, window: &WindowHandle, gesture: Gesture, at: (i32, i32)) -> Option<Rect> {
+        let window = hwnd(*window.native()?);
+        if !arranged(window) {
+            return None;
+        }
+        let held = visible_frame(window)?;
+        show(window, SW_SHOWNOACTIVATE);
+        Some(match gesture {
+            Gesture::Move => win32::picked_out(held, visible_frame(window)?, at),
+            Gesture::Resize => held,
+        })
     }
 }
 
