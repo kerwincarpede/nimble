@@ -9,6 +9,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 mod login_preference;
 mod restart;
+mod startup_apps;
 mod tray_menu;
 
 pub use tray_menu::TrayCommand;
@@ -370,6 +371,14 @@ pub fn apply_start_at_login<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+fn changes_login_entry(
+    wanted: bool,
+    enabled: Option<bool>,
+    turned_off: impl FnOnce() -> bool,
+) -> bool {
+    enabled != Some(wanted) && !(wanted && turned_off())
+}
+
 fn sync_start_at_login<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let Some(wanted) = app
         .try_state::<crate::runtime::RuntimeState>()
@@ -378,7 +387,9 @@ fn sync_start_at_login<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     else {
         return Ok(());
     };
-    if start_at_login(app).ok() == Some(wanted) {
+    let enabled = start_at_login(app).ok();
+    let turned_off = || startup_apps::turned_off(&app.package_info().name);
+    if !changes_login_entry(wanted, enabled, turned_off) {
         return Ok(());
     }
     let manager = app.autolaunch();
@@ -519,6 +530,16 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    #[test]
+    fn saved_settings_do_not_undo_turning_nimble_off_in_task_manager() {
+        assert!(!changes_login_entry(true, Some(false), || true));
+        assert!(changes_login_entry(true, Some(false), || false));
+        assert!(changes_login_entry(true, None, || false));
+        assert!(changes_login_entry(false, Some(true), || true));
+        assert!(!changes_login_entry(true, Some(true), || false));
+        assert!(!changes_login_entry(false, Some(false), || true));
     }
 
     #[test]
