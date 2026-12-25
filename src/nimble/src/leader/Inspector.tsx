@@ -340,6 +340,10 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       setMessage(unusable || "Use a letter, number, symbol, F key, arrow or numpad key. Esc, ⌫ and ? are kept for every menu.");
       return;
     }
+    if (key !== item.key && siblings.some((sibling) => sibling.key === key)) {
+      setMessage(`Another item in this menu already uses “${keyText(key, platform)}”. Press a different key.`);
+      return;
+    }
     setMessage(null);
     setListening(false);
     onChange({ ...item, key });

@@ -527,6 +527,20 @@ describe("LeaderPage", () => {
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
   });
 
+  it("refuses a key another item uses and keeps the item selected", async () => {
+    const user = userEvent.setup();
+    const { edits, latest } = show();
+    await user.click(within(tree()).getByRole("button", { name: "Launch Desk" }));
+    await user.click(within(inspector()).getByRole("button", { name: /^Key d/ }));
+    await user.keyboard("a");
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("Another item in this menu already uses “a”. Press a different key.");
+    expect(within(inspector()).getByLabelText("Label")).toHaveValue("Launch Desk");
+    expect(edits).not.toHaveBeenCalled();
+    await user.keyboard("x");
+    expect(within(inspector()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(latest()[0].items.map(({ key }) => key)).toEqual(["a", "m", "x"]);
+  });
+
   it("goes back to the menu above when the open menu is deleted", async () => {
     const user = userEvent.setup();
     const { latest } = show();
