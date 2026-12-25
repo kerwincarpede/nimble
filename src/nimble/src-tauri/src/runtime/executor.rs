@@ -321,7 +321,7 @@ fn windows_shell(program: &str, script: &str) -> Command {
     use std::os::windows::process::CommandExt;
 
     let mut command = Command::new(program);
-    command.raw_arg(format!("/S /C \"{script}\""));
+    command.raw_arg(format!("/C \"{script}\""));
     command
 }
 
@@ -666,37 +666,76 @@ mod tests {
         std::fs::create_dir(&tools).unwrap();
         let tool = tools.join("hello.cmd");
         std::fs::write(&tool, "@echo hello\r\n").unwrap();
-        let script = format!("\"{}\" && echo \"a b\"", tool.display());
-        let modes = [
-            CommandMode::Shell {
-                script: script.clone(),
-            },
-            CommandMode::Argv {
-                program: "cmd".into(),
-                args: vec!["/C".into(), script],
-            },
+        let tool = tool.display();
+        let folder = dir.path().display();
+        let scripts = [
+            (format!("{tool}"), "hello"),
+            (format!("\"{tool}\""), "hello"),
+            (format!("\"{tool}\" && echo \"a b\""), "hello\r\n\"a b\""),
+            ("echo one&echo two".into(), "one\r\ntwo"),
+            ("echo one ^& two".into(), "one & two"),
+            ("echo %NIMBLE_TEST%".into(), "50%"),
+            (format!("cd /d {folder}\\my tools\\&& .\\hello"), "hello"),
+            (
+                format!("cd /d \"{folder}\\my tools\\\"&& .\\hello"),
+                "hello",
+            ),
         ];
-        for mode in modes {
-            let spec = CommandSpec {
-                mode,
-                max_output_bytes: 4096,
-                ..shell("")
-            };
-            assert_eq!(
-                run_command(&spec, Platform::Windows),
-                Ok(RunOutcome::Exited {
-                    code: Some(0),
-                    stdout: "hello\r\n\"a b\"\r\n".into(),
-                    stderr: String::new(),
-                    truncated: false,
-                })
-            );
+        for (script, output) in scripts {
+            let modes = [
+                CommandMode::Shell {
+                    script: script.clone(),
+                },
+                CommandMode::Argv {
+                    program: "cmd".into(),
+                    args: vec!["/C".into(), script.clone()],
+                },
+            ];
+            for mode in modes {
+                let mut spec = CommandSpec {
+                    mode,
+                    max_output_bytes: 4096,
+                    timeout_ms: 60_000,
+                    ..shell("")
+                };
+                spec.env.push(crate::runtime::action::EnvVar {
+                    name: "NIMBLE_TEST".into(),
+                    value: "50%".into(),
+                });
+                assert_eq!(
+                    run_command(&spec, Platform::Windows),
+                    Ok(RunOutcome::Exited {
+                        code: Some(0),
+                        stdout: format!("{output}\r\n"),
+                        stderr: String::new(),
+                        truncated: false,
+                    }),
+                    "{script}"
+                );
+            }
         }
     }
 
     #[cfg(windows)]
     #[test]
     fn windows_commands_open_no_console_window() {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Threading::DETACHED_PROCESS;
+
+        const WITHOUT_CONSOLE: &str = "NIMBLE_TEST_WITHOUT_CONSOLE";
+        if std::env::var_os(WITHOUT_CONSOLE).is_none() {
+            let name = "runtime::executor::tests::windows_commands_open_no_console_window";
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(WITHOUT_CONSOLE, "1")
+                .creation_flags(DETACHED_PROCESS.0)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{text}");
+            assert!(text.contains("1 passed"), "{text}");
+            return;
+        }
         let find = "Add-Type -Name W -Namespace N -MemberDefinition \
             '[DllImport(\"kernel32.dll\")]public static extern IntPtr GetConsoleWindow();'; \
             [N.W]::GetConsoleWindow().ToInt64()";
@@ -773,7 +812,7 @@ mod tests {
     #[test]
     fn a_shell_opened_as_an_app_stays_open_and_a_failing_one_says_why() {
         let shell = std::env::var("ComSpec").unwrap();
-        for program in [shell.as_str(), "cmd.exe", "cmd"] {
+        for program in [shell.as_str(), "cmd.exe"] {
             let id = spawn_watched(program, &[], Duration::from_secs(1)).unwrap();
             let stopped = Command::new("taskkill")
                 .args(["/F", "/PID", &id.to_string()])
@@ -790,6 +829,21 @@ mod tests {
             spawn_watched(&shell, &args, Duration::from_secs(10)),
             Err(format!("{shell} exited with code 3"))
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_argument_to_a_batch_app_cannot_run_a_second_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("code.cmd");
+        let opened = dir.path().join("opened");
+        std::fs::write(&app, "@echo opened> \"%~dp0opened\"\r\n").unwrap();
+        let injected = dir.path().join("injected");
+        let args = [format!("C:\\R&echo>{}", injected.display())];
+        let run = spawn_watched(app.to_str().unwrap(), &args, Duration::from_secs(20));
+        assert!(run.is_ok(), "{run:?}");
+        assert!(opened.exists());
+        assert!(!injected.exists());
     }
 
     #[cfg(target_os = "linux")]
