@@ -811,7 +811,11 @@ impl Hook {
         false
     }
 
-    fn menu_event(&mut self, event: KBDLLHOOKSTRUCT) -> Option<Output> {
+    fn menu_event(
+        &mut self,
+        event: KBDLLHOOKSTRUCT,
+        pressed: impl Fn(u32) -> bool,
+    ) -> Option<Output> {
         let key = encoded(event);
         let down = !event.flags.contains(LLKHF_UP);
         if !down && self.menu_keys.remove(&key).is_some() {
@@ -826,6 +830,9 @@ impl Hook {
         }
         if !down {
             return Some(Output::Native(Decision::Pass, None));
+        }
+        if pressed(key) {
+            return Some(Output::Consume(Vec::new()));
         }
         let is_down = |key: VIRTUAL_KEY| {
             (unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
@@ -877,7 +884,7 @@ impl Hook {
             }
             return Output::Consume(Vec::new());
         }
-        if let Some(result) = self.menu_event(event) {
+        if let Some(result) = self.menu_event(event, &is_down) {
             return result;
         }
         if !down {
@@ -1301,6 +1308,28 @@ mod tests {
             assert_swallowed(hook.event(key_release(escape), |_| false));
             assert!(!hook.menu_takes(escape));
         }
+    }
+
+    #[test]
+    fn a_key_held_since_before_the_menu_opened_does_not_choose_from_it() {
+        let (mut hook, _) = test_hook(None, &[]);
+        let (send, chosen) = mpsc::channel();
+        hook.driver.menu_input = Arc::new(move |_, input| {
+            if let MenuInput::Key { key } = input {
+                let _ = send.send(key);
+            }
+        });
+        open_menu(&hook);
+        let space = key_press(VIRTUAL_KEY(0x20), 0x39);
+        assert_swallowed(hook.event(space, |_| true));
+        assert_eq!(chosen.try_recv(), Err(mpsc::TryRecvError::Empty));
+        assert!(matches!(
+            hook.event(key_release(space), |_| true),
+            Output::Native(Decision::Pass, None)
+        ));
+        assert_swallowed(hook.event(space, |_| false));
+        assert_eq!(chosen.try_recv().unwrap(), "Space");
+        assert_swallowed(hook.event(key_release(space), |_| false));
     }
 
     #[test]
