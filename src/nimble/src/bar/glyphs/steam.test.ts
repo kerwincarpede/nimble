@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { readCss } from "../../test/css";
 
-const styles = readFileSync("src/bar/glyphs/glyphs.css", "utf8");
+const styles = readCss("src/bar/glyphs/glyphs.css");
 
 it("wakes the bar only when the cup's steam visibly changes", () => {
   expect(styles).toContain("animation: bar-cup-steam 1.4s step-end infinite alternate;");
