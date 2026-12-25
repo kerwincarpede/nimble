@@ -934,6 +934,11 @@ fn snap(desk: &Desk) -> Result<(), String> {
             &format!("the window goes back to its tile from the {edge} edge"),
             [(&other, left), (&dragged, right)],
         )?;
+        let grip = (centre(right).0, right.y + TITLE_BAR);
+        wait_until("nothing from Windows covers the tile", || {
+            desk.system.reachable(&dragged, grip)
+        })?;
+        desk.expect_front("the dropped window keeps focus", &dragged)?;
         if desk.system.snapped(&dragged)? {
             return Err(format!("Windows kept the window snapped at the {edge}."));
         }
