@@ -515,6 +515,101 @@ pub(super) fn hold(
     Some((edge, strip))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Placed {
+    pub window: isize,
+    pub frame: ScreenRect,
+    pub seen: ScreenRect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Pushed {
+    window: isize,
+    from: ScreenRect,
+    to: ScreenRect,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Displaced {
+    pushed: Vec<Pushed>,
+    returning: Vec<Pushed>,
+}
+
+impl Displaced {
+    pub(super) fn reserve(&mut self, windows: &[Placed], work: ScreenRect) {
+        let at = |list: &[Pushed], placed: &Placed| {
+            list.iter()
+                .find(|moved| moved.window == placed.window && moved.to == placed.frame)
+                .map(|moved| moved.from)
+        };
+        self.pushed = windows
+            .iter()
+            .filter_map(|placed| {
+                let returning = at(&self.returning, placed);
+                let start = returning.unwrap_or(placed.frame);
+                let from = at(&self.pushed, placed).unwrap_or(start);
+                let to = fitted(placed, start, work);
+                (to != from).then_some(Pushed {
+                    window: placed.window,
+                    from,
+                    to,
+                })
+            })
+            .collect();
+        self.returning.clear();
+    }
+
+    pub(super) fn release(
+        &mut self,
+        now: impl Fn(isize) -> Option<ScreenRect>,
+    ) -> Vec<(isize, ScreenRect)> {
+        self.returning = std::mem::take(&mut self.pushed);
+        self.returning
+            .retain(|moved| now(moved.window) == Some(moved.to));
+        self.returning
+            .iter()
+            .map(|moved| (moved.window, moved.from))
+            .collect()
+    }
+}
+
+fn fitted(placed: &Placed, start: ScreenRect, work: ScreenRect) -> ScreenRect {
+    let (frame, seen) = (placed.frame, placed.seen);
+    let (left, right) = fit_span(
+        start.left + seen.left - frame.left,
+        start.right + seen.right - frame.right,
+        (work.left, work.right),
+    );
+    let (top, bottom) = fit_span(
+        start.top + seen.top - frame.top,
+        start.bottom + seen.bottom - frame.bottom,
+        (work.top, work.bottom),
+    );
+    ScreenRect {
+        left: left + frame.left - seen.left,
+        top: top + frame.top - seen.top,
+        right: right + frame.right - seen.right,
+        bottom: bottom + frame.bottom - seen.bottom,
+    }
+}
+
+fn fit_span(start: i32, end: i32, (low, high): (i32, i32)) -> (i32, i32) {
+    let length = (end - start).min(high - low);
+    let start = start.min(high - length).max(low);
+    (start, start + length)
+}
+
+pub(super) fn beside(clear: ScreenRect, edge: Edge, strip: ScreenRect) -> ScreenRect {
+    let mut work = clear;
+    match edge {
+        Edge::Top => work.top = work.top.max(strip.bottom),
+        Edge::Bottom => work.bottom = work.bottom.min(strip.top),
+        Edge::Left => work.left = work.left.max(strip.right),
+        Edge::Right => work.right = work.right.min(strip.left),
+    }
+    work
+}
+
 /// Windows the shell draws itself: the desktop, taskbars, the taskbar's
 /// thumbnail previews, Start, Task View and the notification area.
 const SHELL_CLASSES: &[&str] = &[
@@ -1584,6 +1679,96 @@ mod tests {
         assert!(held.is_some());
         assert_eq!(shell.strip, held);
         assert_eq!(hold(&mut shell, MONITOR, wanted, held), held);
+    }
+
+    fn placed(window: isize, left: i32, top: i32, width: i32, height: i32) -> Placed {
+        let seen = ScreenRect {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        Placed {
+            window,
+            frame: ScreenRect {
+                left: seen.left - 7,
+                right: seen.right + 7,
+                bottom: seen.bottom + 7,
+                ..seen
+            },
+            seen,
+        }
+    }
+
+    fn strip_at(edge: Edge, thickness: i32) -> ScreenRect {
+        request_edge(MONITOR, edge, thickness)
+    }
+
+    fn work_beside(edge: Edge, thickness: i32) -> ScreenRect {
+        beside(MONITOR, edge, strip_at(edge, thickness))
+    }
+
+    #[test]
+    fn windows_pushed_out_of_a_strip_go_back_when_the_bar_lets_it_go() {
+        for (edge, near, to) in [
+            (Edge::Left, (16, 300, 500, 400), (64, 300, 500, 400)),
+            (Edge::Left, (0, 0, 2560, 1400), (64, 0, 2496, 1400)),
+            (Edge::Left, (-293, 200, 586, 293), (64, 200, 586, 293)),
+            (Edge::Right, (2044, 300, 500, 400), (1996, 300, 500, 400)),
+            (Edge::Right, (2307, 300, 486, 293), (2010, 300, 486, 293)),
+            (Edge::Top, (900, 16, 500, 400), (900, 64, 500, 400)),
+            (Edge::Bottom, (900, 1024, 500, 400), (900, 976, 500, 400)),
+            (Edge::Bottom, (0, 0, 1280, 1440), (0, 0, 1280, 1376)),
+        ] {
+            let window = |(left, top, width, height)| placed(1, left, top, width, height);
+            let (near, to) = (window(near), window(to));
+            let clear = placed(2, 900, 400, 500, 400);
+            let mut displaced = Displaced::default();
+            displaced.reserve(&[near, clear], work_beside(edge, 64));
+            let now = |window| Some(if window == 1 { to.frame } else { clear.frame });
+            assert_eq!(displaced.release(now), [(1, near.frame)], "{edge:?}");
+            assert!(displaced.release(now).is_empty(), "{edge:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_the_user_moved_or_closed_since_stays_as_it_is() {
+        let windows = [
+            placed(1, 0, 300, 500, 400),
+            placed(2, 10, 300, 500, 400),
+            placed(3, 20, 300, 500, 400),
+        ];
+        let mut displaced = Displaced::default();
+        displaced.reserve(&windows, work_beside(Edge::Left, 64));
+        let moved = placed(1, 700, 300, 500, 400).frame;
+        let resized = placed(2, 64, 300, 800, 400).frame;
+        let back = displaced.release(|window| match window {
+            1 => Some(moved),
+            2 => Some(resized),
+            _ => None,
+        });
+        assert!(back.is_empty(), "{back:?}");
+    }
+
+    #[test]
+    fn a_pushed_window_goes_back_to_where_it_began_after_the_strip_changes() {
+        let start = placed(1, 10, 10, 500, 400);
+        let at_64 = placed(1, 64, 10, 500, 400);
+        let at_80 = placed(1, 80, 10, 500, 400);
+        let mut displaced = Displaced::default();
+        displaced.reserve(&[start], work_beside(Edge::Left, 64));
+        displaced.reserve(&[at_64], work_beside(Edge::Left, 80));
+        displaced.reserve(&[at_80], work_beside(Edge::Left, 48));
+        assert_eq!(displaced.release(|_| Some(at_80.frame)), [(1, start.frame)]);
+
+        for read_as in [at_80, start] {
+            let mut displaced = Displaced::default();
+            displaced.reserve(&[start], work_beside(Edge::Left, 80));
+            displaced.release(|_| Some(at_80.frame));
+            displaced.reserve(&[read_as], work_beside(Edge::Top, 42));
+            let below = placed(1, 10, 42, 500, 400).frame;
+            assert_eq!(displaced.release(|_| Some(below)), [(1, start.frame)]);
+        }
     }
 
     #[test]

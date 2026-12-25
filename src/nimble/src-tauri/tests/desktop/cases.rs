@@ -304,6 +304,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "windows a side Workspace bar pushed aside go back when Nimble quits",
+        pushed_windows_go_back,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar Card at the top keeps clear of the taskbar and the tiles",
         card_at_the_top,
     ),
@@ -2897,6 +2902,50 @@ fn floating_side_bar_keeps_its_margin() -> Result<(), String> {
         nimble.stop()?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn pushed_windows_go_back() -> Result<(), String> {
+    let system = System::open()?;
+    let first = Nimble::start_with_bar()?;
+    let _windows = first.open_windows(&system, 2)?;
+    first.stop()?;
+    let work = system.work_area()?;
+    let (y, width, height) = (work.y + 100, 500, 300);
+    for (index, x) in [(1, work.x), (2, work.x + (work.width - width) / 2)] {
+        system.place(
+            &title(index),
+            Frame {
+                x,
+                y,
+                width,
+                height,
+            },
+        )?;
+    }
+    let frames = || Ok::<_, String>([require(&system, 1)?, require(&system, 2)?]);
+    let before = frames()?;
+    let preset = "monolith:left";
+    let mut nimble = Nimble::start_with_bar_settings(
+        &format!(
+            "[bar.rules]\nbuiltin = \"{preset}\"\nexternal = \"{preset}\"\nultrawide = \"{preset}\"\n"
+        ),
+        &[],
+    )?;
+    shown_bars(&mut nimble)?;
+    wait_until("Windows moves the window out of the bar's space", || {
+        Ok(frames()?[0] != before[0])
+    })?;
+    if frames()?[1] != before[1] {
+        return Err("The bar moved a window beside it.".into());
+    }
+    nimble.stop()?;
+    let mut last = before;
+    wait_until("both windows are back where they were", || {
+        last = frames()?;
+        Ok(last == before)
+    })
+    .map_err(|error| format!("{error} They are at {last:?}, not {before:?}."))
 }
 
 #[cfg(target_os = "windows")]
