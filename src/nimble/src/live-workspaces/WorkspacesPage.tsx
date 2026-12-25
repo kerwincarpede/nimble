@@ -17,7 +17,7 @@ import { DisplayBarCard, DisplayGapsCard, DisplayLayoutCard } from "./DisplayCar
 import EventsPage from "./EventsPage";
 import MousePage from "./MousePage";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
-import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, switchDigit, unbindKey, windowCells, workspaceKey } from "./keyBindings";
+import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey } from "./keyBindings";
 import { currentStyle, workspaceModifiers } from "./keyStyles";
 import { workspaceLabels } from "./labels";
 import { useKeyLayout } from "./useKeyLayout";
@@ -197,7 +197,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         setPage((current) => current.kind !== "workspace" || current.workspace !== edit.name ? current
           : index >= 0 ? { kind: "workspace", workspace: next.workspaces[index].name, index } : DISPLAYS);
       }
-      if (gone && edit.kind === "remove") offerRestore(gone, base.workspaces.indexOf(gone), workspaceKey(base.tiling, gone.name, platform, modifiers) ?? switchDigit(base.tiling, gone.name), edit.target);
+      if (gone && edit.kind === "remove") offerRestore(gone, base.workspaces.indexOf(gone), workspaceBindings(base.tiling, gone), edit.target);
       if (edit.kind === "create") toast(`Created ${edit.name}`);
       else if (edit.kind === "rename") toast(`Renamed ${edit.name} to ${edit.target}`);
       else setAnnouncement(edit.kind === "reorder" ? `${edit.name} moved to position ${index + 1} of ${next.workspaces.length}.`
@@ -215,10 +215,10 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     for (const step of steps) if (!(await saveEdit(step, latest.current))) return false;
     return true;
   });
-  const offerRestore = (row: NamedWorkspace, index: number, key: string | null, target: string | null) => {
-    toast(`Removed ${row.name}.${target ? ` Its windows moved to ${target}, and stay there if you undo.` : ""}`, "ok", { label: "Undo", run: () => restore(row, index, key) });
+  const offerRestore = (row: NamedWorkspace, index: number, keys: ReturnType<typeof workspaceBindings>, target: string | null) => {
+    toast(`Removed ${row.name}.${target ? ` Its windows moved to ${target}, and stay there if you undo.` : ""}`, "ok", { label: "Undo", run: () => restore(row, index, keys) });
   };
-  const restore = (row: NamedWorkspace, index: number, key: string | null) => {
+  const restore = (row: NamedWorkspace, index: number, keys: ReturnType<typeof workspaceBindings>) => {
     const steps: WorkspaceEdit[] = [
       { kind: "create", name: row.name, label: row.label, color: row.color, displays: row.displays, position: index },
       ...(row.onlyWhenConnected ? [{ kind: "onlyWhenConnected" as const, name: row.name, on: true }] : []),
@@ -234,7 +234,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       ] },
     });
     void saveSteps(steps).then((saved) => {
-      if (saved && key) void saveSettings((settings) => bindKey(settings, row.name, key, platform, modifiers));
+      if (saved && keys.length) void saveSettings((settings) => restoreBindings(settings, keys));
     });
   };
   const savePreferred = (name: string, change: (displays: string[]) => string[], message: string) => {

@@ -588,6 +588,9 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                 if let Some(leader) = namespaces.get_mut("leader") {
                     retarget_opens_on(leader, id, target_id.as_deref());
                 }
+                if let Some(tiling) = namespaces.get_mut("tiling") {
+                    retarget_rules(tiling, id, target_id.as_deref());
+                }
             }
         }
         Edit::Displays { name, displays } => {
@@ -812,6 +815,26 @@ fn retarget_opens_on(value: &mut Value, old: &str, target: Option<&str>) {
             }
         }
         _ => {}
+    }
+}
+
+fn retarget_rules(tiling: &mut Value, old: &str, target: Option<&str>) {
+    for rule in each(tiling.get_mut("rules")) {
+        let Some(rule) = rule.as_object_mut() else {
+            continue;
+        };
+        if rule.get("workspace").and_then(Value::as_str) != Some(old) {
+            continue;
+        }
+        match target {
+            Some(target) => {
+                rule.insert("workspace".into(), json!(target));
+            }
+            None => {
+                rule.remove("workspace");
+                rule.remove("windows");
+            }
+        }
     }
 }
 
@@ -2090,6 +2113,46 @@ mod tests {
         assert!(items[0].get("opensOn").is_none());
         assert!(items[1]["items"][0].get("opensOn").is_none());
         assert_eq!(items[1]["items"][1]["opensOn"], "mail");
+    }
+
+    #[test]
+    fn removing_a_workspace_moves_or_clears_where_app_rules_send_windows() {
+        let mut namespaces = BTreeMap::from([
+            (
+                "desks".to_owned(),
+                json!({"named": [{"id": "mail", "name": "Post"}, {"id": "code", "name": "Code"}]}),
+            ),
+            (
+                "tiling".to_owned(),
+                json!({"rules": [
+                    {"appName": "Mail", "manage": "tile", "workspace": "mail", "windows": "first", "width": 60},
+                    {"appName": "Editor", "manage": "tile", "workspace": "code"},
+                ]}),
+            ),
+        ]);
+        let remove =
+            |namespaces: &mut BTreeMap<String, Value>, name: &str, target: Option<&str>| {
+                let edit = Edit::Remove {
+                    name: name.into(),
+                    target: target.map(str::to_owned),
+                };
+                edit_file(namespaces, &edit).unwrap();
+                namespaces["tiling"]["rules"].clone()
+            };
+        assert_eq!(
+            remove(&mut namespaces, "Post", Some("Code")),
+            json!([
+                {"appName": "Mail", "manage": "tile", "workspace": "code", "windows": "first", "width": 60},
+                {"appName": "Editor", "manage": "tile", "workspace": "code"},
+            ])
+        );
+        assert_eq!(
+            remove(&mut namespaces, "Code", None),
+            json!([
+                {"appName": "Mail", "manage": "tile", "width": 60},
+                {"appName": "Editor", "manage": "tile"},
+            ])
+        );
     }
 
     #[test]

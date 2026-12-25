@@ -719,6 +719,29 @@ export function workspaceKey(settings: TilingSettings | null, workspace: string,
   return null;
 }
 
+interface WorkspaceBinding {
+  scope: "direct" | "service";
+  chord: string;
+  command: string;
+}
+
+const NAMED_COMMAND = /^(\S+(?: --toggle| here)?) (.+)$/;
+
+export function workspaceBindings(settings: TilingSettings | null, { id, name }: { id?: string; name: string }): WorkspaceBinding[] {
+  return (["direct", "service"] as const).flatMap((scope) => Object.entries(settings?.shortcuts?.[scope] ?? {}).flatMap(([chord, value]) => {
+    const [, command, target] = (typeof value === "string" && NAMED_COMMAND.exec(value.trim())) || [];
+    return command && (target === name || target === id) ? [{ scope, chord, command: `${command} ${name}` }] : [];
+  }));
+}
+
+export function restoreBindings(settings: TilingSettings, bindings: WorkspaceBinding[]): TilingSettings {
+  return bindings.reduce((next, { scope, chord, command }) => {
+    const keys = next.shortcuts?.[scope] ?? {};
+    if (Object.keys(keys).some((taken) => chordId(taken) === chordId(chord))) return next;
+    return { ...next, shortcuts: { ...next.shortcuts, [scope]: { ...keys, [chord]: command } } };
+  }, settings);
+}
+
 export function bindingAt(settings: TilingSettings | null, chord: string): ShortcutValue | null {
   const id = chordId(chord);
   const found = Object.entries(directKeys(settings)).find(([existing]) => chordId(existing) === id);

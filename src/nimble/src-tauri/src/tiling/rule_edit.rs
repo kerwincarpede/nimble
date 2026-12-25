@@ -225,8 +225,8 @@ impl RuleChange {
             let entry = json!(rule);
             let mut replaced = false;
             list.retain_mut(|old| {
-                let matches_the_same = serde_json::from_value::<WindowRule>(old.clone())
-                    .is_ok_and(|old| {
+                let matches_the_same =
+                    serde_json::from_value::<WindowRule>(old.clone()).is_ok_and(|old| {
                         same_identity(&old.app, &rule.app)
                             && old.title == rule.title
                             && old.title_regex == rule.title_regex

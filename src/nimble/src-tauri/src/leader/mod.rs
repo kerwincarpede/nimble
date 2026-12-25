@@ -289,7 +289,9 @@ fn load_workspace_shortcuts(
     expected: Option<(&str, Shortcut)>,
 ) -> Result<Snapshot, String> {
     if !cfg!(target_os = "macos") {
-        return Err("This Workspace shortcut runs only on macOS. Add it to a leader to use it here.".into());
+        return Err(
+            "This Workspace shortcut runs only on macOS. Add it to a leader to use it here.".into(),
+        );
     }
     let snapshot = app
         .state::<RuntimeState>()

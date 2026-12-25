@@ -402,6 +402,27 @@ describe("Workspaces", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Keys" })).toHaveTextContent("⌥T switches"));
   });
 
+  it("restores every key of a removed Workspace on Undo, however it was set", async () => {
+    const user = userEvent.setup();
+    const { calls } = backend([first, { ...second, id: "mail" }], {
+      tiling: { shortcuts: {
+        direct: { "Control+Alt+M": "workspace-switch --toggle mail", "Alt+Shift+M": "workspace-send Mail", "Alt+J": "cycle-layout" },
+        service: { M: "workspace-switch Mail" },
+      } },
+    });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Mail");
+    await user.click(button("More actions for Mail"));
+    await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    await user.click(button("Remove Mail"));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.map(({ payload }) => (payload as { request?: { kind?: string; value?: unknown } } | undefined)?.request)
+      .filter((request) => request?.kind === "saveNamespace").pop()?.value).toEqual({ shortcuts: {
+      direct: { "Control+Alt+M": "workspace-switch --toggle Mail", "Alt+Shift+M": "workspace-send Mail", "Alt+J": "cycle-layout" },
+      service: { M: "workspace-switch Mail" },
+    } }));
+  });
+
   it("counts only connected displays whose own layout differs from the shared one", async () => {
     const dell = { id: "dell-uuid", name: "DELL", primary: false, builtIn: false, workArea: { x: 100, y: 0, width: 100, height: 80 } };
     const tiling = (rules: { id?: string; name?: string; layout?: string }[]) => ({ layout: "tiles", displays: rules }) as unknown as WorkspaceSnapshot["tiling"];
