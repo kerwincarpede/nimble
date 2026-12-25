@@ -20,6 +20,7 @@ static HANDLE: AtomicU64 = AtomicU64::new(0);
 /// Set while the main window is closed or hidden. The zone editor hides the
 /// window itself and never sets this, so editing on a display keeps the page.
 static AWAY: AtomicBool = AtomicBool::new(false);
+static OPENED: AtomicBool = AtomicBool::new(false);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
 static FOCUSED_KNOWN: AtomicBool = AtomicBool::new(false);
 
@@ -432,6 +433,11 @@ pub fn went_away() {
     FOCUSED_KNOWN.store(true, Ordering::Relaxed);
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn was_opened() -> bool {
+    OPENED.load(Ordering::Relaxed)
+}
+
 fn came_back<R: Runtime>(app: &AppHandle<R>) {
     if AWAY.swap(false, Ordering::Relaxed) {
         let _ = app.emit_to(crate::background::MAIN, SHOWN_EVENT, ());
@@ -476,6 +482,7 @@ pub fn watch_app_hiding<R: Runtime>(app: &AppHandle<R>) {
 
 pub fn show<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(crate::background::MAIN) {
+        OPENED.store(true, Ordering::Relaxed);
         came_back(app);
         #[cfg(target_os = "macos")]
         crate::background::follow_main_window(app, true);

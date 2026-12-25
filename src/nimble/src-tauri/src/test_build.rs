@@ -94,7 +94,10 @@ mod probe {
             return;
         }
         if let Some(main) = app.get_webview_window("main") {
-            OPENED.store(main.is_visible().unwrap_or(false), Ordering::Relaxed);
+            let opened = main.is_visible().unwrap_or(false);
+            #[cfg(target_os = "linux")]
+            let opened = opened || crate::main_window::was_opened();
+            OPENED.store(opened, Ordering::Relaxed);
             let _ = main.hide();
         }
         let app = app.clone();
@@ -135,6 +138,11 @@ mod probe {
                 .map_err(|error| error.to_string()),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderMenuView" => leader_menu_view(app),
+            #[cfg(target_os = "linux")]
+            "keyLayout" => tauri::async_runtime::block_on(crate::runtime::runtime_request(
+                app.clone(),
+                crate::runtime::RuntimeRequest::KeyLayout,
+            )),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderCapture" => Ok(crate::leader::capture_state(app)),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -221,21 +229,21 @@ mod probe {
                 crate::manager::set_bar_workspace_layout(workspace, layout)?;
                 Ok(json!(true))
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             "mainWindowOpened" => Ok(json!(OPENED.load(Ordering::Relaxed))),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             "mainWindowShown" => app
                 .get_webview_window("main")
                 .ok_or("No main window.")?
                 .is_visible()
                 .map(|shown| json!(shown))
                 .map_err(|error| error.to_string()),
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             "prepareRestart" => {
                 tauri::async_runtime::block_on(crate::manager::prepare_for_restart());
                 Ok(json!(true))
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             "dataFolder" => Ok(json!(
                 app.state::<crate::runtime::RuntimeState>().data_folder()
             )),
@@ -292,6 +300,9 @@ mod probe {
             "barSupport" => serde_json::to_value(crate::bar::window::report())
                 .map_err(|error| error.to_string()),
             #[cfg(target_os = "linux")]
+            "highlightSupport" => {
+                crate::highlight::highlight_request(crate::highlight::HighlightRequest::Support)
+            }
             "highlightFrame" => {
                 let number = |key: &str| value.get(key).and_then(Value::as_f64).unwrap_or(0.0);
                 crate::highlight::report_frame(

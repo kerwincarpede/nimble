@@ -26,7 +26,7 @@ static CHANGES: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 const IDLE: Duration = Duration::from_secs(2);
 /// GNOME's accent blue, used when the colour follows the system accent.
 const ACCENT: &str = "#3584e4";
-const AUTO_RADIUS: i32 = 12;
+pub(super) const AUTO_RADIUS: i32 = 12;
 
 /// The extension draws the highlight. While it is turned on in GNOME but not
 /// answering yet, as just after Nimble starts, it is still the drawer: the
@@ -83,6 +83,10 @@ pub(super) fn border(settings: &HighlightSettings, focused: Option<&Window>) -> 
         Placement::Center => width / 2,
     };
     let frame = Rect::from(window.frame);
+    let corner = match settings.roundness {
+        Roundness::Pixels(pixels) => i32::from(pixels),
+        Roundness::Auto(_) => AUTO_RADIUS,
+    };
     Some(Border {
         frame: Rect {
             x: frame.x + inset,
@@ -91,10 +95,7 @@ pub(super) fn border(settings: &HighlightSettings, focused: Option<&Window>) -> 
             height: (frame.height - 2 * inset).max(1),
         },
         width,
-        radius: match settings.roundness {
-            Roundness::Pixels(pixels) => i32::from(pixels),
-            Roundness::Auto(_) => AUTO_RADIUS,
-        },
+        radius: corner + width - inset,
         colour: colour(&settings.color, settings.opacity),
     })
 }
@@ -196,14 +197,43 @@ mod tests {
         };
         let outside = border(&settings, Some(&window())).unwrap();
         assert_eq!((outside.frame.x, outside.frame.width), (100, 400));
-        assert_eq!((outside.width, outside.radius), (4, 6));
+        assert_eq!((outside.width, outside.radius), (4, 10));
         settings.placement = Placement::Inside;
         let inside = border(&settings, Some(&window())).unwrap();
         assert_eq!((inside.frame.x, inside.frame.width), (104, 392));
+        assert_eq!(inside.radius, 6);
         settings.placement = Placement::Center;
         settings.roundness = Roundness::Auto(super::super::Auto::Auto);
         let center = border(&settings, Some(&window())).unwrap();
-        assert_eq!((center.frame.x, center.radius), (102, AUTO_RADIUS));
+        assert_eq!((center.frame.x, center.radius), (102, AUTO_RADIUS + 2));
+    }
+
+    #[test]
+    fn the_line_curves_around_the_roundness_it_is_given() {
+        let automatic = Roundness::Auto(super::super::Auto::Auto);
+        for (roundness, corner) in [
+            (automatic, AUTO_RADIUS),
+            (Roundness::Pixels(16), 16),
+            (Roundness::Pixels(0), 0),
+        ] {
+            for (placement, width, outside) in [
+                (Placement::Outside, 2, 2),
+                (Placement::Outside, 12, 12),
+                (Placement::Center, 4, 2),
+                (Placement::Center, 3, 2),
+                (Placement::Inside, 5, 0),
+            ] {
+                let settings = HighlightSettings {
+                    width,
+                    roundness,
+                    placement,
+                    ..HighlightSettings::default()
+                };
+                let drawn = border(&settings, Some(&window())).unwrap();
+                assert_eq!(drawn.radius, corner + outside, "{settings:?}");
+                assert_eq!(drawn.frame.x - drawn.width, 100 - outside, "{settings:?}");
+            }
+        }
     }
 
     #[test]

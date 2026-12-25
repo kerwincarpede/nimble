@@ -250,6 +250,20 @@ describe("Settings", () => {
       expect(requests(calls, "resumeWindowManagementAtLogin")).toEqual([]);
     });
 
+    it("says that Nimble opens its window at login on a desktop without a tray", async () => {
+      backend({ startAtLogin: true, tray: false });
+      settings({ platform: "linux" });
+      expect(await screen.findByText("Nimble opens its window when you log in, because this desktop has no tray.")).toBeInTheDocument();
+      expect(screen.queryByText(/starts quietly/)).not.toBeInTheDocument();
+    });
+
+    it("says that Nimble starts quietly at login on Linux with a tray", async () => {
+      const calls = backend({ startAtLogin: true, tray: true });
+      settings({ platform: "linux" });
+      await waitFor(() => expect(requests(calls, "background")).toHaveLength(1));
+      expect(screen.getByText("Nimble starts quietly in the tray when you log in.")).toBeInTheDocument();
+    });
+
     it("waits for Start at login before offering it or saying to turn it on", async () => {
       backend({ startAtLogin: true });
       settings({ platform: "macos" });

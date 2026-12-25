@@ -592,6 +592,16 @@ impl Keyboard {
         Ok(())
     }
 
+    fn codes(&self, keys: &[u8]) -> Vec<Code> {
+        let mut codes = Vec::new();
+        for code in keys.iter().map(|key| self.keys[key]) {
+            if !codes.contains(&code) {
+                codes.push(code);
+            }
+        }
+        codes
+    }
+
     fn grab(&self, key: u8) -> Result<()> {
         for &modifiers in &self.locks {
             let result = self
@@ -1589,6 +1599,8 @@ fn run(driver: &Driver) -> Result<()> {
     }
     let pointer_available = pointer_capture_supported(&keyboard).unwrap_or(false);
     let mut grabbed = Vec::new();
+    let mut refused: Vec<u8> = Vec::new();
+    let mut retry_at = Instant::now();
     let mut gate = InputGate::default();
     let mut original: Option<(u8, XkbLockState)> = None;
     let mut lifted: Vec<Edge> = Vec::new();
@@ -1921,33 +1933,30 @@ fn run(driver: &Driver) -> Result<()> {
             let (key, hyper_error) = install_hyper(&keyboard, runtime);
             installed_hyper = key;
             installed_runtime = key.and(runtime);
-            let mut leader_error = None;
+            refused.clear();
+            retry_at = Instant::now() + super::super::RETRY_REFUSED;
             for key in wanted.into_iter().filter(|key| Some(*key) != hyper_source) {
                 match keyboard.grab(key) {
                     Ok(()) => grabbed.push(key),
-                    Err(_) => {
-                        let code = keyboard.keys[&key];
-                        leader_error = Some(format!(
-                            "Could not capture {code}. Check for a desktop binding or choose a shortcut."
-                        ));
-                    }
+                    Err(_) => refused.push(key),
                 }
             }
-            let hyper_changed = {
+            let refused = keyboard.codes(&refused);
+            let changed = {
                 let applied = &driver.input.x11_applied;
                 let mut status = lock(&applied.status);
-                let hyper_changed = status.hyper_error != hyper_error;
+                let changed = status.hyper_error != hyper_error || status.refused != refused;
                 *status = X11Status {
                     version: next_version,
-                    leader_error: leader_error.clone(),
+                    refused,
                     hyper_error,
                 };
                 applied.changed.notify_all();
-                hyper_changed
+                changed
             };
             version = Some(next_version);
-            driver.capability(true, leader_error);
-            if hyper_changed {
+            driver.capability(true, None);
+            if changed {
                 (driver.notify)();
             }
         } else {
@@ -1963,6 +1972,17 @@ fn run(driver: &Driver) -> Result<()> {
                 && queue.pending.is_empty()
                 && keyboard.replayed.borrow().is_empty()
                 && !requested.is_some_and(|menu| menu.capture == Capture::Pending);
+            if idle && !refused.is_empty() && Instant::now() >= retry_at {
+                retry_at = Instant::now() + super::super::RETRY_REFUSED;
+                let taken: Vec<_> = refused
+                    .extract_if(.., |key| keyboard.grab(*key).is_ok())
+                    .collect();
+                if !taken.is_empty() {
+                    grabbed.extend(taken);
+                    lock(&driver.input.x11_applied.status).refused = keyboard.codes(&refused);
+                    (driver.notify)();
+                }
+            }
             let limit = if idle { waker.idle_wait() } else { ACTIVE_WAIT };
             super::wait_readable(
                 [keyboard.connection.stream().as_raw_fd(), waker.fd()],

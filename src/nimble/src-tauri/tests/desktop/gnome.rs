@@ -3,7 +3,10 @@ use std::{sync::OnceLock, time::Duration};
 use serde_json::{Value, json};
 
 use crate::{
-    session::{Frame, Image, LONG_NOTICES, Nimble, TestWindows, title, wait_until, wait_within},
+    login_start,
+    session::{
+        Frame, Image, LONG_NOTICES, Nimble, TestWindows, settled, title, wait_until, wait_within,
+    },
     wayland::{self, BAR_ON, Seen, Shell},
 };
 
@@ -30,6 +33,10 @@ pub const CASES: &[(&str, Case)] = &[
     ("GNOME: a killed Nimble gets every window back", || {
         on_gnome(wayland::recovery)
     }),
+    (
+        "GNOME: a login start without a tray shows the main window",
+        || on_gnome(|shell| login_start::without_a_tray(|| login_start::on_screen(shell))),
+    ),
     ("GNOME: each display has its own Workspace", || {
         on_gnome(wayland::two_displays)
     }),
@@ -57,6 +64,9 @@ pub const CASES: &[(&str, Case)] = &[
         "GNOME: a panel opens on hover and takes the keyboard on a click",
         || on_gnome(bar_panels),
     ),
+    ("GNOME: the mark has the corners its preview shows", || {
+        on_gnome(highlight_corners)
+    }),
     ("GNOME: each display has its own bar", || {
         on_gnome(bar_on_each_display)
     }),
@@ -133,6 +143,7 @@ fn on_gnome(case: impl FnOnce(&dyn Shell) -> Result<(), String>) -> Result<(), S
          global.nimbleTestKeys ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);\n\
          for (const window of all) window.delete(global.get_current_time());\n\
          Main.overview.hide();\n\
+         Main.messageTray.bannerBlocked = true;\n\
          global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());",
     )?;
     wait_until("the desktop is empty", || {
@@ -422,8 +433,7 @@ fn label_of(nimble: &mut Nimble, bar: &str) -> Result<String, String> {
 
 fn part_point(nimble: &mut Nimble, bar: &str, selector: &str) -> Result<(i32, i32), String> {
     let label = label_of(nimble, bar)?;
-    let mut point = (0, 0);
-    wait_until(&format!("{bar} shows {selector}"), || {
+    settled(&format!("{bar} shows {selector}"), || {
         let window = bar_frame(bar)?.ok_or_else(|| format!("{bar} has no window."))?;
         let at = nimble
             .request(&json!({ "probe": "barPoint", "label": label, "selector": selector }))?;
@@ -435,13 +445,11 @@ fn part_point(nimble: &mut Nimble, bar: &str, selector: &str) -> Result<(i32, i3
                 "{selector} is still settling at {at} in {window:?}"
             ));
         }
-        point = (
+        Ok(Some((
             window.x + (x * f64::from(window.width)) as i32,
             window.y + (y * f64::from(window.height)) as i32,
-        );
-        Ok(true)
-    })?;
-    Ok(point)
+        )))
+    })
 }
 
 fn click_part(nimble: &mut Nimble, bar: &str, selector: &str) -> Result<(), String> {
@@ -513,6 +521,49 @@ fn highlight_keeps_the_space(shell: &dyn Shell) -> Result<(), String> {
         if frame.y < top {
             return Err(format!("A window at {frame:?} sits under the bar."));
         }
+    }
+    Ok(())
+}
+
+fn highlight_corners(shell: &dyn Shell) -> Result<(), String> {
+    const WIDTH: i64 = 4;
+    let mut window = None;
+    for (roundness, placement, outside) in [
+        (None, "outside", WIDTH),
+        (Some(16), "outside", WIDTH),
+        (Some(16), "center", WIDTH / 2),
+        (Some(16), "inside", 0),
+    ] {
+        let chosen = roundness.map_or("\"auto\"".to_owned(), |pixels: i64| pixels.to_string());
+        let settings = format!(
+            "{BAR_ON}\n[bar.theme.focus.monolith]\nroundness = {chosen}\nwidth = {WIDTH}\nplacement = \"{placement}\"\n"
+        );
+        let mut nimble = Nimble::start_managed_with(&settings)?;
+        if window.is_none() {
+            window = Some(nimble.open_shell_windows(shell, 1)?);
+        }
+        wayland::tiled(shell, &nimble, 1)?;
+        shell.focus(&title(1))?;
+        let support = nimble.request(&json!({ "probe": "highlightSupport" }))?;
+        let corner = roundness
+            .or_else(|| support["autoRadius"].as_f64().map(|radius| radius as i64))
+            .ok_or_else(|| format!("The preview has no corners: {support}"))?;
+        let wanted = json!({ "shown": true, "width": WIDTH, "radius": corner + outside });
+        wait_until(
+            &format!("the {placement} mark with {chosen} corners matches its preview"),
+            || {
+                let drawn = run("const {St} = imports.gi;\n\
+                    const mark = Main.extensionManager.lookup('nimble@kerwincarpede.github.io').stateObj._highlight;\n\
+                    const line = mark.get_theme_node();\n\
+                    return { shown: mark.visible, width: line.get_border_width(St.Side.TOP), radius: line.get_border_radius(St.Corner.TOPLEFT) };")?;
+                if drawn == wanted {
+                    Ok(true)
+                } else {
+                    Err(format!("GNOME drew {drawn}, not {wanted}."))
+                }
+            },
+        )?;
+        nimble.stop()?;
     }
     Ok(())
 }

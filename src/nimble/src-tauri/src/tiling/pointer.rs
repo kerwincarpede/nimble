@@ -165,7 +165,7 @@ pub(crate) enum Button {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Corner {
+pub struct Corner {
     pub left: bool,
     pub top: bool,
 }
@@ -178,9 +178,9 @@ impl Corner {
         }
     }
 
-    fn resize(self, start: Rect, (dx, dy): (i32, i32)) -> Rect {
-        let (x, width) = stretch(start.x, start.width, dx, self.left);
-        let (y, height) = stretch(start.y, start.height, dy, self.top);
+    pub fn resize(self, start: Rect, (dx, dy): (i32, i32), smallest: (i32, i32)) -> Rect {
+        let (x, width) = stretch(start.x, start.width, dx, self.left, smallest.0);
+        let (y, height) = stretch(start.y, start.height, dy, self.top, smallest.1);
         Rect {
             x,
             y,
@@ -188,10 +188,26 @@ impl Corner {
             height,
         }
     }
+
+    pub fn hold(self, asked: Rect, (width, height): (i32, i32)) -> Rect {
+        let origin = |origin: i32, asked: i32, took: i32, leading: bool| {
+            if leading {
+                origin + asked - took
+            } else {
+                origin
+            }
+        };
+        Rect {
+            x: origin(asked.x, asked.width, width, self.left),
+            y: origin(asked.y, asked.height, height, self.top),
+            width,
+            height,
+        }
+    }
 }
 
-fn stretch(origin: i32, length: i32, by: i32, leading: bool) -> (i32, i32) {
-    let smallest = SMALLEST.min(length);
+fn stretch(origin: i32, length: i32, by: i32, leading: bool, smallest: i32) -> (i32, i32) {
+    let smallest = smallest.max(SMALLEST).min(length);
     if leading {
         let stretched = (length - by).max(smallest);
         (origin + length - stretched, stretched)
@@ -351,6 +367,12 @@ pub(crate) trait Surface {
     fn frame(&self, window: &WindowHandle) -> Option<Rect>;
     fn set_frame(&self, window: &WindowHandle, frame: Rect);
     fn settled(&self);
+    fn smallest(&self, _: &WindowHandle) -> Option<(i32, i32)> {
+        None
+    }
+    fn resize(&self, window: &WindowHandle, frame: Rect, _: Corner) {
+        self.set_frame(window, frame);
+    }
     fn loosen(&self, _: &WindowHandle, _: Gesture, _: (i32, i32)) -> Option<Rect> {
         None
     }
@@ -364,6 +386,7 @@ struct Held {
     gesture: Gesture,
     corner: Corner,
     start: Rect,
+    smallest: (i32, i32),
     loosened: Option<Rect>,
     grabbed: (i32, i32),
     moved: bool,
@@ -379,7 +402,7 @@ impl Held {
                 y: self.start.y + by.1,
                 ..self.start
             },
-            Gesture::Resize => self.corner.resize(self.start, by),
+            Gesture::Resize => self.corner.resize(self.start, by, self.smallest),
         }
     }
 
@@ -431,6 +454,7 @@ impl ModifierDrag {
             window,
             gesture,
             start,
+            smallest: (SMALLEST, SMALLEST),
             loosened: None,
             grabbed: pointer,
             moved: false,
@@ -456,11 +480,19 @@ impl ModifierDrag {
                 if let Some(start) = surface.loosen(&state.window, state.gesture, state.grabbed) {
                     state.loosened = Some(state.start);
                     state.start = start;
-                    frame = state.frame(pointer);
                 }
+                if state.gesture == Gesture::Resize
+                    && let Some(smallest) = surface.smallest(&state.window)
+                {
+                    state.smallest = smallest;
+                }
+                frame = state.frame(pointer);
             }
             if state.moved {
-                surface.set_frame(&state.window, frame);
+                match state.gesture {
+                    Gesture::Move => surface.set_frame(&state.window, frame),
+                    Gesture::Resize => surface.resize(&state.window, frame, state.corner),
+                }
             }
         }
         if state.gesture == Gesture::Move {
@@ -850,6 +882,8 @@ mod tests {
     struct Desk {
         frame: Cell<Option<Rect>>,
         restored: Cell<Option<Rect>>,
+        app_smallest: Cell<Option<(i32, i32)>>,
+        app_largest: Cell<Option<(i32, i32)>>,
         calls: RefCell<Vec<Call>>,
     }
 
@@ -858,6 +892,14 @@ mod tests {
             let desk = Self::default();
             desk.frame.set(Some(TILE));
             desk
+        }
+        fn taken(&self, (width, height): (i32, i32)) -> (i32, i32) {
+            let smallest = self.app_smallest.get().unwrap_or_default();
+            let largest = self.app_largest.get().unwrap_or((i32::MAX, i32::MAX));
+            (
+                width.max(smallest.0).min(largest.0),
+                height.max(smallest.1).min(largest.1),
+            )
         }
         fn calls(&self) -> Vec<Call> {
             self.calls.take()
@@ -895,17 +937,43 @@ mod tests {
             self.frame.get()
         }
         fn set_frame(&self, _: &WindowHandle, frame: Rect) {
-            self.frame.set(Some(frame));
+            let (width, height) = self.taken((frame.width, frame.height));
+            self.frame.set(Some(Rect {
+                width,
+                height,
+                ..frame
+            }));
             self.calls.borrow_mut().push(Call::Frame(frame));
         }
         fn settled(&self) {
             self.calls.borrow_mut().push(Call::Settled);
+        }
+        fn smallest(&self, _: &WindowHandle) -> Option<(i32, i32)> {
+            self.app_smallest.get()
         }
         fn loosen(&self, _: &WindowHandle, _: Gesture, _: (i32, i32)) -> Option<Rect> {
             self.restored.take()
         }
         fn tighten(&self, _: &WindowHandle, held: Rect) {
             self.calls.borrow_mut().push(Call::Tighten(held));
+        }
+    }
+
+    struct ReadsBack<'a>(&'a Desk);
+
+    impl Surface for ReadsBack<'_> {
+        fn frame(&self, window: &WindowHandle) -> Option<Rect> {
+            self.0.frame(window)
+        }
+        fn set_frame(&self, window: &WindowHandle, frame: Rect) {
+            self.0.set_frame(window, frame);
+        }
+        fn settled(&self) {
+            self.0.settled();
+        }
+        fn resize(&self, window: &WindowHandle, frame: Rect, corner: Corner) {
+            let took = self.0.taken((frame.width, frame.height));
+            self.set_frame(window, corner.hold(frame, took));
         }
     }
 
@@ -1045,6 +1113,82 @@ mod tests {
                     width: SMALLEST,
                     height: SMALLEST,
                     ..TILE
+                },
+            ]
+        );
+    }
+
+    fn far_edges(desk: &Desk) -> (i32, i32) {
+        let frame = desk.frame.get().expect("the window is open");
+        (frame.x + frame.width, frame.y + frame.height)
+    }
+
+    #[test]
+    fn a_left_edge_drag_past_the_apps_smallest_size_holds_the_right_edge() {
+        let desk = Desk::tiled();
+        desk.app_smallest.set(Some((500, 400)));
+        let mut drag = start(&desk, Button::Secondary, CONTROL_OPTION, (100, 100));
+        for pointer in [(300, 200), (500, 400), (700, 550), (250, 150)] {
+            drag.motion(&desk, &desk, pointer, keys_for(CONTROL_OPTION));
+            assert_eq!(far_edges(&desk), (TILE.width, TILE.height), "{pointer:?}");
+        }
+        assert_eq!(
+            desk.frame.get(),
+            Some(Rect {
+                x: 150,
+                y: 50,
+                width: 650,
+                height: 550,
+            })
+        );
+    }
+
+    #[test]
+    fn a_size_read_back_from_the_app_holds_the_far_edge_past_either_limit() {
+        for (grabbed, far) in [
+            ((100, 100), (true, true)),
+            ((700, 100), (false, true)),
+            ((100, 500), (true, false)),
+            ((700, 500), (false, false)),
+        ] {
+            let desk = Desk::tiled();
+            desk.app_smallest.set(Some((500, 400)));
+            desk.app_largest.set(Some((900, 700)));
+            let mut drag = start(&desk, Button::Secondary, CONTROL_OPTION, grabbed);
+            for (dx, dy) in [(600, 500), (-600, -500), (300, 200), (-300, -200)] {
+                let pointer = (grabbed.0 + dx, grabbed.1 + dy);
+                drag.motion(&desk, &ReadsBack(&desk), pointer, keys_for(CONTROL_OPTION));
+                let frame = desk.frame.get().expect("the window is open");
+                let edges = far_edges(&desk);
+                let held = (
+                    if far.0 { edges.0 } else { frame.x },
+                    if far.1 { edges.1 } else { frame.y },
+                );
+                let expected = (
+                    if far.0 { TILE.width } else { TILE.x },
+                    if far.1 { TILE.height } else { TILE.y },
+                );
+                assert_eq!(held, expected, "{grabbed:?} by {dx},{dy}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_already_smaller_than_its_app_says_keeps_its_size_as_the_limit() {
+        let desk = Desk::tiled();
+        desk.app_smallest.set(Some((2000, 2000)));
+        let mut drag = start(&desk, Button::Secondary, CONTROL_OPTION, (100, 100));
+        drag.motion(&desk, &desk, (200, 200), keys_for(CONTROL_OPTION));
+        drag.motion(&desk, &desk, (50, 50), keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.frames(),
+            [
+                TILE,
+                Rect {
+                    x: -50,
+                    y: -50,
+                    width: 850,
+                    height: 650,
                 },
             ]
         );

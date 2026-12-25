@@ -159,7 +159,7 @@ struct Bindings {
     registered: Vec<Shortcut>,
     targets: HashMap<u32, Vec<String>>,
     error: Option<String>,
-    refused: Vec<String>,
+    refused: Vec<shortcut::Refused>,
     recording: Option<u64>,
     lease: u64,
     hyper_shift: bool,
@@ -174,6 +174,7 @@ pub struct LeaderState {
     opened: Mutex<Option<Opened>>,
     bindings: Mutex<Bindings>,
     update: Mutex<()>,
+    retrying: std::sync::atomic::AtomicBool,
     reported: Mutex<Option<Instant>>,
     showings: std::sync::atomic::AtomicU64,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1075,6 +1076,7 @@ async fn dismiss_capture(app: &AppHandle, id: u64, leaving: Option<Exit>) -> Res
         .ok_or_else(|| "The leader menu has closed.".to_owned())
 }
 
+const RETRY_REFUSED: Duration = Duration::from_secs(10);
 const CLOSE_LIMIT: Duration = Duration::from_millis(500);
 const CLOSE_SETTLE: Duration = Duration::from_millis(50);
 
@@ -1199,12 +1201,12 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                     &app,
                     live,
                     &triggers,
-                    validation.err().or_else(|| refusal(&registration)),
+                    validation.err().or(registration.err()),
                     include_shift,
                 );
             }
             Err(error) => {
-                let _ = install_shortcuts(&app, &[]);
+                let _ = set_shortcuts(&app, &[]);
                 let mut bindings = lock(&state.bindings);
                 state.native.drop_waiting_menu();
                 bindings.live = None;
@@ -1217,17 +1219,6 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
             }
         }
     });
-}
-
-fn install_shortcuts<R: Runtime>(
-    app: &AppHandle<R>,
-    triggers: &[LeaderTrigger],
-) -> Result<(), String> {
-    let requested: Vec<_> = shortcut::bindings(triggers)?
-        .into_iter()
-        .map(|(key, _)| key)
-        .collect();
-    set_shortcuts(app, &requested)
 }
 
 fn set_shortcuts<R: Runtime>(app: &AppHandle<R>, requested: &[Shortcut]) -> Result<(), String> {
@@ -1243,75 +1234,104 @@ fn set_shortcuts<R: Runtime>(app: &AppHandle<R>, requested: &[Shortcut]) -> Resu
     Ok(())
 }
 
-fn replace_triggers<R: Runtime>(
-    app: &AppHandle<R>,
-    triggers: &[LeaderTrigger],
-) -> Result<(), String> {
+fn use_triggers<R: Runtime>(app: &AppHandle<R>, triggers: &[LeaderTrigger]) -> Result<(), String> {
     let state = app.state::<LeaderState>();
-    let (old_shortcuts, recording) = {
-        let bindings = lock(&state.bindings);
-        (bindings.registered.clone(), bindings.recording.is_some())
-    };
-    if recording || input::session() != input::Session::X11 {
-        install_shortcuts(app, triggers)?;
-        state.native.configure(triggers);
-        return Ok(());
-    }
-    let old_native = state.native.triggers();
-    let requested = shortcut::bindings(triggers)?;
-    let retained: Vec<_> = old_shortcuts
-        .iter()
-        .copied()
-        .filter(|key| requested.iter().any(|(new, _)| key == new))
-        .collect();
-    set_shortcuts(app, &retained)?;
-    if let Err(error) = state
-        .native
-        .apply(triggers)
-        .and_then(|()| install_shortcuts(app, triggers))
-    {
-        let _ = state.native.apply(&old_native);
-        let _ = set_shortcuts(app, &old_shortcuts);
-        return Err(error);
-    }
-    Ok(())
-}
-
-fn use_triggers<R: Runtime>(
-    app: &AppHandle<R>,
-    triggers: &[LeaderTrigger],
-) -> Result<Vec<shortcut::Refused>, String> {
-    let registration = use_what_registers(app, triggers);
-    let refused = registration.as_deref().unwrap_or_default();
-    lock(&app.state::<LeaderState>().bindings).refused =
-        shortcut::refused_leaders(refused, triggers);
-    registration
-}
-
-fn use_what_registers<R: Runtime>(
-    app: &AppHandle<R>,
-    triggers: &[LeaderTrigger],
-) -> Result<Vec<shortcut::Refused>, String> {
-    let Err(error) = replace_triggers(app, triggers) else {
-        return Ok(Vec::new());
-    };
-    let state = app.state::<LeaderState>();
-    let registered = lock(&state.bindings).registered.clone();
-    let (usable, refused) =
-        shortcut::usable(&registered, triggers, |keys| set_shortcuts(app, keys));
-    if replace_triggers(app, &usable).is_err() {
+    let registration = register_triggers(app, triggers);
+    if registration.is_err() {
         let _ = set_shortcuts(app, &[]);
         state.native.configure(&[]);
-        return Err(error);
     }
-    Ok(refused)
+    let (refused, result) = match registration {
+        Ok(refused) => (refused, Ok(())),
+        Err(error) => (Vec::new(), Err(error)),
+    };
+    if !refused.is_empty() {
+        retry_later(app);
+    }
+    lock(&state.bindings).refused = refused;
+    result
 }
 
-fn refusal(registration: &Result<Vec<shortcut::Refused>, String>) -> Option<String> {
-    match registration {
-        Ok(refused) => shortcut::refusal(refused),
-        Err(error) => Some(error.clone()),
+fn register_triggers<R: Runtime>(
+    app: &AppHandle<R>,
+    triggers: &[LeaderTrigger],
+) -> Result<Vec<shortcut::Refused>, String> {
+    let state = app.state::<LeaderState>();
+    let wanted: Vec<_> = shortcut::bindings(triggers)?
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    let mut held = lock(&state.bindings).registered.clone();
+    held.retain(|key| wanted.contains(key));
+    set_shortcuts(app, &held)?;
+    state.native.apply(triggers)?;
+    Ok(shortcut::add_each(held, wanted, |keys| {
+        set_shortcuts(app, keys)
+    }))
+}
+
+fn retry_later<R: Runtime>(app: &AppHandle<R>) {
+    use std::sync::atomic::Ordering;
+
+    if app
+        .state::<LeaderState>()
+        .retrying
+        .swap(true, Ordering::Relaxed)
+    {
+        return;
     }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(RETRY_REFUSED);
+        app.state::<LeaderState>()
+            .retrying
+            .store(false, Ordering::Relaxed);
+        retry_refused(&app);
+    });
+}
+
+fn retry_refused<R: Runtime>(app: &AppHandle<R>) {
+    let workspace_keys = workspace_keys(app);
+    let state = app.state::<LeaderState>();
+    let _update = lock(&state.update);
+    let (held, refused) = {
+        let bindings = lock(&state.bindings);
+        if bindings.recording.is_some() {
+            return;
+        }
+        (bindings.registered.clone(), bindings.refused.clone())
+    };
+    let (yielded, free): (Vec<_>, Vec<_>) = refused.into_iter().partition(|(key, _)| {
+        workspace_keys
+            .as_ref()
+            .is_none_or(|keys| keys.contains(&key.id()))
+    });
+    let tried = free.len();
+    let still = shortcut::add_each(held, free.into_iter().map(|(key, _)| key), |keys| {
+        set_shortcuts(app, keys)
+    });
+    if !still.is_empty() || workspace_keys.is_none() && !yielded.is_empty() {
+        retry_later(app);
+    }
+    if still.len() < tried {
+        lock(&state.bindings).refused = [yielded, still].concat();
+        let _ = app.emit(TRIGGER_STATUS_EVENT, ());
+    }
+}
+
+fn workspace_keys<R: Runtime>(app: &AppHandle<R>) -> Option<std::collections::BTreeSet<u32>> {
+    let saved = app
+        .state::<RuntimeState>()
+        .store()
+        .read_namespace("tiling")
+        .ok()?;
+    crate::manager::configured_keys(saved.as_ref()).ok()
+}
+
+fn refusals(state: &LeaderState) -> Vec<shortcut::Refused> {
+    let mut refused = lock(&state.bindings).refused.clone();
+    refused.extend(state.native.refused());
+    refused
 }
 
 fn install_config<R: Runtime>(
@@ -1410,14 +1430,12 @@ fn save_config<R: Runtime>(
     if was_recording {
         state.native.pause(false);
     }
-    let registration = use_triggers(app, &triggers);
-    let problem = match &registration {
-        Ok(refused) => shortcut::refusal(&shortcut::newly_refused(refused, &old)),
-        Err(error) => Some(error.clone()),
-    };
+    let problem = use_triggers(app, &triggers)
+        .err()
+        .or_else(|| shortcut::refusal(&shortcut::newly_refused(&refusals(&state), &old)));
     let restore = || {
         let restored = use_triggers(app, &old);
-        lock(&state.bindings).error = old_error.or_else(|| refusal(&restored));
+        lock(&state.bindings).error = old_error.or(restored.err());
         let _ = app.emit(TRIGGER_STATUS_EVENT, ());
     };
     if let Some(error) = problem {
@@ -1439,7 +1457,7 @@ fn save_config<R: Runtime>(
             revision: revision.clone(),
         },
         &triggers,
-        refusal(&registration),
+        None,
         include_shift,
     );
     runtime::announce_change(app, &revision);
@@ -1465,9 +1483,9 @@ fn stop_recording<R: Runtime>(app: &AppHandle<R>, lease: Option<u64>) -> Result<
     state.native.pause(false);
     let update = use_triggers(app, &triggers);
     sync_secure_input(app, hyper::active_runtime(app));
-    lock(&state.bindings).error = validation_error.or_else(|| refusal(&update));
+    lock(&state.bindings).error = validation_error.or(update.clone().err());
     let _ = app.emit(TRIGGER_STATUS_EVENT, ());
-    update.map(|_| ())
+    update
 }
 
 fn record<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
@@ -1617,14 +1635,16 @@ pub enum LeaderRequest {
 fn status<R: Runtime>(app: &AppHandle<R>) -> LeaderStatus {
     let state = app.state::<LeaderState>();
     let native = state.native.capability();
-    let (error, refused) = {
+    let refused = refusals(&state);
+    let (error, triggers) = {
         let bindings = lock(&state.bindings);
-        (bindings.error.clone(), bindings.refused.clone())
+        let (triggers, _) = live_triggers(bindings.live.as_ref(), None, bindings.hyper_shift);
+        (bindings.error.clone(), triggers)
     };
     LeaderStatus {
         default_trigger: model::default_trigger(),
-        error,
-        refused,
+        error: error.or_else(|| shortcut::refusal(&refused)),
+        refused: shortcut::refused_leaders(&refused, &triggers),
         suggestions: shortcut::suggestions()
             .into_iter()
             .map(String::from)
@@ -2723,6 +2743,105 @@ mod tests {
         assert!(status(app).refused.is_empty());
         assert_eq!(status(app).error, None);
         assert!(keys.holds("Control+Alt+KeyE") && !keys.holds("Control+Alt+KeyC"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_tap_key_refused_after_startup_warns_only_on_its_leader() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let config = LeaderConfig {
+            leaders: vec![
+                leader("a", "F7", model::TriggerMode::Tap, vec![]),
+                leader("b", "F8", model::TriggerMode::Hold, vec![]),
+            ],
+        };
+        let triggers = config.bindings(true);
+        let live = Snapshot {
+            config,
+            revision: "leaders=first".into(),
+        };
+        use_triggers(app, &triggers).unwrap();
+        install_config(app, live, &triggers, None, true);
+        assert_eq!(status(app).error, None);
+
+        let native = &app.state::<LeaderState>().native;
+        native.refuse_in_x11(&[tauri_plugin_global_shortcut::Code::F8]);
+        assert_eq!(status(app).refused, ["b"]);
+        assert!(status(app).error.unwrap().contains("F8"));
+
+        native.refuse_in_x11(&[]);
+        assert!(status(app).refused.is_empty());
+        assert_eq!(status(app).error, None);
+    }
+
+    #[test]
+    fn a_refused_shortcut_comes_back_once_free_unless_a_workspace_command_wants_it() {
+        if input::session() == input::Session::Wayland {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let folder = |name: &str| home.path().join(name);
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .manage(RuntimeState::open_in(
+                folder("config"),
+                folder("data"),
+                folder("workspaces"),
+                &folder("nimble"),
+            ))
+            .manage(shortcut::FakeKeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let keys = app.state::<shortcut::FakeKeys>();
+        let store = app.state::<RuntimeState>().store();
+        let [free, wanted, working] = ["Control+Alt+KeyA", "Control+Alt+KeyB", "Control+Alt+KeyC"];
+        let config = LeaderConfig {
+            leaders: [("a", free), ("b", wanted), ("c", working)]
+                .map(|(id, key)| leader(id, key, model::TriggerMode::Shortcut, vec![]))
+                .to_vec(),
+        };
+        save_config(app, config, &store.current_revision().unwrap()).unwrap();
+        let save_workspace_keys = |direct: Value| {
+            let settings = json!({ "shortcuts": { "direct": direct } });
+            store
+                .save_namespace("tiling", settings, &store.current_revision().unwrap())
+                .unwrap();
+        };
+        save_workspace_keys(json!({ wanted: "focus left" }));
+
+        record(app, true).unwrap();
+        keys.take(free);
+        keys.take(wanted);
+        record(app, false).unwrap();
+        retry_refused(app);
+        assert_eq!(status(app).refused, ["a", "b"]);
+
+        keys.free(free);
+        keys.free(wanted);
+        record(app, true).unwrap();
+        retry_refused(app);
+        assert!(!keys.holds(free));
+        keys.take(free);
+        keys.take(wanted);
+        record(app, false).unwrap();
+
+        keys.free(free);
+        keys.free(wanted);
+        retry_refused(app);
+        assert!(keys.holds(free) && !keys.holds(wanted) && keys.holds(working));
+        assert_eq!(status(app).refused, ["b"]);
+        assert!(status(app).error.is_some());
+
+        save_workspace_keys(json!({}));
+        retry_refused(app);
+        assert!(keys.holds(free) && keys.holds(wanted) && keys.holds(working));
+        assert!(status(app).refused.is_empty());
+        assert_eq!(status(app).error, None);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import type { Platform } from "../runtime/types";
+import type { KeyLayout, Platform } from "../runtime/types";
 
 const MODIFIERS: Record<Platform, { control: string; alt: string; shift: string; meta: string; hyper: string; join: string }> = {
   macos: { control: "⌃", alt: "⌥", shift: "⇧", meta: "⌘", hyper: "✦", join: "" },
@@ -25,6 +25,16 @@ let layoutLabels: Partial<Record<string, string>> = {};
 
 export function rememberKeyLabels(labels: Partial<Record<string, string>>) {
   layoutLabels = labels;
+}
+
+let recordedKeys: KeyLayout["recorded"] = {};
+
+export function rememberRecordedKeys(recorded: KeyLayout["recorded"]) {
+  recordedKeys = recorded;
+}
+
+export function recordedName(code: string): string | null | undefined {
+  return recordedKeys[code];
 }
 
 export function keyName(code: string, platform: Platform): string {

@@ -79,7 +79,7 @@ fn same_display(bars: &[Shown], bar: &Shown, (bounds, main): &(Bounds, Bounds)) 
         && near(top - bar.area[1] - bar.area[3], bounds[1])
 }
 
-fn resolve(bars: &[Shown], spot: &Spot) -> MenuTheme {
+pub(super) fn resolve(bars: &[Shown], spot: &Spot) -> MenuTheme {
     let here = match spot {
         Spot::InUse => bars.iter().find(|bar| bar.in_use),
         Spot::Display(units) => units
