@@ -559,12 +559,11 @@ mod tests {
         .unwrap();
         assert_eq!(entry.arguments.as_deref(), Some("--processStart Chat.exe"));
         let current = dir.path().join("app-1.0.10").join("Chat.exe");
-        assert_eq!(
-            listed(entry).map(|listed| listed.app),
-            Some(AppId::Exe {
-                path: current.to_str().unwrap().into()
-            })
-        );
+        let Some(AppId::Exe { path }) = listed(entry).map(|listed| listed.app) else {
+            panic!("the shortcut names no program");
+        };
+        let same_file = |path: &Path| std::fs::canonicalize(path).unwrap();
+        assert_eq!(same_file(Path::new(&path)), same_file(&current));
     }
 
     #[test]
