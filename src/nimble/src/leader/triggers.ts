@@ -43,7 +43,29 @@ export function nativeKeyHelp(platform: Platform): string {
 export const HOLD_RANGE = { min: 100, max: 1000, step: 50 } as const;
 export const HINT_RANGE = { min: 500, max: 5000, step: 100 } as const;
 
-export function recordedKey(event: Pick<KeyboardEvent, "code" | "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">, mode: TriggerMode): string | null {
+const WINDOWS_SYMBOLS: Record<number, string> = {
+  186: "Semicolon",
+  187: "Equal",
+  188: "Comma",
+  189: "Minus",
+  190: "Period",
+  191: "Slash",
+  192: "Backquote",
+  219: "BracketLeft",
+  220: "Backslash",
+  221: "BracketRight",
+  222: "Quote",
+};
+
+function registeredCode(event: Pick<KeyboardEvent, "code" | "keyCode">, platform: Platform): string {
+  if (platform !== "windows" || event.code.startsWith("Numpad")) return event.code;
+  const typed = String.fromCharCode(event.keyCode);
+  if (/^[A-Z]$/.test(typed)) return `Key${typed}`;
+  if (/^[0-9]$/.test(typed)) return `Digit${typed}`;
+  return WINDOWS_SYMBOLS[event.keyCode] ?? event.code;
+}
+
+export function recordedKey(event: Pick<KeyboardEvent, "code" | "keyCode" | "key" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey">, mode: TriggerMode, platform: Platform): string | null {
   if (mode !== "shortcut") {
     const ownControl = event.code === "ControlRight" || (event.code === "AltRight" && event.key === "AltGraph");
     const bare = (!event.ctrlKey || ownControl) && (!event.altKey || event.code === "AltRight")
@@ -51,14 +73,15 @@ export function recordedKey(event: Pick<KeyboardEvent, "code" | "key" | "ctrlKey
     return bare && (PC_NATIVE_KEYS.includes(event.code) || event.code === CAPS_LOCK) ? event.code : null;
   }
   if (!event.code || event.code === "Unidentified" || MODIFIERS.test(event.code)) return null;
+  const code = registeredCode(event, platform);
   const modifiers = [
     event.ctrlKey && "Control",
     event.altKey && "Alt",
     event.shiftKey && "Shift",
     event.metaKey && "Super",
   ];
-  if (modifiers.every(Boolean)) return `Hyper+${event.code}`;
-  return [...modifiers.filter(Boolean), event.code].join("+");
+  if (modifiers.every(Boolean)) return `Hyper+${code}`;
+  return [...modifiers.filter(Boolean), code].join("+");
 }
 
 export function quickKeys(platform: Platform, hyper = false): string[] {

@@ -85,7 +85,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
       setListening(false);
       return;
     }
-    const key = recordedKey(event, trigger.mode);
+    const key = recordedKey(event, trigger.mode, platform);
     const problem = key && triggerProblem({ ...trigger, key }, platform, wayland, status?.hyper);
     if (!key || problem) {
       if (trigger.mode !== "shortcut" && (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) && !/^(Shift|Control|Alt|Meta)/.test(event.code)) {

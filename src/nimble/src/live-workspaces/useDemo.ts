@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { recordedKey } from "../leader/triggers";
+import { useHost } from "../app/platform";
 import { liveWorkspaces } from "./api";
 import { DEMO_NAMES, type DemoKind, type DemoWindow } from "./demo";
 import { chordId } from "./keyBindings";
@@ -74,6 +75,7 @@ export function runDemo(state: DemoState, key: BoundKey, workspaces: string[]): 
 }
 
 export function useDemo(style: StyleId, bound: BoundKey[], workspaces: string[], active: boolean) {
+  const { platform } = useHost();
   const [state, setState] = useState(() => startDemo(style));
   const [was, setWas] = useState(style);
   if (was !== style) {
@@ -88,7 +90,7 @@ export function useDemo(style: StyleId, bound: BoundKey[], workspaces: string[],
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {
-      const chord = recordedKey(event as unknown as ReactKeyboardEvent, "shortcut");
+      const chord = recordedKey(event as unknown as ReactKeyboardEvent, "shortcut", platform);
       if (!chord || (!event.altKey && !event.ctrlKey && !event.metaKey)) return;
       const id = chordId(chord);
       const key = latest.current.bound.find((key) => key.group !== "Service mode" && !key.own && chordId(key.chord) === id);
@@ -99,7 +101,7 @@ export function useDemo(style: StyleId, bound: BoundKey[], workspaces: string[],
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [active]);
+  }, [active, platform]);
   useEffect(() => {
     if (!active) return;
     const hold = (recording: boolean) => void liveWorkspaces({ kind: "recordKeys", recording }).catch(() => {});

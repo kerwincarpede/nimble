@@ -64,7 +64,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     event.stopPropagation();
     if (event.code === "Escape") return setListening(false);
     if (/^(Shift|Control|Alt|Meta)/.test(event.code)) return;
-    const key = recordedKey(event, "shortcut");
+    const key = recordedKey(event, "shortcut", platform);
     const held = event.ctrlKey || event.altKey || event.metaKey;
     const next: Trigger = { key: key ?? "", mode: "shortcut", holdMs: DEFAULT_HOLD_MS };
     const wrong = shortcutProblem(key, held, platform, bound) ?? triggerProblem(next, platform, waylandKeys(host), status?.hyper);

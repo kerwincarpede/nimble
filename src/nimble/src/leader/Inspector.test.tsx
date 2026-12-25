@@ -125,6 +125,14 @@ describe("LeaderSettings", () => {
     expect(screen.getByRole("button", { name: /Main leader key: Tap Right ⌘/ })).toBeInTheDocument();
   });
 
+  it("records the letter a German keyboard types on Windows", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onChange } = showLeader({ leader: code }, { platform: "windows", wayland: false });
+    fireEvent.keyDown(await listen(user), { code: "KeyY", key: "z", keyCode: 90, ctrlKey: true, altKey: true });
+    expect(onChange).toHaveBeenCalledWith({ ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyZ" } });
+  });
+
   it("stops listening on Esc and on blur", async () => {
     const user = userEvent.setup();
     backend();
