@@ -59,6 +59,7 @@ function TextSizeKeys({ macos, step }: { macos: boolean; step: (step: TextSizeSt
 function App() {
   const [host, setHost] = useState<Host>({ platform: "macos", wayland: false });
   const workspaces = useWorkspaceStore();
+  const { hideRun } = workspaces;
   const landed = useLanded();
   const leaders = useLeaderStore();
   const workspaceLayerDraft = useState<WorkspaceLayerDraft | null>(null);
@@ -210,6 +211,7 @@ function App() {
       if (payload) {
         focusBenchSeq.current += 1;
         setFocusBench({ id: payload, request: focusBenchSeq.current });
+        hideRun(null);
       }
     }, { target: "main" });
     const stopPage = listen<string | null>(BAR_OPEN_PAGE_EVENT, ({ payload }) => {
@@ -221,7 +223,7 @@ function App() {
       void stopBenches.then((unlisten) => unlisten()).catch(() => {});
       void stopPage.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [go, openPage, uncover, barShown]);
+  }, [go, openPage, uncover, barShown, hideRun]);
   const shown: View = view;
 
   const openSettings = useCallback((section: SettingsSection = "general") => setSettings(section), []);

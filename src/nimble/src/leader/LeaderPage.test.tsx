@@ -66,7 +66,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
     },
   });
   const edits = vi.fn<(next: LeaderConfig) => void>();
-  const workspaces: Workspaces = { snapshot: null, profiles, error: null, save: { state: "saved" }, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {} };
+  const workspaces: Workspaces = { snapshot: null, profiles, error: null, save: { state: "saved" }, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {}, hiddenRun: null, hideRun: () => {} };
 
   function Harness() {
     const [base, setBase] = useState(config);

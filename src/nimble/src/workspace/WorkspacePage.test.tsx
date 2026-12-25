@@ -155,7 +155,7 @@ function backend(options: Options = {}) {
   return calls;
 }
 
-function Harness({ host, onShowLeader }: { host: Host; onShowLeader: (focus: LeaderFocus) => void }) {
+function Harness({ host, onShowLeader, away = false }: { host: Host; onShowLeader: (focus: LeaderFocus) => void; away?: boolean }) {
   const workspaces = useWorkspaceStore();
   const leaders = useLeaderStore();
   return (
@@ -163,7 +163,7 @@ function Harness({ host, onShowLeader }: { host: Host; onShowLeader: (focus: Lea
       <WorkspacesContext.Provider value={workspaces}>
         <LeadersContext.Provider value={leaders}>
           <ToastProvider>
-            <WorkspacePage onShowLeader={onShowLeader} />
+            {!away && <WorkspacePage onShowLeader={onShowLeader} />}
             <SaveBar />
           </ToastProvider>
         </LeadersContext.Provider>
@@ -174,8 +174,12 @@ function Harness({ host, onShowLeader }: { host: Host; onShowLeader: (focus: Lea
 
 function renderPage(host: Host = { platform: "macos", wayland: false }) {
   const onShowLeader = vi.fn();
-  render(<Harness host={host} onShowLeader={onShowLeader} />);
-  return { onShowLeader };
+  const { rerender } = render(<Harness host={host} onShowLeader={onShowLeader} />);
+  return {
+    onShowLeader,
+    leavePage: () => rerender(<Harness host={host} onShowLeader={onShowLeader} away />),
+    returnToPage: () => rerender(<Harness host={host} onShowLeader={onShowLeader} />),
+  };
 }
 
 function requests(calls: CommandCall[], kind: WorkspaceRequest["kind"]): WorkspaceRequest[] {
@@ -947,6 +951,38 @@ describe("WorkspacePage", () => {
     const alert = await within(inspector()).findByRole("alert");
     expect(alert).toHaveTextContent("profile changed");
     expect(orderItem("Figma").closest(".wi-scroll")).not.toContainElement(alert);
+    await user.click(row("Writing"));
+    expect(within(inspector()).queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(row("Client work"));
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("profile changed");
+  });
+
+  it("names the Bench whose unfinished edit holds up saving", async () => {
+    const user = userEvent.setup();
+    const site: Action = { id: "site", label: "Site", targets: { macos: { type: "url", url: "https://example.com" }, windows: OFF, linux: OFF } };
+    backend({ profiles: [{ ...clientWork, items: [site] }, writing] });
+    renderPage();
+    await loaded();
+    orderItem("Site").focus();
+    await user.keyboard("{Enter}");
+    await user.clear(within(itemDetails()).getByLabelText("Address"));
+    await user.click(row("Writing"));
+    expect(await within(inspector()).findByText(/^not saved yet: Client work needs fixing first\. /)).toBeInTheDocument();
+    await user.click(row("Client work"));
+    expect(within(inspector()).queryByText(/needs fixing first/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a finished run dismissed after leaving the page", async () => {
+    const user = userEvent.setup();
+    backend({ activation: () => running("finished") });
+    const { leavePage, returnToPage } = renderPage();
+    await user.click(within(await screen.findByRole("region", { name: "Launch progress" })).getByRole("button", { name: "Done" }));
+    leavePage();
+    expect(screen.queryByRole("list", { name: "Bench list" })).not.toBeInTheDocument();
+    returnToPage();
+    await loaded();
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "Launch progress" })).not.toBeInTheDocument();
   });
 
   it("shows a launch that fails to start while the narrow details sheet is expanded", async () => {

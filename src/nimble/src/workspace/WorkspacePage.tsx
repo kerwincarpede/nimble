@@ -40,7 +40,7 @@ const WIDE_LAYOUT = LIBRARY_LAYOUT + 9 + 360;
 export default function WorkspacePage({ onShowLeader, initialStart = null, focusBench = null }: Props) {
   const host = useHost();
   const { platform } = host;
-  const { snapshot, profiles, error, save, change, reload, retry, discard } = useWorkspaces();
+  const { snapshot, profiles, error, save, change, reload, retry, discard, hiddenRun, hideRun: setHiddenRun } = useWorkspaces();
   const { config } = useLeaders();
   const toast = useToast();
   const activation = useActivation();
@@ -53,7 +53,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const [deskNames, setDeskNames] = useState<string[] | null>(null);
   const [deskColors, setDeskColors] = useState<Record<string, string>>({});
   const [displays, setDisplays] = useState<Displays | null>(null);
-  const [hiddenRun, setHiddenRun] = useState<number | null>(null);
   const [activityTicks, setActivityTicks] = useState<Record<string, number>>({});
   const [seenFocus, setSeenFocus] = useState(0);
   const benchList = useRef<HTMLUListElement>(null);
@@ -61,7 +60,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   if (focusBench && focusBench.request !== seenFocus) {
     setSeenFocus(focusBench.request);
     setSelected(focusBench.id);
-    setHiddenRun(null);
     setCreating(null);
   }
   usePageEvent<string>(ACTIVITY_EVENT, ({ payload }) => {
@@ -217,10 +215,10 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
               profile={current}
               profiles={profiles}
               compact={compact}
-              runError={activation.error}
+              runError={activation.errorFor(current.id)}
               damaged={snapshot.profileErrors[current.id]}
               displays={displays} deskNames={deskNames}
-              save={save}
+              save={save.state === "waiting" && save.bench && save.bench.id !== current.id ? { ...save, problem: `${save.bench.name} needs fixing first. ${save.problem}` } : save}
               onRetrySave={retry}
               onDiscardEdits={() => void discard()}
               health={health}

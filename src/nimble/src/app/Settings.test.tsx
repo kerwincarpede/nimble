@@ -182,7 +182,7 @@ function settings({ section = "general", platform = "linux", wayland = false, wa
   render(
     <HostContext.Provider value={host ?? { platform, wayland, waylandSession }}>
       <LeadersContext.Provider value={value}>
-        <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {} }}>
+        <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {}, hiddenRun: null, hideRun: () => {} }}>
           <ToastProvider>
             <Harness start={section} onClose={onClose} updates={updates} textSize={textSize} />
           </ToastProvider>
