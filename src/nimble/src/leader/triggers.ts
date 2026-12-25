@@ -58,7 +58,7 @@ const WINDOWS_SYMBOLS: Record<number, string> = {
 };
 
 function linuxCode({ code, key }: Pick<KeyboardEvent, "code" | "key">): string | null {
-  const recorded = recordedName(code);
+  const recorded = recordedName(code, key);
   if (recorded !== undefined) return recorded;
   return /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : code;
 }

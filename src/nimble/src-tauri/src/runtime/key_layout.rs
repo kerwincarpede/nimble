@@ -9,6 +9,9 @@ pub struct KeyLayout {
     pub missing: Vec<&'static str>,
     pub places: BTreeMap<&'static str, u16>,
     pub recorded: BTreeMap<&'static str, Option<&'static str>>,
+    #[cfg(target_os = "linux")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub typed: BTreeMap<&'static str, Vec<crate::wayland_keys::TypedKey>>,
     pub modifier_types: bool,
     pub question: Option<&'static str>,
     pub gnome: bool,
@@ -71,7 +74,10 @@ pub fn current() -> KeyLayout {
 #[cfg(target_os = "linux")]
 pub fn current() -> KeyLayout {
     let layout = if crate::leader::menu::wayland() {
-        KeyLayout::default()
+        KeyLayout {
+            typed: crate::wayland_keys::current().unwrap_or_default(),
+            ..KeyLayout::default()
+        }
     } else {
         x11::current().unwrap_or_default()
     };
@@ -299,6 +305,8 @@ mod windows_keys {
                 .find(|name| held == SHIFT && virtual_key(name) == Some(u32::from(key))),
             gnome: false,
             recorded: Default::default(),
+            #[cfg(target_os = "linux")]
+            typed: Default::default(),
         }
     }
 
@@ -547,11 +555,90 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    fn keyboards() -> BTreeMap<String, crate::wayland_keys::Layout> {
+        serde_json::from_str(include_str!("../../tests/fixtures/x11-keyboards.json")).unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn wayland_layouts() -> BTreeMap<String, KeyLayout> {
+        keyboards()
+            .into_iter()
+            .map(|(name, keyboard)| {
+                let layout = KeyLayout {
+                    typed: crate::wayland_keys::read(&[keyboard]),
+                    ..KeyLayout::default()
+                };
+                (format!("wayland-{name}"), layout)
+            })
+            .collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wayland_names_each_key_by_what_it_types() {
+        let layouts = wayland_layouts();
+        let name = |layout: &str, key: &str| {
+            let [typed] = layouts[layout].typed[key].as_slice() else {
+                panic!("{layout} has more than one layout.")
+            };
+            typed.name
+        };
+        for (place, typed) in &layouts["wayland-us"].typed {
+            let expected = (*place != "IntlBackslash").then_some(*place);
+            assert_eq!(typed[0].name, expected);
+        }
+        assert_eq!(name("wayland-de", "KeyY"), Some("KeyZ"));
+        assert_eq!(name("wayland-de", "Slash"), Some("Minus"));
+        assert_eq!(name("wayland-de", "Digit7"), Some("Digit7"));
+        for key in ["Semicolon", "Minus", "Equal", "Backslash", "BracketRight"] {
+            assert_eq!(name("wayland-de", key), None);
+        }
+        assert_eq!(name("wayland-fr", "KeyM"), Some("Comma"));
+        assert_eq!(name("wayland-fr", "Digit1"), Some("Digit1"));
+        assert_eq!(name("wayland-fr", "Digit6"), Some("Minus"));
+        assert_eq!(name("wayland-cz", "Digit4"), Some("Digit4"));
+        assert_eq!(name("wayland-cz", "IntlBackslash"), Some("Backslash"));
+        assert_eq!(
+            layouts["wayland-de"].typed["Semicolon"][0].types,
+            ["ö", "Ö", "Dead", "Dead"]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_name_recorded_on_wayland_belongs_to_the_key_that_was_pressed() {
+        for (layout, keyboard) in keyboards() {
+            for (place, typed) in crate::wayland_keys::read(std::slice::from_ref(&keyboard)) {
+                let Some(name) = typed[0].name else { continue };
+                let symbol = keysym_of(name);
+                let found = (0..5).find_map(|level| {
+                    keyboard
+                        .iter()
+                        .find(|(_, symbols)| symbols.get(level) == Some(&symbol))
+                });
+                let pressed = crate::x11_keys::PLACES
+                    .into_iter()
+                    .find(|(_, code)| *code == place)
+                    .map(|(keycode, _)| keycode);
+                assert_eq!(
+                    found.map(|(keycode, _)| *keycode),
+                    pressed,
+                    "{layout}: {place} recorded as {name}"
+                );
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn keysym_of(name: &str) -> u32 {
+        crate::x11_keys::unshifted_symbol(
+            crate::x11_shortcuts::keysym(name.parse().unwrap()).unwrap(),
+        )
+    }
+
+    #[cfg(target_os = "linux")]
     fn x11_layouts() -> BTreeMap<String, KeyLayout> {
-        type Keyboard = BTreeMap<u8, Vec<u32>>;
-        let keyboards: BTreeMap<String, Keyboard> =
-            serde_json::from_str(include_str!("../../tests/fixtures/x11-keyboards.json")).unwrap();
-        keyboards
+        keyboards()
             .into_iter()
             .map(|(name, keyboard)| {
                 const COLUMNS: usize = 7;
