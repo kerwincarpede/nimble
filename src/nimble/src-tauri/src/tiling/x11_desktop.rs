@@ -143,9 +143,10 @@ pub(crate) struct X11Desktop {
 /// as it happens.
 pub(super) static ASKED_FOCUS: x11::AskedFocus = x11::AskedFocus::new();
 
-/// How long Nimble waits for the window manager to minimise, restore or
+/// How long Nimble waits for the window manager to restore or
 /// move a window.
 const SETTLE: Duration = Duration::from_millis(600);
+const MINIMISE_LIMIT: Duration = Duration::from_secs(2);
 const STEP: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(15);
 const SETTLE_HOLD: Duration = Duration::from_millis(60);
@@ -461,13 +462,17 @@ impl Connected {
         x11::rounded_up(frame, Some(size), x11::resize_steps(&hints))
     }
 
-    pub(super) fn smallest(&self, window: u32) -> Option<(i32, i32)> {
+    pub(super) fn size_limits(&self, window: u32) -> x11::SizeLimits {
         let hints = self.values(
             window,
             AtomEnum::WM_NORMAL_HINTS.into(),
             AtomEnum::WM_SIZE_HINTS,
         );
-        x11::smallest_frame(&hints, self.extents(window))
+        let extents = self.extents(window);
+        x11::SizeLimits {
+            smallest: x11::smallest_frame(&hints, extents),
+            largest: x11::largest_frame(&hints, extents),
+        }
     }
 
     pub(super) fn move_to(&self, window: u32, frame: Rect, extents: [i32; 4]) {
@@ -640,6 +645,29 @@ impl Connected {
 
     fn wait_minimised(&self, windows: &[u32], minimised: bool, limit: Duration) -> Vec<u32> {
         wait_for_each(windows, limit, |window| self.minimised(window) == minimised)
+    }
+
+    fn show_after_late_minimise(&self, late: &[u32], active: Option<u32>) -> Result<(), String> {
+        let current = self.current_desktop();
+        let (last, others): (Vec<u32>, Vec<u32>) =
+            late.iter().partition(|&&window| Some(window) == active);
+        for window in others.into_iter().chain(last) {
+            let desktop = self.desktop(window);
+            if desktop.is_none() || desktop == current {
+                self.message(
+                    window,
+                    self.atoms._NET_ACTIVE_WINDOW,
+                    [2, CURRENT_TIME, 0, 0, 0],
+                )?;
+            } else {
+                self.message(
+                    window,
+                    self.atoms._NET_WM_STATE,
+                    [STATE_REMOVE, self.atoms._NET_WM_STATE_HIDDEN, 0, 2, 0],
+                )?;
+            }
+        }
+        Ok(())
     }
 
     /// Brings back minimised windows without moving them to another virtual
@@ -965,13 +993,16 @@ impl Desktop for X11Desktop {
         if minimise {
             // ICCCM asks the window manager to iconify the windows, which it
             // does in its own time.
+            let active = x.active();
             for (&id, &window) in ids.iter().zip(&windows) {
                 self.hidden.insert(id);
                 self.requested.insert(id, Instant::now());
                 x.end_drag(window)?;
                 x.message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
             }
-            if !x.wait_minimised(&windows, true, SETTLE).is_empty() {
+            let late = x.wait_minimised(&windows, true, MINIMISE_LIMIT);
+            if !late.is_empty() {
+                x.show_after_late_minimise(&late, active)?;
                 return Err("The X11 window manager did not minimise the window.".into());
             }
             x.wait_still(&windows);

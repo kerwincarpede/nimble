@@ -527,6 +527,7 @@ fn highlight_keeps_the_space(shell: &dyn Shell) -> Result<(), String> {
 
 fn highlight_corners(shell: &dyn Shell) -> Result<(), String> {
     const WIDTH: i64 = 4;
+    const LIBADWAITA_CORNER: i64 = 15;
     let mut window = None;
     for (roundness, placement, outside) in [
         (None, "outside", WIDTH),
@@ -545,9 +546,12 @@ fn highlight_corners(shell: &dyn Shell) -> Result<(), String> {
         wayland::tiled(shell, &nimble, 1)?;
         shell.focus(&title(1))?;
         let support = nimble.request(&json!({ "probe": "highlightSupport" }))?;
-        let corner = roundness
-            .or_else(|| support["autoRadius"].as_f64().map(|radius| radius as i64))
-            .ok_or_else(|| format!("The preview has no corners: {support}"))?;
+        if support["autoRadius"].as_f64() != Some(LIBADWAITA_CORNER as f64) {
+            return Err(format!(
+                "The preview's automatic corners are not a GNOME app's {LIBADWAITA_CORNER} px: {support}"
+            ));
+        }
+        let corner = roundness.unwrap_or(LIBADWAITA_CORNER);
         let wanted = json!({ "shown": true, "width": WIDTH, "radius": corner + outside });
         wait_until(
             &format!("the {placement} mark with {chosen} corners matches its preview"),
