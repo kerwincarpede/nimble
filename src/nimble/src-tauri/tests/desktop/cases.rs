@@ -121,6 +121,16 @@ pub const CASES: &[(&str, Case)] = &[
         "focus follows the pointer into another window",
         focus_follows_pointer,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "a focus key gives the keyboard to the dialog a window waits on",
+        focus_reaches_a_dialog,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "the pointer over a dialog leaves the window behind it alone",
+        pointer_over_a_dialog,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a fixed-size window opens without being tiled",
@@ -1529,6 +1539,65 @@ fn focus_follows_pointer() -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(100));
     system.point_at(middle(second))?;
     focused_on("crossing back into window 2 focuses it", title(2))
+}
+
+#[cfg(target_os = "windows")]
+const DIALOG: &str = "Test dialog";
+
+#[cfg(target_os = "windows")]
+fn open_dialog(
+    system: &System,
+    windows: &TestWindows,
+    owner: usize,
+    over: Frame,
+) -> Result<(), String> {
+    let (x, y) = (over.x + over.width / 2, over.y + over.height / 2);
+    windows.tell(&format!("open-dialog {owner} {x} {y}"))?;
+    wait_until("the dialog opens", || system.shown(DIALOG))
+}
+
+#[cfg(target_os = "windows")]
+fn focus_reaches_a_dialog() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 2)?;
+    settled("two windows share the display", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
+    let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+    open_dialog(&system, &windows, 1, first)?;
+    system.focus(&title(2))?;
+    let toward = if first.x < second.x { "left" } else { "right" };
+    nimble.cli(&["focus", toward])?;
+    wait_until("the dialog has the keyboard", || {
+        let focused = system.focused()?;
+        if focused == DIALOG {
+            Ok(true)
+        } else {
+            Err(format!("{focused:?} has the keyboard."))
+        }
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn pointer_over_a_dialog() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_tiling("pointer = { focusFollows = true, delay = 150 }\n", false)?;
+    let windows = nimble.open_windows(&system, 2)?;
+    settled("two windows share the display", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
+    let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+    let middle = |frame: Frame| (frame.x + frame.width / 2, frame.y + frame.height / 2);
+    system.point_at(middle(first))?;
+    system.focus(&title(1))?;
+    open_dialog(&system, &windows, 1, second)?;
+    system.focus(DIALOG)?;
+    std::thread::sleep(Duration::from_millis(200));
+    system.point_at(middle(second))?;
+    std::thread::sleep(Duration::from_millis(600));
+    match system.focused()? {
+        focused if focused == DIALOG => Ok(()),
+        focused => Err(format!("{focused:?} took focus from the dialog.")),
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
