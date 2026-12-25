@@ -70,9 +70,9 @@ thread_local! {
     static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
 }
 
-pub(super) fn start(driver: Driver) {
+pub(super) fn start(driver: Driver, woke: impl Fn() + Send + 'static) {
     std::thread::spawn(move || {
-        if let Err(error) = run(&driver) {
+        if let Err(error) = run(&driver, &woke) {
             driver.capability(
                 false,
                 Some(format!(
@@ -145,7 +145,7 @@ fn process_elevated(process: HANDLE) -> Option<bool> {
     }
 }
 
-fn run(driver: &Driver) -> windows::core::Result<()> {
+fn run(driver: &Driver, woke: &dyn Fn()) -> windows::core::Result<()> {
     HOOK.with_borrow_mut(|slot| *slot = Some(Hook::new(driver.clone())));
     unsafe {
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -208,6 +208,7 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                     if let Some(mouse) = mouse.as_mut() {
                         renew_hook(mouse, hook_mouse);
                     }
+                    woke();
                 }
                 let applied = &driver.input.windows_applied;
                 *super::lock(&applied.version) = version;
