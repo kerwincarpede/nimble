@@ -5,6 +5,8 @@ use std::time::Duration;
 use std::time::Instant;
 
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
+use x11rb::protocol::xproto::ModMask;
 
 #[cfg(target_os = "linux")]
 use crate::{
@@ -87,6 +89,11 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "leader shortcut held down does not choose from its menu",
         leader_held_shortcut,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "leaders work beside a held key another app uses",
+        leaders_beside_taken_key,
     ),
     #[cfg(target_os = "windows")]
     (
@@ -3829,6 +3836,73 @@ fn expect_no_mistake(nimble: &mut Nimble) -> Result<(), String> {
         return Err(format!("The menu reports a wrong key. View: {view}."));
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn expect_refused(nimble: &mut Nimble, leaders: &[&str], limit: Duration) -> Result<(), String> {
+    wait_within(limit, &format!("Nimble warns only on {leaders:?}"), || {
+        let status = nimble.leader(json!({ "kind": "status" }))?;
+        if status["refused"] == json!(leaders) && status["error"].is_null() == leaders.is_empty() {
+            Ok(true)
+        } else {
+            Err(format!(
+                "Refused: {}. Error: {}.",
+                status["refused"], status["error"]
+            ))
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn expect_leader_opens(system: &System, nimble: &mut Nimble, keys: &[&str]) -> Result<(), String> {
+    let mut opened = Ok(());
+    for _ in 0..4 {
+        for key in keys {
+            system.key(key, true)?;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        for key in keys.iter().rev() {
+            system.key(key, false)?;
+        }
+        opened = wait_within(
+            Duration::from_secs(2),
+            &format!("{keys:?} opens a leader menu"),
+            || system.shown(LEADER_MENU),
+        );
+        if opened.is_ok() {
+            break;
+        }
+    }
+    opened?;
+    expect_choices(system, nimble, "More choices")?;
+    system.tap("Escape")?;
+    closed_or_state(system, nimble)
+}
+
+#[cfg(target_os = "linux")]
+fn leaders_beside_taken_key() -> Result<(), String> {
+    let other_app = System::open()?;
+    other_app.take_key(ModMask::default(), "F10")?;
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    let expect_others = |nimble: &mut Nimble, tap: &str| {
+        expect_leader_opens(&system, nimble, &[tap])?;
+        expect_leader_opens(&system, nimble, &["Control", "Alt", "K"])?;
+        expect_refused(nimble, &["hold"], Duration::from_secs(5))
+    };
+    expect_others(&mut nimble, LEADER_KEY)?;
+    for enabled in [true, false] {
+        nimble.leader(json!({ "kind": "recordTrigger", "enabled": enabled }))?;
+    }
+    expect_others(&mut nimble, LEADER_KEY)?;
+    let leaders = nimble.home().join(".config/nimble/leaders.toml");
+    let edited = std::fs::read_to_string(&leaders)
+        .map_err(|error| error.to_string())?
+        .replace(&format!("\"{LEADER_KEY}\""), "\"F2\"");
+    std::fs::write(&leaders, edited).map_err(|error| error.to_string())?;
+    expect_others(&mut nimble, "F2")
 }
 
 #[cfg(target_os = "windows")]

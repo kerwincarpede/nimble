@@ -675,6 +675,21 @@ impl System {
             .map_err(text)
     }
 
+    pub fn take_key(&self, modifiers: ModMask, key: &str) -> Result<(), String> {
+        self.conn
+            .grab_key(
+                false,
+                self.root,
+                modifiers,
+                self.key_code(key)?,
+                GrabMode::ASYNC,
+                GrabMode::ASYNC,
+            )
+            .map_err(text)?
+            .check()
+            .map_err(text)
+    }
+
     pub fn tap(&self, key: &str) -> Result<(), String> {
         self.key(key, true)?;
         self.key(key, false)

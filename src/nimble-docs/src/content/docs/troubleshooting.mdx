@@ -18,7 +18,7 @@ To put windows where they were before Nimble first arranged them, choose **More 
 ### Nothing happens when I press my leader
 
 1. Check that Nimble is running. Its icon is in the menu bar or system tray.
-2. Open **Leader Cuts** and look for a warning on the trigger. It says whether another leader uses the key or Nimble needs permission. On Windows and Linux (X11), it also names any **Shortcut** another app or your system already uses. Choose another, or close that app and restart Nimble. Leaders with other shortcuts keep working, but on X11 a **Tap** or **Hold** key that another app uses stops every leader. macOS usually gives no warning when another app has the shortcut too.
+2. Open **Leader Cuts** and look for a warning on the trigger. It says whether another leader uses the key or Nimble needs permission. On Windows and Linux (X11), it also names any **Shortcut** another app or your system already uses, and on X11 any **Tap** or **Hold** key. Choose another, or close that app and restart Nimble. Your other leaders keep working. macOS usually gives no warning when another app has the shortcut too.
 3. On a Mac, open **Settings → Permissions** and allow **Accessibility**. If **Input Monitoring** still says it's needed, allow that too. Restart Nimble if the leader stays quiet.
 4. On Wayland, use **Shortcut**, or turn on the [keyboard helper](/nimble/wayland-keyboard-helper/) for Tap and Hold. If your desktop has no shortcuts portal, [bind a key yourself](/nimble/leader-cuts/#wayland-shortcuts).
 5. On Windows, try another window. An app running as administrator can keep keys to itself.
