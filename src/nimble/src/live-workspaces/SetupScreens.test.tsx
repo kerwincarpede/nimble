@@ -845,6 +845,20 @@ describe("Events", () => {
     expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
   });
 
+  it("clears a half-typed command without saving it first", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { hooks: { focusChanged: "echo hi" } } });
+    page();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    const command = focus.getByRole("textbox", { name: "Command" });
+    await replaceText(user, command, "rm -r ");
+    await user.click(focus.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].hooks).toEqual({});
+    expect(command).toHaveValue("");
+  });
+
   it("announces a new event result without reading out the time as it ticks", async () => {
     const user = userEvent.setup();
     backend({ tiling: { hooks: { focusChanged: "echo hi" } }, status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: true, code: 0, message: "" } } } });
