@@ -1,4 +1,5 @@
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
@@ -6,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::action::{Action, AppId, CommandMode, CommandSpec, Platform, Target};
+use super::action::{Action, AppId, CommandMode, CommandSpec, Platform, Target, under_home};
+use super::config::home_folder;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -218,8 +220,12 @@ pub fn run_background(
 
 pub const MISSING_FOLDER: &str = "The folder could not be found or opened.";
 
+pub fn in_home(folder: &str) -> PathBuf {
+    home_folder().map_or_else(|| folder.into(), |home| under_home(folder, &home).into())
+}
+
 pub fn usable_folder(folder: &str) -> bool {
-    let path = std::path::Path::new(folder);
+    let path = in_home(folder);
     path.is_absolute() && path.is_dir()
 }
 
@@ -231,7 +237,10 @@ fn run_with(
     launcher: &dyn Launcher,
     resolve_opener: Opener,
 ) -> Result<RunOutcome, RunError> {
-    let target = action.targets.for_platform(platform);
+    let target = &action
+        .targets
+        .for_platform(platform)
+        .with_home(home_folder().as_deref());
     target
         .validate(platform)
         .map_err(|e| RunError::Invalid(e.to_string()))?;
@@ -372,7 +381,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         }
     };
     if let Some(cwd) = spec.cwd.as_deref().filter(|c| !c.is_empty()) {
-        command.current_dir(cwd);
+        command.current_dir(in_home(cwd));
     }
     #[cfg(unix)]
     command.env(
@@ -662,6 +671,59 @@ mod tests {
                 truncated: true,
             }
         );
+    }
+
+    #[test]
+    fn a_leading_tilde_is_the_home_folder() {
+        let home = crate::runtime::config::home_folder().expect("tests run with a home folder");
+        let launcher = FakeLauncher::default();
+        let app = action(Target::App {
+            app: AppId::DesktopId {
+                id: "code.desktop".into(),
+            },
+            folder: Some("~".into()),
+            args: Vec::new(),
+        });
+        run(&app, Platform::Linux, &launcher).unwrap();
+        let folder = action(Target::Folder {
+            path: "~/Projects/site".into(),
+        });
+        run(&folder, Platform::Linux, &launcher).unwrap();
+        let named = action(Target::Folder {
+            path: "/srv/~backup".into(),
+        });
+        run(&named, Platform::Linux, &launcher).unwrap();
+        let project = home.join("Projects").join("site").display().to_string();
+        assert_eq!(
+            *launcher.0.borrow(),
+            [
+                (
+                    "gtk-launch".to_owned(),
+                    vec!["code".to_owned(), home.display().to_string()]
+                ),
+                ("xdg-open".to_owned(), vec![project]),
+                ("xdg-open".to_owned(), vec!["/srv/~backup".to_owned()]),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_can_run_in_the_home_folder() {
+        let mut spec = shell("pwd");
+        spec.max_output_bytes = 4096;
+        spec.cwd = Some("~".into());
+        let home = std::fs::canonicalize(crate::runtime::config::home_folder().unwrap()).unwrap();
+        let outcome = run(
+            &action(Target::Command { command: spec }),
+            Platform::Linux,
+            &FakeLauncher::default(),
+        )
+        .unwrap();
+        let RunOutcome::Exited { stdout, .. } = outcome else {
+            panic!("the command exits");
+        };
+        assert_eq!(std::fs::canonicalize(stdout.trim()).unwrap(), home);
     }
 
     #[cfg(windows)]

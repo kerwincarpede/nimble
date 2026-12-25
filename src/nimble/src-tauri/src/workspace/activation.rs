@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -904,7 +903,7 @@ fn execute_item(
             if rerun_ids.is_some_and(|ids| !ids.iter().any(|id| id == &action.id)) {
                 return ItemResult::Skipped;
             }
-            if !Path::new(path).is_dir() {
+            if !crate::runtime::executor::in_home(path).is_dir() {
                 return ItemResult::Failed {
                     reason: "The folder could not be found or opened.".into(),
                 };
