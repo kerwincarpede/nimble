@@ -1006,7 +1006,7 @@ impl Nimble {
         Self::start_home(new_home()?, &[])
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start_with_settings(extra: &str) -> Result<Self, String> {
         let home = new_home()?;
         add_settings(&home, extra)?;

@@ -131,6 +131,11 @@ pub const CASES: &[(&str, Case)] = &[
         "the pointer over a dialog leaves the window behind it alone",
         pointer_over_a_dialog,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "the highlight hides while a window is dragged and returns after",
+        highlight_hides_while_moving,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a fixed-size window opens without being tiled",
@@ -1575,6 +1580,17 @@ fn focus_reaches_a_dialog() -> Result<(), String> {
         } else {
             Err(format!("{focused:?} has the keyboard."))
         }
+    })?;
+    std::thread::sleep(Duration::from_millis(1500));
+    let back = if toward == "left" { "right" } else { "left" };
+    nimble.cli(&["focus", back])?;
+    wait_until("the window beside the blocked one takes focus", || {
+        let focused = system.focused()?;
+        if focused == title(2) {
+            Ok(true)
+        } else {
+            Err(format!("{focused:?} has the keyboard."))
+        }
     })
 }
 
@@ -1594,10 +1610,46 @@ fn pointer_over_a_dialog() -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(200));
     system.point_at(middle(second))?;
     std::thread::sleep(Duration::from_millis(600));
-    match system.focused()? {
-        focused if focused == DIALOG => Ok(()),
-        focused => Err(format!("{focused:?} took focus from the dialog.")),
+    let focused = system.focused()?;
+    if focused != DIALOG {
+        return Err(format!("{focused:?} took focus from the dialog."));
     }
+    system.point_at((middle(second).0, second.y + second.height - 40))?;
+    wait_until("leaving the dialog focuses the window behind it", || {
+        Ok(system.focused()? == title(2))
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn highlight_hides_while_moving() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_with_settings("hideWhileMoving = true\n")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    wait_until("the window is highlighted", || {
+        highlighted(&system, frame(&system, 1)?)
+    })?;
+    let start = frame(&system, 1)?;
+    let grip = (start.x + start.width / 2, start.y + 12);
+    system.press(grip)?;
+    let moved = (1..=10).try_for_each(|step| {
+        std::thread::sleep(Duration::from_millis(20));
+        system.point_at((grip.0 + 8 * step, grip.1 + 6 * step))
+    });
+    std::thread::sleep(Duration::from_millis(600));
+    let held = frame(&system, 1).and_then(|now| Ok((now, highlighted(&system, now)?)));
+    system.lift(grip)?;
+    moved?;
+    let (now, marked) = held?;
+    if now == start {
+        return Err("The window did not follow the pointer.".into());
+    }
+    if marked {
+        return Err("The highlight showed while the window moved.".into());
+    }
+    wait_until("the highlight returns once the window is let go", || {
+        highlighted(&system, frame(&system, 1)?)
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
