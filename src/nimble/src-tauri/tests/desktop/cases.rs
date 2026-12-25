@@ -100,6 +100,11 @@ pub const CASES: &[(&str, Case)] = &[
         "a leader changes between tap and shortcut beside a refused one",
         leader_changes_mode_beside_refused,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "refused leader keys come back when another app lets go",
+        refused_leaders_come_back,
+    ),
     #[cfg(target_os = "windows")]
     (
         "leaders work beside a shortcut another app uses",
@@ -3937,6 +3942,23 @@ fn leader_changes_mode_beside_refused() -> Result<(), String> {
         expect_refused(&mut nimble, &["shortcut"], Duration::from_secs(5))?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn refused_leaders_come_back() -> Result<(), String> {
+    let other_app = System::open()?;
+    other_app.take_key(ModMask::CONTROL | ModMask::M1, "K")?;
+    other_app.take_key(ModMask::default(), "F10")?;
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    expect_refused(&mut nimble, &["hold", "shortcut"], Duration::from_secs(5))?;
+    drop(other_app);
+    expect_refused(&mut nimble, &[], Duration::from_secs(15))?;
+    expect_leader_opens(&system, &mut nimble, &["Control", "Alt", "K"])?;
+    expect_leader_opens(&system, &mut nimble, &["F10"])?;
+    expect_leader_opens(&system, &mut nimble, &[LEADER_KEY])
 }
 
 #[cfg(target_os = "windows")]

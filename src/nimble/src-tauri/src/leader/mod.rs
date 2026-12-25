@@ -174,6 +174,7 @@ pub struct LeaderState {
     opened: Mutex<Option<Opened>>,
     bindings: Mutex<Bindings>,
     update: Mutex<()>,
+    retrying: std::sync::atomic::AtomicBool,
     reported: Mutex<Option<Instant>>,
     showings: std::sync::atomic::AtomicU64,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1075,6 +1076,7 @@ async fn dismiss_capture(app: &AppHandle, id: u64, leaving: Option<Exit>) -> Res
         .ok_or_else(|| "The leader menu has closed.".to_owned())
 }
 
+const RETRY_REFUSED: Duration = Duration::from_secs(10);
 const CLOSE_LIMIT: Duration = Duration::from_millis(500);
 const CLOSE_SETTLE: Duration = Duration::from_millis(50);
 
@@ -1243,6 +1245,9 @@ fn use_triggers<R: Runtime>(app: &AppHandle<R>, triggers: &[LeaderTrigger]) -> R
         Ok(refused) => (refused, Ok(())),
         Err(error) => (Vec::new(), Err(error)),
     };
+    if !refused.is_empty() {
+        retry_later(app);
+    }
     lock(&state.bindings).refused = refused;
     result
 }
@@ -1263,6 +1268,64 @@ fn register_triggers<R: Runtime>(
     Ok(shortcut::add_each(held, wanted, |keys| {
         set_shortcuts(app, keys)
     }))
+}
+
+fn retry_later<R: Runtime>(app: &AppHandle<R>) {
+    use std::sync::atomic::Ordering;
+
+    if app
+        .state::<LeaderState>()
+        .retrying
+        .swap(true, Ordering::Relaxed)
+    {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(RETRY_REFUSED);
+        app.state::<LeaderState>()
+            .retrying
+            .store(false, Ordering::Relaxed);
+        retry_refused(&app);
+    });
+}
+
+fn retry_refused<R: Runtime>(app: &AppHandle<R>) {
+    let workspace_keys = workspace_keys(app);
+    let state = app.state::<LeaderState>();
+    let _update = lock(&state.update);
+    let (held, refused) = {
+        let bindings = lock(&state.bindings);
+        if bindings.recording.is_some() {
+            return;
+        }
+        (bindings.registered.clone(), bindings.refused.clone())
+    };
+    let (yielded, free): (Vec<_>, Vec<_>) = refused.into_iter().partition(|(key, _)| {
+        workspace_keys
+            .as_ref()
+            .is_none_or(|keys| keys.contains(&key.id()))
+    });
+    let tried = free.len();
+    let still = shortcut::add_each(held, free.into_iter().map(|(key, _)| key), |keys| {
+        set_shortcuts(app, keys)
+    });
+    if !still.is_empty() || workspace_keys.is_none() && !yielded.is_empty() {
+        retry_later(app);
+    }
+    if still.len() < tried {
+        lock(&state.bindings).refused = [yielded, still].concat();
+        let _ = app.emit(TRIGGER_STATUS_EVENT, ());
+    }
+}
+
+fn workspace_keys<R: Runtime>(app: &AppHandle<R>) -> Option<std::collections::BTreeSet<u32>> {
+    let saved = app
+        .state::<RuntimeState>()
+        .store()
+        .read_namespace("tiling")
+        .ok()?;
+    crate::manager::configured_keys(saved.as_ref()).ok()
 }
 
 fn refusals(state: &LeaderState) -> Vec<shortcut::Refused> {
@@ -2711,6 +2774,71 @@ mod tests {
         assert!(status(app).error.unwrap().contains("F8"));
 
         native.refuse_in_x11(&[]);
+        assert!(status(app).refused.is_empty());
+        assert_eq!(status(app).error, None);
+    }
+
+    #[test]
+    fn a_refused_shortcut_comes_back_once_free_unless_a_workspace_command_wants_it() {
+        if input::session() == input::Session::Wayland {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let folder = |name: &str| home.path().join(name);
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .manage(RuntimeState::open(
+                folder("config"),
+                folder("data"),
+                folder("workspaces"),
+            ))
+            .manage(shortcut::FakeKeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let keys = app.state::<shortcut::FakeKeys>();
+        let store = app.state::<RuntimeState>().store();
+        let [free, wanted, working] = ["Control+Alt+KeyA", "Control+Alt+KeyB", "Control+Alt+KeyC"];
+        let config = LeaderConfig {
+            leaders: [("a", free), ("b", wanted), ("c", working)]
+                .map(|(id, key)| leader(id, key, model::TriggerMode::Shortcut, vec![]))
+                .to_vec(),
+        };
+        save_config(app, config, &store.current_revision().unwrap()).unwrap();
+        let save_workspace_keys = |direct: Value| {
+            let settings = json!({ "shortcuts": { "direct": direct } });
+            store
+                .save_namespace("tiling", settings, &store.current_revision().unwrap())
+                .unwrap();
+        };
+        save_workspace_keys(json!({ wanted: "focus left" }));
+
+        record(app, true).unwrap();
+        keys.take(free);
+        keys.take(wanted);
+        record(app, false).unwrap();
+        retry_refused(app);
+        assert_eq!(status(app).refused, ["a", "b"]);
+
+        keys.free(free);
+        keys.free(wanted);
+        record(app, true).unwrap();
+        retry_refused(app);
+        assert!(!keys.holds(free));
+        keys.take(free);
+        keys.take(wanted);
+        record(app, false).unwrap();
+
+        keys.free(free);
+        keys.free(wanted);
+        retry_refused(app);
+        assert!(keys.holds(free) && !keys.holds(wanted) && keys.holds(working));
+        assert_eq!(status(app).refused, ["b"]);
+        assert!(status(app).error.is_some());
+
+        save_workspace_keys(json!({}));
+        retry_refused(app);
+        assert!(keys.holds(free) && keys.holds(wanted) && keys.holds(working));
         assert!(status(app).refused.is_empty());
         assert_eq!(status(app).error, None);
     }

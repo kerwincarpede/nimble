@@ -5253,6 +5253,13 @@ pub(crate) fn portal_key(id: u32) {
     shortcuts::portal_key(id);
 }
 
+pub(crate) fn configured_keys(
+    tiling: Option<&serde_json::Value>,
+) -> Result<std::collections::BTreeSet<u32>, String> {
+    let config = crate::tiling::TilingConfig::from_namespace(tiling)?;
+    Ok(shortcuts::configured_keys(&config.shortcuts))
+}
+
 /// The app of the last window Nimble saw take focus, as this system's app ID,
 /// so Add rule can offer it on Windows and Linux. Nimble's own windows are
 /// skipped.
