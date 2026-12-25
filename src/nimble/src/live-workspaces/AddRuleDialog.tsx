@@ -17,6 +17,7 @@ import {
   catalogBundleName,
   ruleForApp,
   ruleIdText,
+  ruleNamesApp,
   rowForApp,
   rowForRule,
   type RuleChoice,
@@ -66,8 +67,8 @@ function previewPattern(text: string): RegExp | null {
 
 /** The open windows of the picked app whose titles match what's typed, or
  *  why the pattern can't be checked. */
-function matchingWindows(windows: OpenWindow[], apps: AppRule[], title: string, pattern: boolean): OpenWindow[] | string {
-  const keys = new Set(apps.map((app) => JSON.stringify(app)));
+function matchingWindows(windows: OpenWindow[], apps: AppRule[], platform: Platform, title: string, pattern: boolean): OpenWindow[] | string {
+  const named = ({ appName: name, app }: OpenWindow) => apps.some((rule) => rule.appName === undefined && ruleNamesApp(rule, platform, { name, app }));
   const text = title.trim();
   let test: (title: string) => boolean = () => true;
   if (text && pattern) {
@@ -78,7 +79,7 @@ function matchingWindows(windows: OpenWindow[], apps: AppRule[], title: string, 
     const lower = text.toLowerCase();
     test = (title) => title.toLowerCase().includes(lower);
   }
-  return windows.filter((window) => keys.has(JSON.stringify(ruleForApp(window.app))) && test(window.title));
+  return windows.filter((window) => named(window) && test(window.title));
 }
 
 interface Picked {
@@ -315,9 +316,9 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
   };
   // Tiling needs no rule of its own, so a tiled rule must send or size its windows.
   const tileNeedsPlacement = choice === "layout" && Object.keys(placementChange(placement)).length === 0;
-  const matches = matchingWindows(open, picked.ids, title, pattern);
+  const matches = matchingWindows(open, picked.ids, platform, title, pattern);
   // The open windows come front first, so the first of the app's is the one used last.
-  const lastWindow = (matchingWindows(open, picked.ids, "", false) as OpenWindow[]).find((window) => window.title.trim() !== "");
+  const lastWindow = (matchingWindows(open, picked.ids, platform, "", false) as OpenWindow[]).find((window) => window.title.trim() !== "");
   const narrowed = title.trim() !== "" || kind !== "";
   return (
     <Dialog title={`Rule for ${picked.label}`} eyebrow="Add rule" onClose={() => { if (!saving) onClose(); }} scrimCloses={!saving} className="ar-dialog"

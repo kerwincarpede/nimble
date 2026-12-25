@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
-import { fileManager, hereName } from "../app/platform";
+import { fileManager, hereName, useHost } from "../app/platform";
 import type { InstalledApp } from "../workspace/api";
 import { APP_ID_HELP, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
@@ -17,6 +17,7 @@ import {
   linksOf,
   linksTarget,
   targetProblem,
+  unquoted,
   validUrl,
   type AppId,
   type CommandSpec,
@@ -265,7 +266,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               aria-invalid={!!problem}
               aria-describedby={problemId}
               autoComplete="off"
-              onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: e.target.value } : { ...target.app, id: e.target.value } as AppId })}
+              onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: unquoted(e.target.value, platform) } : { ...target.app, id: e.target.value } as AppId })}
             />
           </div>
           {browseHere && !picking && <div><button type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
@@ -285,7 +286,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           <div className="row nowrap">
             <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
               setPickProblem(null);
-              onChange({ type: "folder", path: e.target.value });
+              onChange({ type: "folder", path: unquoted(e.target.value, platform) });
             }} />
             {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
               setPickProblem(null);
@@ -392,6 +393,7 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   onChange: (path: string) => void;
   onClear?: () => void;
 }) {
+  const { platform } = useHost();
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <>
@@ -399,7 +401,7 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
         <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off"
           aria-describedby={problem ? `${id}-pick-problem` : undefined} onChange={(event) => {
           setProblem(null);
-          onChange(event.target.value);
+          onChange(unquoted(event.target.value, platform));
         }} />
         {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
         <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => {

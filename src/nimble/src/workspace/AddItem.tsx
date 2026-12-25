@@ -4,14 +4,15 @@ import { fileManager, useHost } from "../app/platform";
 import { addKinds, type AddKind } from "./profile";
 import { runtime } from "../runtime/api";
 import { AppPicker, FolderInput } from "../runtime/TargetFields";
-import { addressProblem, newShellCommand, unavailableTargets, type Action, type AppId, type Target } from "../runtime/types";
+import { addressProblem, newShellCommand, unavailableTargets, unquoted, type Action, type AppId, type Platform, type Target } from "../runtime/types";
 
-function addChoices(manager: string) {
+function addChoices(platform: Platform) {
+  const manager = fileManager(platform);
   const text: Record<AddKind, string> = {
     app: "Opens it, then puts its window in place.",
     folder: `Opens it in ${manager} or the app you choose for folders.`,
     url: "Opens an address in your browser, or the app that owns it.",
-    command: "Runs it in your login shell.",
+    command: platform === "windows" ? "Runs it with Command Prompt." : "Runs it in your login shell.",
   };
   return addKinds(manager).map(({ kind, label, icon }) => ({ kind, icon, label: `${kind === "app" ? "An" : "A"} ${label.toLowerCase()}`, text: text[kind] }));
 }
@@ -57,7 +58,7 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
       </button>
       {open && (
         <div ref={popup} className="pop right add-kinds" role="menu">
-          {addChoices(fileManager(platform)).map(({ kind, label: name, text, icon }) => (
+          {addChoices(platform).map(({ kind, label: name, text, icon }) => (
             <button key={kind} type="button" role="menuitem" tabIndex={-1} onClick={() => {
               trigger.current?.focus();
               setOpen(false);
@@ -129,7 +130,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
           <div className="field">
             <label htmlFor={`${ids}-path`}>Folder</label>
             <input id={`${ids}-path`} type="text" className="mono" value={path} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
-              setPath(e.target.value);
+              setPath(unquoted(e.target.value, platform));
               setProblem(null);
             }} />
           </div>
