@@ -31,14 +31,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND,
     GA_ROOT, GetAncestor, GetClientRect, GetForegroundWindow, GetMessageW,
     GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, KBDLLHOOKSTRUCT_FLAGS, KillTimer,
-    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, MSLLHOOKSTRUCT, SetTimer, SetWindowsHookExW,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WINEVENT_OUTOFCONTEXT, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDOWN, WM_XBUTTONUP,
-    WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_LOGOFF,
-    WindowFromPoint,
+    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, MSLLHOOKSTRUCT, PBT_APMRESUMEAUTOMATIC,
+    PBT_APMRESUMESUSPEND, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDOWN, WM_XBUTTONUP, WTS_CONSOLE_CONNECT,
+    WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
+    WTS_SESSION_LOGOFF, WTS_SESSION_UNLOCK, WindowFromPoint,
 };
 use windows::core::w;
+
+use crate::win32_handle::renew_hook;
 
 use super::super::hyper::HyperKey;
 use super::desktop::{Capture, Menu, MenuInput};
@@ -57,6 +60,8 @@ struct Hook {
     deferred: Option<KBDLLHOOKSTRUCT>,
     altgr_control_swallowed: bool,
     frontless: Frontless,
+    unheard: Unheard,
+    renew: bool,
     menu_keys: HashMap<u32, KBDLLHOOKSTRUCT>,
     menu_clicks: HashMap<(u32, u32), u64>,
 }
@@ -148,7 +153,10 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
         // This can be slow at startup. Windows skips a hook whose thread is busy, so
         // keys pressed meanwhile would miss Nimble.
         let session_window = SessionWindow::new(HINSTANCE(module.0));
-        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), Some(HINSTANCE(module.0)), 0)?;
+        let instance = Some(HINSTANCE(module.0));
+        let hook_keys = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), instance, 0);
+        let hook_mouse = || SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_callback), instance, 0);
+        let mut hook = hook_keys()?;
         let timer = SetTimer(None, 0, 8, None);
         if timer == 0 {
             let error = windows::core::Error::from_thread();
@@ -165,13 +173,7 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
             WINEVENT_OUTOFCONTEXT,
         );
         crate::workspace::remember_windows_foreground(GetForegroundWindow());
-        let mouse = SetWindowsHookExW(
-            WH_MOUSE_LL,
-            Some(mouse_callback),
-            Some(HINSTANCE(module.0)),
-            0,
-        )
-        .ok();
+        let mut mouse = hook_mouse().ok();
         #[cfg(feature = "desktop-tests")]
         driver.input.windows_applied.session_window.store(
             session_window
@@ -198,6 +200,16 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                 let (version, releases) =
                     HOOK.with_borrow_mut(|slot| slot.as_mut().map(Hook::tick).unwrap_or_default());
                 release_chords(&releases);
+                if HOOK.with_borrow_mut(|slot| {
+                    slot.as_mut()
+                        .is_some_and(|hook| std::mem::take(&mut hook.renew))
+                }) {
+                    renew_hook(&mut hook, hook_keys);
+                    if let Some(mouse) = mouse.as_mut() {
+                        renew_hook(mouse, hook_mouse);
+                    }
+                    crate::tiling::renew_pointer();
+                }
                 let applied = &driver.input.windows_applied;
                 *super::lock(&applied.version) = version;
                 applied.changed.notify_all();
@@ -290,6 +302,17 @@ impl Drop for SessionWindow {
     }
 }
 
+fn hooks_may_have_gone(message: u32, parameter: u32) -> bool {
+    match message {
+        WM_POWERBROADCAST => matches!(parameter, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND),
+        WM_WTSSESSION_CHANGE => matches!(
+            parameter,
+            WTS_SESSION_UNLOCK | WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT
+        ),
+        _ => false,
+    }
+}
+
 unsafe extern "system" fn session_notification(
     window: HWND,
     message: u32,
@@ -298,22 +321,11 @@ unsafe extern "system" fn session_notification(
     _: usize,
     _: usize,
 ) -> LRESULT {
-    if message == WM_WTSSESSION_CHANGE
-        && matches!(
-            parameter.0 as u32,
-            WTS_SESSION_LOCK | WTS_SESSION_LOGOFF | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT
-        )
-    {
-        HOOK.with_borrow_mut(|slot| {
-            if let Some(hook) = slot.as_mut() {
-                hook.menu_keys.clear();
-                hook.menu_clicks.clear();
-                if let Some(menu) = hook.driver.input.desktop_menu.current() {
-                    hook.driver.close_menu(menu.id);
-                }
-            }
-        });
-    }
+    HOOK.with_borrow_mut(|slot| {
+        if let Some(hook) = slot.as_mut() {
+            hook.session_changed(message, parameter.0 as u32);
+        }
+    });
     unsafe { DefSubclassProc(window, message, parameter, details) }
 }
 
@@ -326,7 +338,7 @@ pub(super) fn simulate_capture_unavailable(input: &NativeInput) {
 }
 
 #[cfg(feature = "desktop-tests")]
-pub(super) fn simulate_session_lock(input: &NativeInput) -> Result<(), String> {
+pub(super) fn simulate_session_change(input: &NativeInput, locked: bool) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
     let window = input.windows_applied.session_window.load(Ordering::Acquire);
     if window == 0 {
@@ -336,7 +348,11 @@ pub(super) fn simulate_session_lock(input: &NativeInput) -> Result<(), String> {
         PostMessageW(
             Some(HWND(window as *mut _)),
             WM_WTSSESSION_CHANGE,
-            WPARAM(WTS_SESSION_LOCK as usize),
+            WPARAM(if locked {
+                WTS_SESSION_LOCK
+            } else {
+                WTS_SESSION_UNLOCK
+            } as usize),
             LPARAM(0),
         )
     }
@@ -670,6 +686,30 @@ impl Frontless {
     }
 }
 
+#[derive(Default)]
+struct Unheard {
+    front: usize,
+    front_unheard: bool,
+    unheard: bool,
+}
+
+impl Unheard {
+    fn begins(
+        &mut self,
+        front: usize,
+        frontless: bool,
+        supports_capture: impl FnOnce() -> bool,
+    ) -> bool {
+        if self.front != front {
+            self.front = front;
+            self.front_unheard = front != 0 && !supports_capture();
+        }
+        let unheard = frontless || self.front_unheard;
+        let before = std::mem::replace(&mut self.unheard, unheard);
+        unheard && !before
+    }
+}
+
 enum Output {
     Native(Decision, Option<KBDLLHOOKSTRUCT>),
     Consume(Vec<INPUT>),
@@ -689,6 +729,8 @@ impl Hook {
             deferred: None,
             altgr_control_swallowed: false,
             frontless: Frontless::default(),
+            unheard: Unheard::default(),
+            renew: false,
             menu_keys: HashMap::new(),
             menu_clicks: HashMap::new(),
         }
@@ -711,24 +753,52 @@ impl Hook {
 
     fn tick(&mut self) -> (u64, Vec<KBDLLHOOKSTRUCT>) {
         let (version, mut releases) = self.sync();
-        let frontless = self.frontless.lasts(
-            unsafe { GetForegroundWindow() }.is_invalid(),
-            Instant::now(),
-        );
-        if frontless
-            && (self.hyper.source.is_some()
-                || !self.hyper.chords.is_empty()
-                || !self.hyper.swallowed.is_empty()
-                || self.altgr_control_swallowed)
-        {
-            self.hyper.gate = HyperGate::default();
-            releases.extend(self.hyper.cancel());
-            self.hyper.swallowed.clear();
-            self.altgr_control_swallowed = false;
+        let front = unsafe { GetForegroundWindow() };
+        let frontless = self.frontless.lasts(front.is_invalid(), Instant::now());
+        let unheard = self.unheard.begins(front.0 as usize, frontless, || {
+            supports_capture(front) == Some(true)
+        });
+        let hyper_held = self.hyper.source.is_some()
+            || !self.hyper.chords.is_empty()
+            || !self.hyper.swallowed.is_empty()
+            || self.altgr_control_swallowed;
+        if unheard || self.renew || (frontless && hyper_held) {
+            releases.extend(self.forget_held());
         }
         self.active_menu();
         self.driver.tick(&mut self.gate);
         (version, releases)
+    }
+
+    fn session_changed(&mut self, message: u32, parameter: u32) {
+        self.renew |= hooks_may_have_gone(message, parameter);
+        if message == WM_WTSSESSION_CHANGE
+            && matches!(
+                parameter,
+                WTS_SESSION_LOCK
+                    | WTS_SESSION_LOGOFF
+                    | WTS_CONSOLE_DISCONNECT
+                    | WTS_REMOTE_DISCONNECT
+            )
+        {
+            self.menu_keys.clear();
+            self.menu_clicks.clear();
+            if let Some(menu) = self.driver.input.desktop_menu.current() {
+                self.driver.close_menu(menu.id);
+            }
+        }
+    }
+
+    fn forget_held(&mut self) -> Vec<KBDLLHOOKSTRUCT> {
+        self.hyper.gate = HyperGate::default();
+        let releases = self.hyper.cancel();
+        self.hyper.swallowed.clear();
+        self.altgr_control_swallowed = false;
+        self.gate = InputGate::default();
+        self.deferred = None;
+        self.menu_keys.clear();
+        self.menu_clicks.clear();
+        releases
     }
 
     fn altgr_control(&mut self, down: bool, is_down: impl Fn(u32) -> bool) -> bool {
@@ -811,7 +881,11 @@ impl Hook {
         false
     }
 
-    fn menu_event(&mut self, event: KBDLLHOOKSTRUCT) -> Option<Output> {
+    fn menu_event(
+        &mut self,
+        event: KBDLLHOOKSTRUCT,
+        pressed: impl Fn(u32) -> bool,
+    ) -> Option<Output> {
         let key = encoded(event);
         let down = !event.flags.contains(LLKHF_UP);
         if !down && self.menu_keys.remove(&key).is_some() {
@@ -826,6 +900,9 @@ impl Hook {
         }
         if !down {
             return Some(Output::Native(Decision::Pass, None));
+        }
+        if pressed(key) {
+            return Some(Output::Consume(Vec::new()));
         }
         let is_down = |key: VIRTUAL_KEY| {
             (unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
@@ -877,7 +954,7 @@ impl Hook {
             }
             return Output::Consume(Vec::new());
         }
-        if let Some(result) = self.menu_event(event) {
+        if let Some(result) = self.menu_event(event, &is_down) {
             return result;
         }
         if !down {
@@ -1301,6 +1378,90 @@ mod tests {
             assert_swallowed(hook.event(key_release(escape), |_| false));
             assert!(!hook.menu_takes(escape));
         }
+    }
+
+    #[test]
+    fn a_key_held_since_before_the_menu_opened_does_not_choose_from_it() {
+        let (mut hook, _) = test_hook(None, &[]);
+        let (send, chosen) = mpsc::channel();
+        hook.driver.menu_input = Arc::new(move |_, input| {
+            if let MenuInput::Key { key } = input {
+                let _ = send.send(key);
+            }
+        });
+        open_menu(&hook);
+        let space = key_press(VIRTUAL_KEY(0x20), 0x39);
+        assert_swallowed(hook.event(space, |_| true));
+        assert_eq!(chosen.try_recv(), Err(mpsc::TryRecvError::Empty));
+        assert!(matches!(
+            hook.event(key_release(space), |_| true),
+            Output::Native(Decision::Pass, None)
+        ));
+        assert_swallowed(hook.event(space, |_| false));
+        assert_eq!(chosen.try_recv().unwrap(), "Space");
+        assert_swallowed(hook.event(key_release(space), |_| false));
+    }
+
+    #[test]
+    fn an_administrator_window_ends_key_capture_once_when_it_comes_to_the_front() {
+        let mut unheard = Unheard::default();
+        assert!(!unheard.begins(1, false, || true));
+        assert!(unheard.begins(2, false, || false));
+        assert!(!unheard.begins(2, false, || panic!("the same window was checked again")));
+        assert!(!unheard.begins(1, false, || true));
+        assert!(!unheard.begins(0, false, || false));
+        assert!(unheard.begins(0, true, || false));
+        assert!(!unheard.begins(0, true, || false));
+    }
+
+    #[test]
+    fn waking_and_unlocking_renew_the_hooks_and_let_go_of_hyper() {
+        for (message, parameter) in [
+            (WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC),
+            (WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK),
+        ] {
+            let (mut hook, _) = test_hook(hyper_config(HyperKey::CapsLock, QuickPress::None), &[]);
+            assert_swallowed(hook.event(key_press(VK_CAPITAL, 0x3a), |_| false));
+            hook.session_changed(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK);
+            assert!(!hook.renew);
+            assert!(hook.hyper.source.is_some());
+
+            hook.session_changed(message, parameter);
+            hook.tick();
+
+            assert!(hook.renew);
+            assert!(matches!(
+                hook.event(key_press(VIRTUAL_KEY(0x4b), 0x25), |_| false),
+                Output::Native(Decision::Pass, None)
+            ));
+        }
+    }
+
+    #[test]
+    fn keys_released_where_the_hook_cannot_hear_them_work_again_at_once() {
+        let (mut hook, activated) = test_hook(
+            hyper_config(HyperKey::CapsLock, QuickPress::None),
+            &[tap_trigger("pause", "Pause")],
+        );
+        let caps = key_press(VK_CAPITAL, 0x3a);
+        let pause = key_press(VIRTUAL_KEY(0x13), 0x45);
+        let letter = key_press(VIRTUAL_KEY(0x4b), 0x25);
+        open_menu(&hook);
+        assert_swallowed(hook.event(letter, |_| false));
+        hook.driver.input.desktop_menu.clear();
+        hook.gate.swallowed.insert(encoded(pause));
+        assert_swallowed(hook.event(caps, |_| false));
+
+        assert!(hook.forget_held().is_empty());
+
+        assert!(matches!(
+            hook.event(letter, |_| false),
+            Output::Native(Decision::Pass, None)
+        ));
+        hook.event(key_release(letter), |_| false);
+        hook.event(pause, |_| false);
+        hook.event(key_release(pause), |_| false);
+        assert_eq!(activated.try_recv().unwrap(), ["pause".to_string()]);
     }
 
     #[test]

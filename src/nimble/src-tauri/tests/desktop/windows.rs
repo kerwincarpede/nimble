@@ -697,6 +697,21 @@ impl System {
         Ok(())
     }
 
+    pub fn hold(&self, key: &str, time: Duration) -> Result<(), String> {
+        let end = std::time::Instant::now() + time;
+        while std::time::Instant::now() < end {
+            self.key(key, true)?;
+        }
+        self.key(key, false)
+    }
+
+    pub fn take_shortcut(&self) -> Result<TakenShortcut, String> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, RegisterHotKey};
+        unsafe { RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT, u32::from(b'K')) }
+            .map(|()| TakenShortcut)
+            .map_err(text)
+    }
+
     pub fn capture(&self) -> Result<Image, String> {
         let (width, height) =
             unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
@@ -966,7 +981,9 @@ fn drag_contents(on: bool) -> Result<(), String> {
 /// Lets go of the mouse button and keys a case that ran out of time still
 /// holds, and puts back the setting it changed, so this desktop stays usable.
 pub fn let_go() -> Result<(), String> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_LSHIFT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_K, VK_LBUTTON, VK_LMENU, VK_LSHIFT,
+    };
     let held = |key: VIRTUAL_KEY| {
         let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
         state < 0
@@ -974,7 +991,7 @@ pub fn let_go() -> Result<(), String> {
     if held(VK_LBUTTON) {
         mouse(MOUSEEVENTF_LEFTUP)?;
     }
-    for key in [VK_LCONTROL, VK_LSHIFT] {
+    for key in [VK_LCONTROL, VK_LSHIFT, VK_LMENU, VK_K] {
         if held(key) {
             send(keyboard(key, KEYEVENTF_KEYUP))?;
         }
@@ -987,6 +1004,15 @@ pub fn let_go() -> Result<(), String> {
     animations
         .map_or(Ok(()), animate)
         .and(contents.map_or(Ok(()), drag_contents))
+}
+
+pub struct TakenShortcut;
+
+impl Drop for TakenShortcut {
+    fn drop(&mut self) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
+        let _ = unsafe { UnregisterHotKey(None, 1) };
+    }
 }
 
 /// A console window the case opened, closed when dropped.

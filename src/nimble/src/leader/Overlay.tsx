@@ -200,6 +200,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const onKey = (event: KeyboardEvent) => {
     if (capture !== undefined) return;
     event.preventDefault();
+    if (event.repeat) return;
     const key = isModifierKey(event.key) ? null : menuKeyOf(event, platform);
     if (key) press(key);
   };

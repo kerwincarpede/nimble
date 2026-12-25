@@ -97,7 +97,7 @@ function ChordButton({ cell, chords, builtIn, platform, recording, refused, disa
         onClear();
         return onStop();
       }
-      const chord = recordedKey(event, "shortcut");
+      const chord = recordedKey(event, "shortcut", platform);
       if (!chord) {
         setHeld(modifiers.length ? keyLabel(`${modifiers.join("+")}+…`, platform) : "");
         onKeep();

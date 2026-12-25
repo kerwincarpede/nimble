@@ -332,8 +332,8 @@ impl NativeInput {
     }
 
     #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
-    pub(crate) fn simulate_session_lock(&self) -> Result<(), String> {
-        windows::simulate_session_lock(self)
+    pub(crate) fn simulate_session_change(&self, locked: bool) -> Result<(), String> {
+        windows::simulate_session_change(self, locked)
     }
 
     #[cfg(all(target_os = "windows", feature = "desktop-tests"))]

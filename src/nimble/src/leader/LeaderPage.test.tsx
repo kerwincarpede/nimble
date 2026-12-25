@@ -114,6 +114,13 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
   return { calls, edits, latest };
 }
 
+it("explains a refused shortcut on the leader that uses it", () => {
+  const other: Leader = { ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyK" } };
+  show({ config: { leaders: [main, other] }, leaderStatus: { ...status, error: "Could not use Ctrl+Alt+Space.", refused: ["main"] } });
+  expect(rowOf("Main")).toHaveTextContent("Could not use Ctrl+Alt+Space.");
+  expect(rowOf("Code")).not.toHaveTextContent("Could not use Ctrl+Alt+Space.");
+});
+
 describe("Hyper shortcuts", () => {
   const host: Host = { platform: "macos", wayland: false };
   const hyperStatus: LeaderStatus = { ...status, hyper: { supported: true, enabled: true, active: true, error: null } };
