@@ -47,15 +47,15 @@ use windows::{
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-                GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindow,
-                GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
-                HWND_TOP, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-                PostMessageW, SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SM_CXBORDER,
-                SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
-                SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos, SetWindowPos,
-                ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW,
-                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
+                GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow, GetWindowLongW,
+                GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, HWND_TOP,
+                InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
+                SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SM_CXBORDER, SM_CXPADDEDBORDER,
+                SM_CXSIZEFRAME, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
+                SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+                SWP_NOZORDER, SetCursorPos, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE,
+                WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -685,10 +685,7 @@ impl Desktop for Win32Desktop {
     }
 
     fn focus_desktop(&self) {
-        let shell = unsafe { GetShellWindow() };
-        if !shell.is_invalid() {
-            crate::foreground::activate(shell);
-        }
+        crate::foreground::activate_desktop();
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
