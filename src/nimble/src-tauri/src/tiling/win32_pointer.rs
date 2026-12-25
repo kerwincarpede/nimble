@@ -41,12 +41,7 @@ use super::{
     win32_desktop::{Post, arranged, hwnd, id_of, move_outer, outer_frame, show, visible_frame},
     zones::Modifiers,
 };
-use crate::{runtime::action::Platform, win32_handle::renew_hook};
-use std::sync::atomic::{AtomicU32, Ordering};
-use windows::Win32::{
-    System::Threading::GetCurrentThreadId,
-    UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP},
-};
+use crate::runtime::action::Platform;
 
 /// An unassigned key, tapped while `Alt` or the Windows key is held, so
 /// letting go of it opens no menu bar or Start menu.
@@ -138,41 +133,21 @@ pub(crate) fn start() {
     });
 }
 
-static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
-const RENEW: u32 = WM_APP;
-
-pub(super) fn renew() {
-    let thread = HOOK_THREAD.load(Ordering::Acquire);
-    if thread != 0 {
-        let _ = unsafe { PostThreadMessageW(thread, RENEW, WPARAM(0), LPARAM(0)) };
-    }
-}
-
 fn hook() {
     unsafe {
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let module = GetModuleHandleW(None)
             .ok()
             .map(|module| HINSTANCE(module.0));
-        let watch_mouse = || SetWindowsHookExW(WH_MOUSE_LL, Some(callback), module, 0);
-        let watch_keys = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0);
-        let Ok(mut mouse) = watch_mouse() else {
+        if SetWindowsHookExW(WH_MOUSE_LL, Some(callback), module, 0).is_err() {
             eprintln!("Nimble could not watch the mouse for the move key.");
             return;
-        };
+        }
         // `Esc` during a drag; without it the drag still works, uncancelled.
-        let mut keys = watch_keys().ok();
-        HOOK_THREAD.store(GetCurrentThreadId(), Ordering::Release);
+        let _ = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0);
         let mut msg = MSG::default();
         while GetMessageW(&raw mut msg, None, 0, 0).0 > 0 {
-            if msg.message == RENEW {
-                renew_hook(&mut mouse, watch_mouse);
-                if let Some(keys) = keys.as_mut() {
-                    renew_hook(keys, watch_keys);
-                }
-            } else {
-                DispatchMessageW(&raw const msg);
-            }
+            DispatchMessageW(&raw const msg);
         }
     }
 }

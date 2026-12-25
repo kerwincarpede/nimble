@@ -42,11 +42,6 @@ pub(crate) fn start_pointer() {
     x11_pointer::start();
 }
 
-#[cfg(windows)]
-pub(crate) fn renew_pointer() {
-    win32_pointer::renew();
-}
-
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 #[cfg(target_os = "macos")]

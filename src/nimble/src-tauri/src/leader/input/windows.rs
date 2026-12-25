@@ -208,7 +208,6 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                     if let Some(mouse) = mouse.as_mut() {
                         renew_hook(mouse, hook_mouse);
                     }
-                    crate::tiling::renew_pointer();
                 }
                 let applied = &driver.input.windows_applied;
                 *super::lock(&applied.version) = version;
