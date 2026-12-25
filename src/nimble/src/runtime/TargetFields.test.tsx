@@ -4,6 +4,7 @@ import { choose } from "../test/choose";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { HostContext } from "../app/platform";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { InstalledApp } from "../workspace/api";
@@ -281,6 +282,36 @@ describe("TargetFields", () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "C:\\wt.exe" } });
     await choose(user, kind, "App ID");
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "aumid", id: "C:\\wt.exe" } });
+  });
+
+  it("takes the quotes off paths copied from File Explorer", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { unmount } = render(<Editable start={{ type: "app", app: { kind: "exe", path: "" } }} platform="windows" onChange={onChange} />);
+    await user.click(screen.getByLabelText("Path to the .exe"));
+    await user.paste("\"C:\\My Apps\\run.exe\"");
+    expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "exe", path: "C:\\My Apps\\run.exe" } });
+    expect(screen.getByLabelText("Path to the .exe")).toHaveValue("C:\\My Apps\\run.exe");
+    unmount();
+
+    render(<Editable start={{ type: "folder", path: "" }} platform="windows" onChange={onChange} />);
+    await user.click(screen.getByRole("textbox", { name: /^Folder/ }));
+    await user.paste("\"C:\\My Projects\"");
+    expect(onChange).toHaveBeenLastCalledWith({ type: "folder", path: "C:\\My Projects" });
+    expect(screen.getByRole("textbox", { name: /^Folder/ })).toHaveValue("C:\\My Projects");
+  });
+
+  it("takes the quotes off a folder to run a command in", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <HostContext.Provider value={{ platform: "windows", wayland: false }}>
+        <CommandFields command={newShellCommand("npm start")} chooseFolder onChange={onChange} />
+      </HostContext.Provider>,
+    );
+    await user.click(screen.getByRole("textbox", { name: "Run in folder (optional)" }));
+    await user.paste("\"C:\\My Projects\"");
+    expect(onChange).toHaveBeenLastCalledWith({ ...newShellCommand("npm start"), cwd: "C:\\My Projects" });
   });
 
   it("describes an empty folder or address field by its problem", () => {

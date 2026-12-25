@@ -1,6 +1,8 @@
 pub mod action;
 #[cfg(target_os = "windows")]
 mod app_launch;
+#[cfg(target_os = "windows")]
+mod cmd_script;
 pub mod code_editor;
 pub mod config;
 pub mod executor;

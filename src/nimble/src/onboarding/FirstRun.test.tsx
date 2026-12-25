@@ -443,6 +443,32 @@ describe("FirstRun", () => {
     await waitFor(() => expect(state.recording).toBe(false));
   });
 
+  it("gives Nimble's own keys back while its window is hidden or behind another app", async () => {
+    const user = userEvent.setup();
+    const { state } = backend();
+    const inFront = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const shown = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    try {
+      await show(WINDOWS);
+      await press(user, /^Set it up my way/);
+      await press(user, /^Continue/);
+      await heading("Choose a key style");
+      await waitFor(() => expect(state.recording).toBe(true));
+      inFront.mockReturnValue(false);
+      act(() => void window.dispatchEvent(new Event("blur")));
+      await waitFor(() => expect(state.recording).toBe(false));
+      inFront.mockReturnValue(true);
+      act(() => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(state.recording).toBe(true));
+      shown.mockReturnValue("hidden");
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await waitFor(() => expect(state.recording).toBe(false));
+    } finally {
+      inFront.mockRestore();
+      shown.mockRestore();
+    }
+  });
+
   it("explains two-step setup where Nimble can't move windows", async () => {
     const user = userEvent.setup();
     const { snapshot, state } = backend({ ownership: "unsupported" });

@@ -287,14 +287,18 @@ fn fill(frame: Rect, saved: Option<Rect>, areas: &[Area]) -> Option<(Rect, Optio
     Some((target, None))
 }
 
-pub fn focused<R: Runtime>(app: &AppHandle<R>) -> bool {
-    let current = app
-        .get_webview_window(crate::background::MAIN)
+pub fn on_screen<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window(crate::background::MAIN)
         .is_some_and(|window| {
-            window.is_visible().unwrap_or(false)
-                && !window.is_minimized().unwrap_or(false)
-                && window.is_focused().unwrap_or(false)
-        });
+            window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
+        })
+}
+
+pub fn focused<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let current = on_screen(app)
+        && app
+            .get_webview_window(crate::background::MAIN)
+            .is_some_and(|window| window.is_focused().unwrap_or(false));
     FOCUSED.store(current, Ordering::Relaxed);
     FOCUSED_KNOWN.store(true, Ordering::Relaxed);
     current

@@ -8,6 +8,8 @@ mod late;
 mod late_tests;
 mod layout;
 #[cfg(target_os = "windows")]
+pub(crate) use apps::windows::current_program;
+#[cfg(target_os = "windows")]
 pub(crate) use layout::cached_display_names;
 #[cfg(target_os = "linux")]
 pub(crate) use layout::desktop_entry_named;
@@ -586,6 +588,12 @@ fn finish_run(
     finished(ended.shortfall());
 }
 
+fn runnable(profile: Profile) -> Result<Profile, String> {
+    let mut profile = profile.enabled()?;
+    apps::follow_updates(&mut profile.items);
+    Ok(profile)
+}
+
 fn open_plan<'a>(
     app: &AppHandle,
     profile: &'a Profile,
@@ -622,7 +630,7 @@ fn begin_activate(
     folder: String,
     hooks: Hooks,
 ) -> Result<activation::Activation, String> {
-    let profile = profile.enabled()?;
+    let profile = runnable(profile)?;
     let (progress, generation) = ACTIVATIONS.start_activate_run(&profile)?;
     crate::statistics::count(crate::statistics::Feature::BenchOpen);
     let run_id = progress.id;
@@ -797,7 +805,7 @@ fn begin_switch(
     folder: String,
     hooks: Hooks,
 ) -> Result<activation::Activation, String> {
-    let profile = profile.enabled()?;
+    let profile = runnable(profile)?;
     let (progress, generation) = ACTIVATIONS.start_switch_run(&profile)?;
     crate::statistics::count(crate::statistics::Feature::BenchOpen);
     let run_id = progress.id;
@@ -1015,7 +1023,7 @@ async fn begin_restore(
 ) -> Result<activation::Activation, String> {
     let platform = Platform::current();
     let wayland = layout::wayland_for(profile.wayland_command.is_some());
-    let profile = profile.enabled()?;
+    let profile = runnable(profile)?;
     check_restore(&profile, platform, wayland)?;
     let (reserved, mut started) = tauri::async_runtime::channel(1);
     drop(tauri::async_runtime::spawn_blocking(move || {

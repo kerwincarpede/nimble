@@ -980,7 +980,7 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
         }
         Request::RecordKeys { recording } => {
             if let Some(manager) = super::MANAGER.get() {
-                manager.record_keys(recording);
+                manager.record_keys(recording, crate::main_window::on_screen(app));
             }
             Ok(Value::Null)
         }

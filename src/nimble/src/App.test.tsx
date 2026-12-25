@@ -16,7 +16,7 @@ import { SWAY } from "./test/compositors";
 import { barStatus, ownerSetup } from "./test/mockBarSettings";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
-import type { WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
+import type { LiveWorkspaceRequest, WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
 import type { WorkspaceSnapshot } from "./workspace/api";
 
 const MAIN: Leader = {
@@ -51,6 +51,11 @@ interface Backend {
 function offer(version: string): UpdateInfo {
   return { current: "0.4.0", version, date: "2026-11-12T09:00:00Z", changes: [{ version, items: ["Choose a text size"] }] };
 }
+
+const NOT_MANAGING: LiveSnapshot = {
+  folder: WORKSPACES.folder, revision: "l1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], workspaces: [], overlay: "", tiling: null, leaderKeys: [],
+  status: { ownership: "disabled", enabled: false, permission: true, displays: [] },
+};
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
@@ -154,6 +159,13 @@ function leaderRequests(calls: CommandCall[], kind: LeaderRequest["kind"]): Lead
     .filter((call) => call.cmd === "leader_request")
     .map((call) => (call.payload as { request: LeaderRequest }).request)
     .filter((request) => request.kind === kind);
+}
+
+function keyHolds(calls: CommandCall[]): boolean[] {
+  return calls
+    .filter((call) => call.cmd === "live_workspace_request")
+    .map((call) => (call.payload as { request: LiveWorkspaceRequest }).request)
+    .flatMap((request) => request.kind === "recordKeys" ? [request.recording] : []);
 }
 
 function standalone(calls: CommandCall[]): boolean | undefined {
@@ -590,6 +602,22 @@ describe("App", () => {
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
   });
 
+  it("never holds your keys at startup once setup is finished", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const finished = backend({ liveWorkspaces: NOT_MANAGING });
+    localStorage.removeItem("nimble.setupDismissed");
+    const { unmount } = render(<App />);
+    await ready("Ctrl+,");
+    expect(await screen.findByRole("navigation", { name: "Sections" })).toBeVisible();
+    expect(keyHolds(finished)).toEqual([]);
+    unmount();
+
+    const unfinished = backend({ firstRun: true, liveWorkspaces: NOT_MANAGING });
+    render(<App />);
+    await screen.findByRole("dialog", { name: "Set up Nimble" });
+    await waitFor(() => expect(keyHolds(unfinished)).toContain(true));
+  });
+
   it("shows every key when the cheat sheet command runs and hides it when it runs again", async () => {
     backend();
     render(<App />);
@@ -639,13 +667,7 @@ describe("App", () => {
 
   it("opens the main Workspaces page after setup, even when it was started from Keys", async () => {
     const user = userEvent.setup();
-    backend({
-      firstRun: true,
-      liveWorkspaces: {
-        folder: WORKSPACES.folder, revision: "l1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], workspaces: [], overlay: "", tiling: null, leaderKeys: [],
-        status: { ownership: "disabled", enabled: false, permission: true, displays: [] },
-      },
-    });
+    backend({ firstRun: true, liveWorkspaces: NOT_MANAGING });
     render(<App />);
     await ready("Ctrl+,");
     await user.click(await screen.findByRole("button", { name: "Skip setup" }));

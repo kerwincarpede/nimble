@@ -1363,9 +1363,9 @@ impl Manager {
         }
     }
 
-    fn record_keys(&self, recording: bool) {
+    fn record_keys(&self, recording: bool, on_screen: bool) {
         self.state.lock().unwrap().keys_held_until =
-            recording.then(|| std::time::Instant::now() + RECORD_KEYS_FOR);
+            (recording && on_screen).then(|| std::time::Instant::now() + RECORD_KEYS_FOR);
         self.wake();
     }
 
@@ -5716,6 +5716,19 @@ mod tests {
     }
 
     #[test]
+    fn unfinished_setup_in_a_hidden_window_leaves_nimble_s_keys_working() {
+        let manager = Manager::new(observation);
+        manager.management(true).unwrap();
+        let now = std::time::Instant::now();
+        manager.record_keys(true, false);
+        assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::All);
+        manager.record_keys(true, true);
+        assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::Off);
+        manager.record_keys(true, false);
+        assert!(manager.state.lock().unwrap().key_scope(now) == shortcuts::Scope::All);
+    }
+
+    #[test]
     fn recording_a_key_releases_nimble_s_keys_for_a_while() {
         let manager = Manager::new(observation);
         manager.update(|state| {
@@ -5724,12 +5737,12 @@ mod tests {
         });
         let now = std::time::Instant::now();
         assert!(manager.state.lock().unwrap().keys_active(now));
-        manager.record_keys(true);
+        manager.record_keys(true, true);
         let state = manager.state.lock().unwrap();
         assert!(!state.keys_active(now));
         assert!(state.keys_active(now + RECORD_KEYS_FOR + std::time::Duration::from_secs(1)));
         drop(state);
-        manager.record_keys(false);
+        manager.record_keys(false, true);
         assert!(manager.state.lock().unwrap().keys_active(now));
         manager.pause(true);
         assert!(!manager.state.lock().unwrap().keys_active(now));

@@ -47,6 +47,8 @@ Click a folder, website or command to edit it in the details panel.
 
 Commands run with `sh -c`, or `cmd /C` on Windows, so pipes and `&&` work. On macOS and Linux, Nimble adds the usual tool folders, such as Homebrew's and `~/.local/bin`, to `PATH`.
 
+On Windows, put quotes around a path that has spaces, as in `"C:\my tools\backup.cmd" daily`. If you leave them out, Nimble adds them when the command could only fail without them.
+
 A Bench waits for each command to finish before it opens the next item, and stops a command after 60 seconds. Expand **Advanced** to change **Stop it after (seconds)**, up to an hour, **Output kept (KB)** and **Environment, one NAME=value per line**. To start something that keeps running, such as a development server, end the command with `&` on macOS and Linux, or begin it with `start` on Windows.
 
 A command that ends with an error, or runs out of time, shows as **Failed last run**, with its exit code and the first part of what it printed to standard error.
@@ -92,7 +94,8 @@ While a Bench runs, its progress shows under the buttons and on its row in the l
 ### How a run opens things
 
 - Items open one at a time, in the order you see. A failed item doesn't stop the rest.
-- An app that's already running isn't opened again. **Launch** still moves its window to its saved place, and on macOS it reopens an app that's running with no windows.
+- An app that's already running isn't opened again. **Launch** still moves its window to its saved place, and on macOS it reopens an app that's running with no windows. On Windows, open an app that shows only in the notification area yourself.
+- On Windows, an app that installs each update in a new folder opens in its newest version, even if you added it before the update.
 - An app that opens a folder opens it again on every **Launch**. **Switch** skips it when a window already shows that folder in its title.
 - **Switch** opens apps behind your current window on macOS.
 
