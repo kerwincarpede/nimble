@@ -449,6 +449,34 @@ fn drag_preview(criterion: &mut Criterion) {
     }
 }
 
+fn move_key_resize(criterion: &mut Criterion) {
+    use nimble_lib::tiling::pointer::Corner;
+    let start = Rect {
+        x: 960,
+        y: 540,
+        width: 1920,
+        height: 1080,
+    };
+    let corner = Corner {
+        left: true,
+        top: true,
+    };
+    let smallest = (800, 600);
+    let motions = [(200, 150), (1500, 900)];
+    criterion.bench_function("move-key-resize", |b| {
+        let mut turn = 0;
+        b.iter(|| {
+            turn ^= 1;
+            let asked = corner.resize(
+                black_box(start),
+                black_box(motions[turn]),
+                black_box(smallest),
+            );
+            corner.hold(asked, black_box(smallest))
+        });
+    });
+}
+
 /// One frame of every window gliding to a new tile.
 fn glide_frame(criterion: &mut Criterion) {
     let config = AnimationConfig {
@@ -813,6 +841,7 @@ criterion_group!(
     layout_focus,
     workspace_switch,
     drag_preview,
+    move_key_resize,
     glide_frame,
     pointer_hover,
     bar_rows,

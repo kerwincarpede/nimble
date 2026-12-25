@@ -144,10 +144,12 @@ describe("a theme's window focus", () => {
   });
 
   it.each([
-    { version: "Windows 10", autoRadius: 0, corners: "2px" },
-    { version: "Windows 11", autoRadius: 8, corners: "10px" },
-  ])("previews automatic roundness with the corners of $version", async ({ autoRadius, corners }) => {
-    start({ overrides: { roundness: "auto" }, support: { backend: "windows", compositor: null, composited: true, autoRadius } });
+    { version: "Windows 10", backend: "windows" as const, roundness: "auto" as const, autoRadius: 0, corners: "2px" },
+    { version: "Windows 11", backend: "windows" as const, roundness: "auto" as const, autoRadius: 8, corners: "10px" },
+    { version: "GNOME", backend: "gnome" as const, roundness: "auto" as const, autoRadius: 12, corners: "14px" },
+    { version: "GNOME", backend: "gnome" as const, roundness: 16, autoRadius: 12, corners: "18px" },
+  ])("previews $roundness roundness with the corners of $version", async ({ backend, roundness, autoRadius, corners }) => {
+    start({ overrides: { roundness }, support: { backend, compositor: null, composited: true, autoRadius } });
     await waitFor(() => expect(mark()).toHaveStyle({ "--hl-r": corners }));
   });
 

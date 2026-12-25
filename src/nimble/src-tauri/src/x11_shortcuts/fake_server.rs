@@ -2,6 +2,7 @@ use std::{
     io::{Read, Write},
     os::unix::net::UnixStream,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use x11rb::{
@@ -16,6 +17,7 @@ const UNGRAB_KEY: u8 = 34;
 const GET_INPUT_FOCUS: u8 = 43;
 const GET_KEYBOARD_MAPPING: u8 = 101;
 const ACCESS: u8 = 10;
+const SLOW_UNGRAB: Duration = Duration::from_millis(5);
 
 struct Client {
     stream: UnixStream,
@@ -128,6 +130,7 @@ fn serve(
                 reply[10] = GRAB_KEY;
             }
             UNGRAB_KEY => {
+                std::thread::sleep(SLOW_UNGRAB);
                 let grab = (header[1], u16::from_ne_bytes([body[4], body[5]]));
                 grabbed.lock().unwrap().retain(|one| *one != grab);
                 continue;

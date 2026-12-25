@@ -461,6 +461,15 @@ impl Connected {
         x11::rounded_up(frame, Some(size), x11::resize_steps(&hints))
     }
 
+    pub(super) fn smallest(&self, window: u32) -> Option<(i32, i32)> {
+        let hints = self.values(
+            window,
+            AtomEnum::WM_NORMAL_HINTS.into(),
+            AtomEnum::WM_SIZE_HINTS,
+        );
+        x11::smallest_frame(&hints, self.extents(window))
+    }
+
     pub(super) fn move_to(&self, window: u32, frame: Rect, extents: [i32; 4]) {
         // The window manager clamps the size to the app's size hints; the
         // manager reads the frame back on its next check.
@@ -1080,6 +1089,10 @@ impl Desktop for X11Desktop {
             bundle_id: None,
             app_ids: x11::app_ids(app, &class),
         })
+    }
+
+    fn reports_no_active_window(&self) -> bool {
+        self.x.as_ref().is_some_and(|x| x.active().is_none())
     }
 
     fn pointer(&self) -> Option<(i32, i32)> {

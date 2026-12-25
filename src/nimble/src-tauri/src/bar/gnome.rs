@@ -364,8 +364,8 @@ fn areas(displays: &[model::Display]) -> (Vec<DisplayArea>, f64) {
         .map(|display| DisplayArea {
             id: display.id.clone(),
             name: display.name.clone(),
-            full: frame(area_for_bar(display.frame.into(), clear(display))),
-            bar_area: None,
+            full: frame(display.frame.into()),
+            bar_area: Some(frame(area_for_bar(display.frame.into(), clear(display)))),
             visible: frame(clear(display)),
             notch_height: 0.0,
             notch_left: 0.0,

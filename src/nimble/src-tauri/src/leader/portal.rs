@@ -39,16 +39,51 @@ pub fn xdg_trigger(shortcut: &str) -> String {
             "alt" | "option" => "ALT".to_string(),
             "shift" => "SHIFT".to_string(),
             "super" | "meta" | "command" | "cmd" => "LOGO".to_string(),
-            key if key.len() == 4 && key.starts_with("key") => key[3..].to_string(),
-            key if key.len() == 6 && key.starts_with("digit") => key[5..].to_string(),
-            "arrowup" => "Up".into(),
-            "arrowdown" => "Down".into(),
-            "arrowleft" => "Left".into(),
-            "arrowright" => "Right".into(),
-            key => key.to_string(),
+            _ => xkb_name(part),
         })
         .collect::<Vec<_>>()
         .join("+")
+}
+
+fn xkb_name(key: &str) -> String {
+    let Ok(shortcut) = super::shortcut::parse(key) else {
+        return key.to_ascii_lowercase();
+    };
+    let code = shortcut.key.to_string();
+    let name = match code.as_str() {
+        "Quote" => "apostrophe",
+        "Backquote" => "grave",
+        "Enter" => "Return",
+        "Backspace" => "BackSpace",
+        "PageUp" => "Page_Up",
+        "PageDown" => "Page_Down",
+        "PrintScreen" => "Print",
+        "CapsLock" => "Caps_Lock",
+        "NumLock" => "Num_Lock",
+        "ScrollLock" => "Scroll_Lock",
+        "AudioVolumeUp" => "XF86AudioRaiseVolume",
+        "AudioVolumeDown" => "XF86AudioLowerVolume",
+        "AudioVolumeMute" => "XF86AudioMute",
+        "MediaPlay" | "MediaPlayPause" => "XF86AudioPlay",
+        "MediaPause" => "XF86AudioPause",
+        "MediaStop" => "XF86AudioStop",
+        "MediaTrackNext" => "XF86AudioNext",
+        "MediaTrackPrevious" => "XF86AudioPrev",
+        "Minus" | "Equal" | "BracketLeft" | "BracketRight" | "Backslash" | "Semicolon"
+        | "Comma" | "Period" | "Slash" | "Space" => return code.to_ascii_lowercase(),
+        _ => {
+            if let Some(key) = code.strip_prefix("Numpad") {
+                return format!("KP_{key}");
+            }
+            if let Some(letter) = code.strip_prefix("Key") {
+                return letter.to_ascii_lowercase();
+            }
+            code.strip_prefix("Digit")
+                .or_else(|| code.strip_prefix("Arrow"))
+                .unwrap_or(&code)
+        }
+    };
+    name.to_owned()
 }
 
 pub fn reason(error: &str) -> String {
@@ -327,6 +362,73 @@ mod tests {
             reason("Portal request `BindShortcuts` was cancelled"),
             "Portal request BindShortcuts was cancelled"
         );
+    }
+
+    #[test]
+    fn keys_take_their_xkbcommon_names() {
+        for (key, name) in [
+            ("KeyK", "k"),
+            ("Digit1", "1"),
+            ("Quote", "apostrophe"),
+            ("Backquote", "grave"),
+            ("Minus", "minus"),
+            ("Equal", "equal"),
+            ("BracketLeft", "bracketleft"),
+            ("BracketRight", "bracketright"),
+            ("Backslash", "backslash"),
+            ("Semicolon", "semicolon"),
+            ("Comma", "comma"),
+            ("Period", "period"),
+            ("Slash", "slash"),
+            ("Space", "space"),
+            ("Enter", "Return"),
+            ("Tab", "Tab"),
+            ("Escape", "Escape"),
+            ("Backspace", "BackSpace"),
+            ("Delete", "Delete"),
+            ("Insert", "Insert"),
+            ("Home", "Home"),
+            ("End", "End"),
+            ("PageUp", "Page_Up"),
+            ("PageDown", "Page_Down"),
+            ("ArrowUp", "Up"),
+            ("ArrowDown", "Down"),
+            ("ArrowLeft", "Left"),
+            ("ArrowRight", "Right"),
+            ("PrintScreen", "Print"),
+            ("Pause", "Pause"),
+            ("CapsLock", "Caps_Lock"),
+            ("NumLock", "Num_Lock"),
+            ("ScrollLock", "Scroll_Lock"),
+            ("F1", "F1"),
+            ("F24", "F24"),
+            ("Numpad0", "KP_0"),
+            ("Numpad9", "KP_9"),
+            ("NumpadAdd", "KP_Add"),
+            ("NumpadSubtract", "KP_Subtract"),
+            ("NumpadMultiply", "KP_Multiply"),
+            ("NumpadDivide", "KP_Divide"),
+            ("NumpadDecimal", "KP_Decimal"),
+            ("NumpadEnter", "KP_Enter"),
+            ("NumpadEqual", "KP_Equal"),
+            ("AudioVolumeUp", "XF86AudioRaiseVolume"),
+            ("AudioVolumeDown", "XF86AudioLowerVolume"),
+            ("AudioVolumeMute", "XF86AudioMute"),
+            ("MediaPlay", "XF86AudioPlay"),
+            ("MediaPlayPause", "XF86AudioPlay"),
+            ("MediaPause", "XF86AudioPause"),
+            ("MediaStop", "XF86AudioStop"),
+            ("MediaTrackNext", "XF86AudioNext"),
+            ("MediaTrackPrevious", "XF86AudioPrev"),
+        ] {
+            assert_eq!(xdg_trigger(&format!("Alt+{key}")), format!("ALT+{name}"));
+            let shortcut = crate::leader::shortcut::parse(&format!("Alt+{key}")).unwrap();
+            assert_eq!(
+                xdg_trigger(&shortcut.to_string()),
+                format!("ALT+{name}"),
+                "{shortcut}"
+            );
+        }
     }
 
     #[test]

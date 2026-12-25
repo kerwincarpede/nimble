@@ -178,6 +178,25 @@ pub(crate) fn resize_steps(hints: &[u32]) -> (i32, i32) {
     (step(9), step(10))
 }
 
+pub(crate) fn smallest_frame(hints: &[u32], extents: [i32; 4]) -> Option<(i32, i32)> {
+    const MIN_SIZE: u32 = 1 << 4;
+    const BASE_SIZE: u32 = 1 << 8;
+    let flags = *hints.first()?;
+    let at = if flags & MIN_SIZE != 0 {
+        5
+    } else if flags & BASE_SIZE != 0 {
+        15
+    } else {
+        return None;
+    };
+    let side = |index: usize| {
+        let size = hints.get(index).copied()? as i32;
+        Some(size.clamp(0, i32::from(i16::MAX)))
+    };
+    let [left, right, top, bottom] = extents;
+    Some((side(at)? + left + right, side(at + 1)? + top + bottom))
+}
+
 pub(crate) fn fixed_size(hints: &[u32], motif: &[u32], shadow: &[u32]) -> bool {
     const MIN_AND_MAX_SIZE: u32 = 1 << 4 | 1 << 5;
     const DECORATIONS: u32 = 1 << 1;
@@ -410,6 +429,36 @@ impl AskedFocus {
 mod tests {
     use super::*;
     use crate::tiling::rules::{AppRef, AppRule};
+
+    #[test]
+    fn the_smallest_frame_is_the_apps_smallest_size_with_its_decorations() {
+        let hints = |flags| {
+            let mut hints = [0; 18];
+            hints[0] = flags;
+            (hints[5], hints[6]) = (300, 250);
+            (hints[15], hints[16]) = (40, 30);
+            hints
+        };
+        let extents = [1, 1, 20, 5];
+        assert_eq!(
+            smallest_frame(&hints(1 << 4 | 1 << 8), extents),
+            Some((302, 275))
+        );
+        assert_eq!(
+            smallest_frame(&hints(1 << 8), extents),
+            Some((42, 55)),
+            "the base size stands in for a missing smallest size"
+        );
+        assert_eq!(smallest_frame(&hints(1 << 5), extents), None);
+        assert_eq!(smallest_frame(&[], extents), None);
+        assert_eq!(smallest_frame(&[1 << 4, 0, 0], extents), None);
+        let mut absurd = hints(1 << 4);
+        (absurd[5], absurd[6]) = (u32::MAX, i32::MAX as u32);
+        assert_eq!(
+            smallest_frame(&absurd, extents),
+            Some((2, 25 + i32::from(i16::MAX)))
+        );
+    }
 
     #[test]
     fn a_decorated_window_with_one_size_is_fixed() {

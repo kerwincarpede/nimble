@@ -39,7 +39,7 @@ use windows::{
             Threading::{GetCurrentProcess, GetProcessTimes, OpenProcessToken},
         },
         UI::{
-            HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
+            HiDpi::{GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, MDT_EFFECTIVE_DPI},
             Input::KeyboardAndMouse::{
                 GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_MBUTTON,
                 VK_RBUTTON,
@@ -49,13 +49,14 @@ use windows::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
                 GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow, GetWindowLongW,
                 GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, HWND_TOP,
-                InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
-                SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SM_CXBORDER, SM_CXPADDEDBORDER,
-                SM_CXSIZEFRAME, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
+                InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed, MINMAXINFO,
+                PostMessageW, SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SM_CXBORDER, SM_CXMAXTRACK,
+                SM_CXMINTRACK, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYMAXTRACK, SM_CYMINTRACK,
+                SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
                 SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
-                SWP_NOZORDER, SetCursorPos, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE,
-                WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-                WS_MAXIMIZEBOX, WS_THICKFRAME,
+                SWP_NOZORDER, SendMessageTimeoutW, SetCursorPos, SetWindowPos, ShowWindow,
+                WINDOWPLACEMENT, WM_CLOSE, WM_GETMINMAXINFO, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -1072,6 +1073,49 @@ fn resize_border(window: HWND) -> Insets {
     )
 }
 
+fn drawn_at_the_display_scale(window: HWND) -> bool {
+    let (mut x, mut y) = (0, 0);
+    let read = unsafe {
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut x, &raw mut y)
+    };
+    read.is_ok() && x == unsafe { GetDpiForWindow(window) }
+}
+
+pub(super) fn smallest_outer(window: HWND) -> Option<(i32, i32)> {
+    const ASK: u32 = 100;
+    if !drawn_at_the_display_scale(window) {
+        return None;
+    }
+    let metric = |index| unsafe { GetSystemMetricsForDpi(index, GetDpiForWindow(window)) };
+    let largest = POINT {
+        x: metric(SM_CXMAXTRACK),
+        y: metric(SM_CYMAXTRACK),
+    };
+    let mut limits = MINMAXINFO {
+        ptMaxSize: largest,
+        ptMinTrackSize: POINT {
+            x: metric(SM_CXMINTRACK),
+            y: metric(SM_CYMINTRACK),
+        },
+        ptMaxTrackSize: largest,
+        ..Default::default()
+    };
+    let answered = unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_GETMINMAXINFO,
+            WPARAM(0),
+            LPARAM(&raw mut limits as isize),
+            SMTO_ABORTIFHUNG,
+            ASK,
+            None,
+        )
+    };
+    let smallest = limits.ptMinTrackSize;
+    (answered.0 != 0).then_some((smallest.x, smallest.y))
+}
+
 fn titled(window: HWND) -> bool {
     let mut start = [0u16; 2];
     unsafe { InternalGetWindowText(window, &mut start) > 0 }
@@ -1247,8 +1291,15 @@ mod tests {
     use std::{sync::mpsc, time::Duration};
 
     use windows::{
-        Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+        Win32::{
+            Foundation::LRESULT,
+            UI::{
+                HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
+                WindowsAndMessaging::{
+                    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW,
+                    WINDOW_EX_STYLE, WINDOW_STYLE, WNDCLASSW,
+                },
+            },
         },
         core::w,
     };
@@ -1329,6 +1380,62 @@ mod tests {
         desktop.hidden.remove(&id);
         assert_eq!(desktop.managed_owner(save_as), Some(id));
         let _ = unsafe { DestroyWindow(editor) };
+    }
+
+    unsafe extern "system" fn limited(
+        window: HWND,
+        message: u32,
+        first: WPARAM,
+        second: LPARAM,
+    ) -> LRESULT {
+        if message == WM_GETMINMAXINFO {
+            let limits = unsafe { &mut *(second.0 as *mut MINMAXINFO) };
+            limits.ptMinTrackSize = POINT { x: 500, y: 400 };
+            return LRESULT(0);
+        }
+        unsafe { DefWindowProcW(window, message, first, second) }
+    }
+
+    #[test]
+    fn a_window_says_the_smallest_size_its_app_allows() {
+        let class = w!("NimbleLimitedTest");
+        let window = unsafe {
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(limited),
+                lpszClassName: class,
+                ..Default::default()
+            });
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class,
+                w!("Limited"),
+                WS_THICKFRAME,
+                0,
+                0,
+                800,
+                600,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        assert_eq!(smallest_outer(window), Some((500, 400)));
+        move_outer(
+            window,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 100,
+                height: 100,
+            },
+            Post::Now,
+        );
+        let held = outer_frame(window).map(|frame| (frame.width, frame.height));
+        let _ = unsafe { DestroyWindow(window) };
+        assert_eq!(held, Some((500, 400)));
     }
 
     #[test]
