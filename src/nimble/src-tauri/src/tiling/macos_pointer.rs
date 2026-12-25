@@ -21,8 +21,8 @@ use super::{
     drag::Windows,
     gestures::Trigger,
     pointer::{
-        self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, ScrollPhase,
-        Surface,
+        self, Bindings, Button, Coalesced, Corner, Events, Gesture, Live, ModifierDrag,
+        ScrollPhase, Surface,
     },
     tree::Rect,
     watch::named_modifiers,
@@ -75,6 +75,11 @@ impl Surface for Ax {
     fn set_frame(&self, window: &WindowHandle, frame: Rect) {
         if let Some(element) = window.native::<CFType>() {
             super::macos::drag_window(element, frame);
+        }
+    }
+    fn resize(&self, window: &WindowHandle, frame: Rect, corner: Corner) {
+        if let Some(element) = window.native::<CFType>() {
+            super::macos::resize_window(element, frame, corner);
         }
     }
     fn settled(&self) {

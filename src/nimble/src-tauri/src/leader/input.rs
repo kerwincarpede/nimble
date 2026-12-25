@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::Code;
+#[cfg(target_os = "linux")]
+use tauri_plugin_global_shortcut::Shortcut;
 
 use super::model::{LeaderTrigger, TriggerMode, native_code};
 use super::{LeaderState, TRIGGER_STATUS_EVENT, activate_native, choose_native, lock};
@@ -96,7 +98,7 @@ struct X11Applied {
 #[derive(Clone, Default)]
 struct X11Status {
     version: u64,
-    leader_error: Option<String>,
+    refused: Vec<Code>,
     hyper_error: Option<String>,
 }
 
@@ -139,11 +141,38 @@ impl NativeInput {
                 let rules = lock(&self.rules);
                 (rules.version, rules.paused)
             };
-            if !paused && let Some(error) = self.wait_for_x11(version)?.leader_error {
-                return Err(error);
+            if !paused {
+                self.wait_for_x11(version)?;
             }
         }
         Ok(())
+    }
+
+    pub(super) fn refused(&self) -> Vec<super::shortcut::Refused> {
+        #[cfg(target_os = "linux")]
+        if self.capability().available {
+            return lock(&self.x11_applied.status)
+                .refused
+                .iter()
+                .map(|&code| {
+                    let error = format!(
+                        "Could not capture {code}. Check for a desktop binding or choose a shortcut."
+                    );
+                    (Shortcut::new(None, code), error)
+                })
+                .collect();
+        }
+        Vec::new()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn refuse_in_x11(&self, keys: &[Code]) {
+        lock(&self.capability).available = true;
+        *lock(&self.x11_applied.status) = X11Status {
+            version: u64::MAX,
+            refused: keys.to_vec(),
+            hyper_error: None,
+        };
     }
 
     #[cfg(target_os = "linux")]

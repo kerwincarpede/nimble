@@ -106,6 +106,13 @@ describe("UpdateDialog", () => {
     expect(within(box).queryByRole("button", { name: "Install and restart" })).not.toBeInTheDocument();
   });
 
+  it("names the release month in English whatever the system's language", () => {
+    setLocale("de-DE");
+    const date = new Date(2026, 10, 12, 12).toISOString();
+    const { dialog: box } = dialog({ available: { ...AVAILABLE, info: { ...AVAILABLE.info, date } } });
+    expect(within(box).getByText("You have 0.4.0. Released 12 November.")).toBeInTheDocument();
+  });
+
   it("writes the download's progress with the system's decimal mark", () => {
     setLocale("de-DE");
     const { dialog: box } = dialog({ available: AVAILABLE, installing: { downloaded: 14_200_000, total: 28_400_000 } });

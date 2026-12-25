@@ -1,23 +1,27 @@
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 use std::path::PathBuf;
 use std::time::Duration;
 #[cfg(target_os = "linux")]
 use std::time::Instant;
 
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
+use x11rb::protocol::xproto::ModMask;
 
-#[cfg(target_os = "windows")]
-use crate::session::LOGIN_ARG;
+#[cfg(target_os = "linux")]
+use crate::{
+    login_start::MAIN_WINDOW,
+    session::TEAMS_WINDOW,
+    system::{Edge, KeyboardLayout},
+};
 use crate::{
     scrolling::{self, Strip},
     session::{
-        BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, Nimble,
-        OTHER_WINDOW, SavedBench, TestWindows, settled, title, wait_until, wait_within,
+        BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, LOGIN_ARG,
+        Nimble, OTHER_WINDOW, SavedBench, TestWindows, settled, title, wait_until, wait_within,
     },
     system::System,
 };
-#[cfg(target_os = "linux")]
-use crate::{session::TEAMS_WINDOW, system::Edge};
 
 type Case = fn() -> Result<(), String>;
 
@@ -63,6 +67,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "leader shortcut answers to the key it was recorded on: German",
+        || leader_recorded_shortcut("de", "KeyY", 29),
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "leader shortcut answers to the key it was recorded on: German second",
+        || leader_recorded_shortcut("us,de", "KeyZ", 52),
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "leader desktop shortcuts leave no key down",
         leader_desktop_shortcuts,
     ),
@@ -75,6 +89,21 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "leader shortcut held down does not choose from its menu",
         leader_held_shortcut,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "leaders work beside a held key another app uses",
+        leaders_beside_taken_key,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a leader changes between tap and shortcut beside a refused one",
+        leader_changes_mode_beside_refused,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "refused leader keys come back when another app lets go",
+        refused_leaders_come_back,
     ),
     #[cfg(target_os = "windows")]
     (
@@ -162,6 +191,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "a move-key resize past an app's smallest size holds the far edges",
+        resize_past_the_smallest_size,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "Scrolling keeps four windows in their places",
         scrolling_four_windows,
     ),
@@ -180,6 +214,11 @@ pub const CASES: &[(&str, Case)] = &[
         "restoring a hidden window shows its Workspace",
         workspace_restored_window,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "window keys start from the last window after you click the desktop",
+        crate::drag_cases::keys_after_a_desktop_click,
+    ),
     #[cfg(target_os = "windows")]
     (
         "window keys work with Nimble in front and after an empty Workspace",
@@ -187,15 +226,29 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a login start stays quiet, even after an update that was not installed",
         login_start_stays_quiet,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "an update after a login start keeps managing windows",
         update_after_login_start,
+    ),
+    #[cfg(target_os = "linux")]
+    ("a login start without a tray shows the main window", || {
+        crate::login_start::without_a_tray(|| System::open()?.shown(MAIN_WINDOW))
+    }),
+    #[cfg(target_os = "linux")]
+    (
+        "a login start stays in a tray that starts after Nimble",
+        || crate::login_start::tray_after_nimble(|| System::open()?.shown(MAIN_WINDOW)),
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a login start keeps a window closed that was closed without a tray",
+        crate::login_start::opened_and_closed_while_waiting,
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
@@ -450,6 +503,11 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "X11 bar sits beside the desktop's own panels",
         x11_bar_beside_panels,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar keeps its ultrawide place beside a side panel",
+        x11_ultrawide_bar_beside_a_panel,
     ),
     #[cfg(target_os = "linux")]
     (
@@ -728,6 +786,29 @@ fn x11_bar_beside_panels() -> Result<(), String> {
         &system,
         "the rail grows when the top panel closes",
         rail(0, 0),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn x11_ultrawide_bar_beside_a_panel() -> Result<(), String> {
+    const PANEL: i32 = 62;
+    let system = System::open()?;
+    let _nimble = Nimble::start_with_bar_settings(
+        "[bar.theme]\nid = \"monolith\"\n\n[bar.rules]\nexternal = \"monolith:top\"\nultrawide = \"monolith:left\"\n",
+        &[("NIMBLE_TEST_X11_DISPLAYS", "WIDE=1280x540+0+0")],
+    )?;
+    let rail = |x| Frame {
+        x,
+        y: 8,
+        width: 48,
+        height: 524,
+    };
+    expect_bar(&system, "the ultrawide display has a side bar", rail(8))?;
+    let _panel = system.open_panel(Edge::Left, PANEL as u16)?;
+    expect_bar(
+        &system,
+        "the side bar moves beside the desktop's panel",
+        rail(PANEL + 8),
     )
 }
 
@@ -1101,6 +1182,18 @@ fn title_rule_window() -> Result<(), String> {
         Ok(system.frame(&title(4))?.is_some())
     })?;
     nimble.keeps_tiling(3)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn resize_past_the_smallest_size() -> Result<(), String> {
+    use crate::resize_limits;
+    let system = System::open()?;
+    let nimble = Nimble::start_managed_with_rules(&format!(
+        "[pointer]\ndesktopMoveDragModifier = \"alt\"\n\n{}",
+        resize_limits::float_rule()
+    ))?;
+    let windows = nimble.open_windows(&system, 1)?;
+    resize_limits::far_edges_stay(&system, &nimble, &windows)
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -2045,16 +2138,18 @@ fn workspace_recovery() -> Result<(), String> {
     })
 }
 
-#[cfg(target_os = "windows")]
-fn main_window(nimble: &mut Nimble, probe: &str) -> Result<bool, String> {
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub fn main_window(nimble: &mut Nimble, probe: &str) -> Result<bool, String> {
     let shown = nimble.request(&json!({ "probe": probe }))?;
     shown
         .as_bool()
         .ok_or_else(|| format!("{probe} answered {shown}."))
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn login_start_stays_quiet() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let tray = crate::tray::Tray::start()?;
     let mut managed = Nimble::start_managed()?;
     managed.request(&json!({ "probe": "prepareRestart" }))?;
     let mut nimble = Nimble::start_at_login(managed.force_quit()?)?;
@@ -2069,13 +2164,21 @@ fn login_start_stays_quiet() -> Result<(), String> {
     if main_window(&mut nimble, "mainWindowShown")? {
         return Err("A second login start opened the main window.".into());
     }
+    #[cfg(target_os = "linux")]
+    {
+        tray.has_an_icon()?;
+        crate::login_start::outlast_the_tray_wait();
+        if main_window(&mut nimble, "mainWindowShown")? {
+            return Err("The main window opened beside its tray icon.".into());
+        }
+    }
     nimble.open_again(&[])?;
     wait_until("opening Nimble again shows the main window", || {
         main_window(&mut nimble, "mainWindowShown")
     })
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn update_after_login_start() -> Result<(), String> {
     let mut nimble = Nimble::start_managed()?;
     let folder: PathBuf =
@@ -3640,6 +3743,46 @@ fn leader_held_shortcut() -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
+fn leader_recorded_shortcut(layout: &str, place: &str, keycode: u8) -> Result<(), String> {
+    let system = System::open()?;
+    let _layout = KeyboardLayout::set(layout)?;
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let keys = nimble.request(&json!({ "probe": "keyLayout" }))?;
+    let name = keys["recorded"][place]
+        .as_str()
+        .ok_or_else(|| format!("Nimble has no name for {place} on {layout}."))?;
+    let mut loaded = nimble.leader(json!({ "kind": "load" }))?;
+    let leader = loaded["config"]["leaders"]
+        .as_array_mut()
+        .and_then(|leaders| leaders.iter_mut().find(|leader| leader["id"] == "shortcut"))
+        .ok_or("Nimble lists no shortcut leader.")?;
+    leader["trigger"]["key"] = format!("Control+Alt+{name}").into();
+    nimble.leader(json!({
+        "kind": "saveConfig",
+        "config": loaded["config"],
+        "basedOn": loaded["revision"],
+    }))?;
+    leaders_ready(&mut nimble)?;
+    system.focus(&title(2))?;
+    system.key("Control", true)?;
+    system.key("Alt", true)?;
+    let pressed = system
+        .key_at(keycode, true)
+        .and_then(|()| system.key_at(keycode, false));
+    system.key("Alt", false)?;
+    system.key("Control", false)?;
+    pressed?;
+    wait_until(
+        &format!("the menu opens for the key recorded as {name} on {layout}"),
+        || system.shown(LEADER_MENU),
+    )?;
+    expect_choices(&system, &mut nimble, "More choices")?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)
+}
+
+#[cfg(target_os = "linux")]
 fn leader_desktop_shortcuts() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
@@ -3725,13 +3868,125 @@ fn leader_held_shortcut() -> Result<(), String> {
     expect_field(&mut windows, 2, "a")
 }
 
-#[cfg(target_os = "windows")]
 fn expect_no_mistake(nimble: &mut Nimble) -> Result<(), String> {
     let view = menu_view(nimble)?;
     if view.to_string().contains("No key for") {
         return Err(format!("The menu reports a wrong key. View: {view}."));
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn expect_refused(nimble: &mut Nimble, leaders: &[&str], limit: Duration) -> Result<(), String> {
+    wait_within(limit, &format!("Nimble warns only on {leaders:?}"), || {
+        let status = nimble.leader(json!({ "kind": "status" }))?;
+        if status["refused"] == json!(leaders) && status["error"].is_null() == leaders.is_empty() {
+            Ok(true)
+        } else {
+            Err(format!(
+                "Refused: {}. Error: {}.",
+                status["refused"], status["error"]
+            ))
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn expect_leader_opens(system: &System, nimble: &mut Nimble, keys: &[&str]) -> Result<(), String> {
+    let mut opened = Ok(());
+    for _ in 0..4 {
+        for key in keys {
+            system.key(key, true)?;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        for key in keys.iter().rev() {
+            system.key(key, false)?;
+        }
+        opened = wait_within(
+            Duration::from_secs(2),
+            &format!("{keys:?} opens a leader menu"),
+            || system.shown(LEADER_MENU),
+        );
+        if opened.is_ok() {
+            break;
+        }
+    }
+    opened?;
+    expect_choices(system, nimble, "More choices")?;
+    system.tap("Escape")?;
+    closed_or_state(system, nimble)
+}
+
+#[cfg(target_os = "linux")]
+fn leaders_beside_taken_key() -> Result<(), String> {
+    let other_app = System::open()?;
+    other_app.take_key(ModMask::default(), "F10")?;
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    let expect_others = |nimble: &mut Nimble, tap: &str| {
+        expect_leader_opens(&system, nimble, &[tap])?;
+        expect_leader_opens(&system, nimble, &["Control", "Alt", "K"])?;
+        expect_refused(nimble, &["hold"], Duration::from_secs(5))
+    };
+    expect_others(&mut nimble, LEADER_KEY)?;
+    for enabled in [true, false] {
+        nimble.leader(json!({ "kind": "recordTrigger", "enabled": enabled }))?;
+    }
+    expect_others(&mut nimble, LEADER_KEY)?;
+    let leaders = nimble.home().join(".config/nimble/leaders.toml");
+    let edited = std::fs::read_to_string(&leaders)
+        .map_err(|error| error.to_string())?
+        .replace(&format!("\"{LEADER_KEY}\""), "\"F2\"");
+    std::fs::write(&leaders, edited).map_err(|error| error.to_string())?;
+    expect_others(&mut nimble, "F2")
+}
+
+#[cfg(target_os = "linux")]
+fn leader_changes_mode_beside_refused() -> Result<(), String> {
+    let other_app = System::open()?;
+    other_app.take_key(ModMask::CONTROL | ModMask::M1, "K")?;
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    expect_leader_opens(&system, &mut nimble, &[LEADER_KEY])?;
+    for mode in ["shortcut", "tap"] {
+        let mut saved = nimble.leader(json!({ "kind": "load" }))?;
+        let tapped = saved["config"]["leaders"]
+            .as_array_mut()
+            .and_then(|leaders| leaders.iter_mut().find(|leader| leader["id"] == "main"))
+            .ok_or("The main leader is missing.")?;
+        tapped["trigger"]["mode"] = mode.into();
+        nimble
+            .leader(json!({
+                "kind": "saveConfig",
+                "config": saved["config"],
+                "basedOn": saved["revision"],
+            }))
+            .map_err(|error| format!("Changing {LEADER_KEY} to {mode} failed. {error}"))?;
+        expect_leader_opens(&system, &mut nimble, &[LEADER_KEY])?;
+        expect_refused(&mut nimble, &["shortcut"], Duration::from_secs(5))?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn refused_leaders_come_back() -> Result<(), String> {
+    let other_app = System::open()?;
+    other_app.take_key(ModMask::CONTROL | ModMask::M1, "K")?;
+    other_app.take_key(ModMask::default(), "F10")?;
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    expect_refused(&mut nimble, &["hold", "shortcut"], Duration::from_secs(5))?;
+    drop(other_app);
+    expect_refused(&mut nimble, &[], Duration::from_secs(15))?;
+    expect_leader_opens(&system, &mut nimble, &["Control", "Alt", "K"])?;
+    expect_leader_opens(&system, &mut nimble, &["F10"])?;
+    expect_leader_opens(&system, &mut nimble, &[LEADER_KEY])
 }
 
 #[cfg(target_os = "windows")]
@@ -3775,12 +4030,7 @@ fn leaders_ready(nimble: &mut Nimble) -> Result<(), String> {
     })
 }
 
-fn leader_focused_fallback() -> Result<(), String> {
-    let system = System::open()?;
-    let mut nimble = Nimble::start()?;
-    let mut windows = nimble.open_windows(&system, 2)?;
-    leaders_ready(&mut nimble)?;
-    focus_field(&system, &mut windows, 2)?;
+fn open_focused_menu(system: &System, nimble: &mut Nimble) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         system.hold_keyboard(true)?;
@@ -3803,14 +4053,27 @@ fn leader_focused_fallback() -> Result<(), String> {
     })?;
     #[cfg(target_os = "linux")]
     system.hold_keyboard(false)?;
-    expect_choices(&system, &mut nimble, "More choices")?;
-    #[cfg(target_os = "windows")]
+    expect_choices(system, nimble, "More choices")
+}
+
+fn leader_focused_fallback() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    leaders_ready(&mut nimble)?;
+    focus_field(&system, &mut windows, 2)?;
+    open_focused_menu(&system, &mut nimble)?;
     system.hold("P", Duration::from_millis(800))?;
-    #[cfg(not(target_os = "windows"))]
-    system.tap("P")?;
     expect_choices(&system, &mut nimble, "Named key")?;
-    #[cfg(target_os = "windows")]
     expect_no_mistake(&mut nimble)?;
+    #[cfg(target_os = "linux")]
+    {
+        system.key("Escape", true)?;
+        let closed = closed_or_state(&system, &mut nimble);
+        system.key("Escape", false)?;
+        closed?;
+        open_focused_menu(&system, &mut nimble)?;
+    }
     system.tap("Escape")?;
     closed_or_state(&system, &mut nimble)?;
     focus_field(&system, &mut windows, 2)?;

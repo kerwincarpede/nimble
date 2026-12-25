@@ -7,7 +7,7 @@ import type { KeyLayout } from "../runtime/types";
 import KeySheet from "./KeySheet";
 import { planStyle } from "./keyStyles";
 
-const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
+const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {}, recorded: {} };
 
 function show(leaders = false) {
   const { bound } = planStyle({ style: "nimble", modifier: "Alt" }, { platform: "windows", layout, portal: false, workspaces: ["Code", "Web"], leaderKeys: [] });

@@ -1,6 +1,8 @@
 import type { KeyboardEvent } from "react";
 import { describe, expect, it } from "vitest";
+import { rememberRecordedKeys } from "../app/keys";
 import { unavailableTargets, type Platform } from "../runtime/types";
+import keyLayouts from "../test/keyLayouts.json";
 import type { Profile } from "../workspace/api";
 import {
   HINT_RANGE,
@@ -21,6 +23,7 @@ import {
   triggerHelp,
   triggerPhrase,
   triggerProblem,
+  unusableKey,
   workspacePaths,
 } from "./triggers";
 import type { Leader, MenuItem, Trigger, TriggerMode } from "./types";
@@ -78,6 +81,31 @@ describe("recordedKey", () => {
     expect(recorded("F1", 112)).toBe("Control+Alt+F1");
     expect(recorded("KeyY", 229)).toBe("Control+Alt+KeyY");
     expect(recorded("KeyY", 90, "macos")).toBe("Control+Alt+KeyY");
+  });
+
+  it("records the name Linux grabs a key by", () => {
+    const typed = (code: string, key: string) => ({ ...press(code, { ctrlKey: true, altKey: true }), key });
+    const recorded = (code: string, key: string) => recordedKey(typed(code, key), "shortcut", "linux");
+    rememberRecordedKeys(keyLayouts["x11-de"].recorded);
+    expect(recorded("KeyY", "z")).toBe("Control+Alt+KeyZ");
+    expect(recorded("Slash", "-")).toBe("Control+Alt+Minus");
+    expect(recorded("F5", "F5")).toBe("Control+Alt+F5");
+    expect(recorded("Semicolon", "ö")).toBeNull();
+    expect(unusableKey(typed("Semicolon", "ö"), "linux")).toBe("Nimble can't use the ö key in a shortcut. Press another key.");
+    expect(unusableKey(typed("Equal", "Dead"), "linux")).toBe("Nimble can't use that key in a shortcut. Press another key.");
+    expect(unusableKey(typed("KeyY", "z"), "linux")).toBeNull();
+    rememberRecordedKeys(keyLayouts["x11-fr"].recorded);
+    expect(recorded("Digit1", "&")).toBe("Control+Alt+Digit1");
+    expect(recorded("Semicolon", "m")).toBe("Control+Alt+KeyM");
+  });
+
+  it("records the letter typed on Linux when Nimble can't read the keyboard's keys", () => {
+    const recorded = (code: string, key: string) => recordedKey({ ...press(code, { altKey: true }), key }, "shortcut", "linux");
+    expect(recorded("KeyY", "z")).toBe("Alt+KeyZ");
+    expect(recorded("KeyY", "Z")).toBe("Alt+KeyZ");
+    expect(recorded("KeyA", "ф")).toBe("Alt+KeyA");
+    expect(recorded("Digit1", "&")).toBe("Alt+Digit1");
+    expect(recorded("Space", " ")).toBe("Alt+Space");
   });
 
   it("records Ctrl+Alt when a Windows keyboard reports it as AltGr", () => {

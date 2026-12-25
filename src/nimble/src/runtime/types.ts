@@ -198,4 +198,5 @@ export interface KeyLayout {
   question: string | null;
   gnome: boolean;
   places: Partial<Record<string, number>>;
+  recorded: Partial<Record<string, string | null>>;
 }
