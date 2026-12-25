@@ -1718,6 +1718,7 @@ mod tests {
             id: id.into(),
             name: id.into(),
             full,
+            bar_area: None,
             visible: full,
             notch_height: if notch { 32.0 } else { 0.0 },
             notch_left: if notch { 650.0 } else { 0.0 },

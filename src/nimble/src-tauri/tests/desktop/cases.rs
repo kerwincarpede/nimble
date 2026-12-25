@@ -228,6 +228,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "closing the Workspace bar from its panel closes only the panel",
+        bar_stays_after_a_close_request,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar reserves its space again after the shell forgets it",
+        bar_reserves_space_the_shell_forgot,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
@@ -266,6 +276,11 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "Workspace bar Rail on the right keeps clear of the taskbar and the tiles",
         rail_on_the_right,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar floating at a side keeps its margin and its gap to windows",
+        floating_side_bar_keeps_its_margin,
     ),
     #[cfg(target_os = "windows")]
     (
@@ -2255,6 +2270,45 @@ fn quick_clock_click_over_console() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+fn bar_stays_after_a_close_request() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    expect_lasting_focus(&system, &title(1))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(&system, "Workspace bar")?;
+    system.close_focused()?;
+    wait_until("a close request closes the open panel", || {
+        Ok(open_panel(&mut nimble)?.is_null())
+    })?;
+    expect_lasting_focus(&system, &title(1))?;
+    if !system.shown("Workspace bar")? {
+        return Err("The bar closed.".into());
+    }
+    shown_bars(&mut nimble).map(drop)
+}
+
+#[cfg(target_os = "windows")]
+fn bar_reserves_space_the_shell_forgot() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let reserved = system.work_area()?;
+    system.forget_app_bar("Workspace bar")?;
+    std::thread::sleep(Duration::from_millis(2500));
+    shown_bars(&mut nimble)?;
+    let work = system.work_area()?;
+    if work != reserved {
+        return Err(format!(
+            "The work area is {work:?}, not {reserved:?}, after the shell forgot the bar."
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 fn expect_quick_clock_clicks(
     system: &System,
     nimble: &mut Nimble,
@@ -2688,6 +2742,33 @@ fn rail_on_the_left() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn rail_on_the_right() -> Result<(), String> {
     preset_beside_taskbar("rail:right", "rail-right")
+}
+
+#[cfg(target_os = "windows")]
+fn floating_side_bar_keeps_its_margin() -> Result<(), String> {
+    for (side, layout) in [("left", "rail-left"), ("right", "rail-right")] {
+        let preset = format!("monolith:{side}");
+        let rules = format!(
+            "[bar.rules]\nbuiltin = \"{preset}\"\nexternal = \"{preset}\"\nultrawide = \"{preset}\"\n"
+        );
+        let mut nimble = Nimble::start_with_bar_settings(&rules, &[])?;
+        let state = shown_bars(&mut nimble)?;
+        for panel in state["panels"].as_array().into_iter().flatten() {
+            let (Some(strip), Some(window)) = (rect_of(&panel["strip"]), rect_of(&panel["window"]))
+            else {
+                return Err(format!("The bar has no strip or window: {panel}"));
+            };
+            let room = (window[2] - window[0]) / 6;
+            let sides = (window[0] - strip[0], strip[2] - window[2]);
+            if panel["layout"] != layout || sides != (room, room) {
+                return Err(format!(
+                    "The {side} bar keeps {sides:?} pixels beside it, not {room}: {panel}"
+                ));
+            }
+        }
+        nimble.stop()?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

@@ -561,6 +561,7 @@ fn display_areas(mtm: MainThreadMarker) -> (Vec<DisplayArea>, f64) {
                 id,
                 name: screen.localizedName().to_string(),
                 full: to_frame(screen.frame()),
+                bar_area: None,
                 visible: to_frame(screen.visibleFrame()),
                 notch_height,
                 notch_left,

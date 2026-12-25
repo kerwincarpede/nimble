@@ -97,6 +97,10 @@ pub(crate) fn menu_theme<R: Runtime>(app: &AppHandle<R>, spot: &Spot) -> MenuThe
 
 #[cfg(test)]
 mod tests {
+    use super::super::layout::Frame;
+    use super::super::screens;
+    use super::super::settings::BarSettings;
+    use super::super::window::DisplayArea;
     use super::*;
 
     const LAPTOP: Bounds = [0.0, 0.0, 1512.0, 982.0];
@@ -159,5 +163,63 @@ mod tests {
             resolve(&[bar(LAPTOP, true, "")], &on(LAPTOP)),
             MenuTheme::default()
         );
+    }
+
+    #[test]
+    fn a_taskbar_above_or_beside_the_bars_leaves_each_display_its_own_theme() {
+        let side: Bounds = [1512.0, 0.0, 1920.0, 1080.0];
+        let area = |id: &str, bounds: Bounds, (left, top): (f64, f64)| {
+            let full = Frame {
+                x: bounds[0],
+                y: LAPTOP[3] - bounds[1] - bounds[3],
+                width: bounds[2],
+                height: bounds[3],
+            };
+            let clear = Frame {
+                x: full.x + left,
+                y: full.y,
+                width: full.width - left,
+                height: full.height - top,
+            };
+            DisplayArea {
+                id: id.into(),
+                name: id.into(),
+                full,
+                bar_area: Some(clear),
+                visible: clear,
+                notch_height: 0.0,
+                notch_left: 0.0,
+                notch_right: 0.0,
+                primary: id == "main",
+                full_screen: false,
+                built_in: false,
+            }
+        };
+        let areas = vec![
+            area("main", LAPTOP, (0.0, 48.0)),
+            area("side", side, (62.0, 0.0)),
+        ];
+        let saved = BarSettings::default();
+        let bars: Vec<_> = screens::plan(areas, LAPTOP[3], &saved, false, |_, _, _| None)
+            .into_iter()
+            .map(|screen| {
+                let skin = if screen.display.primary {
+                    "halo"
+                } else {
+                    "ember"
+                };
+                Shown {
+                    area: screen.display.area,
+                    primary: screen.display.primary,
+                    in_use: false,
+                    preset: Preset {
+                        skin: skin.into(),
+                        ..Preset::default()
+                    },
+                }
+            })
+            .collect();
+        assert_eq!(resolve(&bars, &on(LAPTOP)).skin, "halo");
+        assert_eq!(resolve(&bars, &on(side)).skin, "ember");
     }
 }
