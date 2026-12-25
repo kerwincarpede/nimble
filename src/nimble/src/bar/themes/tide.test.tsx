@@ -1,6 +1,7 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../../test/css";
+import { afterNextFrame } from "../../test/frames";
 import type { BarShape, BarState, LayoutNotice } from "../api";
 import { BarFace } from "../BarFace";
 import { DeviceReadings } from "../device/deviceReadings";
@@ -194,7 +195,8 @@ describe("Tide", () => {
       const { rerender } = render(late({ ...WIDGET_SAMPLES.network, connection: null }));
       expect(figures()).toEqual(["CPU", "Memory", "Battery", "Volume"]);
       rerender(late(WIDGET_SAMPLES.network));
-      await waitFor(() => expect(figures()).toEqual([]));
+      await afterNextFrame();
+      expect(figures()).toEqual([]);
     });
 
     it("leaves nothing behind for the next theme", () => {
