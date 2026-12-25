@@ -26,7 +26,7 @@ static CHANGES: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 const IDLE: Duration = Duration::from_secs(2);
 /// GNOME's accent blue, used when the colour follows the system accent.
 const ACCENT: &str = "#3584e4";
-pub(super) const AUTO_RADIUS: i32 = 12;
+pub(super) const AUTO_RADIUS: i32 = 15;
 
 /// The extension draws the highlight. While it is turned on in GNOME but not
 /// answering yet, as just after Nimble starts, it is still the drawer: the
