@@ -378,6 +378,10 @@ impl System {
             .ok_or_else(|| format!("No window is titled {title}."))
     }
 
+    pub fn id(&self, title: &str) -> Result<Window, String> {
+        self.require(title)
+    }
+
     pub fn frame(&self, title: &str) -> Result<Option<Frame>, String> {
         let Some(window) = self.find(title) else {
             return Ok(None);
