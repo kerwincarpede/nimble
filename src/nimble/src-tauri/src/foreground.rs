@@ -3,16 +3,18 @@
 
 use std::time::Duration;
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, IsWindowEnabled, KEYBD_EVENT_FLAGS, KEYBDINPUT,
     KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, GW_ENABLEDPOPUP, GWL_EXSTYLE, GetForegroundWindow,
-    GetLastActivePopup, GetShellWindow, GetWindow, GetWindowLongPtrW, IsWindowVisible,
-    SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    ASFW_ANY, AllowSetForegroundWindow, EnumThreadWindows, GW_ENABLEDPOPUP, GW_OWNER, GWL_EXSTYLE,
+    GetForegroundWindow, GetLastActivePopup, GetShellWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, SetWindowLongPtrW,
+    SwitchToThisWindow, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
+use windows::core::BOOL;
 
 const ATTEMPTS: usize = 5;
 const RETRY: Duration = Duration::from_millis(20);
@@ -99,7 +101,41 @@ fn keyboard_receiver(window: HWND) -> HWND {
         .find(|popup| unsafe {
             IsWindowVisible(*popup).as_bool() && IsWindowEnabled(*popup).as_bool()
         })
+        .or_else(|| ownerless_dialog(window))
         .unwrap_or(window)
+}
+
+fn ownerless_dialog(window: HWND) -> Option<HWND> {
+    let mut windows: Vec<HWND> = Vec::new();
+    unsafe {
+        let thread = GetWindowThreadProcessId(window, None);
+        let _ = EnumThreadWindows(thread, Some(collect), LPARAM(&raw mut windows as isize));
+    }
+    let mut dialogs = windows.into_iter().filter(|other| unsafe {
+        IsWindowVisible(*other).as_bool()
+            && IsWindowEnabled(*other).as_bool()
+            && !GetWindow(*other, GW_OWNER).is_ok_and(|owner| !owner.is_invalid())
+            && crate::win32_window::class_name(*other) == "#32770"
+    });
+    dialogs.next().filter(|_| dialogs.next().is_none())
+}
+
+unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
+    unsafe { &mut *(data.0 as *mut Vec<HWND>) }.push(window);
+    true.into()
+}
+
+pub(crate) fn owned_dialogs(window: HWND) -> Vec<HWND> {
+    let mut dialogs = Vec::new();
+    let mut dialog = keyboard_receiver(window);
+    while dialog != window {
+        dialogs.push(dialog);
+        match unsafe { GetWindow(dialog, GW_OWNER) } {
+            Ok(owner) if !owner.is_invalid() => dialog = owner,
+            _ => return Vec::new(),
+        }
+    }
+    dialogs
 }
 
 fn desktop_class(class: &str) -> bool {
@@ -197,6 +233,54 @@ mod tests {
         assert!(desktop_class("WorkerW"));
         assert!(!desktop_class("CabinetWClass"));
         assert!(!desktop_class(""));
+    }
+
+    fn dialog() -> HWND {
+        unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                w!("#32770"),
+                w!("Test"),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap()
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_a_blocking_dialog_that_names_no_owner() {
+        let app = window_owned_by(None);
+        let other = window_owned_by(None);
+        let question = dialog();
+        assert_eq!(keyboard_receiver(app), app, "nothing blocks it");
+        let _ = unsafe { EnableWindow(app, false) };
+        assert_eq!(keyboard_receiver(app), question);
+        assert!(owned_dialogs(app).is_empty(), "it is a window of its own");
+        let second = dialog();
+        assert_eq!(keyboard_receiver(app), app, "either could block it");
+        for window in [second, question, other, app] {
+            let _ = unsafe { DestroyWindow(window) };
+        }
+    }
+
+    #[test]
+    fn every_dialog_between_a_window_and_the_keyboard_is_found() {
+        let app = window_owned_by(None);
+        assert!(owned_dialogs(app).is_empty());
+        let save_as = window_owned_by(Some(app));
+        let _ = unsafe { EnableWindow(app, false) };
+        let overwrite = window_owned_by(Some(save_as));
+        let _ = unsafe { EnableWindow(save_as, false) };
+        assert_eq!(owned_dialogs(app), [overwrite, save_as]);
+        let _ = unsafe { DestroyWindow(app) };
     }
 
     #[test]

@@ -3589,7 +3589,14 @@ impl Manager {
                 .or_else(|| Some(screens.first()?.id.clone()))
                 .ok_or("No displays available.")?;
             let target = crate::tiling::display_toward(&screens, &here, toward)?;
+            let elsewhere = focused.is_some_and(|(_, frame)| {
+                crate::tiling::display_of(&screens, frame)
+                    .is_some_and(|screen| screen.id != target.id)
+            });
             match state.desks.active_on(&target.id, &screens) {
+                Some(desk) if !send && elsewhere && desk == state.desks.focus().0 => {
+                    return tiler.focus_on_display(target, &screens);
+                }
                 Some(desk) => (desk.to_owned(), focused.map(|(id, _)| id), target.clone()),
                 None if send => {
                     let (id, _) = focused.ok_or("No eligible window has focus.")?;
@@ -11580,6 +11587,33 @@ mod tests {
         tile();
         assert!(!on_the_second_display(&setup, 1));
         assert_eq!(snapshot(&setup.manager)["tiledWindows"], 2);
+    }
+
+    #[test]
+    fn focusing_a_display_reaches_its_windows_while_their_workspace_has_a_window_elsewhere() {
+        let setup = EditorSetup::new(
+            "version = 1\n[workspaces]\nnamed = [{ name = '1' }, { name = '2' }]\n",
+            two_windows(),
+        );
+        let tile = || {
+            setup
+                .manager
+                .tile(&mut Default::default(), || Ok(Default::default()))
+        };
+        tile();
+        setup.desktop.lock().unwrap().focused = Some(1);
+        setup.manager.display_action(Toward::Next, true).unwrap();
+        for _ in 0..3 {
+            tile();
+        }
+        assert!(on_the_second_display(&setup, 1) && !on_the_second_display(&setup, 2));
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(2));
+        tile();
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
     }
 
     #[test]

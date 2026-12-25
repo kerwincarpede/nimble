@@ -658,6 +658,15 @@ impl Drop {
 }
 
 impl Engine {
+    fn shows(&self, id: WindowId) -> bool {
+        !self.parked.contains(&id)
+            && self
+                .desks
+                .members
+                .get(&id)
+                .is_none_or(|desk| self.desks.shown(desk))
+    }
+
     fn is_excluded(&self, window: &Observed, config: &TilingConfig) -> bool {
         config.excludes_beside_overlay(window.app(), &self.overlay)
     }
@@ -3179,6 +3188,9 @@ pub trait Desktop: Send {
     fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
         pointer::Holds::default()
     }
+    fn nimble_in_front(&self) -> Option<bool> {
+        None
+    }
     fn reports_release(&self) -> bool {
         false
     }
@@ -3601,7 +3613,7 @@ impl Tiler {
         let ids: Vec<WindowId> = self
             .observed
             .iter()
-            .filter(|window| !self.engine.parked.contains(&window.id))
+            .filter(|window| self.engine.shows(window.id))
             .filter(|window| display_of(screens, window.frame).is_some_and(|s| s.id == screen.id))
             .map(|window| window.id)
             .collect();
@@ -4130,14 +4142,8 @@ impl Tiler {
     /// where they were.
     pub(crate) fn refresh_hover(&mut self, screens: &[Screen]) {
         let engine = &self.engine;
-        self.hover.refresh_shown(screens, &self.observed, |window| {
-            !engine.parked.contains(&window.id)
-                && engine
-                    .desks
-                    .members
-                    .get(&window.id)
-                    .is_none_or(|desk| engine.desks.shown(desk))
-        });
+        self.hover
+            .refresh_shown(screens, &self.observed, |window| engine.shows(window.id));
     }
 
     /// Reads the pointer once and focuses the window it crossed into once it
@@ -4165,7 +4171,8 @@ impl Tiler {
         let holds = pointer::Holds {
             button: holds.button || button.unwrap_or_else(|| self.desktop.button_down()),
             key: holds.key || seen.key,
-            surface: holds.surface || seen.surface,
+            surface: (holds.surface && self.desktop.nimble_in_front().unwrap_or(true))
+                || seen.surface,
             covered: holds.covered || seen.covered,
         };
         let id = self.hover.due(config.wait(), holds, focused, now)?;
@@ -13687,12 +13694,13 @@ mod tests {
         assert_eq!(hover(&mut tiler, 900), Some(2));
     }
 
-    struct UnderMenu {
+    struct Held {
         desktop: Pointing,
-        menu: Arc<Mutex<bool>>,
+        holds: Arc<Mutex<pointer::Holds>>,
+        in_front: Option<bool>,
     }
 
-    impl Desktop for UnderMenu {
+    impl Desktop for Held {
         fn windows(&mut self) -> Result<Vec<Observed>, String> {
             self.desktop.windows()
         }
@@ -13709,19 +13717,27 @@ mod tests {
             self.desktop.pointer()
         }
         fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
-            pointer::Holds {
-                surface: *self.menu.lock().unwrap(),
-                ..pointer::Holds::default()
-            }
+            *self.holds.lock().unwrap()
+        }
+        fn nimble_in_front(&self) -> Option<bool> {
+            self.in_front
         }
     }
 
-    #[test]
-    fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
+    fn crossing_held_for(held: pointer::Holds, until: u64) -> (Option<WindowId>, WindowId) {
+        crossing(held, until, pointer::Holds::default(), None)
+    }
+
+    fn crossing(
+        held: pointer::Holds,
+        until: u64,
+        manager: pointer::Holds,
+        in_front: Option<bool>,
+    ) -> (Option<WindowId>, WindowId) {
         let (mut tiler, focused, _) = pointing(true);
         let pointer = Arc::new(Mutex::new((10, 10)));
-        let menu = Arc::new(Mutex::new(true));
-        tiler.desktop = Box::new(UnderMenu {
+        let holds = Arc::new(Mutex::new(pointer::Holds::default()));
+        tiler.desktop = Box::new(Held {
             desktop: Pointing {
                 windows: vec![
                     window(1, "Editor", rect(0, 0, 100, 100)),
@@ -13732,7 +13748,8 @@ mod tests {
                 moved: Arc::default(),
                 moves: true,
             },
-            menu: menu.clone(),
+            holds: holds.clone(),
+            in_front,
         });
         let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
         let config = pointer::PointerConfig {
@@ -13747,17 +13764,101 @@ mod tests {
         let mut hover = |after: u64| {
             tiler.hover(
                 &config,
-                pointer::Holds::default(),
+                manager,
                 start + std::time::Duration::from_millis(after),
             )
         };
         assert_eq!(hover(0), None);
         *pointer.lock().unwrap() = rect(500, 0, 500, 500).centre();
-        assert_eq!(hover(10), None);
-        *menu.lock().unwrap() = false;
-        assert_eq!(hover(100), None);
-        assert_eq!(hover(200), None);
-        assert_eq!(*focused.lock().unwrap(), 1);
+        *holds.lock().unwrap() = held;
+        let followed = (1..=40).map(|check| check * 25).find_map(|after| {
+            if after >= until {
+                *holds.lock().unwrap() = pointer::Holds::default();
+            }
+            hover(after)
+        });
+        let now = *focused.lock().unwrap();
+        (followed, now)
+    }
+
+    #[test]
+    fn a_pointer_at_rest_still_brings_focus_after_something_covers_it_for_a_moment() {
+        let covered = pointer::Holds {
+            covered: true,
+            ..pointer::Holds::default()
+        };
+        assert_eq!(crossing_held_for(covered, 50), (Some(2), 2));
+        assert_eq!(
+            crossing_held_for(covered, 500),
+            (None, 1),
+            "a dialog that closes under the pointer leaves focus alone"
+        );
+    }
+
+    #[test]
+    fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
+        let menu = pointer::Holds {
+            surface: true,
+            ..pointer::Holds::default()
+        };
+        assert_eq!(crossing_held_for(menu, 50), (None, 1));
+    }
+
+    #[test]
+    fn a_crossing_counts_when_nimble_only_remembers_having_focus() {
+        let nimble = pointer::Holds {
+            surface: true,
+            ..pointer::Holds::default()
+        };
+        let none = pointer::Holds::default();
+        assert_eq!(crossing(none, 0, nimble, Some(false)), (Some(2), 2));
+        assert_eq!(crossing(none, 0, nimble, Some(true)), (None, 1));
+        assert_eq!(crossing(none, 0, nimble, None), (None, 1));
+    }
+
+    #[test]
+    fn a_crossing_made_before_the_tiles_are_listed_still_brings_focus() {
+        let followed = |listed_after: u64| {
+            let (mut tiler, focused, _) = pointing(true);
+            let pointer = Arc::new(Mutex::new((1500, 10)));
+            tiler.desktop = Box::new(Pointing {
+                windows: vec![
+                    window(1, "Editor", rect(600, 100, 200, 200)),
+                    window(2, "Browser", rect(0, 0, 1000, 500)),
+                ],
+                focused: focused.clone(),
+                pointer: pointer.clone(),
+                moved: Arc::default(),
+                moves: true,
+            });
+            let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+            let config = pointer::PointerConfig {
+                focus_follows: true,
+                ..pointer::PointerConfig::default()
+            };
+            let start = std::time::Instant::now();
+            tick_and_follow(&mut tiler, pointer::FollowsFocus::Off);
+            tiler.refresh_hover(&screens);
+            let mut seen = None;
+            for after in (0..=2000).step_by(25) {
+                if after == 25 {
+                    *pointer.lock().unwrap() = (900, 250);
+                }
+                if after == listed_after {
+                    tick_and_follow(&mut tiler, pointer::FollowsFocus::Off);
+                    tiler.refresh_hover(&screens);
+                }
+                seen = seen.or(tiler.hover(
+                    &config,
+                    pointer::Holds::default(),
+                    start + std::time::Duration::from_millis(after),
+                ));
+            }
+            (seen, *focused.lock().unwrap())
+        };
+        assert_eq!(followed(100), (Some(2), 2));
+        assert_eq!(followed(1000), (Some(2), 2));
+        assert_eq!(followed(1800), (None, 1));
     }
 
     #[test]
