@@ -4,7 +4,9 @@ use serde_json::{Value, json};
 
 use crate::{
     login_start,
-    session::{Frame, Image, LONG_NOTICES, Nimble, TestWindows, title, wait_until, wait_within},
+    session::{
+        Frame, Image, LONG_NOTICES, Nimble, TestWindows, settled, title, wait_until, wait_within,
+    },
     wayland::{self, BAR_ON, Seen, Shell},
 };
 
@@ -141,6 +143,7 @@ fn on_gnome(case: impl FnOnce(&dyn Shell) -> Result<(), String>) -> Result<(), S
          global.nimbleTestKeys ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);\n\
          for (const window of all) window.delete(global.get_current_time());\n\
          Main.overview.hide();\n\
+         Main.messageTray.bannerBlocked = true;\n\
          global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());",
     )?;
     wait_until("the desktop is empty", || {
@@ -430,8 +433,7 @@ fn label_of(nimble: &mut Nimble, bar: &str) -> Result<String, String> {
 
 fn part_point(nimble: &mut Nimble, bar: &str, selector: &str) -> Result<(i32, i32), String> {
     let label = label_of(nimble, bar)?;
-    let mut point = (0, 0);
-    wait_until(&format!("{bar} shows {selector}"), || {
+    settled(&format!("{bar} shows {selector}"), || {
         let window = bar_frame(bar)?.ok_or_else(|| format!("{bar} has no window."))?;
         let at = nimble
             .request(&json!({ "probe": "barPoint", "label": label, "selector": selector }))?;
@@ -443,13 +445,11 @@ fn part_point(nimble: &mut Nimble, bar: &str, selector: &str) -> Result<(i32, i3
                 "{selector} is still settling at {at} in {window:?}"
             ));
         }
-        point = (
+        Ok(Some((
             window.x + (x * f64::from(window.width)) as i32,
             window.y + (y * f64::from(window.height)) as i32,
-        );
-        Ok(true)
-    })?;
-    Ok(point)
+        )))
+    })
 }
 
 fn click_part(nimble: &mut Nimble, bar: &str, selector: &str) -> Result<(), String> {
