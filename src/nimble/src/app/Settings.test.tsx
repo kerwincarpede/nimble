@@ -1001,6 +1001,27 @@ describe("Settings › Appearance", () => {
       expect(textSize.set).toHaveBeenCalledWith(125);
     });
 
+    it("follows a size changed elsewhere after the slider saved one, without saving the old one again", async () => {
+      themed();
+      const set = vi.fn(async (): Promise<string | null> => null);
+      function Panel() {
+        const [scale, setScale] = useState(110);
+        const textSize = { scale, set: (next: number) => set().then((problem) => { setScale(next); return problem; }), step: async () => null };
+        return <><Settings section="appearance" onSection={() => {}} onClose={() => {}} updates={updatesValue()} textSize={textSize} /><button type="button" onClick={() => setScale(110)}>Reset elsewhere</button></>;
+      }
+      render(<Panel />);
+      const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.change(slider, { target: { value: "120" } });
+      fireEvent.keyUp(slider);
+      await waitFor(() => expect(set).toHaveBeenCalledOnce());
+      await act(async () => {});
+      expect(slider).toHaveValue("120");
+      fireEvent.click(screen.getByText("Reset elsewhere"));
+      expect(slider).toHaveValue("110");
+      fireEvent.blur(slider);
+      expect(set).toHaveBeenCalledOnce();
+    });
+
     it("clears the reason once a new size saves", async () => {
       themed();
       const set = vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce("Could not save the text size: disk full");

@@ -111,7 +111,6 @@ function TextSizeRow({ textSize }: { textSize: TextSize }) {
     const attempt = { from: value, to: draft };
     void textSize.set(draft).then((problem) => {
       setMessage(problem);
-      if (!problem) return;
       setDragging((current) => (current?.from === attempt.from && current.to === attempt.to ? null : current));
     });
   };
