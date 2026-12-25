@@ -426,7 +426,9 @@ impl Win32Desktop {
                 .filter(|owner| !owner.is_invalid())
         })
         .map(id_of)
-        .find(|id| self.managed(*id).is_some())
+        .find(|id| {
+            self.managed(*id).is_some() && (*id == id_of(window) || !self.hidden.contains(id))
+        })
     }
 
     fn app_in(&self, window: HWND) -> FocusedWindowApp {
@@ -1310,6 +1312,22 @@ mod tests {
         }
         desktop.known.insert(id, known(7, true));
         assert_eq!(desktop.managed_owner(save_as), None);
+        let _ = unsafe { DestroyWindow(editor) };
+    }
+
+    #[test]
+    fn a_dialog_in_front_does_not_count_as_an_owner_hidden_with_its_workspace() {
+        let editor = window_owned_by(None);
+        let save_as = window_owned_by(Some(editor));
+        let id = id_of(editor);
+        let mut desktop = Win32Desktop::new();
+        desktop.known.insert(id, known(7, false));
+        desktop.hidden.insert(id);
+        assert_eq!(desktop.managed_owner(save_as), None);
+        assert_eq!(desktop.app_in(save_as).window, None);
+        assert_eq!(desktop.managed_owner(editor), Some(id));
+        desktop.hidden.remove(&id);
+        assert_eq!(desktop.managed_owner(save_as), Some(id));
         let _ = unsafe { DestroyWindow(editor) };
     }
 
