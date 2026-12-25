@@ -951,6 +951,12 @@ unsafe extern "system" fn collect_top(window: HWND, data: LPARAM) -> BOOL {
     true.into()
 }
 
+fn helper_window(window: HWND) -> bool {
+    let helper = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0;
+    let style = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
+    style & helper == helper
+}
+
 unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
     let query = unsafe { &mut *(data.0 as *mut WindowQuery<'_>) };
     let mut pid = 0;
@@ -966,6 +972,7 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
         if IsWindowVisible(window).as_bool()
             && cloaked == 0
             && pid != std::process::id()
+            && !helper_window(window)
             && !ignored_class(&class_name(window))
             && window_matches(
                 &mut LiveWindow {
@@ -1002,6 +1009,75 @@ mod tests {
             let class = class_name(window.handle.0);
             assert!(!ignored_class(&class), "{class}");
         }
+    }
+
+    #[test]
+    fn an_apps_invisible_helper_window_does_not_count_as_a_second_window() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, SW_SHOWNOACTIVATE, ShowWindow, WINDOW_EX_STYLE, WS_EX_LAYERED,
+            WS_EX_TRANSPARENT, WS_POPUP,
+        };
+        use windows::core::w;
+
+        const APP: &str = "NIMBLE_TEST_APP_WITH_HELPER";
+        if std::env::var_os(APP).is_some() {
+            let helper = WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+            for (style, title) in [(helper, w!("")), (WINDOW_EX_STYLE(0), w!("Notes"))] {
+                unsafe {
+                    let window = CreateWindowExW(
+                        style,
+                        w!("Static"),
+                        title,
+                        WS_POPUP,
+                        -30_000,
+                        -30_000,
+                        40,
+                        40,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+                    .unwrap();
+                    let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+                }
+            }
+            println!("\nwindows open");
+            let _ = std::io::stdin().read_line(&mut String::new());
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("notes.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let name = "workspace::layout::windows::tests::\
+            an_apps_invisible_helper_window_does_not_count_as_a_second_window";
+        let mut running = Command::new(&program)
+            .args(["--exact", name, "--nocapture"])
+            .env(APP, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = BufReader::new(running.stdout.take().unwrap());
+        assert!(
+            output
+                .lines()
+                .map_while(Result::ok)
+                .any(|line| line == "windows open")
+        );
+        let app = AppId::Exe {
+            path: program.to_str().unwrap().into(),
+        };
+        let titles: Vec<_> = windows_of(&app)
+            .unwrap()
+            .into_iter()
+            .map(|window| window.title)
+            .collect();
+        drop(running.stdin.take());
+        running.wait().unwrap();
+        assert_eq!(titles, ["Notes"]);
     }
 
     #[test]
