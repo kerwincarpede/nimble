@@ -415,6 +415,29 @@ impl Win32Desktop {
         Ok(window)
     }
 
+    fn managed(&self, id: WindowId) -> Option<&Known> {
+        self.known.get(&id).filter(|known| !known.elevated)
+    }
+
+    fn takes_focus(&self, window: HWND) -> bool {
+        self.managed(id_of(window))
+            .is_some_and(|known| known.pid != std::process::id())
+    }
+
+    fn app_in(&self, window: HWND) -> FocusedWindowApp {
+        let id = id_of(window);
+        let app = self.known.get(&id).map_or_else(
+            || crate::workspace::app_of_pid(window_pid(window)),
+            |known| known.app.clone(),
+        );
+        FocusedWindowApp {
+            window: self.managed(id).map(|_| id),
+            name: app.as_ref().map(win32::app_name),
+            bundle_id: None,
+            app_ids: app.into_iter().collect(),
+        }
+    }
+
     fn observed(id: WindowId, known: &Known, frame: Rect) -> Observed {
         Observed {
             id,
@@ -563,7 +586,7 @@ impl Desktop for Win32Desktop {
     fn focused(&self) -> Result<WindowId, String> {
         let window = unsafe { GetForegroundWindow() };
         let id = id_of(window);
-        if window.is_invalid() || self.known.get(&id).is_none_or(|known| known.elevated) {
+        if window.is_invalid() || self.managed(id).is_none() {
             return Err("No eligible focused window.".into());
         }
         Ok(id)
@@ -574,18 +597,7 @@ impl Desktop for Win32Desktop {
         if window.is_invalid() {
             return None;
         }
-        let id = id_of(window);
-        let known = self.known.get(&id);
-        let app = known.map_or_else(
-            || crate::workspace::app_of_pid(window_pid(window)),
-            |known| known.app.clone(),
-        );
-        Some(FocusedWindowApp {
-            window: known.map(|_| id),
-            name: app.as_ref().map(win32::app_name),
-            bundle_id: None,
-            app_ids: app.into_iter().collect(),
-        })
+        Some(self.app_in(window))
     }
 
     fn pointer(&self) -> Option<(i32, i32)> {
@@ -607,8 +619,9 @@ impl Desktop for Win32Desktop {
     }
 
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
+        let over_managed = window_under(at).is_some_and(|window| self.takes_focus(window));
         super::pointer::Holds {
-            surface: menu_open() || over_nimble(at),
+            surface: menu_open() || !over_managed,
             ..Default::default()
         }
     }
@@ -1211,20 +1224,10 @@ fn menu_open() -> bool {
         && (info.flags.0 & (GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0)) != 0
 }
 
-/// The window under the pointer is one of Nimble's own.
-fn over_nimble((x, y): (i32, i32)) -> bool {
-    use windows::Win32::{
-        Foundation::POINT,
-        UI::WindowsAndMessaging::{GA_ROOT, WindowFromPoint},
-    };
+fn window_under((x, y): (i32, i32)) -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, WindowFromPoint};
     let window = unsafe { WindowFromPoint(POINT { x, y }) };
-    if window.is_invalid() {
-        return false;
-    }
-    let root = unsafe { GetAncestor(window, GA_ROOT) };
-    let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(root, Some(&raw mut pid)) };
-    pid == std::process::id()
+    (!window.is_invalid()).then(|| unsafe { GetAncestor(window, GA_ROOT) })
 }
 
 #[cfg(test)]
@@ -1239,6 +1242,40 @@ mod tests {
     };
 
     use super::*;
+
+    fn known(pid: u32, elevated: bool) -> Known {
+        Known {
+            pid,
+            started: (1, 0),
+            app: None,
+            name: "app".into(),
+            class: "App".into(),
+            title: "App".into(),
+            elevated,
+        }
+    }
+
+    #[test]
+    fn window_keys_treat_an_administrator_window_in_front_as_unmanaged() {
+        let mut desktop = Win32Desktop::new();
+        desktop.known.insert(41, known(7, false));
+        desktop.known.insert(42, known(7, true));
+        assert_eq!(desktop.app_in(hwnd(41)).window, Some(41));
+        assert_eq!(desktop.app_in(hwnd(42)).window, None);
+        assert_eq!(desktop.app_in(hwnd(43)).window, None);
+    }
+
+    #[test]
+    fn only_a_window_nimble_manages_takes_focus_from_the_pointer() {
+        let mut desktop = Win32Desktop::new();
+        desktop.known.insert(41, known(7, false));
+        desktop.known.insert(42, known(7, true));
+        desktop.known.insert(43, known(std::process::id(), false));
+        assert!(desktop.takes_focus(hwnd(41)));
+        assert!(!desktop.takes_focus(hwnd(42)), "an administrator window");
+        assert!(!desktop.takes_focus(hwnd(43)), "one of Nimble's windows");
+        assert!(!desktop.takes_focus(hwnd(44)), "a popup or the taskbar");
+    }
 
     #[test]
     fn a_window_is_checked_for_a_title_while_its_own_thread_is_busy() {
