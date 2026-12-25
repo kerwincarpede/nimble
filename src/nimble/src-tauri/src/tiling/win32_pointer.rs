@@ -39,7 +39,9 @@ use super::{
     pointer::{self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, Surface},
     tree::Rect,
     win32,
-    win32_desktop::{Post, arranged, hwnd, id_of, move_outer, outer_frame, show, visible_frame},
+    win32_desktop::{
+        Post, arranged, hwnd, id_of, move_outer, outer_frame, show, smallest_outer, visible_frame,
+    },
     zones::Modifiers,
 };
 use crate::runtime::action::Platform;
@@ -108,6 +110,14 @@ impl Surface for Win32 {
     }
     fn settled(&self) {
         crate::manager::window_settled();
+    }
+    fn smallest(&self, window: &WindowHandle) -> Option<(i32, i32)> {
+        let window = hwnd(*window.native()?);
+        Some(win32::visible_size(
+            smallest_outer(window)?,
+            outer_frame(window)?,
+            visible_frame(window)?,
+        ))
     }
     fn loosen(&self, window: &WindowHandle, gesture: Gesture, at: (i32, i32)) -> Option<Rect> {
         let window = hwnd(*window.native()?);
@@ -316,7 +326,7 @@ unsafe extern "system" fn keyboard(action: i32, message: WPARAM, details: LPARAM
 unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM) -> LRESULT {
     if action == HC_ACTION as i32 {
         let event = unsafe { *(details.0 as *const MSLLHOOKSTRUCT) };
-        if event.flags & LLMHF_INJECTED == 0
+        if (cfg!(feature = "simulated-keys") || event.flags & LLMHF_INJECTED == 0)
             && handle(message.0 as u32, event.mouseData, (event.pt.x, event.pt.y))
         {
             return LRESULT(1);

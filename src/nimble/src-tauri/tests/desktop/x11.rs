@@ -9,10 +9,10 @@ use x11rb::{
             DeviceType, InputStateData,
         },
         xproto::{
-            AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ChangeWindowAttributesAux,
-            ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask,
-            GrabMode, GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT, MapState, NotifyDetail,
-            NotifyMode, PropMode, Window, WindowClass,
+            AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ButtonIndex,
+            ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _,
+            CreateWindowAux, EventMask, GrabMode, GrabStatus, ImageFormat, MOTION_NOTIFY_EVENT,
+            MapState, ModMask, NotifyDetail, NotifyMode, PropMode, Window, WindowClass,
         },
         xtest::ConnectionExt as _,
     },
@@ -211,9 +211,10 @@ impl System {
         let (width, height) = (screen.width_in_pixels, screen.height_in_pixels);
         let (root, visual, pixel) = (screen.root, screen.root_visual, screen.white_pixel);
         let window = conn.generate_id().map_err(text)?;
-        let y = match edge {
-            Edge::Top => 0,
-            Edge::Bottom => height - thickness,
+        let (y, panel_width, panel_height) = match edge {
+            Edge::Top => (0, width, thickness),
+            Edge::Bottom => (height - thickness, width, thickness),
+            Edge::Left => (0, thickness, height),
         };
         conn.create_window(
             x11rb::COPY_DEPTH_FROM_PARENT,
@@ -221,8 +222,8 @@ impl System {
             root,
             0,
             y as i16,
-            width,
-            thickness,
+            panel_width,
+            panel_height,
             0,
             WindowClass::INPUT_OUTPUT,
             visual,
@@ -238,12 +239,13 @@ impl System {
         )
         .map_err(text)?;
         let mut strut = [0u32; 12];
-        let side = match edge {
-            Edge::Top => 2,
-            Edge::Bottom => 3,
+        let (side, length) = match edge {
+            Edge::Left => (0, height),
+            Edge::Top => (2, width),
+            Edge::Bottom => (3, width),
         };
         strut[side] = u32::from(thickness);
-        strut[5 + 2 * side] = u32::from(width) - 1;
+        strut[5 + 2 * side] = u32::from(length) - 1;
         conn.change_property32(
             PropMode::REPLACE,
             window,
@@ -558,18 +560,94 @@ impl System {
 
     /// Presses or lets go of the left button where the pointer is.
     pub fn button(&self, down: bool) -> Result<(), String> {
+        self.mouse_button(1, down)
+    }
+
+    fn right_button(&self, down: bool) -> Result<(), String> {
+        self.mouse_button(3, down)
+    }
+
+    fn mouse_button(&self, button: u8, down: bool) -> Result<(), String> {
         let kind = if down {
             BUTTON_PRESS_EVENT
         } else {
             BUTTON_RELEASE_EVENT
         };
         self.conn
-            .xtest_fake_input(kind, 1, CURRENT_TIME, self.root, 0, 0, 0)
+            .xtest_fake_input(kind, button, CURRENT_TIME, self.root, 0, 0, 0)
             .map_err(text)?
             .check()
             .map_err(text)?;
         std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    pub fn resize_with_move_key(
+        &self,
+        from: (i32, i32),
+        path: &[(i32, i32)],
+        mut after: impl FnMut(usize) -> Result<(), String>,
+    ) -> Result<(), String> {
+        const STEPS: i32 = 10;
+        self.wait_for_the_alt_move_key()?;
+        self.point_at(from)?;
+        self.key("Alt", true)?;
+        self.right_button(true)?;
+        let mut at = from;
+        let mut follow = || {
+            for (index, &to) in path.iter().enumerate() {
+                for step in 1..=STEPS {
+                    self.point_at((
+                        at.0 + (to.0 - at.0) * step / STEPS,
+                        at.1 + (to.1 - at.1) * step / STEPS,
+                    ))?;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                at = to;
+                after(index)?;
+            }
+            Ok(())
+        };
+        let followed = follow();
+        self.right_button(false)?;
+        self.key("Alt", false)?;
+        followed
+    }
+
+    fn wait_for_the_alt_move_key(&self) -> Result<(), String> {
+        wait_until("Nimble holds the move key's drags", || {
+            self.conn
+                .grab_server()
+                .map_err(text)?
+                .check()
+                .map_err(text)?;
+            let free = self
+                .conn
+                .grab_button(
+                    false,
+                    self.root,
+                    EventMask::BUTTON_PRESS,
+                    GrabMode::ASYNC,
+                    GrabMode::ASYNC,
+                    NONE,
+                    NONE,
+                    ButtonIndex::M3,
+                    ModMask::M1,
+                )
+                .map_err(text)
+                .map(|cookie| cookie.check().is_ok());
+            if free == Ok(true) {
+                self.conn
+                    .ungrab_button(ButtonIndex::M3, self.root, ModMask::M1)
+                    .map_err(text)?;
+            }
+            self.conn
+                .ungrab_server()
+                .map_err(text)?
+                .check()
+                .map_err(text)?;
+            free.map(|free| !free)
+        })
     }
 
     pub fn hold_keyboard(&self, held: bool) -> Result<(), String> {
@@ -599,8 +677,29 @@ impl System {
             .map_err(text)
     }
 
+    pub fn take_key(&self, modifiers: ModMask, key: &str) -> Result<(), String> {
+        self.conn
+            .grab_key(
+                false,
+                self.root,
+                modifiers,
+                self.key_code(key)?,
+                GrabMode::ASYNC,
+                GrabMode::ASYNC,
+            )
+            .map_err(text)?
+            .check()
+            .map_err(text)
+    }
+
     pub fn tap(&self, key: &str) -> Result<(), String> {
         self.key(key, true)?;
+        self.key(key, false)
+    }
+
+    pub fn hold(&self, key: &str, time: Duration) -> Result<(), String> {
+        self.key(key, true)?;
+        std::thread::sleep(time);
         self.key(key, false)
     }
 
@@ -732,6 +831,12 @@ impl System {
 
     pub fn key(&self, key: &str, down: bool) -> Result<(), String> {
         self.send_key(self.key_code(key)?, down)?;
+        std::thread::sleep(Duration::from_millis(30));
+        Ok(())
+    }
+
+    pub fn key_at(&self, keycode: u8, down: bool) -> Result<(), String> {
+        self.send_key(keycode, down)?;
         std::thread::sleep(Duration::from_millis(30));
         Ok(())
     }
@@ -952,6 +1057,36 @@ impl System {
 pub enum Edge {
     Top,
     Bottom,
+    Left,
+}
+
+pub struct KeyboardLayout(());
+
+impl KeyboardLayout {
+    pub fn set(layout: &str) -> Result<Self, String> {
+        set_keyboard_layout(layout)?;
+        Ok(Self(()))
+    }
+}
+
+impl Drop for KeyboardLayout {
+    fn drop(&mut self) {
+        let _ = set_keyboard_layout("us");
+    }
+}
+
+fn set_keyboard_layout(layout: &str) -> Result<(), String> {
+    let set = std::process::Command::new("setxkbmap")
+        .arg(layout)
+        .output()
+        .map_err(|error| format!("Could not run setxkbmap: {error}"))?;
+    if set.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "setxkbmap could not set {layout}: {}",
+        String::from_utf8_lossy(&set.stderr)
+    ))
 }
 
 pub struct Panel {

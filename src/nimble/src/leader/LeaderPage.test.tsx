@@ -657,6 +657,7 @@ describe("LeaderPage", () => {
     const key = within(dialog()).getByRole("button", { name: /Main leader key/ });
 
     fireEvent.keyDown(key, { code: "Tab", key: "Tab" });
+    fireEvent.keyUp(key, { code: "Tab", key: "Tab" });
     expect(within(dialog()).getByRole("button", { name: /Main leader key: Hold Ctrl\+Alt\+Space/ })).toBeInTheDocument();
 
     await user.click(key);

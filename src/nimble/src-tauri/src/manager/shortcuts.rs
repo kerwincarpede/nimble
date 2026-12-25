@@ -208,6 +208,17 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
     Ok(out)
 }
 
+pub(super) fn configured_keys(config: &ShortcutConfig) -> BTreeSet<u32> {
+    [false, true]
+        .into_iter()
+        .filter_map(|service| bindings(config, service).ok())
+        .flat_map(Bindings::into_values)
+        .map(|(key, _)| key)
+        .filter(|key| !reserved(Platform::current(), *key))
+        .map(|key| key.id())
+        .collect()
+}
+
 /// The direct key that really runs Choose Workspace layout, as written in the
 /// configuration, or nothing when none does (a key the system keeps, or one
 /// turned into Cycle layout on macOS, does not count).
@@ -1081,6 +1092,15 @@ mod tests {
         }))
         .unwrap()
     }
+    #[test]
+    fn configured_keys_are_the_direct_and_service_keys_nimble_can_take() {
+        let keys = configured_keys(&config());
+        let has = |chord: &str| keys.contains(&parse(chord).unwrap().id());
+        assert!(has("Alt+J") && has("Alt+C") && has("J"));
+        assert!(!has("Control+Alt+J"));
+        assert_eq!(has("Alt+Tab"), cfg!(target_os = "macos"));
+    }
+
     #[test]
     fn resize_repeats_only_while_pressed() {
         let mut keys = Shortcuts {

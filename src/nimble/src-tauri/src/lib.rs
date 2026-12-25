@@ -40,6 +40,8 @@ mod x11_client;
 #[cfg(target_os = "linux")]
 mod x11_displays;
 #[cfg(target_os = "linux")]
+mod x11_keys;
+#[cfg(target_os = "linux")]
 pub mod x11_shortcuts;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,20 +70,17 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
     context
 }
 
-fn launch_context() -> tauri::Context<tauri::Wry> {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut context = context();
-    #[cfg(windows)]
-    background::start_hidden_at_login(
-        &mut context.config_mut().app.windows,
-        &std::env::args().collect::<Vec<_>>(),
-    );
-    context
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let args: Vec<String> = std::env::args().collect();
+    let mut context = context();
+    let login_start = background::is_login_start(&args, &context.package_info().name);
+    background::start_hidden_at_login(&mut context.config_mut().app.windows, login_start);
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!login_start);
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             background::on_second_launch(app, &args);
         }))
@@ -94,19 +93,18 @@ pub fn run() {
         .manage(update::PendingUpdate::default())
         .manage(leader::LeaderState::default())
         .manage(background::BackgroundState::default())
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             background::stay_in_background(app);
             appearance::start(app.handle());
             runtime::start_watch(app.handle());
-            let args: Vec<String> = std::env::args().collect();
-            let launch = background::launch(app.handle(), &args);
+            let launch = background::launch(app.handle(), login_start);
             bar::start(app.handle());
             manager::start(app.handle().clone(), launch.login);
             background::start(app.handle());
             leader::start(app.handle());
             highlight::start(app.handle());
-            background::on_first_launch(app.handle(), &args, launch);
+            background::on_first_launch(app.handle(), &args, login_start, launch);
             statistics::start(app.handle());
             #[cfg(target_os = "linux")]
             wayland::start(app.handle());
@@ -213,28 +211,32 @@ pub fn run() {
             tiling::zone_overlay::zone_overlay_finish,
             tiling::zone_overlay::zone_overlay_cancel,
         ])
-        .build(launch_context())
-        .expect("error while building Nimble")
-        .run(|app, event| {
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = event {
-                background::reopen(app);
+        .build(context)
+        .expect("error while building Nimble");
+    #[cfg(target_os = "macos")]
+    if login_start {
+        background::launch_in_background(&mut app);
+    }
+    app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            background::reopen(app);
+        }
+        match event {
+            tauri::RunEvent::ExitRequested { code, api, .. } => {
+                manager::recover_before_exit(app, code, &api);
             }
-            match event {
-                tauri::RunEvent::ExitRequested { code, api, .. } => {
-                    manager::recover_before_exit(app, code, &api);
-                }
-                tauri::RunEvent::Exit => {
-                    bar::device::shutdown(app);
-                    bar::shutdown();
-                    leader::hyper::restore(app);
-                    highlight::stop();
-                    wayland::stop();
-                    statistics::close(app);
-                }
-                _ => {}
+            tauri::RunEvent::Exit => {
+                bar::device::shutdown(app);
+                bar::shutdown();
+                leader::hyper::restore(app);
+                highlight::stop();
+                wayland::stop();
+                statistics::close(app);
             }
-        });
+            _ => {}
+        }
+    });
 }
 
 #[cfg(test)]

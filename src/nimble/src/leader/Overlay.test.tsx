@@ -174,6 +174,31 @@ describe("Overlay", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
+  it("takes a fresh press on Linux that WebKit marks as a repeat", () => {
+    const { menu } = open(leaderWith("always"), { platform: "linux" });
+    fireEvent.keyDown(menu, { key: "m", code: "KeyM", repeat: true });
+    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Main›Tools");
+  });
+
+  it("takes a key held on Linux once, until it is let go", () => {
+    const { menu } = open(leaderWith("always"), { platform: "linux" });
+    fireEvent.keyDown(menu, { key: "m", code: "KeyM" });
+    fireEvent.keyDown(menu, { key: "m", code: "KeyM" });
+    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Main›Tools");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    fireEvent.keyUp(menu, { key: "m", code: "KeyM" });
+    fireEvent.keyDown(menu, { key: "m", code: "KeyM" });
+    expect(screen.getByRole("status")).toHaveTextContent("No key for M");
+  });
+
+  it("forgets the keys held on Linux when the menu loses the keyboard", () => {
+    const { menu } = open(leaderWith("always"), { platform: "linux" });
+    fireEvent.keyDown(menu, { key: "m", code: "KeyM" });
+    fireEvent.blur(window);
+    fireEvent.keyDown(menu, { key: "m", code: "KeyM", repeat: true });
+    expect(screen.getByRole("status")).toHaveTextContent("No key for M");
+  });
+
   it("says when nothing is on a key, and keeps its place", () => {
     const { press } = open(leaderWith("always"), { initialPath: ["m"] });
     press("x");

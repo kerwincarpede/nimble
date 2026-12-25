@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../app/icons";
+import { readyToRecord } from "../app/keyLayout";
 import { moveRadio } from "../app/radioGroup";
 import { useHost, waylandKeys } from "../app/platform";
 import { leader as request } from "../leader/api";
 import { keyLabel } from "../app/keys";
 import LeaderCaps from "../leader/LeaderCaps";
 import { keyCap } from "../leader/menuKeys";
-import { holdsCommandModifier, recordedKey, triggerPhrase, triggerProblem } from "../leader/triggers";
+import { useHeldKeys } from "../leader/useHeldKeys";
+import { holdsCommandModifier, recordedKey, triggerPhrase, triggerProblem, unusableKey } from "../leader/triggers";
 import { DEFAULT_HOLD_MS, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { chordId, reservedBy } from "../live-workspaces/keyBindings";
 import type { BoundKey } from "../live-workspaces/keyStyles";
@@ -49,6 +51,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
   const [problem, setProblem] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const record = useRef<HTMLButtonElement>(null);
+  const stillHeld = useHeldKeys(platform);
   useEffect(() => {
     if (!listening) return;
     return () => void request({ kind: "recordTrigger", enabled: false }).catch(() => {});
@@ -56,10 +59,10 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
   const listen = () => {
     setProblem(null);
     record.current?.focus();
-    request({ kind: "recordTrigger", enabled: true }).then(() => setListening(true)).catch((error: unknown) => setProblem(String(error)));
+    Promise.all([request({ kind: "recordTrigger", enabled: true }), readyToRecord(platform)]).then(() => setListening(true)).catch((error: unknown) => setProblem(String(error)));
   };
   const onRecord = (event: KeyboardEvent) => {
-    if (!listening || event.repeat) return;
+    if (!listening || stillHeld(event)) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.code === "Escape") return setListening(false);
@@ -67,7 +70,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     const key = recordedKey(event, "shortcut", platform);
     const held = !!key && holdsCommandModifier(key);
     const next: Trigger = { key: key ?? "", mode: "shortcut", holdMs: DEFAULT_HOLD_MS };
-    const wrong = shortcutProblem(key, held, platform, bound) ?? triggerProblem(next, platform, waylandKeys(host), status?.hyper);
+    const wrong = unusableKey(event, platform) ?? shortcutProblem(key, held, platform, bound) ?? triggerProblem(next, platform, waylandKeys(host), status?.hyper);
     if (wrong) return setProblem(wrong);
     setListening(false);
     setProblem(null);

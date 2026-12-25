@@ -202,29 +202,33 @@ fn xid(window: &WebviewWindow) -> Option<u32> {
     }
 }
 
+fn areas(view: &View, scale: f64) -> (Vec<DisplayArea>, f64) {
+    let frame = |bounds| to_frame(bounds, view.height, scale);
+    let areas = view
+        .areas
+        .iter()
+        .map(|area| DisplayArea {
+            id: area.id.clone(),
+            name: area.id.clone(),
+            full: frame(area.bounds),
+            bar_area: Some(frame(area_for_bar(area.bounds, area.clear))),
+            visible: frame(area.clear),
+            notch_height: 0.0,
+            notch_left: 0.0,
+            notch_right: 0.0,
+            primary: area.primary,
+            full_screen: area.fullscreen,
+            built_in: super::bar_presets::is_built_in_connector(&area.id),
+        })
+        .collect();
+    (areas, f64::from(view.height) / scale)
+}
+
 impl BarWindows for X11<'_> {
     type Window = Bar;
 
     fn displays(&mut self) -> (Vec<DisplayArea>, f64) {
-        let View { areas, height, .. } = &self.view;
-        let frame = |bounds| to_frame(bounds, *height, self.scale);
-        let areas = areas
-            .iter()
-            .map(|area| DisplayArea {
-                id: area.id.clone(),
-                name: area.id.clone(),
-                full: frame(area_for_bar(area.bounds, area.clear)),
-                bar_area: None,
-                visible: frame(area.clear),
-                notch_height: 0.0,
-                notch_left: 0.0,
-                notch_right: 0.0,
-                primary: area.primary,
-                full_screen: area.fullscreen,
-                built_in: super::bar_presets::is_built_in_connector(&area.id),
-            })
-            .collect();
-        (areas, f64::from(*height) / self.scale)
+        areas(&self.view, self.scale)
     }
 
     fn create(&mut self, label: &str) -> Option<Bar> {
@@ -1109,5 +1113,87 @@ pub(super) fn on_close(app: &AppHandle, label: &str) {
         keyboard::remove_bar(label);
         desktop(|desktop| desktop.bars.remove(label));
         redraw(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::server::Area;
+    use super::*;
+
+    const WIDE: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 2560,
+        height: 1080,
+    };
+    const SIDE: Rect = Rect {
+        x: 2560,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+
+    fn beside_panels() -> View {
+        let area = |id: &str, bounds: Rect, clear: Rect| Area {
+            id: id.into(),
+            bounds,
+            clear,
+            primary: id == "wide",
+            fullscreen: false,
+        };
+        let right_of_a_panel = Rect {
+            x: 62,
+            width: 2498,
+            ..WIDE
+        };
+        let below_a_panel = Rect {
+            y: 28,
+            height: 1052,
+            ..SIDE
+        };
+        View {
+            areas: vec![
+                area("wide", WIDE, right_of_a_panel),
+                area("side", SIDE, below_a_panel),
+            ],
+            width: 4480,
+            height: 1080,
+        }
+    }
+
+    fn planned(scale: f64, position: &str) -> (Vec<Screen>, f64) {
+        let (areas, desktop_top) = areas(&beside_panels(), scale);
+        let mut saved = BarSettings::default();
+        saved.rules.external = format!("monolith:{position}");
+        saved.rules.ultrawide = format!("monolith:{position}");
+        let screens = screens::plan(areas, desktop_top, &saved, false, |_, _, _| None);
+        (screens, desktop_top)
+    }
+
+    #[test]
+    fn a_panel_leaves_the_size_a_display_is_known_by_alone() {
+        let (screens, _) = planned(1.0, "top");
+        assert_eq!(screens[0].display.kind, "ultrawide");
+        assert_eq!(screens[0].display.area, [0.0, 0.0, 2560.0, 1080.0]);
+        assert_eq!(screens[1].display.kind, "external");
+        assert_eq!(screens[1].display.area, [2560.0, 0.0, 1920.0, 1080.0]);
+        let (scaled, _) = planned(2.0, "top");
+        assert_eq!(scaled[0].display.area, [0.0, 0.0, 1280.0, 540.0]);
+    }
+
+    #[test]
+    fn a_bar_stays_clear_of_a_panel_beside_it_or_above_it() {
+        let view = beside_panels();
+        for scale in [1.0, 2.0] {
+            for position in ["top", "bottom", "left", "right"] {
+                let (screens, _) = planned(scale, position);
+                assert_eq!(screens.len(), 2, "{position}");
+                for (screen, area) in screens.iter().zip(&view.areas) {
+                    let bar = to_bounds(screen.frame, view.height, scale);
+                    assert_eq!(union(bar, area.clear), area.clear, "{position}: {bar:?}");
+                }
+            }
+        }
     }
 }

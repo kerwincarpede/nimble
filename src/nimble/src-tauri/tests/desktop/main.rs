@@ -19,6 +19,10 @@ mod gnome;
 mod hyprland;
 #[cfg(target_os = "linux")]
 mod kwin;
+#[cfg(target_os = "linux")]
+mod login_start;
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+mod resize_limits;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod scrolling;
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
@@ -34,6 +38,8 @@ mod system;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod system;
+#[cfg(target_os = "linux")]
+mod tray;
 #[cfg(target_os = "linux")]
 mod wayland;
 
