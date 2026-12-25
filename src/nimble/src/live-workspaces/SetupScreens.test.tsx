@@ -100,7 +100,7 @@ async function open(user: UserEvent, setup: RegExp) {
   await user.click((await menu()).getByRole("button", { name: setup }));
 }
 
-const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}:`) });
+const key = (name: string) => screen.getByLabelText(new RegExp(`^${name}:`), { selector: "button" });
 
 const STYLE_CONTEXT: StyleContext = { platform: "macos", layout: NO_LAYOUT, portal: false, workspaces: ["Code", "Web", "Mail"], leaderKeys: [] };
 const styled = (choice: StyleChoice, layout?: TilingSettings["layout"]): TilingSettings => ({ ...applyStyle(null, planStyle(choice, STYLE_CONTEXT), STYLE_CONTEXT), ...(layout && { layout }) });
@@ -109,7 +109,7 @@ const NIMBLE: StyleChoice = { style: "nimble", modifier: "Alt" };
 async function changeStyle(user: UserEvent) {
   render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
   await open(user, /^Keys/);
-  await user.click(screen.getByRole("button", { name: "Change key style…" }));
+  await user.click(screen.getByText("Change key style…", { selector: "button" }));
   return within(await screen.findByRole("dialog", { name: "Change key style" }));
 }
 
@@ -125,14 +125,14 @@ describe("changing key style on Keys", () => {
     await user.click(dialog.getByRole("radio", { name: /^Snap keys/ }));
     expect(dialog.getByText("This style turns off tiling. Your Workspaces are kept for later.")).toBeVisible();
     expect(dialog.getByText(/^Tiles → Off/)).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(manages).toEqual(['"disable"']));
     expect(tilesLater()).toBe(false);
     expect(saves[0].shortcuts?.direct).toMatchObject({ "Control+Alt+ArrowLeft": "snap left" });
     expect(Object.values(saves[0].shortcuts?.direct ?? {})).not.toContain("focus left");
     expect(snapshot().workspaces.map(({ name }) => name)).toEqual(["Code", "Web", "Mail"]);
     expect(await screen.findByText(/^Snap keys · .* · Tiling off$/, {}, { timeout: 4000 })).toBeVisible();
-    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await user.click(await screen.findByText("Undo", { selector: "button" }));
     await waitFor(() => expect(manages).toEqual(['"disable"', '"enable"']));
     expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
     expect(await screen.findByText("Nimble · Option ⌥ · Tiles layout", {}, { timeout: 4000 })).toBeVisible();
@@ -144,11 +144,11 @@ describe("changing key style on Keys", () => {
     const dialog = await changeStyle(user);
     await user.click(dialog.getByRole("radio", { name: /^Scrolling/ }));
     expect(dialog.getByText(/^Accordion → Scrolling/)).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout).toBe("scrolling");
     expect(saves[0].shortcuts?.direct).toMatchObject({ "Alt+BracketLeft": "column take-in" });
-    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await user.click(await screen.findByText("Undo", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].layout).toBe("accordion");
     expect(manages).toEqual([]);
@@ -160,7 +160,7 @@ describe("changing key style on Keys", () => {
     const dialog = await changeStyle(user);
     await user.click(dialog.getByRole("radio", { name: /^Vim/ }));
     expect(dialog.getByText(/^Scrolling → Tiles/)).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout).toBe("tiles");
   });
@@ -170,9 +170,9 @@ describe("changing key style on Keys", () => {
     const { saves, hypers } = backend({ tiling: styled(NIMBLE) });
     const dialog = await changeStyle(user);
     await choose(user, dialog.getByRole("combobox", { name: "Modifier" }), "Hyper");
-    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(hypers).toEqual([{ enabled: true, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true }]));
-    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await user.click(await screen.findByText("Undo", { selector: "button" }));
     await waitFor(() => expect(hypers).toHaveLength(2));
     expect(hypers[1]).toEqual({ enabled: false, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true });
     expect(saves).toHaveLength(2);
@@ -189,7 +189,7 @@ describe("changing key style on Keys", () => {
     expect(dialog.queryByText(/moves to/)).not.toBeInTheDocument();
     await user.click(who.getByRole("radio", { name: "Use Join group left" }));
     expect(dialog.getByText(/moves to/)).toBeVisible();
-    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     const service = saves[0].shortcuts?.service ?? {};
     expect(service).toMatchObject({ H: "join left", X: "toggle-fullscreen" });
@@ -218,13 +218,13 @@ describe("Keys", () => {
     const { saves } = backend({ tiling: before });
     render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
     await open(user, /^Keys/);
-    await user.click(screen.getByRole("button", { name: "Change key style…" }));
+    await user.click(screen.getByText("Change key style…", { selector: "button" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Change key style" }));
     expect(dialog.getByRole("radio", { name: "Keep mine" })).toBeChecked();
-    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toMatchObject({ "Alt+J": "toggle-float", "Alt+L": "focus right" });
-    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await user.click(await screen.findByText("Undo", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
   });
@@ -234,10 +234,10 @@ describe("Keys", () => {
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+J": "close-others" } } } });
     page();
     await open(user, /^Keys/);
-    await user.click(screen.getByRole("button", { name: "Change key style…" }));
+    await user.click(screen.getByText("Change key style…", { selector: "button" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Change key style" }));
     await user.click(dialog.getByRole("radio", { name: /^Use / }));
-    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     const direct = saves[0].shortcuts?.direct ?? {};
     expect(direct["Alt+J"]).toBe("focus left");
@@ -337,7 +337,7 @@ describe("Keys", () => {
     await open(user, /^Keys/);
     expect(screen.getByRole("heading", { name: "Keys" })).toBeVisible();
     expect(screen.getByText(/Esc cancels; Delete clears\./)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Use the suggested keys…" }));
+    await user.click(screen.getByText("Use the suggested keys…", { selector: "button" }));
     const dialog = screen.getByRole("dialog", { name: "Suggested keys" });
     expect(within(within(dialog).getByRole("region", { name: "Workspaces" })).getAllByRole("row")).toHaveLength(9);
     const windows = within(within(dialog).getByRole("region", { name: "Windows" }));
@@ -355,9 +355,9 @@ describe("Keys", () => {
       "Alt+C": "toggle-display-awake",
     });
     expect(Object.keys(saves[0].shortcuts?.direct ?? {})).toHaveLength(27);
-    expect(await screen.findByRole("button", { name: "Keep the display awake: ⌥C. Press to record a new key." })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Show or hide Nimble: ⌥`\. Press/ })).toBeVisible();
-    expect(await screen.findByRole("button", { name: "Switch to Mail: ⌥3. Press to record a new key." })).toBeVisible();
+    expect(await screen.findByLabelText("Keep the display awake: ⌥C. Press to record a new key.", { selector: "button" })).toBeVisible();
+    expect(screen.getByLabelText(/^Show or hide Nimble: ⌥`\. Press/, { selector: "button" })).toBeVisible();
+    expect(await screen.findByLabelText("Switch to Mail: ⌥3. Press to record a new key.", { selector: "button" })).toBeVisible();
 
     await user.click(key("Switch to Web"));
     fireEvent.keyDown(key("Switch to Web"), { key: "Alt", code: "AltLeft", altKey: true });
@@ -386,14 +386,14 @@ describe("Keys", () => {
     expect(recordKeys()).toEqual([true]);
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
     expect(screen.getByText("⌥J already focuses the window to the left.")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Keep ⌥4" }));
+    await user.click(screen.getByText("Keep ⌥4", { selector: "button" }));
     expect(key("Switch to Code")).toHaveFocus();
     expect(saves).toHaveLength(0);
     expect(recordKeys().slice(-1)).toEqual([false]);
 
     await user.click(code);
     fireEvent.keyDown(code, { key: "j", code: "KeyJ", altKey: true });
-    await user.click(screen.getByRole("button", { name: "Use it here" }));
+    await user.click(screen.getByText("Use it here", { selector: "button" }));
     expect(key("Switch to Code")).toHaveFocus();
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+J": "workspace-switch Code" });
@@ -408,7 +408,7 @@ describe("Keys", () => {
     await user.click(web);
     fireEvent.keyDown(web, { key: "Escape", code: "Escape" });
     expect(saves).toHaveLength(1);
-    fireEvent.keyDown(await screen.findByRole("button", { name: /^Switch to Code: ⌥J/ }), { key: "Backspace", code: "Backspace" });
+    fireEvent.keyDown(await screen.findByLabelText(/^Switch to Code: ⌥J/, { selector: "button" }), { key: "Backspace", code: "Backspace" });
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].shortcuts?.direct).toEqual({});
   });
@@ -517,7 +517,7 @@ describe("Keys", () => {
     fireEvent.keyDown(window, { key: "y", code: "KeyY", altKey: true });
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+Y": "focus left" });
-    expect(await screen.findByRole("button", { name: "Focus left: ⌥Y. Press to record a new key." })).toBeVisible();
+    expect(await screen.findByLabelText("Focus left: ⌥Y. Press to record a new key.", { selector: "button" })).toBeVisible();
 
     await user.click(key("Tiles or Accordion"));
     fireEvent.pointerDown(document.body);
