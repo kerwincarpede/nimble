@@ -58,8 +58,8 @@ impl Launcher for SystemLauncher {
 
 pub fn spawn_watched(program: &str, args: &[String], grace: Duration) -> Result<u32, String> {
     #[cfg(target_os = "windows")]
-    if std::path::Path::new(program).is_absolute() {
-        return super::app_launch::open(program, args, grace);
+    if let Some(path) = super::app_launch::locate(program) {
+        return super::app_launch::open(&path, args, grace);
     }
     let mut child = Command::new(program)
         .args(args)
@@ -773,12 +773,18 @@ mod tests {
     #[test]
     fn a_shell_opened_as_an_app_stays_open_and_a_failing_one_says_why() {
         let shell = std::env::var("ComSpec").unwrap();
-        let id = spawn_watched(&shell, &[], Duration::from_secs(1)).unwrap();
-        let stopped = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &id.to_string()])
-            .output()
-            .unwrap();
-        assert!(stopped.status.success(), "the shell closed at once");
+        for program in [shell.as_str(), "cmd.exe", "cmd"] {
+            let id = spawn_watched(program, &[], Duration::from_secs(1)).unwrap();
+            let stopped = Command::new("taskkill")
+                .args(["/F", "/PID", &id.to_string()])
+                .output()
+                .unwrap();
+            assert!(
+                stopped.status.success(),
+                "{program} closed at once: {}",
+                String::from_utf8_lossy(&stopped.stderr)
+            );
+        }
         let args = ["/C".to_string(), "exit 3".to_string()];
         assert_eq!(
             spawn_watched(&shell, &args, Duration::from_secs(10)),

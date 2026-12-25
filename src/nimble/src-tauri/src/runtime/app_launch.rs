@@ -1,5 +1,7 @@
+use std::env;
 use std::iter::repeat_n;
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use windows::{
@@ -24,6 +26,52 @@ use windows::{
 
 use super::executor::{exit_problem, reports_failure_by_exit};
 use crate::win32_handle::OwnedHandle;
+
+const SYSTEM_OPENERS: [&str; 3] = ["explorer.exe", "notepad.exe", "rundll32.exe"];
+
+pub(super) fn locate(program: &str) -> Option<String> {
+    if Path::new(program).is_absolute() {
+        return is_program(program).then(|| program.to_owned());
+    }
+    if SYSTEM_OPENERS
+        .iter()
+        .any(|opener| program.eq_ignore_ascii_case(opener))
+    {
+        return None;
+    }
+    let system = env::var_os("SystemRoot").map(PathBuf::from);
+    let system = system
+        .into_iter()
+        .flat_map(|root| [root.join("System32"), root]);
+    let path = env::var_os("PATH").unwrap_or_default();
+    find_in(program, system.chain(env::split_paths(&path)))
+}
+
+fn is_program(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com")
+    })
+}
+
+fn find_in(program: &str, folders: impl IntoIterator<Item = PathBuf>) -> Option<String> {
+    if program.contains(['\\', '/', ':']) {
+        return None;
+    }
+    let file = if Path::new(program).extension().is_some() {
+        program.to_owned()
+    } else {
+        format!("{program}.exe")
+    };
+    if !is_program(&file) {
+        return None;
+    }
+    folders
+        .into_iter()
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(&file))
+        .find(|path| path.is_file())
+        .and_then(|path| path.into_os_string().into_string().ok())
+}
 
 pub(super) fn open(program: &str, args: &[String], grace: Duration) -> Result<u32, String> {
     let parameters = command_line(args);
@@ -97,6 +145,37 @@ fn quoted(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_name_is_found_in_full_folders_only() {
+        let program = env::current_exe().unwrap();
+        let folder = program.parent().unwrap().to_path_buf();
+        let name = program.file_name().unwrap().to_str().unwrap();
+        let stem = program.file_stem().unwrap().to_str().unwrap();
+        let found = program.to_str().map(str::to_owned);
+        let folders = || [PathBuf::from("."), PathBuf::new(), folder.clone()];
+        assert_eq!(find_in(name, folders()), found);
+        assert_eq!(find_in(stem, folders()), found);
+        assert_eq!(find_in("no-such-program.exe", folders()), None);
+        assert_eq!(find_in(&format!(".\\{name}"), folders()), None);
+        for opener in SYSTEM_OPENERS {
+            assert_eq!(locate(opener), None);
+        }
+    }
+
+    #[test]
+    fn only_programs_open_through_the_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["code.cmd", "code.bat", "notes.js", "notes.lnk", "tool"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "").unwrap();
+            assert_eq!(locate(path.to_str().unwrap()), None, "{name}");
+            assert_eq!(find_in(name, [dir.path().to_path_buf()]), None, "{name}");
+        }
+        for path in ["C:\\Apps\\Run.EXE", "C:\\Apps\\run.com"] {
+            assert_eq!(locate(path).as_deref(), Some(path));
+        }
+    }
 
     #[test]
     fn arguments_reach_the_app_as_they_were_written() {
