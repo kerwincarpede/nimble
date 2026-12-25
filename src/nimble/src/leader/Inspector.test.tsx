@@ -7,12 +7,14 @@ import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { unavailableTargets, type Permissions, type Target } from "../runtime/types";
 import { choose } from "../test/choose";
+import { setLocale } from "../test/locale";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
 import { resetSettings } from "../runtime/settingStore";
 import { ItemSettings, LeaderSettings } from "./Inspector";
 import type { Leader, LeaderStatus, MenuItem } from "./types";
+import { physicalMenuKey } from "./workspaceLayerModel";
 
 const main: Leader = {
   id: "main",
@@ -125,6 +127,14 @@ describe("LeaderSettings", () => {
     expect(screen.getByRole("button", { name: /Main leader key: Tap Right ⌘/ })).toBeInTheDocument();
   });
 
+  it("records the letter a German keyboard types on Windows", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onChange } = showLeader({ leader: code }, { platform: "windows", wayland: false });
+    fireEvent.keyDown(await listen(user), { code: "KeyY", key: "z", keyCode: 90, ctrlKey: true, altKey: true });
+    expect(onChange).toHaveBeenCalledWith({ ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyZ" } });
+  });
+
   it("stops listening on Esc and on blur", async () => {
     const user = userEvent.setup();
     backend();
@@ -227,6 +237,14 @@ describe("LeaderSettings", () => {
     expect(screen.getByText(/Tap the key, or hold it, to open the menu/)).toBeInTheDocument();
     expect(screen.getByLabelText("Hold for")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Main leader key: Tap or hold Right ⌘/ })).toBeInTheDocument();
+  });
+
+  it("says how long to hold with the system's decimal mark", () => {
+    setLocale("de-DE");
+    backend();
+    const held: Leader = { ...main, trigger: { key: "Tab", mode: "hold", holdMs: 350 } };
+    showLeader({ leader: held, leaders: [held, code] });
+    expect(screen.getByText("Hold Tab for 0,35 s anywhere to open this menu.")).toBeInTheDocument();
   });
 
   it("switches between Tap, Hold and Shortcut and sets how long to hold", async () => {
@@ -689,6 +707,26 @@ describe("ItemSettings", () => {
     await record({ key: "5", code: "Digit5" });
     await record({ key: "!", code: "Digit1" });
     expect(onChange.mock.calls.map(([item]) => (item as MenuItem).key)).toEqual(["F5", "Tab", "Space", "ArrowUp", "Numpad5", "5", "!"]);
+  });
+
+  it("ignores the held key that started recording", async () => {
+    const user = userEvent.setup();
+    const { onChange } = showItem();
+    screen.getByRole("button", { name: /^Key a/ }).focus();
+    await user.keyboard("{Enter}");
+    const listening = screen.getByRole("button", { name: /^Listening/ });
+    fireEvent.keyDown(listening, { key: "Enter", code: "Enter", repeat: true });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(listening, { key: "x", code: "KeyX" });
+    expect(onChange).toHaveBeenCalledWith({ ...slack, key: "x" });
+  });
+
+  it("records the Workspace key a German keyboard types on Windows", async () => {
+    const user = userEvent.setup();
+    const { onChange } = showItem({ physicalKey: physicalMenuKey }, { platform: "windows", wayland: false });
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /^Listening/ }), { key: "z", code: "KeyY", keyCode: 90 });
+    expect(onChange).toHaveBeenCalledWith({ ...slack, key: "z" });
   });
 
   it("names a named key for screen readers and prints it short", () => {

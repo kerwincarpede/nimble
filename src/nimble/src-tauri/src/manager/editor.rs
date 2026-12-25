@@ -912,10 +912,24 @@ pub(crate) fn switch_workspace(name: &str) -> Result<(), String> {
     switched
 }
 
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn wait_for_start<T>(started: &std::sync::OnceLock<T>, limit: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + limit;
+    while started.get().is_none() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    true
+}
+
 fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
     let runtime = app.state::<RuntimeState>();
     match request {
         Request::Load => {
+            wait_for_start(&super::MANAGER, START_WAIT);
             crate::runtime::retry_upgrade(app);
             snapshot(app, &runtime)
         }
@@ -1434,6 +1448,24 @@ fn mentions(command: &str, name: &str) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn the_first_load_waits_until_window_management_has_started() {
+        use std::sync::OnceLock;
+        use std::time::Duration;
+
+        static STARTED: OnceLock<()> = OnceLock::new();
+        let starting = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(100));
+            STARTED.set(())
+        });
+        assert!(wait_for_start(&STARTED, Duration::from_secs(10)));
+        starting.join().unwrap().unwrap();
+        assert!(!wait_for_start(
+            &OnceLock::<()>::new(),
+            Duration::from_millis(50)
+        ));
+    }
 
     fn initialise(store: &ConfigStore, data: &Path) -> Result<(), ConfigError> {
         store.recover_workspace_edit()?;

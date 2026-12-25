@@ -623,7 +623,6 @@ pub fn workspace_change_mid_glide() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 pub fn keys_without_a_managed_window() -> Result<(), String> {
     const MAIN_WINDOW: &str = "Nimble";
-    const DESKTOP: &str = "Program Manager";
     let mut desk = Desk::open("", false)?;
     let (left, right) = (desk.on_left.clone(), desk.on_right.clone());
     let expect_front = |desk: &Desk, what: &str, wanted: &str| {
@@ -636,15 +635,20 @@ pub fn keys_without_a_managed_window() -> Result<(), String> {
             }
         })
     };
+    let expect_desktop = |desk: &Desk, what: &str| {
+        wait_until(what, || {
+            if desk.system.desktop_in_front() {
+                Ok(true)
+            } else {
+                Err(format!("{:?} is in front.", desk.system.focused()?))
+            }
+        })
+    };
 
     desk.system.focus(&left)?;
     desk.nimble.cli(&["workspace-switch", "2"])?;
     expect_hidden(&desk, &[(&left, true), (&right, true)])?;
-    expect_front(
-        &desk,
-        "an empty Workspace leaves the desktop in front",
-        DESKTOP,
-    )?;
+    expect_desktop(&desk, "an empty Workspace leaves the desktop in front")?;
     desk.nimble.cli(&["workspace-switch", "1"])?;
     expect_hidden(&desk, &[(&left, false), (&right, false)])?;
     expect_front(&desk, "switching back focuses the last window", &left)?;
@@ -657,10 +661,9 @@ pub fn keys_without_a_managed_window() -> Result<(), String> {
 
     desk.system.focus(MAIN_WINDOW)?;
     desk.nimble.cli(&["workspace-switch", "2"])?;
-    expect_front(
+    expect_desktop(
         &desk,
         "an empty Workspace takes the keyboard from Nimble's window",
-        DESKTOP,
     )
 }
 

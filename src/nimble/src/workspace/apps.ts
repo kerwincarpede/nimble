@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AppId, Platform } from "../runtime/types";
+import { unquoted, type AppId, type Platform } from "../runtime/types";
 import { workspace, type InstalledApp } from "./api";
 
 let cached: Promise<InstalledApp[]> | null = null;
@@ -48,7 +48,7 @@ export const APP_ID_HELP: Record<Platform, string> = {
 };
 
 export function manualAppId(text: string, platform: Platform): AppId {
-  const value = text.trim();
+  const value = unquoted(text, platform).trim();
   if (platform === "macos") return { kind: "bundleId", id: value };
   if (platform === "linux") return { kind: "desktopId", id: value.replace(/\.desktop$/, "") };
   return /\.exe$/i.test(value) || /[\\/]/.test(value) ? { kind: "exe", path: value } : { kind: "aumid", id: value };

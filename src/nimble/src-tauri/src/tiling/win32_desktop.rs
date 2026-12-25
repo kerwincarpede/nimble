@@ -47,15 +47,15 @@ use windows::{
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-                GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindow,
-                GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
-                HWND_TOP, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-                PostMessageW, SET_WINDOW_POS_FLAGS, SM_CXBORDER, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-                SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-                SetCursorPos, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION,
-                WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
-                WS_THICKFRAME,
+                GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow, GetWindowLongW,
+                GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId, HWND_TOP,
+                InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostMessageW,
+                SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SM_CXBORDER, SM_CXPADDEDBORDER,
+                SM_CXSIZEFRAME, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
+                SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
+                SWP_NOZORDER, SetCursorPos, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE,
+                WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -415,6 +415,37 @@ impl Win32Desktop {
         Ok(window)
     }
 
+    fn managed(&self, id: WindowId) -> Option<&Known> {
+        self.known.get(&id).filter(|known| !known.elevated)
+    }
+
+    fn managed_owner(&self, window: HWND) -> Option<WindowId> {
+        std::iter::successors(Some(window), |window| {
+            unsafe { GetWindow(*window, GW_OWNER) }
+                .ok()
+                .filter(|owner| !owner.is_invalid())
+        })
+        .map(id_of)
+        .find(|id| {
+            self.managed(*id).is_some() && (*id == id_of(window) || !self.hidden.contains(id))
+        })
+    }
+
+    fn app_in(&self, window: HWND) -> FocusedWindowApp {
+        let managed = self.managed_owner(window);
+        let id = managed.unwrap_or_else(|| id_of(window));
+        let app = self.known.get(&id).map_or_else(
+            || crate::workspace::app_of_pid(window_pid(window)),
+            |known| known.app.clone(),
+        );
+        FocusedWindowApp {
+            window: managed,
+            name: app.as_ref().map(win32::app_name),
+            bundle_id: None,
+            app_ids: app.into_iter().collect(),
+        }
+    }
+
     fn observed(id: WindowId, known: &Known, frame: Rect) -> Observed {
         Observed {
             id,
@@ -562,11 +593,8 @@ impl Desktop for Win32Desktop {
 
     fn focused(&self) -> Result<WindowId, String> {
         let window = unsafe { GetForegroundWindow() };
-        let id = id_of(window);
-        if window.is_invalid() || self.known.get(&id).is_none_or(|known| known.elevated) {
-            return Err("No eligible focused window.".into());
-        }
-        Ok(id)
+        self.managed_owner(window)
+            .ok_or_else(|| "No eligible focused window.".into())
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
@@ -574,18 +602,7 @@ impl Desktop for Win32Desktop {
         if window.is_invalid() {
             return None;
         }
-        let id = id_of(window);
-        let known = self.known.get(&id);
-        let app = known.map_or_else(
-            || crate::workspace::app_of_pid(window_pid(window)),
-            |known| known.app.clone(),
-        );
-        Some(FocusedWindowApp {
-            window: known.map(|_| id),
-            name: app.as_ref().map(win32::app_name),
-            bundle_id: None,
-            app_ids: app.into_iter().collect(),
-        })
+        Some(self.app_in(window))
     }
 
     fn pointer(&self) -> Option<(i32, i32)> {
@@ -607,8 +624,11 @@ impl Desktop for Win32Desktop {
     }
 
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
+        let under = window_under(at);
+        let over_nimble = under.is_some_and(|window| window_pid(window) == std::process::id());
         super::pointer::Holds {
-            surface: menu_open() || over_nimble(at),
+            surface: menu_open() || over_nimble,
+            covered: !under.is_some_and(|window| self.managed(id_of(window)).is_some()),
             ..Default::default()
         }
     }
@@ -657,7 +677,7 @@ impl Desktop for Win32Desktop {
         // lock; `activate` uses the documented ways around it and reports
         // whether the window came to the front.
         if crate::foreground::is_front(window) {
-            return self.raise(id);
+            self.raise(id)?;
         }
         if crate::foreground::activate(window) {
             Ok(())
@@ -667,10 +687,7 @@ impl Desktop for Win32Desktop {
     }
 
     fn focus_desktop(&self) {
-        let shell = unsafe { GetShellWindow() };
-        if !shell.is_invalid() {
-            crate::foreground::activate(shell);
-        }
+        crate::foreground::activate_desktop();
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
@@ -886,9 +903,17 @@ const STOPPED: Duration = Duration::from_millis(100);
 /// Takes a window out of the maximised or snapped state before Nimble places
 /// it. A snapped window would go back to its old size at the next drag.
 fn restore(window: HWND) {
-    if unsafe { IsZoomed(window) }.as_bool() || snapped(window) {
-        let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+    if arranged(window) {
+        show(window, SW_SHOWNOACTIVATE);
     }
+}
+
+pub(super) fn arranged(window: HWND) -> bool {
+    unsafe { IsZoomed(window) }.as_bool() || snapped(window)
+}
+
+pub(super) fn show(window: HWND, command: SHOW_WINDOW_CMD) {
+    let _ = unsafe { ShowWindow(window, command) };
 }
 
 /// Whether Windows Snap holds the window. Early versions of Windows 10 lack
@@ -1211,20 +1236,10 @@ fn menu_open() -> bool {
         && (info.flags.0 & (GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0)) != 0
 }
 
-/// The window under the pointer is one of Nimble's own.
-fn over_nimble((x, y): (i32, i32)) -> bool {
-    use windows::Win32::{
-        Foundation::POINT,
-        UI::WindowsAndMessaging::{GA_ROOT, WindowFromPoint},
-    };
+fn window_under((x, y): (i32, i32)) -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, WindowFromPoint};
     let window = unsafe { WindowFromPoint(POINT { x, y }) };
-    if window.is_invalid() {
-        return false;
-    }
-    let root = unsafe { GetAncestor(window, GA_ROOT) };
-    let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(root, Some(&raw mut pid)) };
-    pid == std::process::id()
+    (!window.is_invalid()).then(|| unsafe { GetAncestor(window, GA_ROOT) })
 }
 
 #[cfg(test)]
@@ -1239,6 +1254,82 @@ mod tests {
     };
 
     use super::*;
+
+    fn known(pid: u32, elevated: bool) -> Known {
+        Known {
+            pid,
+            started: (1, 0),
+            app: None,
+            name: "app".into(),
+            class: "App".into(),
+            title: "App".into(),
+            elevated,
+        }
+    }
+
+    #[test]
+    fn window_keys_treat_an_administrator_window_in_front_as_unmanaged() {
+        let mut desktop = Win32Desktop::new();
+        desktop.known.insert(41, known(7, false));
+        desktop.known.insert(42, known(7, true));
+        assert_eq!(desktop.app_in(hwnd(41)).window, Some(41));
+        assert_eq!(desktop.app_in(hwnd(42)).window, None);
+        assert_eq!(desktop.app_in(hwnd(43)).window, None);
+    }
+
+    fn window_owned_by(owner: Option<HWND>) -> HWND {
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("Test"),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                owner,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap()
+    }
+
+    #[test]
+    fn a_dialog_in_front_counts_as_the_window_it_belongs_to() {
+        let editor = window_owned_by(None);
+        let save_as = window_owned_by(Some(editor));
+        let overwrite = window_owned_by(Some(save_as));
+        let id = id_of(editor);
+        let mut desktop = Win32Desktop::new();
+        assert_eq!(desktop.managed_owner(overwrite), None);
+        desktop.known.insert(id, known(7, false));
+        for window in [editor, save_as, overwrite] {
+            assert_eq!(desktop.managed_owner(window), Some(id));
+            assert_eq!(desktop.app_in(window).window, Some(id));
+        }
+        desktop.known.insert(id, known(7, true));
+        assert_eq!(desktop.managed_owner(save_as), None);
+        let _ = unsafe { DestroyWindow(editor) };
+    }
+
+    #[test]
+    fn a_dialog_in_front_does_not_count_as_an_owner_hidden_with_its_workspace() {
+        let editor = window_owned_by(None);
+        let save_as = window_owned_by(Some(editor));
+        let id = id_of(editor);
+        let mut desktop = Win32Desktop::new();
+        desktop.known.insert(id, known(7, false));
+        desktop.hidden.insert(id);
+        assert_eq!(desktop.managed_owner(save_as), None);
+        assert_eq!(desktop.app_in(save_as).window, None);
+        assert_eq!(desktop.managed_owner(editor), Some(id));
+        desktop.hidden.remove(&id);
+        assert_eq!(desktop.managed_owner(save_as), Some(id));
+        let _ = unsafe { DestroyWindow(editor) };
+    }
 
     #[test]
     fn a_window_is_checked_for_a_title_while_its_own_thread_is_busy() {

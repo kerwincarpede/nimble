@@ -351,7 +351,7 @@ Scrolling over the Workspace bar's Workspaces changes Workspace on that display 
 
 ### Swipes
 
-Turn on **Swipe with three and four fingers** on **Mouse and trackpad**, in the **Swipes** card, or set `swipes = true` under `[tiling.pointer]`. Swipes start off. They work on macOS, Windows and X11; on Sway and Hyprland, [bind swipes in your own config](/nimble/compositors/#workspace-keys).
+Turn on **Swipe with three and four fingers** on **Mouse and trackpad**, in the **Swipes** card, or set `swipes = true` under `[tiling.pointer]`. Swipes start off. They work on macOS and X11, but not on Windows yet; on Sway and Hyprland, [bind swipes in your own config](/nimble/compositors/#workspace-keys).
 
 ```toml
 [tiling.pointer]
@@ -382,7 +382,7 @@ Until you bind them yourself, swipes run:
 | `Swipe4Up` | `bar-panel overview`, which opens the Workspaces overview | macOS and X11 |
 | `Swipe4Down` | `bar-panel overview`, only to close an open overview | macOS and X11 |
 
-A swipe runs a `bar-panel` command once, however long it is. A swipe down only closes that panel and any other swipe only opens it. Windows starts with four fingers up and down unbound, as the bar can't take the keyboard there.
+A swipe runs a `bar-panel` command once, however long it is. A swipe down only closes that panel and any other swipe only opens it.
 
 ### Pointer
 

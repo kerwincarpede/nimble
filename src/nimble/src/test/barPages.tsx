@@ -30,7 +30,7 @@ export function barBackend(setup: FakeBarSettings, { refuse, support }: { refuse
       if (refuse && Object.values(request).some((value) => value !== undefined)) throw refuse;
       return bar.handler(request);
     },
-    highlight_request: () => (support ?? { backend: "macos", compositor: null, composited: true }) as never,
+    highlight_request: () => (support ?? { backend: "macos", compositor: null, composited: true, autoRadius: 10 }) as never,
     runtime_request: () => ({ revision: "r1" }) as never,
     ai_usage: () => usage(),
   });

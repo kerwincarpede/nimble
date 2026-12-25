@@ -159,6 +159,7 @@ struct Bindings {
     registered: Vec<Shortcut>,
     targets: HashMap<u32, Vec<String>>,
     error: Option<String>,
+    refused: Vec<String>,
     recording: Option<u64>,
     lease: u64,
     hyper_shift: bool,
@@ -1117,8 +1118,10 @@ fn wait_for_close<R: Runtime>(app: &AppHandle<R>, settle: Duration) {
 }
 
 #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
-pub(crate) fn simulate_session_lock(app: &AppHandle) -> Result<(), String> {
-    app.state::<LeaderState>().native.simulate_session_lock()
+pub(crate) fn simulate_session_change(app: &AppHandle, locked: bool) -> Result<(), String> {
+    app.state::<LeaderState>()
+        .native
+        .simulate_session_change(locked)
 }
 
 #[cfg(all(target_os = "windows", feature = "desktop-tests"))]
@@ -1186,11 +1189,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                 } else {
                     Vec::new()
                 };
-                let registration = replace_triggers(&app, &triggers);
-                if registration.is_err() {
-                    let _ = set_shortcuts(&app, &[]);
-                    state.native.configure(&[]);
-                }
+                let registration = use_triggers(&app, &triggers);
                 let triggers = if registration.is_ok() {
                     triggers
                 } else {
@@ -1200,7 +1199,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                     &app,
                     live,
                     &triggers,
-                    validation.err().or_else(|| registration.err()),
+                    validation.err().or_else(|| refusal(&registration)),
                     include_shift,
                 );
             }
@@ -1210,6 +1209,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                 state.native.drop_waiting_menu();
                 bindings.live = None;
                 bindings.targets.clear();
+                bindings.refused.clear();
                 bindings.error = Some(error);
                 state.native.configure(&[]);
                 portal::start(&app, &[]);
@@ -1275,6 +1275,43 @@ fn replace_triggers<R: Runtime>(
         return Err(error);
     }
     Ok(())
+}
+
+fn use_triggers<R: Runtime>(
+    app: &AppHandle<R>,
+    triggers: &[LeaderTrigger],
+) -> Result<Vec<shortcut::Refused>, String> {
+    let registration = use_what_registers(app, triggers);
+    let refused = registration.as_deref().unwrap_or_default();
+    lock(&app.state::<LeaderState>().bindings).refused =
+        shortcut::refused_leaders(refused, triggers);
+    registration
+}
+
+fn use_what_registers<R: Runtime>(
+    app: &AppHandle<R>,
+    triggers: &[LeaderTrigger],
+) -> Result<Vec<shortcut::Refused>, String> {
+    let Err(error) = replace_triggers(app, triggers) else {
+        return Ok(Vec::new());
+    };
+    let state = app.state::<LeaderState>();
+    let registered = lock(&state.bindings).registered.clone();
+    let (usable, refused) =
+        shortcut::usable(&registered, triggers, |keys| set_shortcuts(app, keys));
+    if replace_triggers(app, &usable).is_err() {
+        let _ = set_shortcuts(app, &[]);
+        state.native.configure(&[]);
+        return Err(error);
+    }
+    Ok(refused)
+}
+
+fn refusal(registration: &Result<Vec<shortcut::Refused>, String>) -> Option<String> {
+    match registration {
+        Ok(refused) => shortcut::refusal(refused),
+        Err(error) => Some(error.clone()),
+    }
 }
 
 fn install_config<R: Runtime>(
@@ -1373,23 +1410,25 @@ fn save_config<R: Runtime>(
     if was_recording {
         state.native.pause(false);
     }
-    if let Err(error) = replace_triggers(app, &triggers) {
-        if was_recording {
-            let restore = replace_triggers(app, &old);
-            lock(&state.bindings).error = old_error.or_else(|| restore.err());
-            let _ = app.emit(TRIGGER_STATUS_EVENT, ());
-        }
+    let registration = use_triggers(app, &triggers);
+    let problem = match &registration {
+        Ok(refused) => shortcut::refusal(&shortcut::newly_refused(refused, &old)),
+        Err(error) => Some(error.clone()),
+    };
+    let restore = || {
+        let restored = use_triggers(app, &old);
+        lock(&state.bindings).error = old_error.or_else(|| refusal(&restored));
+        let _ = app.emit(TRIGGER_STATUS_EVENT, ());
+    };
+    if let Some(error) = problem {
+        restore();
         return Err(error);
     }
     let saved = store.save_namespace("leader", value, based_on);
     let revision = match saved {
         Ok(revision) => revision,
         Err(error) => {
-            let restore = replace_triggers(app, &old);
-            if was_recording {
-                lock(&state.bindings).error = old_error.or_else(|| restore.err());
-                let _ = app.emit(TRIGGER_STATUS_EVENT, ());
-            }
+            restore();
             return Err(error.to_string());
         }
     };
@@ -1400,7 +1439,7 @@ fn save_config<R: Runtime>(
             revision: revision.clone(),
         },
         &triggers,
-        None,
+        refusal(&registration),
         include_shift,
     );
     runtime::announce_change(app, &revision);
@@ -1424,11 +1463,11 @@ fn stop_recording<R: Runtime>(app: &AppHandle<R>, lease: Option<u64>) -> Result<
         )
     };
     state.native.pause(false);
-    let update = replace_triggers(app, &triggers);
+    let update = use_triggers(app, &triggers);
     sync_secure_input(app, hyper::active_runtime(app));
-    lock(&state.bindings).error = validation_error.or_else(|| update.clone().err());
+    lock(&state.bindings).error = validation_error.or_else(|| refusal(&update));
     let _ = app.emit(TRIGGER_STATUS_EVENT, ());
-    update
+    update.map(|_| ())
 }
 
 fn record<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
@@ -1514,6 +1553,7 @@ fn closes_after_grace(visible: bool, focused: bool) -> bool {
 pub struct LeaderStatus {
     pub default_trigger: Option<LeaderTrigger>,
     pub error: Option<String>,
+    pub refused: Vec<String>,
     pub suggestions: Vec<String>,
     pub native_input: bool,
     pub native_error: Option<String>,
@@ -1577,9 +1617,14 @@ pub enum LeaderRequest {
 fn status<R: Runtime>(app: &AppHandle<R>) -> LeaderStatus {
     let state = app.state::<LeaderState>();
     let native = state.native.capability();
+    let (error, refused) = {
+        let bindings = lock(&state.bindings);
+        (bindings.error.clone(), bindings.refused.clone())
+    };
     LeaderStatus {
         default_trigger: model::default_trigger(),
-        error: lock(&state.bindings).error.clone(),
+        error,
+        refused,
         suggestions: shortcut::suggestions()
             .into_iter()
             .map(String::from)
@@ -2607,6 +2652,76 @@ mod tests {
             Duration::from_millis(20),
             Duration::from_millis(5)
         ));
+    }
+
+    #[test]
+    fn saving_and_recording_keep_leaders_beside_a_shortcut_another_app_took() {
+        if input::session() == input::Session::Wayland {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let folder = |name: &str| home.path().join(name);
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .manage(RuntimeState::open(
+                folder("config"),
+                folder("data"),
+                folder("workspaces"),
+            ))
+            .manage(shortcut::FakeKeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let keys = app.state::<shortcut::FakeKeys>();
+        let save = |chords: &[&str]| {
+            let config = LeaderConfig {
+                leaders: chords
+                    .iter()
+                    .zip(["a", "b", "c"])
+                    .map(|(key, id)| leader(id, key, model::TriggerMode::Shortcut, vec![]))
+                    .collect(),
+            };
+            let revision = app
+                .state::<RuntimeState>()
+                .store()
+                .current_revision()
+                .unwrap();
+            save_config(app, config, &revision)
+        };
+        let (taken, free) = ("Control+Alt+KeyA", "Control+Alt+KeyB");
+        save(&[taken, free]).unwrap();
+        assert!(keys.holds(taken) && keys.holds(free));
+        assert!(status(app).refused.is_empty());
+
+        record(app, true).unwrap();
+        assert!(!keys.holds(taken) && !keys.holds(free));
+        keys.take(taken);
+        record(app, false).unwrap();
+
+        let shown = status(app);
+        assert_eq!(shown.refused, ["a"]);
+        assert!(shown.error.is_some());
+        assert!(keys.holds(free));
+
+        save(&[taken, free, "Control+Alt+KeyC"]).unwrap();
+        assert_eq!(status(app).refused, ["a"]);
+        assert!(keys.holds(free) && keys.holds("Control+Alt+KeyC"));
+
+        keys.take("Control+Alt+KeyD");
+        assert!(save(&[taken, free, "Control+Alt+KeyD"]).is_err());
+        assert_eq!(status(app).refused, ["a"]);
+        assert!(keys.holds(free) && keys.holds("Control+Alt+KeyC"));
+
+        keys.free(taken);
+        assert!(save(&[taken, free, "Control+Alt+KeyD"]).is_err());
+        assert!(status(app).refused.is_empty());
+        assert_eq!(status(app).error, None);
+        assert!(keys.holds(taken) && keys.holds(free));
+
+        save(&["Control+Alt+KeyE", free]).unwrap();
+        assert!(status(app).refused.is_empty());
+        assert_eq!(status(app).error, None);
+        assert!(keys.holds("Control+Alt+KeyE") && !keys.holds("Control+Alt+KeyC"));
     }
 
     #[test]

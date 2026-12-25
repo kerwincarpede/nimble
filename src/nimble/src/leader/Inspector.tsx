@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import FileText from "../app/FileText";
+import { seconds } from "../app/format";
 import { InlineConfirm, NameField } from "../app/forms";
 import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
@@ -20,7 +21,7 @@ import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedIt
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
-import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
+import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, leaderError, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, registeredCode, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
 import { useAutosave } from "./useAutosave";
 
@@ -85,7 +86,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
       setListening(false);
       return;
     }
-    const key = recordedKey(event, trigger.mode);
+    const key = recordedKey(event, trigger.mode, platform);
     const problem = key && triggerProblem({ ...trigger, key }, platform, wayland, status?.hyper);
     if (!key || problem) {
       if (trigger.mode !== "shortcut" && (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) && !/^(Shift|Control|Alt|Meta)/.test(event.code)) {
@@ -103,6 +104,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     setListening(false);
   };
 
+  const error = leaderError(status, leader.id);
   const setMode = (mode: TriggerMode) => {
     const key = mode === "shortcut" && nativeOnly(trigger.key) ? "" : trigger.key;
     onChange({ ...leader, trigger: { ...trigger, mode, key } });
@@ -113,7 +115,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     : tapOrHold(trigger)
       ? `Tap or hold ${keyLabel(trigger.key, platform)} anywhere to open this menu.`
       : trigger.mode === "hold"
-      ? `Hold ${keyLabel(trigger.key, platform)} for ${(trigger.holdMs / 1000).toFixed(trigger.holdMs % 100 ? 2 : 1)} s anywhere to open this menu.`
+      ? `Hold ${keyLabel(trigger.key, platform)} for ${seconds(trigger.holdMs)} anywhere to open this menu.`
       : `${trigger.mode === "tap" ? "Tap" : "Press"} ${keyLabel(trigger.key, platform)} anywhere to open this menu.`;
 
   return (
@@ -223,7 +225,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
       {platform === "windows" && trigger.mode !== "shortcut" && (
         <div className="chip-note"><Icon name="info" /><span>Apps running as administrator may ignore keys Nimble passes back.</span></div>
       )}
-      {status?.error && <div className="chip-note warn" role="alert"><Icon name="warn" /><span>{status.error}</span></div>}
+      {error && <div className="chip-note warn" role="alert"><Icon name="warn" /><span>{error}</span></div>}
       <div className="field hints-field">
         <span className="label">Key hints in this menu</span>
         <Segmented<HelpMode>
@@ -319,11 +321,12 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
     if (!listening) return;
     if (isModifierKey(event.key)) return;
     event.preventDefault();
+    if (event.repeat) return;
     if (event.key === "Escape") {
       setListening(false);
       return;
     }
-    const key = physicalKey ? physicalKey(event.code) : menuKeyOf(event, platform);
+    const key = physicalKey ? physicalKey(registeredCode(event, platform)) : menuKeyOf(event, platform);
     if (!key || isReservedKey(key)) {
       setMessage("Use a letter, number, symbol, F key, arrow or numpad key. Esc, ⌫ and ? are kept for every menu.");
       return;

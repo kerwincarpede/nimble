@@ -5,7 +5,7 @@ import { Icon } from "./icons";
 import { keyLabel, settingsShortcut } from "./keys";
 import { useHost, waylandKeys } from "./platform";
 import { useLeaders } from "../leader/useLeaders";
-import { capsLockTapStatusProblem, conflicts, triggerPhrase } from "../leader/triggers";
+import { capsLockTapStatusProblem, conflicts, leaderError, triggerPhrase } from "../leader/triggers";
 import { leaderName } from "../leader/types";
 import { progressPercent } from "./updates";
 import { channelName, type Updates } from "./useUpdates";
@@ -70,7 +70,7 @@ export default function Toolbar({ view, onView, onLeader, onSettings, updates, o
             {leaders.map((leader) => {
               const unbound = !leader.trigger.key;
               const problem = capsLockTapStatusProblem(leader.trigger, platform, waylandKeys(host), status);
-              const reason = problem ?? (clashing.has(leader.id) ? "Another leader uses the same key." : status?.error ?? null);
+              const reason = problem ?? (clashing.has(leader.id) ? "Another leader uses the same key." : leaderError(status, leader.id));
               const warn = !!reason;
               const phrase = triggerPhrase(leader.trigger, platform);
               return (

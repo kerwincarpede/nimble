@@ -39,6 +39,7 @@ pub struct Holds {
     pub button: bool,
     pub key: bool,
     pub surface: bool,
+    pub covered: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -254,6 +255,11 @@ impl Hover {
             self.pending = None;
             return None;
         }
+        if holds.covered {
+            self.over = None;
+            self.pending = None;
+            return None;
+        }
         if now.duration_since(since) < wait {
             return None;
         }
@@ -460,6 +466,22 @@ mod tests {
             desk.point((610, 100));
             assert_eq!(desk.wait(WAIT), None, "{hold:?}");
         }
+    }
+
+    #[test]
+    fn leaving_a_popup_inside_a_window_counts_as_crossing_into_it() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.point((600, 100));
+        desk.holds.covered = true;
+        assert_eq!(desk.wait(WAIT), None, "over the popup");
+        desk.point((610, 100));
+        assert_eq!(desk.wait(WAIT), None, "still over the popup");
+        desk.holds.covered = false;
+        assert_eq!(desk.wait(WAIT), None, "the popup closed by itself");
+        desk.point((700, 300));
+        assert_eq!(desk.wait(Duration::from_millis(100)), None);
+        assert_eq!(desk.wait(Duration::from_millis(50)), Some(2));
     }
 
     #[test]

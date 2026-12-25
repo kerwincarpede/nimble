@@ -77,6 +77,7 @@ pub use probe::{PROBE_PREFIX, PROBE_VAR, start_probe};
 #[cfg(feature = "desktop-tests")]
 mod probe {
     use std::io::{BufRead, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use serde_json::{Value, json};
     use tauri::{AppHandle, Manager};
@@ -86,12 +87,14 @@ mod probe {
     pub const PROBE_VAR: &str = "NIMBLE_DESKTOP_PROBE";
     pub const PROBE_PREFIX: &str = "probe ";
     const HOST_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+    static OPENED: AtomicBool = AtomicBool::new(false);
 
     pub fn start_probe(app: &AppHandle) {
         if std::env::var_os(PROBE_VAR).is_none() {
             return;
         }
         if let Some(main) = app.get_webview_window("main") {
+            OPENED.store(main.is_visible().unwrap_or(false), Ordering::Relaxed);
             let _ = main.hide();
         }
         let app = app.clone();
@@ -137,8 +140,8 @@ mod probe {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderReady" => Ok(crate::leader::ready(app).into()),
             #[cfg(target_os = "windows")]
-            "leaderSessionLock" => {
-                crate::leader::simulate_session_lock(app)?;
+            "leaderSessionLock" | "leaderSessionUnlock" => {
+                crate::leader::simulate_session_change(app, kind == "leaderSessionLock")?;
                 Ok(Value::Null)
             }
             #[cfg(target_os = "windows")]
@@ -218,6 +221,24 @@ mod probe {
                 crate::manager::set_bar_workspace_layout(workspace, layout)?;
                 Ok(json!(true))
             }
+            #[cfg(target_os = "windows")]
+            "mainWindowOpened" => Ok(json!(OPENED.load(Ordering::Relaxed))),
+            #[cfg(target_os = "windows")]
+            "mainWindowShown" => app
+                .get_webview_window("main")
+                .ok_or("No main window.")?
+                .is_visible()
+                .map(|shown| json!(shown))
+                .map_err(|error| error.to_string()),
+            #[cfg(target_os = "windows")]
+            "prepareRestart" => {
+                tauri::async_runtime::block_on(crate::manager::prepare_for_restart());
+                Ok(json!(true))
+            }
+            #[cfg(target_os = "windows")]
+            "dataFolder" => Ok(json!(
+                app.state::<crate::runtime::RuntimeState>().data_folder()
+            )),
             #[cfg(target_os = "windows")]
             "mainWindow" => {
                 let shown = value

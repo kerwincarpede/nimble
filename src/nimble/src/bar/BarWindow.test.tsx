@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../test/css";
 import { mockCommands } from "../test/mockCommands";
 import BarWindow from "./BarWindow";
+import "./bluetooth/BluetoothPanel";
+import "./network/NetworkPanel";
+import "./panels/PanelHost";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting, type BenchProgress } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
 import { HOVER_OPEN_MS } from "./hover";
@@ -1632,7 +1635,6 @@ describe("Closing a panel with Escape", () => {
       bar_panel_close: async () => {
         await push(null);
         if (told === "before") await resign();
-        else setTimeout(() => { void act(resign); }, 20);
         return null;
       },
       system_reading: () => systemReading,
@@ -1648,6 +1650,10 @@ describe("Closing a panel with Escape", () => {
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    if (told === "after") {
+      await act(() => new Promise((resolve) => { setTimeout(resolve, 20); }));
+      await act(resign);
+    }
     await act(() => new Promise((resolve) => { setTimeout(resolve, 60); }));
     expect(document.body).toHaveFocus();
     expect(screen.getByRole("main")).not.toHaveAttribute("data-keyboard");

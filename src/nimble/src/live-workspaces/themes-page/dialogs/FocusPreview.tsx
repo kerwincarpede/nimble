@@ -34,7 +34,7 @@ function Window({ rect, round, testId }: { rect: HighlightRect; round?: number; 
   );
 }
 
-export default function FocusPreview({ look, accent, platform }: { look: Look; accent: ThemeAccent; platform: string }) {
+export default function FocusPreview({ look, accent, platform, autoRadius }: { look: Look; accent: ThemeAccent; platform: string; autoRadius?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const size = useSize(box);
   const [moved, setMoved] = useState(false);
@@ -52,8 +52,8 @@ export default function FocusPreview({ look, accent, platform }: { look: Look; a
         {ready && (
           <>
             <Window rect={other} />
-            <Window rect={focused} round={radius(look, platform)} testId="focus-window" />
-            <Mark look={look} accent={accent} rect={focused} platform={platform} />
+            <Window rect={focused} round={radius(look, platform, autoRadius)} testId="focus-window" />
+            <Mark look={look} accent={accent} rect={focused} platform={platform} autoRadius={autoRadius} />
           </>
         )}
       </div>

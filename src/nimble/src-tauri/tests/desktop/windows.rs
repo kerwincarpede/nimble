@@ -2,7 +2,7 @@ use std::{ffi::c_void, mem::size_of, time::Duration};
 
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
+        Foundation::{ERROR_FILE_NOT_FOUND, HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
             Gdi::{
@@ -11,9 +11,15 @@ use windows::{
                 GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
             },
         },
-        System::Com::{
-            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-            CoUninitialize,
+        System::{
+            Com::{
+                CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+                CoUninitialize,
+            },
+            Registry::{
+                HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegDeleteKeyValueW, RegGetValueW,
+                RegSetKeyValueW,
+            },
         },
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
@@ -28,17 +34,19 @@ use windows::{
                 AllowSetForegroundWindow, FindWindowW, GUI_INMOVESIZE, GUITHREADINFO,
                 GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
                 GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-                IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN, SM_CYSCREEN,
-                SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS, SPI_SETCLIENTAREAANIMATION,
-                SPI_SETDRAGFULLWINDOWS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetCursorPos, SetForegroundWindow,
-                SetWindowPos, SystemParametersInfoW, WM_CLOSE,
+                HWND_BROADCAST, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN,
+                SM_CYSCREEN, SMTO_ABORTIFHUNG, SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS,
+                SPI_SETCLIENTAREAANIMATION, SPI_SETDRAGFULLWINDOWS, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
+                SetCursorPos, SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WM_CLOSE,
+                WM_SETTINGCHANGE,
             },
         },
     },
-    core::HSTRING,
+    core::{HSTRING, PCWSTR, w},
 };
 
+use crate::changed::Changed;
 use crate::session::{Frame, Image, Resizing, wait_until, wait_within};
 
 pub struct System;
@@ -209,57 +217,9 @@ impl System {
         self.focus(title)
     }
 
-    /// Switches apps between light and dark, returning whether they were
-    /// dark before, and tells running apps the colours changed.
-    pub fn set_dark(&self, dark: bool) -> Result<bool, String> {
-        use windows::Win32::Foundation::{LPARAM, WPARAM};
-        use windows::Win32::System::Registry::{
-            HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::{
-            HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
-        };
-        let key = HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        let name = HSTRING::from("AppsUseLightTheme");
-        let mut light: u32 = 1;
-        let mut size = size_of::<u32>() as u32;
-        let _ = unsafe {
-            RegGetValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                &name,
-                RRF_RT_REG_DWORD,
-                None,
-                Some((&raw mut light).cast()),
-                Some(&raw mut size),
-            )
-        };
-        let next: u32 = u32::from(!dark);
-        unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                &key,
-                &name,
-                REG_DWORD.0,
-                Some((&raw const next).cast()),
-                size_of::<u32>() as u32,
-            )
-        }
-        .ok()
-        .map_err(text)?;
-        let area = HSTRING::from("ImmersiveColorSet");
-        unsafe {
-            SendMessageTimeoutW(
-                HWND_BROADCAST,
-                WM_SETTINGCHANGE,
-                WPARAM(0),
-                LPARAM(area.as_ptr() as isize),
-                SMTO_ABORTIFHUNG,
-                2000,
-                None,
-            );
-        }
-        Ok(light == 0)
+    pub fn set_dark(&self, dark: bool) -> Result<(), String> {
+        APPS_LIGHT_IF_SET.remember_if_first(apps_light()?);
+        set_apps_light(Some(u32::from(!dark)))
     }
 
     /// Makes the window fill its monitor's work area, below any bar.
@@ -374,6 +334,13 @@ impl System {
         let mut title = [0u16; 512];
         let length = unsafe { GetWindowTextW(GetForegroundWindow(), &mut title) };
         Ok(String::from_utf16_lossy(&title[..length.max(0) as usize]))
+    }
+
+    pub fn desktop_in_front(&self) -> bool {
+        let mut class = [0u16; 32];
+        let length = unsafe { GetClassNameW(GetForegroundWindow(), &mut class) };
+        let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
+        class == "Progman" || class == "WorkerW"
     }
 
     fn cloak(&self, title: &str) -> Result<u32, String> {
@@ -527,10 +494,7 @@ impl System {
             )
         }
         .map_err(text)?;
-        ANIMATIONS
-            .lock()
-            .map_err(|error| error.to_string())?
-            .get_or_insert(before.as_bool());
+        ANIMATIONS.remember_if_first(before.as_bool());
         animate(on)
     }
 
@@ -555,13 +519,11 @@ impl System {
             )
         }
         .map_err(text)?;
-        let mut saved = DRAG_CONTENTS.lock().map_err(|error| error.to_string())?;
-        if saved.is_none() {
+        if DRAG_CONTENTS.remember_if_first(before.as_bool()) {
             println!(
                 "Show window contents while dragging was {} before this case.",
                 if before.as_bool() { "on" } else { "off" }
             );
-            *saved = Some(before.as_bool());
         }
         drag_contents(on)
     }
@@ -684,6 +646,21 @@ impl System {
         send(keyboard(key, flags))?;
         std::thread::sleep(Duration::from_millis(30));
         Ok(())
+    }
+
+    pub fn hold(&self, key: &str, time: Duration) -> Result<(), String> {
+        let end = std::time::Instant::now() + time;
+        while std::time::Instant::now() < end {
+            self.key(key, true)?;
+        }
+        self.key(key, false)
+    }
+
+    pub fn take_shortcut(&self) -> Result<TakenShortcut, String> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, RegisterHotKey};
+        unsafe { RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT, u32::from(b'K')) }
+            .map(|()| TakenShortcut)
+            .map_err(text)
     }
 
     pub fn capture(&self) -> Result<Image, String> {
@@ -924,7 +901,65 @@ fn visible_titles() -> Result<Vec<String>, String> {
 }
 
 /// The **Animation effects** setting a case changed.
-static ANIMATIONS: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+static ANIMATIONS: Changed<bool> = Changed::new();
+
+static APPS_LIGHT_IF_SET: Changed<Option<u32>> = Changed::new();
+
+const PERSONALIZE: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+const APPS_LIGHT: PCWSTR = w!("AppsUseLightTheme");
+
+fn apps_light() -> Result<Option<u32>, String> {
+    let mut light = 0_u32;
+    let mut size = size_of::<u32>() as u32;
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PERSONALIZE,
+            APPS_LIGHT,
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut light).cast()),
+            Some(&raw mut size),
+        )
+    };
+    if read == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    read.ok().map_err(text)?;
+    Ok(Some(light))
+}
+
+fn set_apps_light(light: Option<u32>) -> Result<(), String> {
+    let written = match &light {
+        Some(light) => unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                PERSONALIZE,
+                APPS_LIGHT,
+                REG_DWORD.0,
+                Some((&raw const *light).cast()),
+                size_of::<u32>() as u32,
+            )
+        },
+        None => unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, PERSONALIZE, APPS_LIGHT) },
+    };
+    if light.is_some() || written != ERROR_FILE_NOT_FOUND {
+        written.ok().map_err(text)?;
+    }
+    let area = w!("ImmersiveColorSet");
+    unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(area.as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            2000,
+            None,
+        );
+    }
+    Ok(())
+}
 
 fn animate(on: bool) -> Result<(), String> {
     unsafe {
@@ -938,7 +973,7 @@ fn animate(on: bool) -> Result<(), String> {
     .map_err(text)
 }
 
-static DRAG_CONTENTS: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+static DRAG_CONTENTS: Changed<bool> = Changed::new();
 
 fn drag_contents(on: bool) -> Result<(), String> {
     unsafe {
@@ -955,7 +990,19 @@ fn drag_contents(on: bool) -> Result<(), String> {
 /// Lets go of the mouse button and keys a case that ran out of time still
 /// holds, and puts back the setting it changed, so this desktop stays usable.
 pub fn let_go() -> Result<(), String> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_LSHIFT};
+    let independent_steps = [
+        release_input(),
+        ANIMATIONS.put_back_or_keep(animate),
+        DRAG_CONTENTS.put_back_or_keep(drag_contents),
+        APPS_LIGHT_IF_SET.put_back_or_keep(set_apps_light),
+    ];
+    independent_steps.into_iter().collect()
+}
+
+fn release_input() -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_K, VK_LBUTTON, VK_LMENU, VK_LSHIFT,
+    };
     let held = |key: VIRTUAL_KEY| {
         let state = unsafe { GetAsyncKeyState(i32::from(key.0)) };
         state < 0
@@ -963,19 +1010,21 @@ pub fn let_go() -> Result<(), String> {
     if held(VK_LBUTTON) {
         mouse(MOUSEEVENTF_LEFTUP)?;
     }
-    for key in [VK_LCONTROL, VK_LSHIFT] {
+    for key in [VK_LCONTROL, VK_LSHIFT, VK_LMENU, VK_K] {
         if held(key) {
             send(keyboard(key, KEYEVENTF_KEYUP))?;
         }
     }
-    let animations = ANIMATIONS.lock().map_err(|error| error.to_string())?.take();
-    let contents = DRAG_CONTENTS
-        .lock()
-        .map_err(|error| error.to_string())?
-        .take();
-    animations
-        .map_or(Ok(()), animate)
-        .and(contents.map_or(Ok(()), drag_contents))
+    Ok(())
+}
+
+pub struct TakenShortcut;
+
+impl Drop for TakenShortcut {
+    fn drop(&mut self) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
+        let _ = unsafe { UnregisterHotKey(None, 1) };
+    }
 }
 
 /// A console window the case opened, closed when dropped.

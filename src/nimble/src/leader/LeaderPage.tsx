@@ -21,7 +21,7 @@ import { freeKeyFor, insertAt, itemAt, labelOf, moveTo, newItem, pasteKey, paste
 import { keyText } from "./menuKeys";
 import MenuTree, { type Drop } from "./MenuTree";
 import { itemsAt } from "./navigation";
-import { capsLockTapStatusProblem, conflicts, countItems, leaderSummary, suggestedTriggers, triggerPhrase } from "./triggers";
+import { capsLockTapStatusProblem, conflicts, countItems, leaderError, leaderSummary, suggestedTriggers, triggerPhrase } from "./triggers";
 import { canonicalLeader, HYPER_LEADER_NAME, leaderName, newLeader, type Leader, type MenuItem } from "./types";
 import QuickAssign from "./QuickAssign";
 import AppShortcuts from "./AppShortcuts";
@@ -343,7 +343,9 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
               </button>}
             </li>
             {leaders.map((other, i) => {
-              const problem = capsLockTapStatusProblem(other.trigger, platform, wayland, status);
+              const problem = capsLockTapStatusProblem(other.trigger, platform, wayland, status)
+                ?? (other.trigger.mode !== "hyper" && status?.refused?.includes(other.id) ? status.error : null);
+              const hyperError = other.trigger.mode === "hyper" ? leaderError(status, other.id) : null;
               const active = other.trigger.mode === "hyper" ? status?.hyper?.active : !!other.trigger.key && !problem;
               return (
                 <li key={other.id} className={`ldr-row${!showingWorkspaceLayer && other.id === leader?.id ? " on" : ""}`} style={{ "--i": i } as CSSProperties}>
@@ -363,8 +365,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                         <span className="ldr-desc ldr-warn">{hyperKey?.attention ?? status?.hyper?.error ?? "Hyper is not active on this computer. Your shortcuts are kept."}</span>
                       )}
                       {problem && <span className="ldr-desc ldr-warn">{problem}</span>}
-                      {other.trigger.mode === "hyper" && status?.error && (
-                        <span className="ldr-err" role="alert">{status.error}</span>
+                      {hyperError && (
+                        <span className="ldr-err" role="alert">{hyperError}</span>
                       )}
                     </span>
                     {clashing.has(other.id) ? (

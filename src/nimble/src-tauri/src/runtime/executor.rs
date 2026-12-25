@@ -57,6 +57,10 @@ impl Launcher for SystemLauncher {
 }
 
 pub fn spawn_watched(program: &str, args: &[String], grace: Duration) -> Result<u32, String> {
+    #[cfg(target_os = "windows")]
+    if let Some(path) = super::app_launch::locate(program) {
+        return super::app_launch::open(&path, args, grace);
+    }
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -87,8 +91,9 @@ pub fn spawn_watched(program: &str, args: &[String], grace: Duration) -> Result<
     }
 }
 
-fn reports_failure_by_exit(program: &str) -> bool {
-    !program.eq_ignore_ascii_case("explorer.exe")
+pub(super) fn reports_failure_by_exit(program: &str) -> bool {
+    let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    !file.eq_ignore_ascii_case("explorer.exe")
 }
 
 pub fn exit_problem(program: &str, code: i32) -> String {
@@ -296,17 +301,63 @@ fn read_bounded(
 
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
 
+fn script_for_cmd<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
+    let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    match args {
+        [flag, script]
+            if flag.eq_ignore_ascii_case("/c")
+                && ["cmd", "cmd.exe"]
+                    .iter()
+                    .any(|name| file.eq_ignore_ascii_case(name)) =>
+        {
+            Some(script)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_shell(program: &str, script: &str) -> Command {
+    use std::os::windows::process::CommandExt;
+
+    let mut command = Command::new(program);
+    command.raw_arg(format!("/C \"{script}\""));
+    command
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_shell(program: &str, script: &str) -> Command {
+    let mut command = Command::new(program);
+    command.args(["/C", script]);
+    command
+}
+
+#[cfg(target_os = "windows")]
+fn hide_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    command.creation_flags(CREATE_NO_WINDOW.0);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn hide_console(_: &mut Command) {}
+
 pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome, RunError> {
     let mut command = match &spec.mode {
         CommandMode::Argv { program, args } => {
-            let mut c = Command::new(program);
-            c.args(args);
-            c
+            if platform == Platform::Windows
+                && let Some(script) = script_for_cmd(program, args)
+            {
+                windows_shell(program, script)
+            } else {
+                let mut c = Command::new(program);
+                c.args(args);
+                c
+            }
         }
         CommandMode::Shell { script } if platform == Platform::Windows => {
-            let mut c = Command::new("cmd");
-            c.args(["/C", script]);
-            c
+            windows_shell("cmd", script)
         }
         CommandMode::Shell { script } => {
             let mut c = Command::new("sh");
@@ -333,6 +384,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    hide_console(&mut command);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -421,11 +473,12 @@ fn kill_tree(child: &mut std::process::Child) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
+        let mut stop = Command::new("taskkill");
+        stop.args(["/T", "/F", "/PID", &child.id().to_string()])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+            .stderr(Stdio::null());
+        hide_console(&mut stop);
+        let _ = stop.status();
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -605,6 +658,104 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_commands_keep_their_quotes() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = dir.path().join("my tools");
+        std::fs::create_dir(&tools).unwrap();
+        let tool = tools.join("hello.cmd");
+        std::fs::write(&tool, "@echo hello\r\n").unwrap();
+        let tool = tool.display();
+        let folder = dir.path().display();
+        let scripts = [
+            (format!("{tool}"), "hello"),
+            (format!("\"{tool}\""), "hello"),
+            (format!("\"{tool}\" && echo \"a b\""), "hello\r\n\"a b\""),
+            ("echo one&echo two".into(), "one\r\ntwo"),
+            ("echo one ^& two".into(), "one & two"),
+            ("echo %NIMBLE_TEST%".into(), "50%"),
+            (format!("cd /d {folder}\\my tools\\&& .\\hello"), "hello"),
+            (
+                format!("cd /d \"{folder}\\my tools\\\"&& .\\hello"),
+                "hello",
+            ),
+        ];
+        for (script, output) in scripts {
+            let modes = [
+                CommandMode::Shell {
+                    script: script.clone(),
+                },
+                CommandMode::Argv {
+                    program: "cmd".into(),
+                    args: vec!["/C".into(), script.clone()],
+                },
+            ];
+            for mode in modes {
+                let mut spec = CommandSpec {
+                    mode,
+                    max_output_bytes: 4096,
+                    timeout_ms: 60_000,
+                    ..shell("")
+                };
+                spec.env.push(crate::runtime::action::EnvVar {
+                    name: "NIMBLE_TEST".into(),
+                    value: "50%".into(),
+                });
+                assert_eq!(
+                    run_command(&spec, Platform::Windows),
+                    Ok(RunOutcome::Exited {
+                        code: Some(0),
+                        stdout: format!("{output}\r\n"),
+                        stderr: String::new(),
+                        truncated: false,
+                    }),
+                    "{script}"
+                );
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_commands_open_no_console_window() {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Threading::DETACHED_PROCESS;
+
+        const WITHOUT_CONSOLE: &str = "NIMBLE_TEST_WITHOUT_CONSOLE";
+        if std::env::var_os(WITHOUT_CONSOLE).is_none() {
+            let name = "runtime::executor::tests::windows_commands_open_no_console_window";
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(WITHOUT_CONSOLE, "1")
+                .creation_flags(DETACHED_PROCESS.0)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{text}");
+            assert!(text.contains("1 passed"), "{text}");
+            return;
+        }
+        let find = "Add-Type -Name W -Namespace N -MemberDefinition \
+            '[DllImport(\"kernel32.dll\")]public static extern IntPtr GetConsoleWindow();'; \
+            [N.W]::GetConsoleWindow().ToInt64()";
+        let spec = CommandSpec {
+            mode: CommandMode::Argv {
+                program: "powershell.exe".into(),
+                args: vec!["-NoProfile".into(), "-Command".into(), find.into()],
+            },
+            timeout_ms: 60_000,
+            max_output_bytes: 4096,
+            ..shell("")
+        };
+        let RunOutcome::Exited { stdout, stderr, .. } =
+            run_command(&spec, Platform::Windows).unwrap()
+        else {
+            panic!("the command did not finish");
+        };
+        assert_eq!(stdout.trim(), "0", "{stderr}");
+    }
+
     #[cfg(unix)]
     #[test]
     fn background_children_cannot_outlive_the_timeout() {
@@ -641,9 +792,58 @@ mod tests {
             "no app is set up to open it (xdg-open exited with code 3)"
         );
         assert!(exit_problem("gtk-launch", 1).starts_with("no app has that desktop entry ID"));
-        assert!(!reports_failure_by_exit("explorer.exe"));
         let ok = ["-c".to_string(), "exit 0".to_string()];
         assert!(spawn_watched("sh", &ok, Duration::from_secs(2)).is_ok());
+    }
+
+    #[test]
+    fn file_explorer_opens_even_though_it_exits_with_an_error() {
+        for program in [
+            "explorer.exe",
+            "C:\\Windows\\explorer.exe",
+            "C:/Windows/Explorer.EXE",
+        ] {
+            assert!(!reports_failure_by_exit(program), "{program}");
+        }
+        assert!(reports_failure_by_exit("C:\\Tools\\my-explorer.exe"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_shell_opened_as_an_app_stays_open_and_a_failing_one_says_why() {
+        let shell = std::env::var("ComSpec").unwrap();
+        for program in [shell.as_str(), "cmd.exe"] {
+            let id = spawn_watched(program, &[], Duration::from_secs(1)).unwrap();
+            let stopped = Command::new("taskkill")
+                .args(["/F", "/PID", &id.to_string()])
+                .output()
+                .unwrap();
+            assert!(
+                stopped.status.success(),
+                "{program} closed at once: {}",
+                String::from_utf8_lossy(&stopped.stderr)
+            );
+        }
+        let args = ["/C".to_string(), "exit 3".to_string()];
+        assert_eq!(
+            spawn_watched(&shell, &args, Duration::from_secs(10)),
+            Err(format!("{shell} exited with code 3"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_argument_to_a_batch_app_cannot_run_a_second_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("code.cmd");
+        let opened = dir.path().join("opened");
+        std::fs::write(&app, "@echo opened> \"%~dp0opened\"\r\n").unwrap();
+        let injected = dir.path().join("injected");
+        let args = [format!("C:\\R&echo>{}", injected.display())];
+        let run = spawn_watched(app.to_str().unwrap(), &args, Duration::from_secs(20));
+        assert!(run.is_ok(), "{run:?}");
+        assert!(opened.exists());
+        assert!(!injected.exists());
     }
 
     #[cfg(target_os = "linux")]

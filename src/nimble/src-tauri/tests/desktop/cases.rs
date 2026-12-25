@@ -1,9 +1,13 @@
+#[cfg(target_os = "windows")]
+use std::path::PathBuf;
 use std::time::Duration;
 #[cfg(target_os = "linux")]
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
+#[cfg(target_os = "windows")]
+use crate::session::LOGIN_ARG;
 use crate::{
     scrolling::{self, Strip},
     session::{
@@ -69,6 +73,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "leader shortcut held down does not choose from its menu",
+        leader_held_shortcut,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "leaders work beside a shortcut another app uses",
+        leader_beside_taken_shortcut,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "leader session lock releases the Windows keyboard",
         leader_session_lock,
     ),
@@ -121,6 +135,21 @@ pub const CASES: &[(&str, Case)] = &[
         "focus follows the pointer into another window",
         focus_follows_pointer,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "a focus key gives the keyboard to the dialog a window waits on",
+        focus_reaches_a_dialog,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "the pointer over a dialog leaves the window behind it alone",
+        pointer_over_a_dialog,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "the highlight hides while a window is dragged and returns after",
+        highlight_hides_while_moving,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a fixed-size window opens without being tiled",
@@ -158,6 +187,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
+    #[cfg(target_os = "windows")]
+    (
+        "a login start stays quiet, even after an update that was not installed",
+        login_start_stays_quiet,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "an update after a login start keeps managing windows",
+        update_after_login_start,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Bench fills two Workspaces and lands in one",
@@ -214,6 +253,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "closing the Workspace bar from its panel closes only the panel",
+        bar_stays_after_a_close_request,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
@@ -252,6 +296,11 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "Workspace bar Rail on the right keeps clear of the taskbar and the tiles",
         rail_on_the_right,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar floating at a side keeps its margin and its gap to windows",
+        floating_side_bar_keeps_its_margin,
     ),
     #[cfg(target_os = "windows")]
     (
@@ -1531,6 +1580,117 @@ fn focus_follows_pointer() -> Result<(), String> {
     focused_on("crossing back into window 2 focuses it", title(2))
 }
 
+#[cfg(target_os = "windows")]
+const DIALOG: &str = "Test dialog";
+
+#[cfg(target_os = "windows")]
+fn open_dialog(
+    system: &System,
+    windows: &TestWindows,
+    owner: usize,
+    over: Frame,
+) -> Result<(), String> {
+    let (x, y) = (over.x + over.width / 2, over.y + over.height / 2);
+    windows.tell(&format!("open-dialog {owner} {x} {y}"))?;
+    wait_until("the dialog opens", || system.shown(DIALOG))
+}
+
+#[cfg(target_os = "windows")]
+fn focus_reaches_a_dialog() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 2)?;
+    settled("two windows share the display", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
+    let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+    open_dialog(&system, &windows, 1, first)?;
+    system.focus(&title(2))?;
+    let toward = if first.x < second.x { "left" } else { "right" };
+    nimble.cli(&["focus", toward])?;
+    wait_until("the dialog has the keyboard", || {
+        let focused = system.focused()?;
+        if focused == DIALOG {
+            Ok(true)
+        } else {
+            Err(format!("{focused:?} has the keyboard."))
+        }
+    })?;
+    std::thread::sleep(Duration::from_millis(1500));
+    let back = if toward == "left" { "right" } else { "left" };
+    nimble.cli(&["focus", back])?;
+    wait_until("the window beside the blocked one takes focus", || {
+        let focused = system.focused()?;
+        if focused == title(2) {
+            Ok(true)
+        } else {
+            Err(format!("{focused:?} has the keyboard."))
+        }
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn pointer_over_a_dialog() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_tiling("pointer = { focusFollows = true, delay = 150 }\n", false)?;
+    let windows = nimble.open_windows(&system, 2)?;
+    settled("two windows share the display", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
+    let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+    let middle = |frame: Frame| (frame.x + frame.width / 2, frame.y + frame.height / 2);
+    system.point_at(middle(first))?;
+    system.focus(&title(1))?;
+    open_dialog(&system, &windows, 1, second)?;
+    system.focus(DIALOG)?;
+    std::thread::sleep(Duration::from_millis(200));
+    system.point_at(middle(second))?;
+    std::thread::sleep(Duration::from_millis(600));
+    let focused = system.focused()?;
+    if focused != DIALOG {
+        return Err(format!("{focused:?} took focus from the dialog."));
+    }
+    system.point_at((middle(second).0, second.y + second.height - 40))?;
+    wait_until("leaving the dialog focuses the window behind it", || {
+        Ok(system.focused()? == title(2))
+    })?;
+    system.point_at(middle(first))?;
+    wait_until("pointing at the blocked window focuses its dialog", || {
+        Ok(system.focused()? == DIALOG)
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn highlight_hides_while_moving() -> Result<(), String> {
+    let system = System::open()?;
+    system.show_contents_while_dragging(true)?;
+    let nimble = Nimble::start_with_settings("hideWhileMoving = true\n")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    wait_until("the window is highlighted", || {
+        highlighted(&system, frame(&system, 1)?)
+    })?;
+    let start = frame(&system, 1)?;
+    let grip = (start.x + start.width / 2, start.y + 12);
+    system.press(grip)?;
+    let moved = (1..=10).try_for_each(|step| {
+        std::thread::sleep(Duration::from_millis(20));
+        system.point_at((grip.0 + 8 * step, grip.1 + 6 * step))
+    });
+    std::thread::sleep(Duration::from_millis(600));
+    let held = frame(&system, 1).and_then(|now| Ok((now, highlighted(&system, now)?)));
+    system.lift(grip)?;
+    moved?;
+    let (now, marked) = held?;
+    if now == start {
+        return Err("The window did not follow the pointer.".into());
+    }
+    if marked {
+        return Err("The highlight showed while the window moved.".into());
+    }
+    wait_until("the highlight returns once the window is let go", || {
+        highlighted(&system, frame(&system, 1)?)
+    })
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_switching() -> Result<(), String> {
     let system = System::open()?;
@@ -1885,6 +2045,60 @@ fn workspace_recovery() -> Result<(), String> {
     })
 }
 
+#[cfg(target_os = "windows")]
+fn main_window(nimble: &mut Nimble, probe: &str) -> Result<bool, String> {
+    let shown = nimble.request(&json!({ "probe": probe }))?;
+    shown
+        .as_bool()
+        .ok_or_else(|| format!("{probe} answered {shown}."))
+}
+
+#[cfg(target_os = "windows")]
+fn login_start_stays_quiet() -> Result<(), String> {
+    let mut managed = Nimble::start_managed()?;
+    managed.request(&json!({ "probe": "prepareRestart" }))?;
+    let mut nimble = Nimble::start_at_login(managed.force_quit()?)?;
+    wait_until("window management stays off at login", || {
+        Ok(nimble.cli(&["status"])?["loginManagementReason"]
+            == "Resume window management at login is off.")
+    })?;
+    if main_window(&mut nimble, "mainWindowOpened")? {
+        return Err("A login start opened the main window.".into());
+    }
+    nimble.open_again(&[LOGIN_ARG])?;
+    if main_window(&mut nimble, "mainWindowShown")? {
+        return Err("A second login start opened the main window.".into());
+    }
+    nimble.open_again(&[])?;
+    wait_until("opening Nimble again shows the main window", || {
+        main_window(&mut nimble, "mainWindowShown")
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn update_after_login_start() -> Result<(), String> {
+    let mut nimble = Nimble::start_managed()?;
+    let folder: PathBuf =
+        serde_json::from_value(nimble.request(&json!({ "probe": "dataFolder" }))?)
+            .map_err(|error| error.to_string())?;
+    let record = folder.join("last-run.json");
+    nimble.request(&json!({ "probe": "prepareRestart" }))?;
+    let home = nimble.force_quit()?;
+    let text = std::fs::read(&record).map_err(|error| error.to_string())?;
+    let mut run: Value = serde_json::from_slice(&text).map_err(|error| error.to_string())?;
+    run["version"] = json!("0.0.1");
+    std::fs::write(&record, run.to_string()).map_err(|error| error.to_string())?;
+    let mut nimble = Nimble::start_at_login(home)?;
+    wait_until("Nimble manages windows again after the update", || {
+        Ok(nimble.cli(&["status"])?["ownership"] == "manager")
+    })?;
+    if main_window(&mut nimble, "mainWindowOpened")? {
+        Ok(())
+    } else {
+        Err("The main window stayed hidden after the update.".into())
+    }
+}
+
 /// The other app starts from a shell, so it has no desktop entry and
 /// recovery knows it by its window class.
 #[cfg(target_os = "linux")]
@@ -2187,6 +2401,27 @@ fn quick_clock_click_over_console() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+fn bar_stays_after_a_close_request() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    expect_lasting_focus(&system, &title(1))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    expect_focus(&system, "Workspace bar")?;
+    system.close_focused()?;
+    wait_until("a close request closes the open panel", || {
+        Ok(open_panel(&mut nimble)?.is_null())
+    })?;
+    expect_lasting_focus(&system, &title(1))?;
+    if !system.shown("Workspace bar")? {
+        return Err("The bar closed.".into());
+    }
+    shown_bars(&mut nimble).map(drop)
+}
+
+#[cfg(target_os = "windows")]
 fn expect_quick_clock_clicks(
     system: &System,
     nimble: &mut Nimble,
@@ -2292,10 +2527,8 @@ fn bar_gallery_dark() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn bar_gallery(dark: bool) -> Result<(), String> {
     let system = System::open()?;
-    let was_dark = system.set_dark(dark)?;
-    let result = capture_gallery(&system, dark);
-    let restored = system.set_dark(was_dark).map(|_| ());
-    result.and(restored)
+    system.set_dark(dark)?;
+    capture_gallery(&system, dark)
 }
 
 #[cfg(target_os = "windows")]
@@ -2620,6 +2853,33 @@ fn rail_on_the_left() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn rail_on_the_right() -> Result<(), String> {
     preset_beside_taskbar("rail:right", "rail-right")
+}
+
+#[cfg(target_os = "windows")]
+fn floating_side_bar_keeps_its_margin() -> Result<(), String> {
+    for (side, layout) in [("left", "rail-left"), ("right", "rail-right")] {
+        let preset = format!("monolith:{side}");
+        let rules = format!(
+            "[bar.rules]\nbuiltin = \"{preset}\"\nexternal = \"{preset}\"\nultrawide = \"{preset}\"\n"
+        );
+        let mut nimble = Nimble::start_with_bar_settings(&rules, &[])?;
+        let state = shown_bars(&mut nimble)?;
+        for panel in state["panels"].as_array().into_iter().flatten() {
+            let (Some(strip), Some(window)) = (rect_of(&panel["strip"]), rect_of(&panel["window"]))
+            else {
+                return Err(format!("The bar has no strip or window: {panel}"));
+            };
+            let room = (window[2] - window[0]) / 6;
+            let sides = (window[0] - strip[0], strip[2] - window[2]);
+            if panel["layout"] != layout || sides != (room, room) {
+                return Err(format!(
+                    "The {side} bar keeps {sides:?} pixels beside it, not {room}: {panel}"
+                ));
+            }
+        }
+        nimble.stop()?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]
@@ -3443,6 +3703,53 @@ fn leader_idle_limit() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+fn leader_held_shortcut() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    leaders_ready(&mut nimble)?;
+    focus_field(&system, &mut windows, 2)?;
+    system.key("Control", true)?;
+    system.key("Alt", true)?;
+    let held = system.hold("K", Duration::from_millis(3000));
+    system.key("Alt", false)?;
+    system.key("Control", false)?;
+    held?;
+    expect_choices(&system, &mut nimble, "More choices")?;
+    expect_no_mistake(&mut nimble)?;
+    system.tap("P")?;
+    expect_choices(&system, &mut nimble, "Named key")?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)?;
+    system.tap("A")?;
+    expect_field(&mut windows, 2, "a")
+}
+
+#[cfg(target_os = "windows")]
+fn expect_no_mistake(nimble: &mut Nimble) -> Result<(), String> {
+    let view = menu_view(nimble)?;
+    if view.to_string().contains("No key for") {
+        return Err(format!("The menu reports a wrong key. View: {view}."));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn leader_beside_taken_shortcut() -> Result<(), String> {
+    let system = System::open()?;
+    let _taken = system.take_shortcut()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    focus_field(&system, &mut windows, 2)?;
+    open_leader_menu(&system, &mut nimble)?;
+    expect_choices(&system, &mut nimble, "More choices")?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)?;
+    system.tap("A")?;
+    expect_field(&mut windows, 2, "a")
+}
+
+#[cfg(target_os = "windows")]
 fn leader_session_lock() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start()?;
@@ -3452,7 +3759,12 @@ fn leader_session_lock() -> Result<(), String> {
     nimble.request(&json!({ "probe": "leaderSessionLock" }))?;
     closed_or_state(&system, &mut nimble)?;
     system.tap("A")?;
-    expect_field(&mut windows, 2, "a")
+    expect_field(&mut windows, 2, "a")?;
+    nimble.request(&json!({ "probe": "leaderSessionUnlock" }))?;
+    std::thread::sleep(Duration::from_millis(200));
+    open_leader_menu(&system, &mut nimble)?;
+    system.tap("Escape")?;
+    closed_or_state(&system, &mut nimble)
 }
 
 /// Cases that press a leader once wait for Nimble to capture its key. Until then
@@ -3492,8 +3804,13 @@ fn leader_focused_fallback() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     system.hold_keyboard(false)?;
     expect_choices(&system, &mut nimble, "More choices")?;
+    #[cfg(target_os = "windows")]
+    system.hold("P", Duration::from_millis(800))?;
+    #[cfg(not(target_os = "windows"))]
     system.tap("P")?;
     expect_choices(&system, &mut nimble, "Named key")?;
+    #[cfg(target_os = "windows")]
+    expect_no_mistake(&mut nimble)?;
     system.tap("Escape")?;
     closed_or_state(&system, &mut nimble)?;
     focus_field(&system, &mut windows, 2)?;

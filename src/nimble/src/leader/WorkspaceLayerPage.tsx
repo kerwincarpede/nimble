@@ -242,7 +242,7 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     event.stopPropagation();
     if (event.repeat) return;
     if (event.key === "Escape") return setRecording(false);
-    const recorded = ready && recordedKey(event, "shortcut");
+    const recorded = ready && recordedKey(event, "shortcut", platform);
     if (!recorded) return;
     setRecording(false);
     editor.rebind(chord, shortChord(recorded));

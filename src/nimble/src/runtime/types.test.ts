@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { MAX_URLS, blankTarget, linksOf, linksTarget, targetProblem } from "./types";
+import { MAX_URLS, blankTarget, linksOf, linksTarget, targetProblem, unquoted } from "./types";
+
+describe("pasted paths", () => {
+  it("drops the quotes File Explorer copies a path with, on Windows only", () => {
+    expect(unquoted("\"C:\\My Apps\\run.exe\"", "windows")).toBe("C:\\My Apps\\run.exe");
+    expect(unquoted("C:\\My Apps ", "windows")).toBe("C:\\My Apps ");
+    expect(unquoted("\"", "windows")).toBe("\"");
+    expect(unquoted("\"/tmp/a\"", "linux")).toBe("\"/tmp/a\"");
+  });
+});
 
 describe("website lists", () => {
   it("keeps one address a website and makes more a list", () => {

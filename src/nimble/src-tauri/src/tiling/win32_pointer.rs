@@ -22,8 +22,9 @@ use windows::Win32::{
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetMessageW, GetSystemMetrics,
-            GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, LLMHF_INJECTED, MSG,
-            MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL,
+            GetWindowThreadProcessId, HC_ACTION, IsZoomed, KBDLLHOOKSTRUCT, LLKHF_UP,
+            LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SM_SWAPBUTTON, SW_SHOWMAXIMIZED,
+            SW_SHOWNOACTIVATE, SetWindowsHookExW, ShowWindowAsync, WH_KEYBOARD_LL, WH_MOUSE_LL,
             WHEEL_DELTA, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
             WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
             WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
@@ -38,7 +39,7 @@ use super::{
     pointer::{self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, Surface},
     tree::Rect,
     win32,
-    win32_desktop::{Post, hwnd, id_of, move_outer, outer_frame, visible_frame},
+    win32_desktop::{Post, arranged, hwnd, id_of, move_outer, outer_frame, show, visible_frame},
     zones::Modifiers,
 };
 use crate::runtime::action::Platform;
@@ -83,7 +84,10 @@ fn held() -> Modifiers {
     }
 }
 
-struct Win32;
+#[derive(Default)]
+struct Win32 {
+    maximised_over: Cell<Option<Rect>>,
+}
 
 impl Surface for Win32 {
     fn frame(&self, window: &WindowHandle) -> Option<Rect> {
@@ -104,6 +108,30 @@ impl Surface for Win32 {
     }
     fn settled(&self) {
         crate::manager::window_settled();
+    }
+    fn loosen(&self, window: &WindowHandle, gesture: Gesture, at: (i32, i32)) -> Option<Rect> {
+        let window = hwnd(*window.native()?);
+        if !arranged(window) {
+            return None;
+        }
+        let held = visible_frame(window)?;
+        let maximised = unsafe { IsZoomed(window) }.as_bool();
+        show(window, SW_SHOWNOACTIVATE);
+        let normal = visible_frame(window)?;
+        self.maximised_over.set(maximised.then_some(normal));
+        Some(match gesture {
+            Gesture::Move => win32::picked_out(held, normal, at),
+            Gesture::Resize => held,
+        })
+    }
+    fn tighten(&self, window: &WindowHandle, held: Rect) {
+        let normal = self.maximised_over.take();
+        self.set_frame(window, normal.unwrap_or(held));
+        if normal.is_some()
+            && let Some(&id) = window.native()
+        {
+            let _ = unsafe { ShowWindowAsync(hwnd(id), SW_SHOWMAXIMIZED) };
+        }
     }
 }
 
@@ -338,6 +366,7 @@ fn follow(mut events: Events<Event>) {
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let mut drag = ModifierDrag::default();
+    let surface = Win32::default();
     let mut config = TilingConfig::default();
     while let Some(event) = events.next() {
         let keys = held();
@@ -347,27 +376,32 @@ fn follow(mut events: Events<Event>) {
                 if keys.alt || keys.command {
                     tap_mask_key();
                 }
-                drag.cancel(&Windows, &Win32);
+                drag.cancel(&Windows, &surface);
                 if let Some(window) = window_at(at) {
-                    drag.press(&Win32, gesture, WindowHandle::new(id_of(window)), at);
+                    drag.press(&surface, gesture, WindowHandle::new(id_of(window)), at);
                 }
                 pointer::set_dragging(drag.active());
+                crate::highlight::carried(drag.moving());
             }
-            Event::Motion(at) => drag.motion(&Windows, &Win32, at, || {
+            Event::Motion(at) => drag.motion(&Windows, &surface, at, || {
                 config.modifier_drag_keys(Platform::Windows, keys)
             }),
-            Event::Escape => drag.escape(&Windows, &Win32, || {
-                config.modifier_drag_keys(Platform::Windows, keys)
-            }),
+            Event::Escape => {
+                drag.escape(&Windows, &surface, || {
+                    config.modifier_drag_keys(Platform::Windows, keys)
+                });
+                crate::highlight::carried(drag.moving());
+            }
             Event::Mask => tap_mask_key(),
             Event::Release => {
                 if keys.alt || keys.command {
                     tap_mask_key();
                 }
-                drag.release(&Windows, &Win32, || {
+                drag.release(&Windows, &surface, || {
                     config.modifier_drag_keys(Platform::Windows, keys)
                 });
                 pointer::set_dragging(drag.active());
+                crate::highlight::carried(drag.moving());
             }
         }
     }

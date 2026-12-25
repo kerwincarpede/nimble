@@ -129,6 +129,31 @@ impl std::fmt::Display for ConfigError {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}");
+    }
+    text.strip_prefix(r"\\?\").map_or(text.clone(), Into::into)
+}
+
+#[cfg(target_os = "windows")]
+fn ordinary(path: PathBuf) -> PathBuf {
+    path.to_str()
+        .map_or_else(|| path.clone(), |_| PathBuf::from(shown(&path)))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn ordinary(path: PathBuf) -> PathBuf {
+    path
+}
+
+#[cfg(not(target_os = "windows"))]
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}
+
 fn io(error: std::io::Error) -> ConfigError {
     ConfigError::Io(error.to_string())
 }
@@ -995,14 +1020,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
             .unwrap_or("nimble"),
         std::process::id()
     ));
-    {
-        let mut file = fs::File::create(&temporary).map_err(io)?;
-        file.write_all(bytes).map_err(io)?;
-        file.sync_all().map_err(io)?;
-    }
-    let result = fs::rename(&temporary, path).map_err(io);
+    let written = fs::File::create(&temporary).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    let result = written
+        .and_then(|()| fs::rename(&temporary, path))
+        .map_err(io);
     if result.is_ok() {
         note_disk_change();
+    } else {
+        let _ = fs::remove_file(&temporary);
     }
     result
 }
@@ -1613,7 +1641,7 @@ fn write_fault() -> bool {
 impl WorkspaceWrite {
     fn label(&self) -> String {
         if let Some(path) = &self.path {
-            path.display().to_string()
+            shown(path)
         } else if self.name == RECOVERY_JOURNAL {
             "The parked-window record".into()
         } else {
@@ -3690,6 +3718,36 @@ vertical = 12 # rows
                 .is_symlink()
         );
         assert_eq!(fs::read(&target).unwrap(), b"new");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn full_windows_paths_are_shown_the_way_people_write_them() {
+        for (path, text) in [
+            (r"\\?\C:\config\rules.toml", r"C:\config\rules.toml"),
+            (
+                r"\\?\UNC\server\share\rules.toml",
+                r"\\server\share\rules.toml",
+            ),
+            (r"C:\config\rules.toml", r"C:\config\rules.toml"),
+        ] {
+            assert_eq!(shown(Path::new(path)), text);
+            assert_eq!(ordinary(path.into()), Path::new(text));
+        }
+    }
+
+    #[test]
+    fn a_save_that_cannot_replace_its_file_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("settings.toml");
+        fs::create_dir(&blocked).unwrap();
+        fs::write(blocked.join("kept"), "").unwrap();
+        assert!(write_atomic(&blocked, b"version = 2\n").is_err());
+        let left = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(left, ["settings.toml"]);
     }
 
     #[test]

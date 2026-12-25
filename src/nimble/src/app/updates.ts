@@ -1,5 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { decimal } from "./format";
 
 export type UpdateChannel = "stable" | "edge";
 
@@ -59,7 +60,7 @@ export function releaseDay(date: string | null): string | null {
 }
 
 export function progressLabel(downloaded: number, total: number | null): string {
-  const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+  const mb = (bytes: number) => decimal(bytes / 1_000_000, 1);
   return total ? `${mb(downloaded)} of ${mb(total)} MB` : `${mb(downloaded)} MB`;
 }
 

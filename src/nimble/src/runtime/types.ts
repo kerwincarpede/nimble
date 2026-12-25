@@ -169,6 +169,10 @@ export function addressProblem(url: string): string | null {
   return validUrl(url.trim()) ? null : "Enter a full address, such as https://example.com";
 }
 
+export function unquoted(text: string, platform: Platform): string {
+  return platform === "windows" ? text.replace(/^\s*"([^"]+)"\s*$/, "$1") : text;
+}
+
 export function takesFolder(app: AppId): boolean {
   return app.kind !== "aumid";
 }

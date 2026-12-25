@@ -32,7 +32,7 @@ function backend(saveError?: string, capabilities?: ManagementStatus["capabiliti
         if (recordFails && request.recording) throw new Error("busy");
         return null;
       }
-      return snapshot;
+      return request.kind === "status" ? snapshot.status : snapshot;
     },
     leader_request: ({ request }) => {
       if (request.kind === "recordTrigger") recording.push(`leader:${request.enabled}`);

@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::io::BufRead;
 
 use tao::{
@@ -7,6 +9,9 @@ use tao::{
     window::{Fullscreen, Window, WindowBuilder},
 };
 
+#[cfg(target_os = "windows")]
+#[path = "test_support/dialog.rs"]
+mod dialog;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[path = "test_support/text_fields.rs"]
 mod text_fields;
@@ -25,6 +30,8 @@ enum Command {
     OpenFixed {
         decorated: bool,
     },
+    #[cfg(target_os = "windows")]
+    OpenDialog(usize, (i32, i32)),
     Close(usize),
     Minimise(usize),
     Maximise(usize),
@@ -51,6 +58,13 @@ fn parse(line: &str) -> Option<Command> {
         "open-unfocused" => Some(Command::OpenUnfocused),
         "open-fixed" => Some(Command::OpenFixed { decorated: true }),
         "open-fixed-borderless" => Some(Command::OpenFixed { decorated: false }),
+        #[cfg(target_os = "windows")]
+        "open-dialog" => {
+            let index = number()?;
+            let x = parts.next()?.parse().ok()?;
+            let y = parts.next()?.parse().ok()?;
+            Some(Command::OpenDialog(index, (x, y)))
+        }
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "maximise" => number().map(Command::Maximise),
@@ -156,7 +170,7 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
+                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, open-dialog <n> <x> <y> (Windows), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
         }
@@ -193,6 +207,12 @@ fn main() {
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 fields.add(&window);
                 windows.push(Some(window));
+            }
+            #[cfg(target_os = "windows")]
+            Event::UserEvent(Command::OpenDialog(index, centre)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    dialog::open(window, centre);
+                }
             }
             Event::UserEvent(Command::Close(index)) => {
                 if let Some(slot) = windows.get_mut(index) {

@@ -58,7 +58,7 @@ interface Options {
 function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live }: Options = {}) {
   const calls = mockCommands({
     leader_request: () => null,
-    ...(live && { live_workspace_request: () => live }),
+    ...(live && { live_workspace_request: ({ request }) => request.kind === "status" ? live.status : live }),
     runtime_request: ({ request }) => {
       if (request.kind === "permissions") return { accessibility: "allowed", inputMonitoring: "allowed" };
       if (request.kind === "setSetting") return null;
@@ -113,6 +113,13 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
   const latest = () => edits.mock.lastCall?.[0].leaders ?? [];
   return { calls, edits, latest };
 }
+
+it("explains a refused shortcut on the leader that uses it", () => {
+  const other: Leader = { ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyK" } };
+  show({ config: { leaders: [main, other] }, leaderStatus: { ...status, error: "Could not use Ctrl+Alt+Space.", refused: ["main"] } });
+  expect(rowOf("Main")).toHaveTextContent("Could not use Ctrl+Alt+Space.");
+  expect(rowOf("Code")).not.toHaveTextContent("Could not use Ctrl+Alt+Space.");
+});
 
 describe("Hyper shortcuts", () => {
   const host: Host = { platform: "macos", wayland: false };

@@ -120,6 +120,7 @@ pub(super) fn display_areas(monitors: &[Monitor]) -> (Vec<DisplayArea>, f64) {
                 id: monitor.id.clone(),
                 name: monitor.id.clone(),
                 full,
+                bar_area: None,
                 visible: full,
                 notch_height: 0.0,
                 notch_left: 0.0,

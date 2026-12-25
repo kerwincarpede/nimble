@@ -65,7 +65,7 @@ pub(super) struct Graph {
     merged_text: Option<Arc<str>>,
 }
 
-const CACHE_LIMIT: usize = 16;
+const CACHE_LIMIT: usize = if cfg!(test) { 1024 } else { 16 };
 const STAT_SETTLE: Duration = Duration::from_millis(50);
 
 #[derive(Clone, PartialEq, Eq)]
@@ -211,7 +211,7 @@ fn remember<T>(cache: &Mutex<Vec<T>>, entry: T) {
 type ReadSource<'a> = dyn FnMut(&Path) -> Result<(PathBuf, Vec<u8>), ConfigError> + 'a;
 
 fn invalid(path: &Path, error: impl std::fmt::Display) -> ConfigError {
-    ConfigError::Invalid(format!("{}: {error}", path.display()))
+    ConfigError::Invalid(format!("{}: {error}", shown(path)))
 }
 
 fn parsed(path: &Path, bytes: &[u8]) -> Result<Arc<Parsed>, ConfigError> {
@@ -492,10 +492,7 @@ impl Graph {
                     format!(
                         "{} is also defined in {}.",
                         path.join("."),
-                        previous.map_or_else(
-                            || ROOT.into(),
-                            |source| source.path.display().to_string()
-                        )
+                        previous.map_or_else(|| ROOT.into(), |source| shown(&source.path))
                     ),
                 ));
             }
@@ -522,7 +519,7 @@ impl Graph {
             let cycle = stack
                 .iter()
                 .chain([&resolved])
-                .map(|path| path.display().to_string())
+                .map(|path| shown(path))
                 .collect::<Vec<_>>();
             return Err(invalid(
                 path,
@@ -1615,7 +1612,7 @@ impl ConfigStore {
             graph
                 .dependencies
                 .iter()
-                .find(|path| message.starts_with(&format!("{}:", path.display())) && path.is_file())
+                .find(|path| message.starts_with(&format!("{}:", shown(path))) && path.is_file())
                 .cloned()
         } else {
             let key = [section.to_owned()];
@@ -1625,7 +1622,7 @@ impl ConfigStore {
                 .filter(|_| sources.next().is_none())
                 .map(|source| source.path.clone())
         };
-        source.unwrap_or(root)
+        source.map_or(root, ordinary)
     }
 }
 
@@ -1912,6 +1909,28 @@ wmClass = "Gimp"
             store.load().unwrap().document.namespaces["tiling"]["inner"],
             10
         );
+    }
+
+    #[test]
+    fn included_files_are_named_and_opened_by_their_ordinary_paths() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [\"parts/rules.toml\"]\n",
+        );
+        write(&store, "parts/rules.toml", "[tiling]\ninner = 8\n");
+        let ordinary = |path: PathBuf| {
+            assert!(path.ends_with("parts/rules.toml"), "{}", path.display());
+            assert!(path.is_file(), "{}", path.display());
+            assert!(!path.to_string_lossy().starts_with(r"\\?\"));
+        };
+        ordinary(store.included_editor_path("tiling"));
+        write(&store, "parts/rules.toml", "[tiling]\ninner = [");
+        ordinary(store.included_editor_path("tiling"));
+        let error = store.load().unwrap_err().to_string();
+        assert!(error.contains("rules.toml"), "{error}");
+        assert!(!error.contains(r"\\?\"), "{error}");
     }
 
     #[test]

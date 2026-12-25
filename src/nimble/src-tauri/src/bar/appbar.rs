@@ -82,18 +82,18 @@ pub(super) enum Edge {
     Right,
 }
 
-/// The edge and thickness in pixels a bar in `layout` reserves, given its
-/// window rectangle on `monitor`. Rails take their side; top layouts take
-/// their row, without the shadow room the Capsules window keeps below it.
 pub(super) fn strip_for(
     layout: Layout,
     window: ScreenRect,
-    monitor: ScreenRect,
+    clear: ScreenRect,
     scale: f64,
+    gap: f64,
 ) -> Option<(Edge, i32)> {
+    #[allow(clippy::cast_possible_truncation)]
+    let gap = (gap * scale).round() as i32;
     match layout {
-        Layout::RailLeft => Some((Edge::Left, window.width())),
-        Layout::RailRight => Some((Edge::Right, window.width())),
+        Layout::RailLeft => Some((Edge::Left, window.right - clear.left + gap)),
+        Layout::RailRight => Some((Edge::Right, clear.right - window.left + gap)),
         // A bottom bar keeps its shadow room above its row. Its window
         // already sits above the taskbar, so the strip is only the row.
         Layout::Bottom => {
@@ -110,7 +110,7 @@ pub(super) fn strip_for(
             } else {
                 0
             };
-            Some((Edge::Top, window.bottom - room - monitor.top))
+            Some((Edge::Top, window.bottom - room - clear.top))
         }
     }
     .filter(|(_, thickness)| *thickness > 0)
@@ -326,15 +326,12 @@ pub(super) fn settle_edge(
     }
 }
 
-/// How far the shell moved a strip from the window's own edge, which moves
-/// the bar's window the same way. A window already placed past another app
-/// bar is not moved a second time.
-pub(super) const fn shift(window: ScreenRect, edge: Edge, strip: ScreenRect) -> (i32, i32) {
+pub(super) const fn shift(clear: ScreenRect, edge: Edge, strip: ScreenRect) -> (i32, i32) {
     match edge {
-        Edge::Top => (0, strip.top - window.top),
-        Edge::Bottom => (0, strip.bottom - window.bottom),
-        Edge::Left => (strip.left - window.left, 0),
-        Edge::Right => (strip.right - window.right, 0),
+        Edge::Top => (0, strip.top - clear.top),
+        Edge::Bottom => (0, strip.bottom - clear.bottom),
+        Edge::Left => (strip.left - clear.left, 0),
+        Edge::Right => (strip.right - clear.right, 0),
     }
 }
 
@@ -481,6 +478,43 @@ pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRe
     }
 }
 
+pub(super) const fn area_for_bar(monitor: ScreenRect, clear: ScreenRect) -> ScreenRect {
+    ScreenRect {
+        bottom: monitor.bottom,
+        ..clear
+    }
+}
+
+pub(super) trait Shell {
+    fn add(&mut self) -> bool;
+    fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect;
+    fn set(&mut self, edge: Edge, strip: ScreenRect);
+    fn remove(&mut self);
+}
+
+pub(super) fn hold(
+    shell: &mut impl Shell,
+    monitor: ScreenRect,
+    wanted: Option<(Edge, i32)>,
+    mut held: Option<(Edge, ScreenRect)>,
+) -> Option<(Edge, ScreenRect)> {
+    let moves = |edge: Edge| wanted.is_none_or(|(next, _)| next != edge);
+    if held.is_some_and(|(edge, _)| moves(edge)) {
+        shell.remove();
+        held = None;
+    }
+    let (edge, thickness) = wanted?;
+    if held.is_none() && !shell.add() {
+        return None;
+    }
+    let answer = shell.query(edge, request_edge(monitor, edge, thickness));
+    let strip = settle_edge(monitor, edge, answer, thickness);
+    if held != Some((edge, strip)) {
+        shell.set(edge, strip);
+    }
+    Some((edge, strip))
+}
+
 /// Windows the shell draws itself: the desktop, taskbars, the taskbar's
 /// thumbnail previews, Start, Task View and the notification area.
 const SHELL_CLASSES: &[&str] = &[
@@ -576,6 +610,7 @@ pub(super) fn leftover_reservation(
 
 #[cfg(test)]
 mod tests {
+    use super::super::layout::{Rail, fit_rail, geometry_with_row};
     use super::super::overview::Overview;
     use super::super::panels::PanelId;
     use super::super::screens;
@@ -802,12 +837,12 @@ mod tests {
     #[test]
     fn each_layout_reserves_only_its_own_edge() {
         assert_eq!(
-            strip_for(Layout::Full, window(0, 48), MONITOR, 1.5),
+            strip_for(Layout::Full, window(0, 48), MONITOR, 1.5, 0.0),
             Some((Edge::Top, 48))
         );
         // The Capsules window keeps 24pt of shadow room below its row.
         assert_eq!(
-            strip_for(Layout::Capsules, window(0, 102), MONITOR, 1.5),
+            strip_for(Layout::Capsules, window(0, 102), MONITOR, 1.5, 0.0),
             Some((Edge::Top, 66))
         );
         let rail = ScreenRect {
@@ -817,7 +852,7 @@ mod tests {
             bottom: 1440,
         };
         assert_eq!(
-            strip_for(Layout::RailLeft, rail, MONITOR, 1.5),
+            strip_for(Layout::RailLeft, rail, MONITOR, 1.5, 0.0),
             Some((Edge::Left, 72))
         );
         let right = ScreenRect {
@@ -826,7 +861,7 @@ mod tests {
             ..rail
         };
         assert_eq!(
-            strip_for(Layout::RailRight, right, MONITOR, 1.5),
+            strip_for(Layout::RailRight, right, MONITOR, 1.5, 0.0),
             Some((Edge::Right, 72))
         );
         let bottom = ScreenRect {
@@ -835,7 +870,7 @@ mod tests {
             ..MONITOR
         };
         assert_eq!(
-            strip_for(Layout::Bottom, bottom, MONITOR, 1.5),
+            strip_for(Layout::Bottom, bottom, MONITOR, 1.5, 0.0),
             Some((Edge::Bottom, 66))
         );
         let asked = request_edge(MONITOR, Edge::Bottom, 66);
@@ -1146,13 +1181,8 @@ mod tests {
                 right: visible.left + 48,
                 ..MONITOR
             };
-            let (edge, thickness) = strip_for(Layout::RailLeft, window, MONITOR, 1.0).unwrap();
-            settle_edge(
-                MONITOR,
-                edge,
-                request_edge(MONITOR, edge, thickness),
-                thickness,
-            )
+            let (edge, depth) = strip_for(Layout::RailLeft, window, MONITOR, 1.0, 0.0).unwrap();
+            settle_edge(MONITOR, edge, request_edge(MONITOR, edge, depth), depth)
         };
         let first = place(MONITOR, &[]);
         assert_eq!((first.left, first.right), (0, 48));
@@ -1182,7 +1212,7 @@ mod tests {
         let place = |work: ScreenRect, own: &[ScreenRect]| {
             let visible = without_own(MONITOR, work, own);
             let window = window(visible.bottom - 102, visible.bottom);
-            let (edge, thickness) = strip_for(Layout::Bottom, window, MONITOR, 1.5).unwrap();
+            let (edge, thickness) = strip_for(Layout::Bottom, window, MONITOR, 1.5, 0.0).unwrap();
             let asked = request_edge(MONITOR, edge, thickness);
             let strip = settle_edge(MONITOR, edge, shell(asked), thickness);
             (strip, shift(window, edge, strip))
@@ -1204,6 +1234,107 @@ mod tests {
         };
         assert_eq!(without_own(MONITOR, narrowed, &[first]), beside_taskbar);
         assert_eq!(place(narrowed, &[first]).0, first);
+    }
+
+    fn frame(rect: ScreenRect) -> Frame {
+        Frame {
+            x: f64::from(rect.left),
+            y: f64::from(MONITOR.bottom - rect.bottom),
+            width: f64::from(rect.width()),
+            height: f64::from(rect.height()),
+        }
+    }
+
+    fn on_screen(frame: Frame) -> ScreenRect {
+        #[allow(clippy::cast_possible_truncation)]
+        let px = |value: f64| value.round() as i32;
+        ScreenRect {
+            left: px(frame.x),
+            top: MONITOR.bottom - px(frame.y + frame.height),
+            right: px(frame.x + frame.width),
+            bottom: MONITOR.bottom - px(frame.y),
+        }
+    }
+
+    #[test]
+    fn a_bar_on_any_edge_leaves_a_taskbar_on_any_edge_uncovered() {
+        for clear in [
+            ScreenRect { top: 48, ..MONITOR },
+            ScreenRect {
+                left: 72,
+                ..MONITOR
+            },
+            ScreenRect {
+                right: MONITOR.right - 72,
+                ..MONITOR
+            },
+            ScreenRect {
+                bottom: MONITOR.bottom - 48,
+                ..MONITOR
+            },
+        ] {
+            let (full, visible) = (frame(area_for_bar(MONITOR, clear)), frame(clear));
+            for (layout, edge, thickness) in [
+                (Layout::Full, Edge::Top, 32),
+                (Layout::Capsules, Edge::Top, 40),
+                (Layout::Bottom, Edge::Bottom, 40),
+                (Layout::RailLeft, Edge::Left, 48),
+                (Layout::RailRight, Edge::Right, 48),
+            ] {
+                let geometry = geometry_with_row(layout, full, visible, 0.0, 1440.0, 40.0);
+                let window = on_screen(geometry.frame);
+                assert!(
+                    window.left >= clear.left
+                        && window.top >= clear.top
+                        && window.right <= clear.right
+                        && window.bottom <= clear.bottom,
+                    "{layout:?} covers the taskbar beside {clear:?}: {window:?}"
+                );
+                assert_eq!(
+                    strip_for(layout, window, clear, 1.0, 0.0),
+                    Some((edge, thickness)),
+                    "{layout:?} beside {clear:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_floating_rail_stands_off_its_edge_and_keeps_windows_past_its_gap() {
+        for clear in [
+            MONITOR,
+            ScreenRect {
+                left: 72,
+                right: MONITOR.right - 72,
+                ..MONITOR
+            },
+        ] {
+            let (full, visible) = (frame(area_for_bar(MONITOR, clear)), frame(clear));
+            for (layout, left) in [
+                (Layout::RailLeft, clear.left + 8),
+                (Layout::RailRight, clear.right - 56),
+            ] {
+                let geometry = fit_rail(
+                    geometry_with_row(layout, full, visible, 0.0, 1440.0, 40.0),
+                    layout,
+                    visible,
+                    Rail {
+                        thickness: 48.0,
+                        gap: 6.0,
+                        margin: 8.0,
+                        above: 0.0,
+                        below: 0.0,
+                    },
+                );
+                let window = on_screen(geometry.frame);
+                let (edge, depth) = strip_for(layout, window, clear, 1.0, 6.0).unwrap();
+                assert_eq!(depth, 62, "{layout:?}: margin, rail and gap");
+                let strip = settle_edge(MONITOR, edge, request_edge(clear, edge, depth), depth);
+                let (dx, dy) = shift(clear, edge, strip);
+                assert_eq!((window.left + dx, dy), (left, 0), "{layout:?}");
+                assert_eq!(window.width(), 48);
+            }
+        }
     }
 
     #[test]
@@ -1273,6 +1404,87 @@ mod tests {
         assert_eq!(without_own(MONITOR, taskbar_and_bar, &[]).top, 80);
         let elsewhere = request(SECOND, 32);
         assert_eq!(without_own(MONITOR, taskbar_and_bar, &[elsewhere]).top, 80);
+    }
+
+    const TASKBAR: i32 = 48;
+
+    #[derive(Default)]
+    struct FakeShell {
+        refuses: bool,
+        added: bool,
+        strip: Option<(Edge, ScreenRect)>,
+    }
+
+    impl FakeShell {
+        fn work(&self) -> ScreenRect {
+            let mut work = ScreenRect {
+                bottom: MONITOR.bottom - TASKBAR,
+                ..MONITOR
+            };
+            match self.strip {
+                Some((Edge::Top, strip)) => work.top = strip.bottom,
+                Some((Edge::Bottom, strip)) => work.bottom = strip.top,
+                Some((Edge::Left, strip)) => work.left = strip.right,
+                Some((Edge::Right, strip)) => work.right = strip.left,
+                None => {}
+            }
+            work
+        }
+    }
+
+    impl Shell for FakeShell {
+        fn add(&mut self) -> bool {
+            let accepted = !self.added && !self.refuses;
+            self.added |= accepted;
+            accepted
+        }
+
+        fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect {
+            let raised = if edge == Edge::Bottom { TASKBAR } else { 0 };
+            ScreenRect {
+                top: strip.top - raised,
+                bottom: strip.bottom.min(MONITOR.bottom - TASKBAR),
+                ..strip
+            }
+        }
+
+        fn set(&mut self, edge: Edge, strip: ScreenRect) {
+            if self.added {
+                self.strip = Some((edge, strip));
+            }
+        }
+
+        fn remove(&mut self) {
+            self.added = false;
+            self.strip = None;
+        }
+    }
+
+    #[test]
+    fn a_bar_windows_refuses_can_ask_again() {
+        let wanted = Some((Edge::Top, 40));
+        let mut shell = FakeShell {
+            refuses: true,
+            ..FakeShell::default()
+        };
+        let refused = hold(&mut shell, MONITOR, wanted, None);
+        assert_eq!((refused, shell.strip), (None, None));
+        shell.refuses = false;
+        let held = hold(&mut shell, MONITOR, wanted, refused);
+        assert!(held.is_some());
+        assert_eq!(shell.strip, held);
+        assert_eq!(hold(&mut shell, MONITOR, wanted, held), held);
+    }
+
+    #[test]
+    fn a_bar_gives_back_the_edge_it_leaves() {
+        let mut shell = FakeShell::default();
+        let top = hold(&mut shell, MONITOR, Some((Edge::Top, 40)), None);
+        let left = hold(&mut shell, MONITOR, Some((Edge::Left, 48)), top);
+        assert_eq!(shell.work().top, MONITOR.top);
+        assert_eq!(shell.work().left, 48);
+        assert_eq!(hold(&mut shell, MONITOR, None, left), None);
+        assert!(!shell.added);
     }
 
     #[test]
@@ -1383,6 +1595,7 @@ mod tests {
             id: "a".into(),
             name: "Display".into(),
             full,
+            bar_area: None,
             visible: Frame {
                 y: 48.0,
                 height: 1032.0,

@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { describe, expect, it } from "vitest";
-import { unavailableTargets } from "../runtime/types";
+import { unavailableTargets, type Platform } from "../runtime/types";
 import type { Profile } from "../workspace/api";
 import {
   HINT_RANGE,
@@ -9,6 +9,7 @@ import {
   modeHelp,
   conflicts,
   countItems,
+  holdsCommandModifier,
   leaderSummary,
   leadersProblem,
   menusOf,
@@ -24,7 +25,7 @@ import {
 } from "./triggers";
 import type { Leader, MenuItem, Trigger, TriggerMode } from "./types";
 
-type Mods = Partial<Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "metaKey">>;
+type Mods = Partial<Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "keyCode">>;
 
 function press(code: string, mods: Mods = {}): KeyboardEvent {
   return { code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods } as KeyboardEvent;
@@ -39,31 +40,54 @@ function leader(id: string, key = "", items: MenuItem[] = [], mode: TriggerMode 
 
 describe("recordedKey", () => {
   it("records only bare native keys for tap and hold", () => {
-    expect(recordedKey(press("Tab"), "tap")).toBe("Tab");
-    expect(recordedKey(press("F12"), "hold")).toBe("F12");
-    expect(recordedKey(press("MetaRight", { metaKey: true }), "tap")).toBe("MetaRight");
-    expect(recordedKey(press("Space", { metaKey: true }), "tap")).toBeNull();
-    expect(recordedKey(press("Tab", { ctrlKey: true }), "tap")).toBeNull();
-    expect(recordedKey(press("Tab", { altKey: true }), "hold")).toBeNull();
-    expect(recordedKey(press("Tab", { shiftKey: true }), "hold")).toBeNull();
-    expect(recordedKey(press("KeyA"), "tap")).toBeNull();
-    expect(recordedKey(press("F24"), "tap")).toBe("F24");
-    expect(recordedKey(press("F25"), "tap")).toBeNull();
-    expect(recordedKey(press("ControlRight", { ctrlKey: true }), "tap")).toBe("ControlRight");
-    expect(recordedKey(press("AltRight", { altKey: true }), "hold")).toBe("AltRight");
-    expect(recordedKey({ ...press("AltRight", { ctrlKey: true, altKey: true }), key: "AltGraph" }, "tap")).toBe("AltRight");
+    expect(recordedKey(press("Tab"), "tap", "windows")).toBe("Tab");
+    expect(recordedKey(press("F12"), "hold", "windows")).toBe("F12");
+    expect(recordedKey(press("MetaRight", { metaKey: true }), "tap", "windows")).toBe("MetaRight");
+    expect(recordedKey(press("Space", { metaKey: true }), "tap", "windows")).toBeNull();
+    expect(recordedKey(press("Tab", { ctrlKey: true }), "tap", "windows")).toBeNull();
+    expect(recordedKey(press("Tab", { altKey: true }), "hold", "windows")).toBeNull();
+    expect(recordedKey(press("Tab", { shiftKey: true }), "hold", "windows")).toBeNull();
+    expect(recordedKey(press("KeyA"), "tap", "windows")).toBeNull();
+    expect(recordedKey(press("F24"), "tap", "windows")).toBe("F24");
+    expect(recordedKey(press("F25"), "tap", "windows")).toBeNull();
+    expect(recordedKey(press("ControlRight", { ctrlKey: true }), "tap", "windows")).toBe("ControlRight");
+    expect(recordedKey(press("AltRight", { altKey: true }), "hold", "windows")).toBe("AltRight");
+    expect(recordedKey({ ...press("AltRight", { ctrlKey: true, altKey: true }), key: "AltGraph" }, "tap", "windows")).toBe("AltRight");
   });
 
   it("records a shortcut with its modifiers, ignoring modifiers alone", () => {
-    expect(recordedKey(press("KeyK"), "shortcut")).toBe("KeyK");
-    expect(recordedKey(press("KeyK", { ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }), "shortcut")).toBe("Hyper+KeyK");
-    expect(recordedKey(press("KeyK", { ctrlKey: true, altKey: true, shiftKey: true }), "shortcut")).toBe("Control+Alt+Shift+KeyK");
-    expect(recordedKey(press("CapsLock"), "tap")).toBe("CapsLock");
-    expect(recordedKey(press("Space", { altKey: true }), "shortcut")).toBe("Alt+Space");
-    expect(recordedKey(press("ShiftLeft", { shiftKey: true }), "shortcut")).toBeNull();
-    expect(recordedKey(press("MetaRight", { metaKey: true }), "shortcut")).toBeNull();
-    expect(recordedKey(press("Unidentified"), "shortcut")).toBeNull();
-    expect(recordedKey(press(""), "shortcut")).toBeNull();
+    expect(recordedKey(press("KeyK"), "shortcut", "windows")).toBe("KeyK");
+    expect(recordedKey(press("KeyK", { ctrlKey: true, altKey: true, shiftKey: true, metaKey: true }), "shortcut", "windows")).toBe("Hyper+KeyK");
+    expect(recordedKey(press("KeyK", { ctrlKey: true, altKey: true, shiftKey: true }), "shortcut", "windows")).toBe("Control+Alt+Shift+KeyK");
+    expect(recordedKey(press("CapsLock"), "tap", "windows")).toBe("CapsLock");
+    expect(recordedKey(press("Space", { altKey: true }), "shortcut", "windows")).toBe("Alt+Space");
+    expect(recordedKey(press("ShiftLeft", { shiftKey: true }), "shortcut", "windows")).toBeNull();
+    expect(recordedKey(press("MetaRight", { metaKey: true }), "shortcut", "windows")).toBeNull();
+    expect(recordedKey(press("Unidentified"), "shortcut", "windows")).toBeNull();
+    expect(recordedKey(press(""), "shortcut", "windows")).toBeNull();
+  });
+
+  it("records the key Windows registers when the layout moves it", () => {
+    const held = { ctrlKey: true, altKey: true };
+    const recorded = (code: string, keyCode: number, platform: Platform = "windows") => recordedKey(press(code, { ...held, keyCode }), "shortcut", platform);
+    expect(recorded("KeyY", 90)).toBe("Control+Alt+KeyZ");
+    expect(recorded("Semicolon", 77)).toBe("Control+Alt+KeyM");
+    expect(recorded("BracketLeft", 186)).toBe("Control+Alt+Semicolon");
+    expect(recorded("Digit1", 49)).toBe("Control+Alt+Digit1");
+    expect(recorded("Numpad1", 97)).toBe("Control+Alt+Numpad1");
+    expect(recorded("F1", 112)).toBe("Control+Alt+F1");
+    expect(recorded("KeyY", 229)).toBe("Control+Alt+KeyY");
+    expect(recorded("KeyY", 90, "macos")).toBe("Control+Alt+KeyY");
+  });
+
+  it("records Ctrl+Alt when a Windows keyboard reports it as AltGr", () => {
+    const typed = { ...press("KeyQ", { keyCode: 81 }), getModifierState: (key: string) => key === "AltGraph" };
+    expect(recordedKey(typed, "shortcut", "windows")).toBe("Control+Alt+KeyQ");
+    expect(recordedKey(typed, "shortcut", "linux")).toBe("KeyQ");
+    expect(holdsCommandModifier("Control+Alt+KeyQ")).toBe(true);
+    expect(holdsCommandModifier("Hyper+KeyQ")).toBe(true);
+    expect(holdsCommandModifier("Shift+KeyQ")).toBe(false);
+    expect(holdsCommandModifier("KeyQ")).toBe(false);
   });
 });
 

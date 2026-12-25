@@ -1,4 +1,4 @@
-import type { AppId, Platform } from "../runtime/types";
+import { unquoted, type AppId, type Platform } from "../runtime/types";
 import type { AppPlacementRule, AppRule, AppRulesSnapshot, InstalledApp, PendingExclusionRelease } from "../workspace/api";
 
 export function rulePlatform(rule: AppRule): Platform | null {
@@ -12,9 +12,13 @@ export function rulePlatform(rule: AppRule): Platform | null {
   return null;
 }
 
+function programKey(path: string): string {
+  return path.trim().replace(/\//g, "\\").toLowerCase();
+}
+
 function sameProgram(rule: string, path: string): boolean {
-  const wanted = rule.trim().replace(/\//g, "\\").toLowerCase();
-  const target = path.trim().replace(/\//g, "\\").toLowerCase();
+  const wanted = programKey(rule);
+  const target = programKey(path);
   return !!wanted && (wanted === target || (!wanted.includes("\\") && wanted === target.split("\\").pop()));
 }
 
@@ -126,7 +130,8 @@ export function ruleForApp(app: AppId): AppRule {
 }
 
 export function manualRule(text: string, field: ManualField): AppRule | null {
-  const value = field === "desktopId" ? text.trim().replace(/\.desktop$/, "") : text.trim();
+  const typed = (field === "exe" ? unquoted(text, "windows") : text).trim();
+  const value = field === "desktopId" ? typed.replace(/\.desktop$/, "") : typed;
   return value ? { [field]: value } : null;
 }
 
@@ -143,7 +148,8 @@ export function sameRule(left: AppRule, right: AppRule): boolean {
   return rulePlatform(left) === rulePlatform(right) && a.length === b.length && a.every(([field, value], index) => {
     const [otherField, other] = b[index];
     if (field !== otherField) return false;
-    return field === "appName" || field === "exe" ? value.toLowerCase() === other.toLowerCase() : value === other;
+    if (field === "exe") return programKey(value) === programKey(other);
+    return field === "appName" ? value.toLowerCase() === other.toLowerCase() : value === other;
   });
 }
 

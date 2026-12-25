@@ -84,7 +84,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
     update_channel: () => "stable",
     set_update_channel: () => null,
     highlight_request: ({ request }) => {
-      if (request.kind === "support") return { backend: platform === "linux" ? "x11" : platform, compositor: null, composited: true };
+      if (request.kind === "support") return { backend: platform === "linux" ? "x11" : platform, compositor: null, composited: true, autoRadius: platform === "windows" ? 8 : platform === "macos" ? 10 : 6 };
       throw new Error(`Unexpected highlight ${request.kind}`);
     },
     runtime_request: ({ request }) => {

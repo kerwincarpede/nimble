@@ -123,6 +123,8 @@ describe("drawing the mark", () => {
   it("follows each platform's window corners unless set", () => {
     expect(["macos", "windows", "linux"].map((platform) => radius({ roundness: "auto" }, platform))).toEqual([10, 8, 6]);
     expect(radius({ roundness: 0 }, "macos")).toBe(0);
+    expect(radius({ roundness: "auto" }, "windows", 0)).toBe(0);
+    expect(radius({ roundness: 12 }, "windows", 0)).toBe(12);
   });
 
   it("writes each supported compositor's snippet from the look", () => {
@@ -153,7 +155,7 @@ describe("drawing the mark", () => {
   });
 
   it("is Nimble's to draw unless the desktop doesn't allow it", () => {
-    const on = (backend: "macos" | "gnome" | "wayland" | "none") => canDraw({ backend, compositor: null, composited: true });
+    const on = (backend: "macos" | "gnome" | "wayland" | "none") => canDraw({ backend, compositor: null, composited: true, autoRadius: 6 });
     expect([on("macos"), on("gnome"), on("wayland"), on("none"), canDraw(null)]).toEqual([true, true, false, false, true]);
   });
 });

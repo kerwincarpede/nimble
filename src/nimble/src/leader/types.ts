@@ -104,6 +104,7 @@ export interface HyperStatus {
 export interface LeaderStatus {
   defaultTrigger?: { key: string; mode: TriggerMode; holdMs: number } | null;
   error: string | null;
+  refused?: string[];
   suggestions: string[];
   nativeInput: boolean;
   nativeError?: string | null;

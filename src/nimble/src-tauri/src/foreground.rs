@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-    SendInput, VIRTUAL_KEY,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, IsWindowEnabled, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetForegroundWindow, GetLastActivePopup,
-    GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow, WS_EX_APPWINDOW,
-    WS_EX_TOOLWINDOW,
+    ASFW_ANY, AllowSetForegroundWindow, GW_ENABLEDPOPUP, GWL_EXSTYLE, GetForegroundWindow,
+    GetLastActivePopup, GetShellWindow, GetWindow, GetWindowLongPtrW, IsWindowVisible,
+    SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 const ATTEMPTS: usize = 5;
@@ -84,14 +84,51 @@ pub(crate) fn is_front(window: HWND) -> bool {
     front == window || (!front.is_invalid() && front == unsafe { GetLastActivePopup(window) })
 }
 
+fn keyboard_receiver(window: HWND) -> HWND {
+    if unsafe { IsWindowEnabled(window) }.as_bool() {
+        return window;
+    }
+    let popups = unsafe {
+        [
+            GetLastActivePopup(window),
+            GetWindow(window, GW_ENABLEDPOPUP).unwrap_or_default(),
+        ]
+    };
+    popups
+        .into_iter()
+        .find(|popup| unsafe {
+            IsWindowVisible(*popup).as_bool() && IsWindowEnabled(*popup).as_bool()
+        })
+        .unwrap_or(window)
+}
+
+fn desktop_class(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW")
+}
+
+fn desktop_in_front() -> bool {
+    let front = unsafe { GetForegroundWindow() };
+    !front.is_invalid() && desktop_class(&crate::win32_window::class_name(front))
+}
+
+pub(crate) fn activate_desktop() -> bool {
+    let shell = unsafe { GetShellWindow() };
+    !shell.is_invalid() && bring(shell, desktop_in_front)
+}
+
 pub(crate) fn activate(window: HWND) -> bool {
+    let window = keyboard_receiver(window);
+    bring(window, || is_front(window))
+}
+
+fn bring(window: HWND, arrived: impl Fn() -> bool) -> bool {
     for attempt in 0..ATTEMPTS {
-        if is_front(window) {
+        if arrived() {
             return true;
         }
         claim();
         let _ = unsafe { SetForegroundWindow(window) };
-        if crate::backoff::wait_until(|| is_front(window), RETRY, POLL_CAP) {
+        if crate::backoff::wait_until(&arrived, RETRY, POLL_CAP) {
             return true;
         }
         trace(|| {
@@ -103,12 +140,64 @@ pub(crate) fn activate(window: HWND) -> bool {
         });
     }
     unsafe { SwitchToThisWindow(window, true) };
-    is_front(window)
+    arrived()
 }
 
 #[cfg(test)]
 mod tests {
+    use windows::{
+        Win32::UI::{
+            Input::KeyboardAndMouse::EnableWindow,
+            WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, WS_EX_NOACTIVATE, WS_POPUP, WS_VISIBLE,
+            },
+        },
+        core::w,
+    };
+
     use super::*;
+
+    fn window_owned_by(owner: Option<HWND>) -> HWND {
+        unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("Test"),
+                WS_POPUP | WS_VISIBLE,
+                0,
+                0,
+                0,
+                0,
+                owner,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap()
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_the_dialog_that_blocks_a_window() {
+        let app = window_owned_by(None);
+        let editor = window_owned_by(Some(app));
+        assert_eq!(keyboard_receiver(editor), editor);
+        let save_as = window_owned_by(Some(editor));
+        assert_eq!(keyboard_receiver(editor), editor, "nothing blocks it");
+        let _ = unsafe { EnableWindow(editor, false) };
+        assert_eq!(keyboard_receiver(editor), save_as);
+        let _ = unsafe { DestroyWindow(save_as) };
+        assert_eq!(keyboard_receiver(editor), editor, "no dialog to use");
+        let _ = unsafe { DestroyWindow(app) };
+    }
+
+    #[test]
+    fn either_window_explorer_shows_the_desktop_in_counts_as_the_desktop() {
+        assert!(desktop_class("Progman"));
+        assert!(desktop_class("WorkerW"));
+        assert!(!desktop_class("CabinetWClass"));
+        assert!(!desktop_class(""));
+    }
 
     #[test]
     fn an_overlay_is_left_out_of_the_window_switcher() {

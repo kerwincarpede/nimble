@@ -12,7 +12,7 @@ import FocusDialog from "./FocusDialog";
 
 const EMBER: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: 16, placement: "outside", motion: "jump" };
 const ACCENT: ThemeFocus["accent"] = { dark: "#f4a259", light: "#b0611a" };
-const MAC: HighlightSupport = { backend: "macos", compositor: null, composited: true };
+const MAC: HighlightSupport = { backend: "macos", compositor: null, composited: true, autoRadius: 10 };
 const ON: HighlightSettings = { ...DEFAULT_HIGHLIGHT, enabled: true };
 
 function start({ overrides = {}, highlight = ON, support = MAC }: { overrides?: FocusOverrides; highlight?: HighlightSettings; support?: HighlightSupport } = {}) {
@@ -141,6 +141,14 @@ describe("a theme's window focus", () => {
     expect(mark()).toHaveStyle({ left: "234px", top: "24px" });
     await user.click(pick("Motion", "Glide"));
     expect(focused()).toHaveStyle({ left: "70px", top: "58px" });
+  });
+
+  it.each([
+    { version: "Windows 10", autoRadius: 0, corners: "2px" },
+    { version: "Windows 11", autoRadius: 8, corners: "10px" },
+  ])("previews automatic roundness with the corners of $version", async ({ autoRadius, corners }) => {
+    start({ overrides: { roundness: "auto" }, support: { backend: "windows", compositor: null, composited: true, autoRadius } });
+    await waitFor(() => expect(mark()).toHaveStyle({ "--hl-r": corners }));
   });
 
   it("scales the preview's windows to its size once measured", () => {
@@ -280,7 +288,7 @@ describe("when window focus shows", () => {
     { backend: "windows", text: /such as Code\.exe/ },
     { backend: "x11", text: /One per line: a window class/ },
   ])("says how to name a skipped app on $backend", async ({ backend, text }) => {
-    start({ support: { backend, compositor: null, composited: true } });
+    start({ support: { backend, compositor: null, composited: true, autoRadius: 8 } });
     expect(await screen.findByRole("textbox", { name: "Skip these apps" })).toHaveAccessibleDescription(text);
   });
 });
@@ -289,7 +297,7 @@ describe("where Nimble can't draw every look", () => {
   it("offers the running Wayland compositor's snippet to copy, with this theme's look", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
-    start({ highlight: DEFAULT_HIGHLIGHT, overrides: { width: 3 }, support: { backend: "wayland", compositor: "hyprland", composited: true } });
+    start({ highlight: DEFAULT_HIGHLIGHT, overrides: { width: 3 }, support: { backend: "wayland", compositor: "hyprland", composited: true, autoRadius: 6 } });
     const snippet = await screen.findByRole("region", { name: "Hyprland snippet" });
     expect(snippet).toHaveTextContent("col.active_border = rgba(b0611a8c)");
     expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
@@ -299,17 +307,17 @@ describe("where Nimble can't draw every look", () => {
   });
 
   it.each<{ support: HighlightSupport; text: RegExp }>([
-    { support: { backend: "wayland", compositor: "other", composited: true }, text: /Wayland doesn’t let apps draw over other windows/ },
-    { support: { backend: "none", compositor: null, composited: false }, text: /isn’t available on this system/ },
-    { support: { backend: "gnome", compositor: null, composited: true }, text: /extension draws a plain border/ },
-    { support: { backend: "x11", compositor: null, composited: false }, text: /drawn solid/ },
+    { support: { backend: "wayland", compositor: "other", composited: true, autoRadius: 6 }, text: /Wayland doesn’t let apps draw over other windows/ },
+    { support: { backend: "none", compositor: null, composited: false, autoRadius: 6 }, text: /isn’t available on this system/ },
+    { support: { backend: "gnome", compositor: null, composited: true, autoRadius: 6 }, text: /extension draws a plain border/ },
+    { support: { backend: "x11", compositor: null, composited: false, autoRadius: 6 }, text: /drawn solid/ },
   ])("explains $support.backend", async ({ support, text }) => {
     start({ support });
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("says nothing where Nimble follows windows on Wayland", async () => {
-    start({ highlight: DEFAULT_HIGHLIGHT, support: { backend: "compositor", compositor: null, composited: true } });
+    start({ highlight: DEFAULT_HIGHLIGHT, support: { backend: "compositor", compositor: null, composited: true, autoRadius: 6 } });
     expect(await screen.findByRole("button", { name: "Turn on" })).toBeEnabled();
     expect(screen.queryByText(/Wayland/)).toBeNull();
   });

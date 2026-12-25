@@ -39,7 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
-use super::appbar::{self, AppWindow, Edge, Place, ScreenRect};
+use super::appbar::{self, AppWindow, Edge, Place, ScreenRect, Shell};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout};
@@ -115,6 +115,7 @@ struct Bar {
     /// open panel grows from.
     closed_frame: Option<Frame>,
     visible_frame: Option<Frame>,
+    gap: f64,
     /// The app window to hand the keyboard back to when a clicked panel
     /// closes: the last app in front before the click.
     return_to: Option<isize>,
@@ -151,6 +152,12 @@ struct Bar {
 impl Bar {
     fn hwnd(&self) -> HWND {
         HWND(self.handle as *mut core::ffi::c_void)
+    }
+
+    fn clear_area(&self, measured: &[Monitor]) -> ScreenRect {
+        self.visible_frame.map_or(self.monitor, |visible| {
+            to_screen(visible, self.scale, desktop_height(measured))
+        })
     }
 
     fn place(&self) -> Option<Place> {
@@ -255,6 +262,8 @@ pub(super) fn start(app: &AppHandle) {
                 };
                 if changed {
                     reconcile(&handle);
+                } else {
+                    ask_for_missing_strips(&handle);
                 }
             }
         });
@@ -370,6 +379,7 @@ fn reconcile(app: &AppHandle) {
             frame,
             visible,
             reservation,
+            gap,
             full_screen,
             ..
         } in screens
@@ -423,6 +433,7 @@ fn reconcile(app: &AppHandle) {
             bar.layout = layout;
             bar.closed_frame = Some(frame);
             bar.visible_frame = Some(visible);
+            bar.gap = gap;
             if let Some(open) = open {
                 backend.hold_strip(&mut bar, frame);
                 keep_panel(app, &label, &bar, (place, room), (open, rows), &measured);
@@ -469,6 +480,24 @@ fn reconcile(app: &AppHandle) {
     }
 }
 
+fn ask_for_missing_strips(app: &AppHandle) {
+    let mut desktop = desktop();
+    let Desktop { measured, bars, .. } = &mut *desktop;
+    let backend = Win32 {
+        app,
+        measured,
+        own: Vec::new(),
+    };
+    for bar in bars.values_mut() {
+        if let Some(frame) = bar.closed_frame
+            && bar.shown
+            && bar.strip.is_none()
+        {
+            backend.hold_strip(bar, frame);
+        }
+    }
+}
+
 fn keep_panel(
     app: &AppHandle,
     label: &str,
@@ -499,7 +528,14 @@ fn send_system_reading(app: &AppHandle, label: &str) {
     }
 }
 
-pub(super) fn on_window_event(_window: &Window, _event: &WindowEvent) {}
+pub(super) fn on_window_event(window: &Window, event: &WindowEvent) {
+    if let WindowEvent::CloseRequested { api, .. } = event
+        && window.label().starts_with("bar-")
+    {
+        api.prevent_close();
+        request(Request::ClosePanels(vec![window.label().to_owned()]));
+    }
+}
 
 pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
     super::window::area_for_windows(
@@ -802,6 +838,32 @@ pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
     }
 }
 
+fn areas(measured: &[Monitor], own: &[ScreenRect]) -> (Vec<DisplayArea>, f64) {
+    let desktop_top = desktop_height(measured);
+    let areas = measured
+        .iter()
+        .map(|monitor| {
+            let clear = appbar::without_own(monitor.bounds, monitor.work, own);
+            let bar_area = appbar::area_for_bar(monitor.bounds, clear);
+            let frame = |rect| to_frame(rect, monitor.scale, desktop_top);
+            DisplayArea {
+                id: monitor.id.clone(),
+                name: monitor.name.clone(),
+                full: frame(monitor.bounds),
+                bar_area: Some(frame(bar_area)),
+                visible: frame(clear),
+                notch_height: 0.0,
+                notch_left: 0.0,
+                notch_right: 0.0,
+                primary: monitor.primary,
+                full_screen: monitor.full_screen,
+                built_in: monitor.built_in,
+            }
+        })
+        .collect();
+    (areas, desktop_top)
+}
+
 /// The Win32 side of the bar: real windows and real monitors.
 struct Win32<'a> {
     app: &'a AppHandle,
@@ -815,28 +877,7 @@ impl BarWindows for Win32<'_> {
     type Window = Bar;
 
     fn displays(&mut self) -> (Vec<DisplayArea>, f64) {
-        let desktop_top = desktop_height(self.measured);
-        let areas = self
-            .measured
-            .iter()
-            .map(|monitor| DisplayArea {
-                id: monitor.id.clone(),
-                name: monitor.name.clone(),
-                full: to_frame(monitor.bounds, monitor.scale, desktop_top),
-                visible: to_frame(
-                    appbar::without_own(monitor.bounds, monitor.work, &self.own),
-                    monitor.scale,
-                    desktop_top,
-                ),
-                notch_height: 0.0,
-                notch_left: 0.0,
-                notch_right: 0.0,
-                primary: monitor.primary,
-                full_screen: monitor.full_screen,
-                built_in: monitor.built_in,
-            })
-            .collect();
-        (areas, desktop_top)
+        areas(self.measured, &self.own)
     }
 
     fn create(&mut self, label: &str) -> Option<Bar> {
@@ -899,6 +940,7 @@ impl BarWindows for Win32<'_> {
             shown: false,
             closed_frame: None,
             visible_frame: None,
+            gap: 0.0,
             return_to: None,
             clicked: false,
             unfocused: false,
@@ -982,20 +1024,16 @@ impl BarWindows for Win32<'_> {
 
 impl Win32<'_> {
     fn hold_strip(&self, bar: &mut Bar, frame: Frame) {
-        let wanted = to_screen(frame, bar.scale, desktop_height(self.measured));
-        match appbar::strip_for(bar.layout, wanted, bar.monitor, bar.scale) {
-            Some((edge, thickness)) => {
-                if bar.edge.is_some_and(|held| held != edge) {
-                    unregister(bar);
-                }
-                bar.strip = register(bar.hwnd(), bar.monitor, edge, thickness, bar.strip);
-                bar.edge = bar.strip.map(|_| edge);
-            }
-            None => {
-                unregister(bar);
-                bar.edge = None;
-            }
-        }
+        let window = to_screen(frame, bar.scale, desktop_height(self.measured));
+        let clear = bar.clear_area(self.measured);
+        let wanted = appbar::strip_for(bar.layout, window, clear, bar.scale, bar.gap);
+        let held = appbar::hold(
+            &mut AppBar(bar.hwnd()),
+            bar.monitor,
+            wanted,
+            bar.edge.zip(bar.strip),
+        );
+        (bar.edge, bar.strip) = held.unzip();
     }
 }
 
@@ -1006,7 +1044,7 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     let hwnd = bar.hwnd();
     let wanted = to_screen(frame, bar.scale, desktop_height(measured));
     let (dx, dy) = match (bar.edge, bar.strip) {
-        (Some(edge), Some(strip)) => appbar::shift(wanted, edge, strip),
+        (Some(edge), Some(strip)) => appbar::shift(bar.clear_area(measured), edge, strip),
         _ => (0, 0),
     };
     let window = ScreenRect {
@@ -1708,41 +1746,54 @@ fn pointer_on(bar: &Bar) -> bool {
     appbar::inside_hits(point, &hits)
 }
 
-/// Registers `hwnd` as an app bar on `monitor` when nothing is `held`, then asks for a
-/// strip `thickness` pixels deep along `edge` and takes what the shell grants.
-fn register(
-    hwnd: HWND,
-    monitor: ScreenRect,
-    edge: Edge,
-    thickness: i32,
-    held: Option<ScreenRect>,
-) -> Option<ScreenRect> {
-    let mut data = APPBARDATA {
-        cbSize: size_of::<APPBARDATA>() as u32,
-        hWnd: hwnd,
-        uCallbackMessage: APPBAR_CALLBACK,
-        uEdge: match edge {
-            Edge::Top => ABE_TOP,
-            Edge::Bottom => ABE_BOTTOM,
-            Edge::Left => ABE_LEFT,
-            Edge::Right => ABE_RIGHT,
-        },
-        ..APPBARDATA::default()
-    };
-    unsafe {
-        if held.is_none() && SHAppBarMessage(ABM_NEW, &raw mut data) == 0 {
+struct AppBar(HWND);
+
+impl AppBar {
+    fn data(&self, edge: Edge, strip: ScreenRect) -> APPBARDATA {
+        APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: self.0,
+            uCallbackMessage: APPBAR_CALLBACK,
+            uEdge: match edge {
+                Edge::Top => ABE_TOP,
+                Edge::Bottom => ABE_BOTTOM,
+                Edge::Left => ABE_LEFT,
+                Edge::Right => ABE_RIGHT,
+            },
+            rc: to_rect(strip),
+            ..APPBARDATA::default()
+        }
+    }
+}
+
+impl Shell for AppBar {
+    fn add(&mut self) -> bool {
+        let mut data = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            hWnd: self.0,
+            uCallbackMessage: APPBAR_CALLBACK,
+            ..APPBARDATA::default()
+        };
+        let added = unsafe { SHAppBarMessage(ABM_NEW, &raw mut data) } != 0;
+        if !added {
             note_error("Windows refused to register the bar as an app bar.".into());
-            return None;
         }
-        data.rc = to_rect(appbar::request_edge(monitor, edge, thickness));
-        SHAppBarMessage(ABM_QUERYPOS, &raw mut data);
-        let strip = appbar::settle_edge(monitor, edge, from_rect(data.rc), thickness);
-        if held == Some(strip) {
-            return held;
-        }
-        data.rc = to_rect(strip);
-        SHAppBarMessage(ABM_SETPOS, &raw mut data);
-        Some(strip)
+        added
+    }
+
+    fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect {
+        let mut data = self.data(edge, strip);
+        unsafe { SHAppBarMessage(ABM_QUERYPOS, &raw mut data) };
+        from_rect(data.rc)
+    }
+
+    fn set(&mut self, edge: Edge, strip: ScreenRect) {
+        let mut data = self.data(edge, strip);
+        unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut data) };
+    }
+
+    fn remove(&mut self) {
+        remove_strip(self.0);
     }
 }
 
@@ -1750,10 +1801,13 @@ fn register(
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 fn note_error(message: String) {
-    eprintln!("{message}");
-    *LAST_ERROR
+    let mut last = LAST_ERROR
         .lock()
-        .unwrap_or_else(|poison| poison.into_inner()) = Some(message);
+        .unwrap_or_else(|poison| poison.into_inner());
+    if last.as_ref() != Some(&message) {
+        eprintln!("{message}");
+    }
+    *last = Some(message);
 }
 
 fn unregister(bar: &mut Bar) {
@@ -2006,6 +2060,104 @@ mod tests {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let frame = to_frame(rect, scale, 1440.0 / 1.5);
             assert_eq!(to_screen(frame, scale, 1440.0 / 1.5), rect);
+        }
+    }
+
+    fn beside_taskbars() -> Vec<Monitor> {
+        let monitor = |id: &str, bounds: ScreenRect, work: ScreenRect, primary: bool| Monitor {
+            id: id.into(),
+            name: id.into(),
+            bounds,
+            work,
+            scale: 1.0,
+            primary,
+            full_screen: false,
+            built_in: false,
+        };
+        let main = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1080,
+        };
+        let side = ScreenRect {
+            left: 2560,
+            top: 0,
+            right: 4480,
+            bottom: 1080,
+        };
+        vec![
+            monitor("main", main, ScreenRect { left: 62, ..main }, true),
+            monitor("side", side, ScreenRect { top: 48, ..side }, false),
+        ]
+    }
+
+    #[test]
+    fn a_bar_stays_clear_of_a_taskbar_beside_it_or_above_it() {
+        let monitors = beside_taskbars();
+        for (theme, side) in [
+            ("ember", "top"),
+            ("ember", "bottom"),
+            ("ember", "left"),
+            ("ember", "right"),
+            ("monolith", "top"),
+            ("monolith", "left"),
+        ] {
+            let preset = format!("{theme}:{side}");
+            let mut saved = BarSettings::default();
+            saved.theme.id = theme.into();
+            saved.rules.external.clone_from(&preset);
+            saved.rules.ultrawide.clone_from(&preset);
+            let (areas, desktop_top) = areas(&monitors, &[]);
+            let planned = screens::plan(areas, desktop_top, &saved, false, |_, _, _| None);
+            assert_eq!(planned.len(), 2, "{preset}");
+            for (screen, monitor) in planned.iter().zip(&monitors) {
+                let bar = to_screen(screen.frame, monitor.scale, desktop_top);
+                let work = monitor.work;
+                assert!(
+                    bar.left >= work.left
+                        && bar.top >= work.top
+                        && bar.right <= work.right
+                        && bar.bottom <= work.bottom,
+                    "{preset} covers the taskbar on {}: {bar:?}",
+                    monitor.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_taskbar_leaves_the_size_a_display_is_known_by_alone() {
+        let (areas, desktop_top) = areas(&beside_taskbars(), &[]);
+        let saved = BarSettings::default();
+        let planned = screens::plan(areas, desktop_top, &saved, false, |_, _, _| None);
+        assert_eq!(planned[0].display.kind, "ultrawide");
+        assert_eq!(planned[0].display.area, [0.0, 0.0, 2560.0, 1080.0]);
+        assert_eq!(planned[1].display.kind, "external");
+        assert_eq!(planned[1].display.area, [2560.0, 0.0, 1920.0, 1080.0]);
+    }
+
+    #[test]
+    fn a_floating_side_bar_reserves_whole_pixels_at_150_percent() {
+        let monitors = [Monitor {
+            scale: 1.5,
+            work: beside_taskbars()[0].bounds,
+            ..beside_taskbars().remove(0)
+        }];
+        for (side, edge) in [("left", Edge::Left), ("right", Edge::Right)] {
+            let mut saved = BarSettings::default();
+            saved.rules.external = format!("monolith:{side}");
+            saved.rules.ultrawide = format!("monolith:{side}");
+            let (areas, desktop_top) = areas(&monitors, &[]);
+            let screen = screens::plan(areas, desktop_top, &saved, false, |_, _, _| None).remove(0);
+            let layout = Layout::from_name(screen.display.layout).unwrap();
+            let window = to_screen(screen.frame, 1.5, desktop_top);
+            assert_eq!(window.width(), 72, "{side}");
+            assert_eq!(
+                appbar::strip_for(layout, window, monitors[0].bounds, 1.5, screen.gap),
+                Some((edge, 96)),
+                "{side}: a 12 px margin, the bar and a 12 px gap"
+            );
         }
     }
 }

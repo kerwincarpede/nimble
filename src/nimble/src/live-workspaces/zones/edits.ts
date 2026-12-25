@@ -71,7 +71,7 @@ export function dividers(zones: Zone[]): Divider[] {
 }
 
 export function dividerLabel(at: number): string {
-  return SNAPS.find((snap) => snap.at === at)?.label ?? `${+(at / 100).toFixed(1)}%`;
+  return SNAPS.find((snap) => snap.at === at)?.label ?? `${(at / 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
 }
 
 export function shortenMove(line: Divider, at: number): number {
