@@ -2663,10 +2663,11 @@ mod tests {
         let folder = |name: &str| home.path().join(name);
         let app = tauri::test::mock_builder()
             .manage(LeaderState::default())
-            .manage(RuntimeState::open(
+            .manage(RuntimeState::open_in(
                 folder("config"),
                 folder("data"),
                 folder("workspaces"),
+                &folder("nimble"),
             ))
             .manage(shortcut::FakeKeys::default())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
