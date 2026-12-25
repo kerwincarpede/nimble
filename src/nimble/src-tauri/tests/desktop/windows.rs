@@ -168,17 +168,6 @@ impl System {
         })
     }
 
-    pub fn forget_app_bar(&self, title: &str) -> Result<(), String> {
-        use windows::Win32::UI::Shell::{ABM_REMOVE, APPBARDATA, SHAppBarMessage};
-        let mut data = APPBARDATA {
-            cbSize: size_of::<APPBARDATA>() as u32,
-            hWnd: self.require(title)?,
-            ..APPBARDATA::default()
-        };
-        unsafe { SHAppBarMessage(ABM_REMOVE, &raw mut data) };
-        Ok(())
-    }
-
     /// Makes the window cover its whole monitor without a frame, the way a
     /// fullscreen game or video does.
     pub fn cover_monitor(&self, title: &str) -> Result<(), String> {

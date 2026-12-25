@@ -116,7 +116,6 @@ struct Bar {
     closed_frame: Option<Frame>,
     visible_frame: Option<Frame>,
     gap: f64,
-    reserved: bool,
     /// The app window to hand the keyboard back to when a clicked panel
     /// closes: the last app in front before the click.
     return_to: Option<isize>,
@@ -441,9 +440,6 @@ fn reconcile(app: &AppHandle) {
             } else if shown {
                 backend.place(&mut bar, frame);
             } else {
-                if bar.strip.is_some() {
-                    backend.hold_strip(&mut bar, frame);
-                }
                 backend.hide(&mut bar);
             }
             if previous_state.is_none() {
@@ -945,7 +941,6 @@ impl BarWindows for Win32<'_> {
             closed_frame: None,
             visible_frame: None,
             gap: 0.0,
-            reserved: false,
             return_to: None,
             clicked: false,
             unfocused: false,
@@ -1029,22 +1024,14 @@ impl BarWindows for Win32<'_> {
 
 impl Win32<'_> {
     fn hold_strip(&self, bar: &mut Bar, frame: Frame) {
-        let Some(monitor) = self
-            .measured
-            .iter()
-            .find(|monitor| monitor.bounds == bar.monitor)
-        else {
-            return;
-        };
         let window = to_screen(frame, bar.scale, desktop_height(self.measured));
         let clear = bar.clear_area(self.measured);
         let wanted = appbar::strip_for(bar.layout, window, clear, bar.scale, bar.gap);
         let held = appbar::hold(
             &mut AppBar(bar.hwnd()),
-            (monitor.bounds, monitor.work),
+            bar.monitor,
             wanted,
             bar.edge.zip(bar.strip),
-            &mut bar.reserved,
         );
         (bar.edge, bar.strip) = held.unzip();
     }
