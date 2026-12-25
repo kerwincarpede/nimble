@@ -747,6 +747,17 @@ describe("Workspaces", () => {
     expect(enter.getByRole("button", { name: "Add action" })).toHaveFocus();
   });
 
+  it("suggests a command this system can run", async () => {
+    const user = userEvent.setup();
+    backend([first]);
+    render(<HostContext.Provider value={{ platform: "windows", wayland: false }}><WorkspacesPage /></HostContext.Provider>);
+    await openWorkspace(user, "Code");
+    const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
+    await user.click(enter.getByRole("button", { name: "Add action" }));
+    await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+    expect(enter.getByRole("textbox", { name: "Command" })).toHaveAttribute("placeholder", "start ms-settings:quiethours");
+  });
+
   it("keeps focus in the list after removing an action", async () => {
     const user = userEvent.setup();
     backend([{ ...first, enter: [{ command: "echo one" }, { url: "https://example.com" }] }]);
