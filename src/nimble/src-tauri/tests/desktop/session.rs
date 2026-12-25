@@ -48,7 +48,7 @@ pub const TEST_BUNDLE_A: &str = "com.kerwincarpede.nimble.test-windows";
 pub const TEST_BUNDLE_B: &str = "com.kerwincarpede.nimble.test-windows-b";
 
 pub const LEADER_KEY: &str = "F9";
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 pub const LOGIN_ARG: &str = "--nimble-login-item";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const HELD_CUT_KEY: &str = "F8";

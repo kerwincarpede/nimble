@@ -17,7 +17,7 @@ pub use tray_menu::TrayCommand;
 #[cfg(target_os = "macos")]
 mod app_menu;
 #[cfg(target_os = "macos")]
-pub use app_menu::{follow_main_window, stay_in_background};
+pub use app_menu::{follow_main_window, launch_in_background, stay_in_background};
 
 #[cfg(target_os = "macos")]
 mod login_item;
@@ -181,8 +181,8 @@ fn launchd_job(_: &str) -> Option<bool> {
     None
 }
 
-fn starts_hidden(login_start: bool) -> bool {
-    login_start && cfg!(windows)
+pub(crate) fn starts_hidden(login_start: bool) -> bool {
+    login_start && cfg!(any(windows, target_os = "macos"))
 }
 
 pub(crate) fn start_hidden_at_login(
@@ -639,7 +639,7 @@ mod tests {
             start_hidden_at_login(&mut windows, login_start);
             windows.map(|window| window.visible)
         };
-        assert_eq!(shown(true), [!cfg!(windows), true]);
+        assert_eq!(shown(true), [cfg!(target_os = "linux"), true]);
         assert_eq!(shown(false), [true, true]);
     }
 

@@ -587,6 +587,23 @@ impl System {
         })
     }
 
+    pub fn has_dock_icon(&self, pid: i32) -> bool {
+        autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .is_some_and(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+        })
+    }
+
+    pub fn normal_windows(&self, pid: i32) -> usize {
+        window_info(kCGWindowListOptionOnScreenOnly)
+            .iter()
+            .filter(|info| {
+                window_number(info, unsafe { kCGWindowLayer }) == Some(0)
+                    && window_identity(info).is_some_and(|(owner, _)| owner == pid)
+            })
+            .count()
+    }
+
     pub fn is_app_hidden(&self, bundle_id: &str) -> bool {
         autoreleasepool(|_| {
             let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(

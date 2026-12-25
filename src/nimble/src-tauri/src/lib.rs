@@ -74,7 +74,11 @@ pub fn run() {
     let mut context = context();
     let login_start = background::is_login_start(&args, &context.package_info().name);
     background::start_hidden_at_login(&mut context.config_mut().app.windows, login_start);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!background::starts_hidden(login_start));
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             background::on_second_launch(app, &args);
         }))
@@ -206,27 +210,31 @@ pub fn run() {
             tiling::zone_overlay::zone_overlay_cancel,
         ])
         .build(context)
-        .expect("error while building Nimble")
-        .run(|app, event| {
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = event {
-                background::reopen(app);
+        .expect("error while building Nimble");
+    #[cfg(target_os = "macos")]
+    if background::starts_hidden(login_start) {
+        background::launch_in_background(&mut app);
+    }
+    app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            background::reopen(app);
+        }
+        match event {
+            tauri::RunEvent::ExitRequested { code, api, .. } => {
+                manager::recover_before_exit(app, code, &api);
             }
-            match event {
-                tauri::RunEvent::ExitRequested { code, api, .. } => {
-                    manager::recover_before_exit(app, code, &api);
-                }
-                tauri::RunEvent::Exit => {
-                    bar::device::shutdown(app);
-                    bar::shutdown();
-                    leader::hyper::restore(app);
-                    highlight::stop();
-                    wayland::stop();
-                    statistics::close(app);
-                }
-                _ => {}
+            tauri::RunEvent::Exit => {
+                bar::device::shutdown(app);
+                bar::shutdown();
+                leader::hyper::restore(app);
+                highlight::stop();
+                wayland::stop();
+                statistics::close(app);
             }
-        });
+            _ => {}
+        }
+    });
 }
 
 #[cfg(test)]
