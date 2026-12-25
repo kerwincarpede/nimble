@@ -50,12 +50,13 @@ use windows::{
                 GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindow,
                 GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
                 HWND_TOP, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-                PostMessageW, SET_WINDOW_POS_FLAGS, SM_CXBORDER, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-                SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-                SetCursorPos, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION,
-                WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
-                WS_THICKFRAME,
+                PostMessageW, SET_WINDOW_POS_FLAGS, SHOW_WINDOW_CMD, SM_CXBORDER,
+                SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE,
+                SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
+                SetCursorPos, SetWindowPos, ShowWindow, ShowWindowAsync, WINDOWPLACEMENT, WM_CLOSE,
+                WM_NULL, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -70,7 +71,7 @@ use super::{
     glide::Glides,
     isolation::{Identity, IdentityError, Topology},
     tree::{Rect, WindowId},
-    win32::{self, Candidate, Insets},
+    win32::{self, Asked, Candidate, Insets},
     win32_drag::{carried_frame, held_by_hand, picked_up},
     win32_glide::{Flying, Landed, Win32Glider, reduced_motion},
 };
@@ -111,6 +112,7 @@ pub(crate) struct Win32Desktop {
     covering: BTreeSet<WindowId>,
     glides: Glides<Win32Glider>,
     placed: BTreeMap<WindowId, Rect>,
+    asked: BTreeMap<WindowId, Asked>,
     app: Option<tauri::AppHandle>,
 }
 
@@ -157,6 +159,7 @@ impl Win32Desktop {
             covering: BTreeSet::new(),
             glides: Glides::new(Win32Glider),
             placed: BTreeMap::new(),
+            asked: BTreeMap::new(),
             elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
             app: None,
         }
@@ -335,7 +338,11 @@ impl Win32Desktop {
             if !known.elevated {
                 live.insert(id);
             }
-            let iconic = candidate.iconic;
+            let iconic = self
+                .asked
+                .get(&id)
+                .and_then(|asked| asked.minimise)
+                .unwrap_or(candidate.iconic);
             if hidden && !win32::still_hidden(iconic, candidate.visible) {
                 self.hidden.remove(&id);
                 hidden = false;
@@ -351,13 +358,19 @@ impl Win32Desktop {
     /// will come back to, so a frame Nimble sets reads back the same way
     /// before and after it minimises the window.
     fn frame(&self, window: HWND) -> Option<Rect> {
-        let id = id_of(window);
+        self.asked
+            .get(&id_of(window))
+            .and_then(|asked| asked.frame)
+            .or_else(|| self.real_frame(window))
+    }
+
+    fn real_frame(&self, window: HWND) -> Option<Rect> {
         if !unsafe { IsIconic(window) }.as_bool() {
             let outer = outer_frame(window)?;
             let visible = visible_frame(window).unwrap_or(outer);
             self.insets
                 .borrow_mut()
-                .insert(id, win32::Insets::between(outer, visible));
+                .insert(id_of(window), win32::Insets::between(outer, visible));
             return Some(visible);
         }
         let mut placement = WINDOWPLACEMENT {
@@ -387,17 +400,59 @@ impl Win32Desktop {
                 info.rcWork.top - info.rcMonitor.top,
             )
         };
-        let insets = self
-            .insets
-            .borrow()
-            .get(&id)
-            .copied()
-            .unwrap_or_else(|| resize_border(window));
         Some(win32::restored_frame(
             rectangle(placement.rcNormalPosition),
             offset,
-            insets,
+            self.last_insets(window),
         ))
+    }
+
+    fn last_insets(&self, window: HWND) -> Insets {
+        self.insets
+            .borrow()
+            .get(&id_of(window))
+            .copied()
+            .unwrap_or_else(|| resize_border(window))
+    }
+
+    fn hidden_now(&self, id: WindowId, window: HWND) -> bool {
+        self.asked
+            .get(&id)
+            .and_then(|asked| asked.minimise)
+            .unwrap_or_else(|| out_of_sight(window))
+    }
+
+    fn ask_to_move(&mut self, window: HWND, change: Move) {
+        if arranged(window) {
+            let _ = unsafe { ShowWindowAsync(window, SW_SHOWNOACTIVATE) };
+        }
+        let insets = match (outer_frame(window), visible_frame(window)) {
+            (Some(outer), Some(visible)) if !unsafe { IsIconic(window) }.as_bool() => {
+                Insets::between(outer, visible)
+            }
+            _ => self.last_insets(window),
+        };
+        move_outer(window, insets.outer(change.frame), Post::Queued);
+        self.placed.remove(&change.id);
+        self.asked.entry(change.id).or_default().place(change.frame);
+    }
+
+    fn settle_asked(&mut self) {
+        for (id, mut asked) in std::mem::take(&mut self.asked) {
+            let window = hwnd(id);
+            if !answers(window) {
+                self.asked.insert(id, asked);
+                continue;
+            }
+            let frame = self.real_frame(window);
+            if !asked.settled(out_of_sight(window), frame) {
+                self.asked.insert(id, asked);
+            } else if let Some(wanted) = asked.frame
+                && frame.is_some_and(|frame| frame.near(wanted, TOLERANCE))
+            {
+                self.placed.insert(id, wanted);
+            }
+        }
     }
 
     fn handle(&self, id: WindowId) -> Result<HWND, String> {
@@ -458,18 +513,28 @@ impl Desktop for Win32Desktop {
 
     fn minimised(&self, id: WindowId) -> Result<bool, String> {
         let window = self.handle(id)?;
-        let (iconic, visible) = unsafe {
-            (
-                IsIconic(window).as_bool(),
-                IsWindowVisible(window).as_bool(),
-            )
-        };
-        Ok(win32::still_hidden(iconic, visible))
+        Ok(self.hidden_now(id, window))
     }
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
         let window = self.handle(id)?;
         drop(self.glides.stop([id]));
+        let command = match win32::showing(minimise, crate::foreground::is_front(window)) {
+            win32::Showing::Restore => SW_SHOWNOACTIVATE,
+            win32::Showing::Minimise => SW_SHOWMINNOACTIVE,
+            win32::Showing::MinimiseFront => SW_MINIMIZE,
+        };
+        if minimise {
+            self.hidden.insert(id);
+        } else {
+            self.hidden.remove(&id);
+        }
+        if !answers(window) {
+            let _ = unsafe { ShowWindowAsync(window, command) };
+            self.asked.entry(id).or_default().show(minimise);
+            return Ok(());
+        }
+        self.asked.remove(&id);
         // Skip the animation for this window only. The system-wide setting
         // would stay changed if Nimble were killed.
         let off = BOOL::from(true);
@@ -481,17 +546,7 @@ impl Desktop for Win32Desktop {
                 size_of::<BOOL>() as u32,
             )
         };
-        let command = match win32::showing(minimise, crate::foreground::is_front(window)) {
-            win32::Showing::Restore => SW_SHOWNOACTIVATE,
-            win32::Showing::Minimise => SW_SHOWMINNOACTIVE,
-            win32::Showing::MinimiseFront => SW_MINIMIZE,
-        };
         let _ = unsafe { ShowWindow(window, command) };
-        if minimise {
-            self.hidden.insert(id);
-        } else {
-            self.hidden.remove(&id);
-        }
         let on = BOOL::from(false);
         let _ = unsafe {
             DwmSetWindowAttribute(
@@ -532,12 +587,14 @@ impl Desktop for Win32Desktop {
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
+        self.settle_asked();
         let (windows, live) = self.scan_all();
         self.known
             .retain(|id, known| known.elevated || live.contains(id));
         self.hidden.retain(|id| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
+        self.asked.retain(|id, _| live.contains(id));
         let maximised_tile = |window: HWND| {
             self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool()
         };
@@ -651,7 +708,7 @@ impl Desktop for Win32Desktop {
     fn focus(&self, id: WindowId) -> Result<(), String> {
         let window = self.handle(id)?;
         if unsafe { IsIconic(window) }.as_bool() {
-            let _ = unsafe { ShowWindow(window, SW_RESTORE) };
+            show(window, SW_RESTORE);
         }
         // Windows may refuse focus while another app holds the foreground
         // lock; `activate` uses the documented ways around it and reports
@@ -675,6 +732,11 @@ impl Desktop for Win32Desktop {
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
         let window = self.handle(id)?;
+        let queued = if answers(window) {
+            SET_WINDOW_POS_FLAGS(0)
+        } else {
+            SWP_ASYNCWINDOWPOS
+        };
         unsafe {
             SetWindowPos(
                 window,
@@ -683,7 +745,7 @@ impl Desktop for Win32Desktop {
                 0,
                 0,
                 0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | queued,
             )
         }
         .map_err(|error| format!("Windows did not raise the window. {error}"))
@@ -753,10 +815,7 @@ impl Desktop for Win32Desktop {
         };
         // A window recovery recorded and still out of sight is one Nimble
         // hid, including after a restart.
-        if win32::still_hidden(
-            unsafe { IsIconic(window) }.as_bool(),
-            unsafe { IsWindowVisible(window) }.as_bool(),
-        ) {
+        if self.hidden_now(id, window) {
             self.hidden.insert(id);
         }
         let frame = self
@@ -806,6 +865,12 @@ impl Desktop for Win32Desktop {
             let Ok(window) = self.handle(change.id) else {
                 continue;
             };
+            if !answers(window) {
+                drop(self.glides.stop([change.id]));
+                self.ask_to_move(window, *change);
+                continue;
+            }
+            self.asked.remove(&change.id);
             restore(window);
             let gliding =
                 outer_frame(window)
@@ -842,6 +907,11 @@ impl Desktop for Win32Desktop {
             let Ok(window) = self.handle(change.id) else {
                 continue;
             };
+            if !answers(window) {
+                self.ask_to_move(window, *change);
+                continue;
+            }
+            self.asked.remove(&change.id);
             restore(window);
             let Some(outer) = outer_frame(window) else {
                 continue;
@@ -886,9 +956,47 @@ const STOPPED: Duration = Duration::from_millis(100);
 /// Takes a window out of the maximised or snapped state before Nimble places
 /// it. A snapped window would go back to its old size at the next drag.
 fn restore(window: HWND) {
-    if unsafe { IsZoomed(window) }.as_bool() || snapped(window) {
+    if arranged(window) {
         let _ = unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
     }
+}
+
+pub(super) fn arranged(window: HWND) -> bool {
+    unsafe { IsZoomed(window) }.as_bool() || snapped(window)
+}
+
+pub(super) fn show(window: HWND, command: SHOW_WINDOW_CMD) {
+    let _ = unsafe {
+        if answers(window) {
+            ShowWindow(window, command)
+        } else {
+            ShowWindowAsync(window, command)
+        }
+    };
+}
+
+const ANSWER: u32 = 100;
+
+fn answers(window: HWND) -> bool {
+    let answered = unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_NULL,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            ANSWER,
+            None,
+        )
+    };
+    answered.0 != 0
+}
+
+fn out_of_sight(window: HWND) -> bool {
+    win32::still_hidden(
+        unsafe { IsIconic(window) }.as_bool(),
+        unsafe { IsWindowVisible(window) }.as_bool(),
+    )
 }
 
 /// Whether Windows Snap holds the window. Early versions of Windows 10 lack
@@ -1240,8 +1348,9 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn a_window_is_checked_for_a_title_while_its_own_thread_is_busy() {
+    fn beside_a_busy_app<T: Send + 'static>(
+        ask: impl FnOnce(HWND) -> T + Send + 'static,
+    ) -> Result<T, mpsc::RecvTimeoutError> {
         let (created, window) = mpsc::channel();
         let (finish, finished) = mpsc::channel::<()>();
         let owner = std::thread::spawn(move || {
@@ -1269,11 +1378,48 @@ mod tests {
         let window = window.recv().unwrap();
         let (answer, answered) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = answer.send(titled(HWND(window as *mut _)));
+            let _ = answer.send(ask(HWND(window as *mut _)));
         });
         let read = answered.recv_timeout(Duration::from_secs(2));
         finish.send(()).unwrap();
         owner.join().unwrap();
-        assert_eq!(read, Ok(true));
+        read
+    }
+
+    #[test]
+    fn a_window_is_checked_for_a_title_while_its_own_thread_is_busy() {
+        assert_eq!(beside_a_busy_app(titled), Ok(true));
+    }
+
+    #[test]
+    fn an_app_that_stops_answering_is_asked_to_move_without_holding_up_the_others() {
+        let tile = Rect {
+            x: 40,
+            y: 60,
+            width: 500,
+            height: 400,
+        };
+        let read = beside_a_busy_app(move |window| {
+            let mut desktop = Win32Desktop::new();
+            desktop.learn(window, std::process::id()).unwrap();
+            let id = id_of(window);
+            desktop.apply(&[Move { id, frame: tile }]);
+            desktop.live_frame(id)
+        });
+        assert_eq!(read, Ok(Ok(tile)));
+    }
+
+    #[test]
+    fn an_app_that_stops_answering_does_not_hold_up_a_workspace_switch() {
+        let read = beside_a_busy_app(|window| {
+            let mut desktop = Win32Desktop::new();
+            desktop.learn(window, std::process::id()).unwrap();
+            let id = id_of(window);
+            [true, false].map(|minimise| {
+                desktop.set_minimised(id, minimise).unwrap();
+                desktop.minimised(id).unwrap()
+            })
+        });
+        assert_eq!(read, Ok([true, false]));
     }
 }
