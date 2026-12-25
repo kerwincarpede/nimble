@@ -2,10 +2,10 @@ use std::{ffi::c_void, mem::size_of, path::Path, thread};
 
 use windows::{
     Win32::{
-        Foundation::ERROR_SUCCESS,
+        Foundation::{ERROR_SUCCESS, HLOCAL, LocalFree, PROPERTYKEY},
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Storage::{
-            EnhancedStorage::PKEY_Link_TargetParsingPath,
+            EnhancedStorage::{PKEY_Link_Arguments, PKEY_Link_TargetParsingPath},
             Packaging::Appx::GetApplicationUserModelId,
         },
         System::{
@@ -19,14 +19,14 @@ use windows::{
         },
         UI::{
             Shell::{
-                BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItem2,
-                KF_FLAG_DEFAULT, SHGetKnownFolderItem, SIGDN_NORMALDISPLAY,
-                SIGDN_PARENTRELATIVEPARSING,
+                BHID_EnumItems, CommandLineToArgvW, FOLDERID_AppsFolder, IEnumShellItems,
+                IShellItem, IShellItem2, KF_FLAG_DEFAULT, SHGetKnownFolderItem,
+                SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
             },
             WindowsAndMessaging::FindWindowW,
         },
     },
-    core::{Interface, PCWSTR, PWSTR, w},
+    core::{HSTRING, Interface, PCWSTR, PWSTR, w},
 };
 
 use crate::runtime::action::AppId;
@@ -40,23 +40,72 @@ struct ShellEntry {
     name: String,
     parsing: String,
     target: Option<String>,
+    arguments: Option<String>,
 }
 
 pub(super) fn installed() -> Vec<InstalledApp> {
-    apps_folder()
-        .into_iter()
-        .filter_map(|entry| {
-            let app = entry_app(&entry)?;
-            let helper = match &app {
-                AppId::Exe { path } => is_helper_program(path),
-                _ => false,
-            };
-            (!helper && !is_helper(&entry.name)).then_some(InstalledApp {
-                name: entry.name,
-                app,
-            })
-        })
-        .collect()
+    apps_folder().into_iter().filter_map(listed).collect()
+}
+
+fn listed(entry: ShellEntry) -> Option<InstalledApp> {
+    let mut app = entry_app(&entry)?;
+    if let AppId::Exe { path } = &mut app {
+        if is_helper_program(path) {
+            return None;
+        }
+        let args = split_arguments(entry.arguments.as_deref().unwrap_or_default());
+        if let Some(name) = started_by_updater(path, &args) {
+            *path = newest_version(Path::new(path).parent()?, name)?;
+        }
+    }
+    (!is_helper(&entry.name)).then_some(InstalledApp {
+        name: entry.name,
+        app,
+    })
+}
+
+fn started_by_updater<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
+    let file = Path::new(program).file_name()?;
+    if !file.eq_ignore_ascii_case("Update.exe") {
+        return None;
+    }
+    let flag = args
+        .iter()
+        .position(|arg| arg.eq_ignore_ascii_case("--processStart"))?;
+    args.get(flag + 1).map(String::as_str)
+}
+
+fn newest_version(folder: &Path, name: &str) -> Option<String> {
+    let version = |entry: std::fs::DirEntry| {
+        let folder = entry.file_name().into_string().ok()?;
+        let numbers: Vec<u64> = folder
+            .strip_prefix("app-")?
+            .split(['.', '-'])
+            .map_while(|part| part.parse().ok())
+            .collect();
+        let program = entry.path().join(name);
+        program.is_file().then_some((numbers, program))
+    };
+    let (_, program) = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .filter_map(version)
+        .max()?;
+    program.into_os_string().into_string().ok()
+}
+
+fn split_arguments(arguments: &str) -> Vec<String> {
+    let line = HSTRING::from(format!("app {arguments}"));
+    let mut count = 0;
+    let values = unsafe { CommandLineToArgvW(&line, &raw mut count) };
+    if values.is_null() {
+        return Vec::new();
+    }
+    let args = (1..usize::try_from(count).unwrap_or(0))
+        .filter_map(|index| unsafe { (*values.add(index)).to_string() }.ok())
+        .collect();
+    unsafe { LocalFree(Some(HLOCAL(values.cast()))) };
+    args
 }
 
 fn entry_app(entry: &ShellEntry) -> Option<AppId> {
@@ -150,15 +199,16 @@ fn read_apps_folder() -> windows::core::Result<Vec<ShellEntry>> {
         let (Some(name), Some(parsing)) = (name, parsing) else {
             continue;
         };
-        let target = item.cast::<IShellItem2>().ok().and_then(|item| {
-            unsafe { item.GetString(&PKEY_Link_TargetParsingPath) }
-                .ok()
-                .and_then(|value| unsafe { take(value) })
-        });
+        let link = item.cast::<IShellItem2>().ok();
+        let property = |key: &PROPERTYKEY| {
+            let value = unsafe { link.as_ref()?.GetString(key) }.ok()?;
+            unsafe { take(value) }
+        };
         entries.push(ShellEntry {
             name,
             parsing,
-            target,
+            target: property(&PKEY_Link_TargetParsingPath),
+            arguments: property(&PKEY_Link_Arguments),
         });
     }
     Ok(entries)
@@ -309,11 +359,41 @@ mod tests {
     }
 
     #[test]
+    fn an_app_its_updater_starts_is_listed_as_the_program_that_owns_its_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let updater = dir.path().join("Update.exe");
+        std::fs::write(&updater, "").unwrap();
+        let entry = || ShellEntry {
+            name: "Chat".into(),
+            parsing: "Chat".into(),
+            target: updater.to_str().map(Into::into),
+            arguments: Some("--processStart Chat.exe".into()),
+        };
+        assert_eq!(listed(entry()), None);
+        for version in ["app-1.0.9", "app-1.0.10", "app-1.0.11"] {
+            std::fs::create_dir(dir.path().join(version)).unwrap();
+        }
+        let current = dir.path().join("app-1.0.10").join("Chat.exe");
+        std::fs::write(dir.path().join("app-1.0.9").join("Chat.exe"), "").unwrap();
+        std::fs::write(&current, "").unwrap();
+        assert_eq!(
+            listed(entry()),
+            Some(InstalledApp {
+                name: "Chat".into(),
+                app: AppId::Exe {
+                    path: current.to_str().unwrap().into(),
+                },
+            })
+        );
+    }
+
+    #[test]
     fn apps_folder_entries_launch_by_program_or_package() {
         let entry = |parsing: &str, target: Option<&str>| ShellEntry {
             name: "App".into(),
             parsing: parsing.into(),
             target: target.map(Into::into),
+            arguments: None,
         };
         assert_eq!(
             entry_app(&entry(
