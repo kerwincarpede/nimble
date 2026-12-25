@@ -1661,6 +1661,7 @@ fn pointer_over_a_dialog() -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn highlight_hides_while_moving() -> Result<(), String> {
     let system = System::open()?;
+    system.show_contents_while_dragging(true)?;
     let nimble = Nimble::start_with_settings("hideWhileMoving = true\n")?;
     let _windows = nimble.open_windows(&system, 1)?;
     system.focus(&title(1))?;

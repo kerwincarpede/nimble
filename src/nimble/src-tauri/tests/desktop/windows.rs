@@ -336,7 +336,6 @@ impl System {
         Ok(String::from_utf16_lossy(&title[..length.max(0) as usize]))
     }
 
-    /// Explorer shows the desktop in `Progman` or in a `WorkerW` window.
     pub fn desktop_in_front(&self) -> bool {
         let mut class = [0u16; 32];
         let length = unsafe { GetClassNameW(GetForegroundWindow(), &mut class) };
