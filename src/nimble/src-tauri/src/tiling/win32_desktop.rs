@@ -419,19 +419,25 @@ impl Win32Desktop {
         self.known.get(&id).filter(|known| !known.elevated)
     }
 
-    fn takes_focus(&self, window: HWND) -> bool {
-        self.managed(id_of(window))
-            .is_some_and(|known| known.pid != std::process::id())
+    fn managed_owner(&self, window: HWND) -> Option<WindowId> {
+        std::iter::successors(Some(window), |window| {
+            unsafe { GetWindow(*window, GW_OWNER) }
+                .ok()
+                .filter(|owner| !owner.is_invalid())
+        })
+        .map(id_of)
+        .find(|id| self.managed(*id).is_some())
     }
 
     fn app_in(&self, window: HWND) -> FocusedWindowApp {
-        let id = id_of(window);
+        let managed = self.managed_owner(window);
+        let id = managed.unwrap_or_else(|| id_of(window));
         let app = self.known.get(&id).map_or_else(
             || crate::workspace::app_of_pid(window_pid(window)),
             |known| known.app.clone(),
         );
         FocusedWindowApp {
-            window: self.managed(id).map(|_| id),
+            window: managed,
             name: app.as_ref().map(win32::app_name),
             bundle_id: None,
             app_ids: app.into_iter().collect(),
@@ -585,11 +591,8 @@ impl Desktop for Win32Desktop {
 
     fn focused(&self) -> Result<WindowId, String> {
         let window = unsafe { GetForegroundWindow() };
-        let id = id_of(window);
-        if window.is_invalid() || self.managed(id).is_none() {
-            return Err("No eligible focused window.".into());
-        }
-        Ok(id)
+        self.managed_owner(window)
+            .ok_or_else(|| "No eligible focused window.".into())
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
@@ -619,9 +622,11 @@ impl Desktop for Win32Desktop {
     }
 
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
-        let over_managed = window_under(at).is_some_and(|window| self.takes_focus(window));
+        let under = window_under(at);
+        let over_nimble = under.is_some_and(|window| window_pid(window) == std::process::id());
         super::pointer::Holds {
-            surface: menu_open() || !over_managed,
+            surface: menu_open() || over_nimble,
+            covered: !under.is_some_and(|window| self.managed(id_of(window)).is_some()),
             ..Default::default()
         }
     }
@@ -1265,16 +1270,42 @@ mod tests {
         assert_eq!(desktop.app_in(hwnd(43)).window, None);
     }
 
+    fn window_owned_by(owner: Option<HWND>) -> HWND {
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("Test"),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                owner,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap()
+    }
+
     #[test]
-    fn only_a_window_nimble_manages_takes_focus_from_the_pointer() {
+    fn a_dialog_in_front_counts_as_the_window_it_belongs_to() {
+        let editor = window_owned_by(None);
+        let save_as = window_owned_by(Some(editor));
+        let overwrite = window_owned_by(Some(save_as));
+        let id = id_of(editor);
         let mut desktop = Win32Desktop::new();
-        desktop.known.insert(41, known(7, false));
-        desktop.known.insert(42, known(7, true));
-        desktop.known.insert(43, known(std::process::id(), false));
-        assert!(desktop.takes_focus(hwnd(41)));
-        assert!(!desktop.takes_focus(hwnd(42)), "an administrator window");
-        assert!(!desktop.takes_focus(hwnd(43)), "one of Nimble's windows");
-        assert!(!desktop.takes_focus(hwnd(44)), "a popup or the taskbar");
+        assert_eq!(desktop.managed_owner(overwrite), None);
+        desktop.known.insert(id, known(7, false));
+        for window in [editor, save_as, overwrite] {
+            assert_eq!(desktop.managed_owner(window), Some(id));
+            assert_eq!(desktop.app_in(window).window, Some(id));
+        }
+        desktop.known.insert(id, known(7, true));
+        assert_eq!(desktop.managed_owner(save_as), None);
+        let _ = unsafe { DestroyWindow(editor) };
     }
 
     #[test]
