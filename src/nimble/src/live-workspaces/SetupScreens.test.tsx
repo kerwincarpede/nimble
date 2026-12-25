@@ -621,6 +621,19 @@ describe("Spacing", () => {
     expect(dialog.getByRole("img", { name: /in an Accordion stack/ })).toBeVisible();
   });
 
+  it("puts the saved main size back when a size out of range changes nothing", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { layout: "main-and-stack", mainAndStack: { size: 80 } } });
+    page();
+    await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Main and stack" }));
+    const size = screen.getByRole("spinbutton", { name: "Main size" });
+    await replaceText(user, size, "95");
+    await user.tab();
+    expect(size).toHaveValue(80);
+    expect(saves).toHaveLength(0);
+  });
+
   it("gives a display its own main side and size and takes them away", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { mainAndStack: { size: 70 }, displays: [{ id: hisense.id, layout: "main-and-stack" }] } });

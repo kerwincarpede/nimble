@@ -10,7 +10,7 @@ import { displayLayout } from "./map/layout";
 import { DISPLAY_BAR_ID, plural, type Page } from "./page";
 import { Card } from "./PageParts";
 import { displayState } from "./presentation";
-import { MAIN_SIDES, mainAndStackSettings, ownMainAndStack, setDisplayMainAndStack, type MainSide } from "./mainAndStack";
+import { MAIN_SIDES, MAIN_SIZES, mainAndStackSettings, ownMainAndStack, setDisplayMainAndStack, type MainSide } from "./mainAndStack";
 import { ownPeek, scrollingSettings, setDisplayPeek, MOST_SHOWN } from "./scrolling";
 import { PEEK_SIDES, sideName } from "./scrollingText";
 import { NumberField } from "./SetupControls";
@@ -83,7 +83,7 @@ export function DisplayLayoutCard({ display, known, rows, status, tiling, save, 
               {MAIN_SIDES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           </span>
-          <NumberField label="Size" accessibleName={`Main size on ${display.name}, percent`} unit="%" max={100} optional
+          <NumberField label="Size" accessibleName={`Main size on ${display.name}, percent`} unit="%" max={100} clamp={MAIN_SIZES} optional
             bold={ownMain.size !== undefined} value={ownMain.size} placeholder={sharedMain.size} disabled={!save}
             onCommit={(value) => save?.((settings) => setDisplayMainAndStack(settings, display, known, "size", value))} />
         </div>

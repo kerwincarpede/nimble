@@ -31,6 +31,8 @@ export const MAIN_SIDES: { value: MainSide; label: string }[] = [
   { value: "top", label: "Top" }, { value: "bottom", label: "Bottom" }, { value: "centre", label: "Centre" },
 ];
 
+export const MAIN_SIZES = { min: LEAST_MAIN_SIZE, max: MOST_MAIN_SIZE };
+
 export function boundedSize(size: number): number {
   return Math.min(MOST_MAIN_SIZE, Math.max(LEAST_MAIN_SIZE, Math.round(size)));
 }
