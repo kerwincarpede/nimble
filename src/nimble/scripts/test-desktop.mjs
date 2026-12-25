@@ -1,8 +1,9 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { putBackSettings } from './changed-settings.mjs';
 import { failedCases, firstFailure, mergeReports, warning } from './desktop-retry.mjs';
 import { createHomesFolder, createThrowawayFolder, removeHomesFolder, removeThrowawayFolder } from './throwaway-folder.mjs';
 
@@ -55,9 +56,11 @@ async function run(program, args, options) {
   if (code !== 0) throw new Error(`${program} ${args.join(' ')} failed with code ${code}.`);
 }
 
+const suiteCommand = (prebuilt, chosen) => (prebuilt ? [prebuilt, chosen] : ['cargo', ['test', ...cargo, '--test', 'desktop', '--', ...chosen]]);
+
 // Runs the cases the arguments choose and gives the suite's exit code.
 function suite(prebuilt, chosen, env) {
-  const child = prebuilt ? start(prebuilt, chosen, { env }) : start('cargo', ['test', ...cargo, '--test', 'desktop', '--', ...chosen], { env });
+  const child = start(...suiteCommand(prebuilt, chosen), { env });
   return Promise.race([child.failed, child.closed]);
 }
 
@@ -308,6 +311,7 @@ function stop() {
     const force = setTimeout(() => children.forEach((child) => child.kill('SIGKILL')), 5000);
     await Promise.all(children.map((child) => child.closed));
     clearTimeout(force);
+    if (windows) putBackSettings((flag) => spawnSync(...suiteCommand(process.env.NIMBLE_DESKTOP_TESTS_BINARY, [flag]), { cwd: project, stdio: 'inherit' }));
     if (throwaway) await removeThrowawayFolder(throwaway.path);
     if (homes) await removeHomesFolder(homes);
     if (shortRuntime) rmSync(shortRuntime, { recursive: true, force: true });

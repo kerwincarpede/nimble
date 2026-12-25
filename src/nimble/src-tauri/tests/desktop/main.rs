@@ -86,6 +86,16 @@ mod runner {
 
         let mut args = std::env::args().skip(1);
         let filter = args.next().unwrap_or_default();
+        #[cfg(target_os = "windows")]
+        {
+            let from_a_killed_run = crate::system::let_go();
+            if let Err(error) = &from_a_killed_run {
+                eprintln!("{error}");
+            }
+            if filter == "--put-back-settings" {
+                return i32::from(from_a_killed_run.is_err());
+            }
+        }
         #[cfg(target_os = "macos")]
         if filter == "--observe-windows" {
             return end_desktop_command(crate::cases::observe_windows());
