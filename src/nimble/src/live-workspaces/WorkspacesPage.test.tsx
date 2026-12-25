@@ -101,6 +101,21 @@ describe("Workspaces", () => {
     expect(calls).toContainEqual({ cmd: "live_workspace_request", payload: { request: { kind: "manage", action: "enable" } } });
   });
 
+  it.each(["windows", "linux"] as const)("asks for Workspace keys in the setup guide on %s where they work", async (platform) => {
+    const user = userEvent.setup();
+    const status = (automation: boolean) => ({ status: { ...initial.status, capabilities: { management: true, automation } } });
+    const page = <HostContext.Provider value={{ platform, wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>;
+    backend([second], status(true));
+    const { unmount } = render(page);
+    const steps = within(await screen.findByRole("list", { name: "Setup steps" }));
+    await user.click(steps.getByRole("button", { name: "Give it keys" }));
+    expect((await menu()).getByRole("button", { name: /^Keys/ })).toHaveAttribute("aria-current", "page");
+    unmount();
+    backend([second], status(false));
+    render(page);
+    expect(within(await screen.findByRole("list", { name: "Setup steps" })).queryByRole("button", { name: "Give it keys" })).toBeNull();
+  });
+
   it("gives no keys to a Workspace that failed to save", async () => {
     const user = userEvent.setup();
     const { calls, reject } = backend([first]);

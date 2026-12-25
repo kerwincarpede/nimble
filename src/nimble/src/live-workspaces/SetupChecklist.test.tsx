@@ -9,7 +9,7 @@ const row = { name: "Mail", color: null, displays: [], enter: [], leave: [], key
 describe("setup guide", () => {
   beforeEach(() => localStorage.clear());
 
-  it("has five steps on macOS and three elsewhere, each changing as you go", () => {
+  it("has five steps with keys and a bar and three without, each changing as you go", () => {
     expect(guideSteps([], null, true, false).map((step) => step.done)).toEqual([false, false, false, false, false]);
     const steps = guideSteps([{ ...row, displays: ["D"] }], { shortcuts: { direct: { "Alt+1": "workspace-switch Mail" } } }, true, true);
     expect(steps.map((step) => step.done)).toEqual([true, true, true, true, false]);
