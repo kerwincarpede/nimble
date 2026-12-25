@@ -725,6 +725,62 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn stopping_a_command_that_runs_too_long_shows_no_console_window() {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::System::Threading::DETACHED_PROCESS;
+        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible};
+        use windows::core::BOOL;
+
+        unsafe extern "system" fn visible_console(window: HWND, data: LPARAM) -> BOOL {
+            let seen = unsafe { &mut *(data.0 as *mut bool) };
+            *seen |= unsafe { IsWindowVisible(window) }.as_bool()
+                && crate::win32_window::class_name(window) == "ConsoleWindowClass"
+                && crate::win32_window::cached_title(window, &mut [0; 512]).contains("taskkill");
+            true.into()
+        }
+
+        const WITHOUT_CONSOLE: &str = "NIMBLE_TEST_STOP_WITHOUT_CONSOLE";
+        if std::env::var_os(WITHOUT_CONSOLE).is_none() {
+            let name = "runtime::executor::tests::\
+                stopping_a_command_that_runs_too_long_shows_no_console_window";
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(WITHOUT_CONSOLE, "1")
+                .creation_flags(DETACHED_PROCESS.0)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{text}");
+            assert!(text.contains("1 passed"), "{text}");
+            return;
+        }
+        let (stopped, done) = mpsc::channel();
+        let watcher = thread::spawn(move || {
+            let mut seen = false;
+            while done.try_recv() == Err(mpsc::TryRecvError::Empty) {
+                let _ =
+                    unsafe { EnumWindows(Some(visible_console), LPARAM(&raw mut seen as isize)) };
+                thread::sleep(Duration::from_millis(1));
+            }
+            seen
+        });
+        let spec = CommandSpec {
+            timeout_ms: 500,
+            ..shell("powershell -NoProfile -Command Start-Sleep 60")
+        };
+        let started = Instant::now();
+        assert_eq!(
+            run_command(&spec, Platform::Windows),
+            Ok(RunOutcome::TimedOut)
+        );
+        assert!(started.elapsed() < Duration::from_secs(30));
+        stopped.send(()).unwrap();
+        assert!(!watcher.join().unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn windows_commands_open_no_console_window() {
         use std::os::windows::process::CommandExt;
         use windows::Win32::System::Threading::DETACHED_PROCESS;
