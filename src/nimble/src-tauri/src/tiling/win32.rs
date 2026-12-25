@@ -337,16 +337,19 @@ pub(crate) fn restored_frame(normal: Rect, workspace_offset: (i32, i32), insets:
 pub(crate) struct Asked {
     pub frame: Option<Rect>,
     pub minimise: Option<bool>,
+    changed: bool,
     answered: bool,
 }
 
 impl Asked {
     pub(crate) fn place(&mut self, frame: Rect) {
+        self.changed |= self.frame.is_some_and(|before| before != frame);
         self.frame = Some(frame);
         self.answered = false;
     }
 
     pub(crate) fn show(&mut self, minimise: bool) {
+        self.changed |= self.minimise.is_some_and(|before| before != minimise);
         self.minimise = Some(minimise);
         self.answered = false;
     }
@@ -356,7 +359,7 @@ impl Asked {
         let placed = self
             .frame
             .is_none_or(|asked| frame.is_some_and(|frame| frame.near(asked, TOLERANCE)));
-        (shown && placed) || std::mem::replace(&mut self.answered, true)
+        (shown && placed && !self.changed) || std::mem::replace(&mut self.answered, true)
     }
 }
 
@@ -523,6 +526,15 @@ mod tests {
         asked.show(true);
         assert!(!asked.settled(false, Some(tile)), "asked again");
         assert!(asked.settled(true, Some(tile)));
+    }
+
+    #[test]
+    fn a_window_asked_for_two_things_is_not_done_until_it_has_had_time_for_both() {
+        let mut asked = Asked::default();
+        asked.show(true);
+        asked.show(false);
+        assert!(!asked.settled(false, None), "the first may still be coming");
+        assert!(asked.settled(false, None));
     }
 
     #[test]
