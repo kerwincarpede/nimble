@@ -62,6 +62,9 @@ pub const CASES: &[(&str, Case)] = &[
         "GNOME: a panel opens on hover and takes the keyboard on a click",
         || on_gnome(bar_panels),
     ),
+    ("GNOME: the mark has the corners its preview shows", || {
+        on_gnome(highlight_corners)
+    }),
     ("GNOME: each display has its own bar", || {
         on_gnome(bar_on_each_display)
     }),
@@ -518,6 +521,49 @@ fn highlight_keeps_the_space(shell: &dyn Shell) -> Result<(), String> {
         if frame.y < top {
             return Err(format!("A window at {frame:?} sits under the bar."));
         }
+    }
+    Ok(())
+}
+
+fn highlight_corners(shell: &dyn Shell) -> Result<(), String> {
+    const WIDTH: i64 = 4;
+    let mut window = None;
+    for (roundness, placement, outside) in [
+        (None, "outside", WIDTH),
+        (Some(16), "outside", WIDTH),
+        (Some(16), "center", WIDTH / 2),
+        (Some(16), "inside", 0),
+    ] {
+        let chosen = roundness.map_or("\"auto\"".to_owned(), |pixels: i64| pixels.to_string());
+        let settings = format!(
+            "{BAR_ON}\n[bar.theme.focus.monolith]\nroundness = {chosen}\nwidth = {WIDTH}\nplacement = \"{placement}\"\n"
+        );
+        let mut nimble = Nimble::start_managed_with(&settings)?;
+        if window.is_none() {
+            window = Some(nimble.open_shell_windows(shell, 1)?);
+        }
+        wayland::tiled(shell, &nimble, 1)?;
+        shell.focus(&title(1))?;
+        let support = nimble.request(&json!({ "probe": "highlightSupport" }))?;
+        let corner = roundness
+            .or_else(|| support["autoRadius"].as_f64().map(|radius| radius as i64))
+            .ok_or_else(|| format!("The preview has no corners: {support}"))?;
+        let wanted = json!({ "shown": true, "width": WIDTH, "radius": corner + outside });
+        wait_until(
+            &format!("the {placement} mark with {chosen} corners matches its preview"),
+            || {
+                let drawn = run("const {St} = imports.gi;\n\
+                    const mark = Main.extensionManager.lookup('nimble@kerwincarpede.github.io').stateObj._highlight;\n\
+                    const line = mark.get_theme_node();\n\
+                    return { shown: mark.visible, width: line.get_border_width(St.Side.TOP), radius: line.get_border_radius(St.Corner.TOPLEFT) };")?;
+                if drawn == wanted {
+                    Ok(true)
+                } else {
+                    Err(format!("GNOME drew {drawn}, not {wanted}."))
+                }
+            },
+        )?;
+        nimble.stop()?;
     }
     Ok(())
 }

@@ -300,6 +300,9 @@ mod probe {
             "barSupport" => serde_json::to_value(crate::bar::window::report())
                 .map_err(|error| error.to_string()),
             #[cfg(target_os = "linux")]
+            "highlightSupport" => {
+                crate::highlight::highlight_request(crate::highlight::HighlightRequest::Support)
+            }
             "highlightFrame" => {
                 let number = |key: &str| value.get(key).and_then(Value::as_f64).unwrap_or(0.0);
                 crate::highlight::report_frame(

@@ -1432,6 +1432,20 @@ fn wayland() -> bool {
     crate::wayland::wayland_session()
 }
 
+#[cfg(target_os = "linux")]
+fn auto_radius(backend: &str) -> f64 {
+    if backend == "gnome" {
+        f64::from(gnome::AUTO_RADIUS)
+    } else {
+        paint::auto_radius()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn auto_radius(_backend: &str) -> f64 {
+    paint::auto_radius()
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum HighlightRequest {
@@ -1461,7 +1475,7 @@ pub fn highlight_request(request: HighlightRequest) -> Result<Value, String> {
                 "backend": backend,
                 "compositor": if backend == "wayland" { compositor() } else { None },
                 "composited": !solid(),
-                "autoRadius": paint::auto_radius(),
+                "autoRadius": auto_radius(backend),
             }))
         }
     }
@@ -2198,6 +2212,25 @@ mod tests {
             ..HighlightSettings::default()
         };
         assert_eq!(support["autoRadius"], json!(paint::radius(&automatic)));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_settings_preview_gets_the_corners_each_linux_desktop_draws() {
+        let automatic = HighlightSettings {
+            roundness: Roundness::Auto(Auto::Auto),
+            placement: Placement::Inside,
+            ..HighlightSettings::default()
+        };
+        let window = crate::wayland::model::Window {
+            normal: true,
+            ..Default::default()
+        };
+        let border = gnome::border(&automatic, Some(&window)).unwrap();
+        assert_eq!(auto_radius("gnome"), f64::from(border.radius));
+        for backend in ["x11", "compositor", "wayland"] {
+            assert_eq!(auto_radius(backend), paint::radius(&automatic));
+        }
     }
 
     #[test]
