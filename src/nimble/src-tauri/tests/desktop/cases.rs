@@ -191,8 +191,8 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
-        "a move-key resize past an app's smallest size holds the far edges",
-        resize_past_the_smallest_size,
+        "a move-key resize past an app's size limits holds the far edges",
+        resize_past_the_size_limits,
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
@@ -1185,7 +1185,7 @@ fn title_rule_window() -> Result<(), String> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn resize_past_the_smallest_size() -> Result<(), String> {
+fn resize_past_the_size_limits() -> Result<(), String> {
     use crate::resize_limits;
     let system = System::open()?;
     let nimble = Nimble::start_managed_with_rules(&format!(

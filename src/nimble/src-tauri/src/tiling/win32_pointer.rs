@@ -40,7 +40,8 @@ use super::{
     tree::Rect,
     win32,
     win32_desktop::{
-        Post, arranged, hwnd, id_of, move_outer, outer_frame, show, smallest_outer, visible_frame,
+        Post, SizeLimits, arranged, hwnd, id_of, move_outer, outer_frame, outer_limits, show,
+        visible_frame,
     },
     zones::Modifiers,
 };
@@ -91,6 +92,18 @@ struct Win32 {
     maximised_over: Cell<Option<Rect>>,
 }
 
+fn visible_limit(
+    window: &WindowHandle,
+    limit: impl FnOnce(SizeLimits) -> (i32, i32),
+) -> Option<(i32, i32)> {
+    let window = hwnd(*window.native()?);
+    Some(win32::visible_size(
+        limit(outer_limits(window)?),
+        outer_frame(window)?,
+        visible_frame(window)?,
+    ))
+}
+
 impl Surface for Win32 {
     fn frame(&self, window: &WindowHandle) -> Option<Rect> {
         visible_frame(hwnd(*window.native()?))
@@ -112,12 +125,10 @@ impl Surface for Win32 {
         crate::manager::window_settled();
     }
     fn smallest(&self, window: &WindowHandle) -> Option<(i32, i32)> {
-        let window = hwnd(*window.native()?);
-        Some(win32::visible_size(
-            smallest_outer(window)?,
-            outer_frame(window)?,
-            visible_frame(window)?,
-        ))
+        visible_limit(window, |limits| limits.smallest)
+    }
+    fn largest(&self, window: &WindowHandle) -> Option<(i32, i32)> {
+        visible_limit(window, |limits| limits.largest)
     }
     fn loosen(&self, window: &WindowHandle, gesture: Gesture, at: (i32, i32)) -> Option<Rect> {
         let window = hwnd(*window.native()?);
