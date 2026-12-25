@@ -10,14 +10,17 @@ use std::{
 use tauri::{AppHandle, Runtime};
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, RECT, WPARAM},
+        Foundation::{ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
             Dwm::{
                 DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         },
-        System::Threading::{GetCurrentThreadId, PROCESS_NAME_WIN32, QueryFullProcessImageNameW},
+        System::{
+            Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
+            Threading::{GetCurrentThreadId, PROCESS_NAME_WIN32, QueryFullProcessImageNameW},
+        },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
@@ -32,7 +35,7 @@ use windows::{
             },
         },
     },
-    core::PWSTR,
+    core::{PWSTR, w},
 };
 
 use super::{Focused, Rect};
@@ -42,6 +45,7 @@ const WM_REFRESH: u32 = WM_APP + 0x4e;
 pub(super) const WM_DRAW: u32 = WM_APP + 0x4f;
 const WM_DROPPED: u32 = WM_APP + 0x50;
 const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
+const WINDOWS_11: u32 = 22000;
 
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
 static BORDERED: AtomicIsize = AtomicIsize::new(0);
@@ -145,6 +149,35 @@ fn identity(hwnd: HWND, pid: u32) -> (String, String) {
 
 thread_local! {
     static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
+}
+
+pub(super) fn corner_radius(build: Option<u32>) -> f64 {
+    if build.is_some_and(|build| build < WINDOWS_11) {
+        0.0
+    } else {
+        8.0
+    }
+}
+
+pub(super) fn build() -> Option<u32> {
+    let mut value = [0_u16; 16];
+    let mut size = size_of_val(&value) as u32;
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    if result != ERROR_SUCCESS {
+        return None;
+    }
+    let text = String::from_utf16_lossy(&value);
+    text.trim_end_matches('\0').parse().ok()
 }
 
 pub(super) fn supported() -> bool {
@@ -562,6 +595,15 @@ mod tests {
             }
         );
         assert_eq!(to_logical((10, 10, 5, 5), 0.0).width, 0.0);
+    }
+
+    #[test]
+    fn automatic_roundness_is_square_on_windows_10_and_rounded_on_windows_11() {
+        assert_eq!(corner_radius(Some(19045)), 0.0);
+        assert_eq!(corner_radius(Some(22000)), 8.0);
+        assert_eq!(corner_radius(Some(26100)), 8.0);
+        assert_eq!(corner_radius(None), 8.0);
+        assert!(build().is_some_and(|build| build >= 10240));
     }
 
     #[test]
