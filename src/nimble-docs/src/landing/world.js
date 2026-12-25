@@ -95,8 +95,10 @@ class Obj {
   to(t, delay = 0) {
     clearTimeout(this.later);
     this.later = null;
+    this.soon = false;
     const go = () => {
       this.later = null;
+      this.soon = false;
       if (t.n !== undefined && t.n !== this.zi) this.el.style.zIndex = this.zi = t.n;
       // Already on its way there: starting again would only make it stumble.
       if (
@@ -113,7 +115,10 @@ class Obj {
       this.wake();
     };
     if (W.reduced || !delay) go();
-    else this.later = setTimeout(go, delay);
+    else {
+      this.later = setTimeout(go, delay);
+      this.soon = true; // waiting for its turn to leave, unlike a timer a chapter keeps in `later` itself
+    }
     if (W.reduced) this.jump(t);
   }
   jump(t) {
@@ -377,7 +382,7 @@ class Obj {
       keep(ms);
     }
     at.o = out ? 0 : at.o;
-    if (out || away) keep(out); // the last moment in the old place: the next is in the new one, with nothing in between
+    keep(out); // where the slide starts. For one that fades first, the last moment in the old place: the next is in the new one
     for (let ms = away ? 0 : STEP; ms < slide; ms += STEP) {
       const f = 1 - (1 - ms / slide) ** 3;
       this.eye = away ? W.eye : eye + (W.eye - eye) * f;
@@ -492,7 +497,7 @@ const send = (now, dt) => {
       o.eye = W.eye;
       if (o.step(dt, now)) busy = true;
       else o.asleep = true;
-    } else if (o.later && (o.tape || lite))
+    } else if (o.later && (o.tape || (lite && o.soon)))
       continue; // about to leave: it keeps its flight until then, and on a phone it stays where it is
     // The rest can leave a frame later, so that working flights out never holds up a tap.
     else if (o.cut === null && performance.now() - began > 6) busy = true;
