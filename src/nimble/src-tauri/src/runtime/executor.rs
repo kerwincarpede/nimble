@@ -301,18 +301,33 @@ fn read_bounded(
 
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
 
+fn script_for_cmd<'a>(program: &str, args: &'a [String]) -> Option<&'a str> {
+    let file = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    match args {
+        [flag, script]
+            if flag.eq_ignore_ascii_case("/c")
+                && ["cmd", "cmd.exe"]
+                    .iter()
+                    .any(|name| file.eq_ignore_ascii_case(name)) =>
+        {
+            Some(script)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(target_os = "windows")]
-fn windows_shell(script: &str) -> Command {
+fn windows_shell(program: &str, script: &str) -> Command {
     use std::os::windows::process::CommandExt;
 
-    let mut command = Command::new("cmd");
+    let mut command = Command::new(program);
     command.raw_arg(format!("/S /C \"{script}\""));
     command
 }
 
 #[cfg(not(target_os = "windows"))]
-fn windows_shell(script: &str) -> Command {
-    let mut command = Command::new("cmd");
+fn windows_shell(program: &str, script: &str) -> Command {
+    let mut command = Command::new(program);
     command.args(["/C", script]);
     command
 }
@@ -331,11 +346,19 @@ fn hide_console(_: &mut Command) {}
 pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome, RunError> {
     let mut command = match &spec.mode {
         CommandMode::Argv { program, args } => {
-            let mut c = Command::new(program);
-            c.args(args);
-            c
+            if platform == Platform::Windows
+                && let Some(script) = script_for_cmd(program, args)
+            {
+                windows_shell(program, script)
+            } else {
+                let mut c = Command::new(program);
+                c.args(args);
+                c
+            }
         }
-        CommandMode::Shell { script } if platform == Platform::Windows => windows_shell(script),
+        CommandMode::Shell { script } if platform == Platform::Windows => {
+            windows_shell("cmd", script)
+        }
         CommandMode::Shell { script } => {
             let mut c = Command::new("sh");
             c.args(["-c", script]);
@@ -643,19 +666,32 @@ mod tests {
         std::fs::create_dir(&tools).unwrap();
         let tool = tools.join("hello.cmd");
         std::fs::write(&tool, "@echo hello\r\n").unwrap();
-        let spec = CommandSpec {
-            max_output_bytes: 4096,
-            ..shell(&format!("\"{}\" && echo \"a b\"", tool.display()))
-        };
-        assert_eq!(
-            run_command(&spec, Platform::Windows),
-            Ok(RunOutcome::Exited {
-                code: Some(0),
-                stdout: "hello\r\n\"a b\"\r\n".into(),
-                stderr: String::new(),
-                truncated: false,
-            })
-        );
+        let script = format!("\"{}\" && echo \"a b\"", tool.display());
+        let modes = [
+            CommandMode::Shell {
+                script: script.clone(),
+            },
+            CommandMode::Argv {
+                program: "cmd".into(),
+                args: vec!["/C".into(), script],
+            },
+        ];
+        for mode in modes {
+            let spec = CommandSpec {
+                mode,
+                max_output_bytes: 4096,
+                ..shell("")
+            };
+            assert_eq!(
+                run_command(&spec, Platform::Windows),
+                Ok(RunOutcome::Exited {
+                    code: Some(0),
+                    stdout: "hello\r\n\"a b\"\r\n".into(),
+                    stderr: String::new(),
+                    truncated: false,
+                })
+            );
+        }
     }
 
     #[cfg(windows)]
