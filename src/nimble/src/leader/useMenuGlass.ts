@@ -1,6 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import { animating, barGlassUpdate, measureGlassTargets, sameGlassRects, type GlassRect } from "../bar/glass";
 
+const GLASS_GONE = 0.4;
 const NOTES = [".ov-prompt", ".ov-feedback:not(:empty)"];
 const PANEL = [".ov-panel:not(.waiting)", ...NOTES].join(", ");
 /** Orchid's menu is islands with clear gaps between them. */
@@ -21,7 +22,8 @@ export function useMenuGlass(root: RefObject<HTMLElement | null>, glass: boolean
     const tick = () => {
       const panel = element.querySelector(".ov-panel");
       const fade = panel ? Number.parseFloat(getComputedStyle(panel).opacity) : 1;
-      const rects = measureGlassTargets(element.querySelectorAll<HTMLElement>(element.matches(".sk-orchid") ? ISLANDS : PANEL)).map((rect) => ({ ...rect, alpha: Math.min(rect.alpha, fade) }));
+      const rects = measureGlassTargets(element.querySelectorAll<HTMLElement>(element.matches(".sk-orchid") ? ISLANDS : PANEL)).map((rect) => ({ ...rect, alpha: Math.min(rect.alpha, fade) }))
+        .filter(({ alpha }) => alpha >= GLASS_GONE);
       if (!sameGlassRects(last, rects)) {
         last = rects;
         void barGlassUpdate(rects).catch(() => {});
@@ -32,7 +34,7 @@ export function useMenuGlass(root: RefObject<HTMLElement | null>, glass: boolean
     const changes = new MutationObserver(schedule);
     changes.observe(element, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "data-leaving"] });
     window.addEventListener("resize", schedule);
-    schedule();
+    tick();
     return () => {
       if (frame) cancelAnimationFrame(frame);
       changes.disconnect();

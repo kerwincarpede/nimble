@@ -154,7 +154,7 @@ describe("Transit", () => {
     const dated = (bar: HTMLElement) => seen(bar.querySelector(".bar-device-date")!);
 
     it("gives up the date before any figure, and never brings it back as the bar narrows", () => {
-      const looks = [1512, 1200, 1000, 800].map((size) => {
+      const looks = [1512, 1100, 900, 800].map((size) => {
         width = size;
         const bar = draw(transit("top", { notch: 32 }));
         const look = [dated(bar), shown(bar).length];
@@ -170,7 +170,7 @@ describe("Transit", () => {
     });
 
     it("keeps a low battery's figure when the others have gone", () => {
-      width = 1000;
+      width = 900;
       const state = transit("top", { notch: 32 });
       const view = render(scene(state));
       const bar = view.container.querySelector("main")!;
@@ -181,7 +181,7 @@ describe("Transit", () => {
     });
 
     it("fits the readings again when one arrives late", async () => {
-      width = 1260;
+      width = 1200;
       const state = transit("top", { notch: 32, extra: ["network"] });
       const late = (value: typeof WIDGET_SAMPLES.network) => <SampleReadings><NetworkReadings value={value}><BarFace state={state} /></NetworkReadings></SampleReadings>;
       const view = render(late({ ...WIDGET_SAMPLES.network, connection: null }));

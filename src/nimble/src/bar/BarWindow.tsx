@@ -5,6 +5,7 @@ import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
 import { BarFace, type BarFaceActions } from "./BarFace";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarFrontApp, type BarPanelId, type BarState } from "./api";
+import { isTerminal } from "./bench/benchProgress";
 import { useBenchNotch } from "./bench/useBenchNotch";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
@@ -25,7 +26,7 @@ import { useGlass } from "./glass";
 import { closeIntoCapsule, LEAVING, useWorkspaceSwitch } from "./barMotion";
 import { growsIsland, islandOf } from "./island";
 import { partsKey, useDrawnParts } from "./parts";
-import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, panelTriggerFor } from "./hover";
+import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, markPointed, panelTriggerFor } from "./hover";
 import "./bar.css";
 import "./themes/styles";
 import "./motion.css";
@@ -167,23 +168,33 @@ function useSteadyActions(latest: BarActions): BarFaceActions {
 function Bar() {
   const [state, setState] = useState<BarState | null>(null);
   const [parked, setParked] = useState(false);
-  const [failed, setFailed] = useState<{ message: string; workspace: string | null } | null>(null);
+  const [failed, setFailed] = useState<{ message: string; workspace: string | null; bench: number | null } | null>(null);
   const [keyboard, setKeyboard] = useState(false);
   const passing = useRef(false);
+  const gaveBack = useRef(false);
   const bar = useRef<HTMLElement>(null);
   const [focusLayout, setFocusLayout] = useState(false);
   const [panelTrigger, setPanelTrigger] = useState<HTMLButtonElement | null>(null);
   const panel = state?.panel;
   const active = presetValues(state?.display.preset);
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
-  const failure = failed?.workspace === currentName ? failed.message : null;
+  const runningBench = state?.bench && !isTerminal(state.bench) ? state.bench.id : null;
+  const failure = failed?.workspace === currentName && failed.bench === runningBench ? failed.message : null;
   const capsuleMotion = Boolean(state);
   const paired = state?.display.layout === "notch-tab" || (state?.platform === "macos" && state.display.notchHeight > 0
     && (state.display.layout === "rail-left" || state.display.layout === "rail-right"));
   const panelSession = panel?.session ?? null;
   const [pointerSession, setPointerSession] = useState<number | null | undefined>(undefined);
   const hovering = pointerSession === panelSession;
+  const pointed = useRef<Element[]>([]);
+  const pointerIs = useRef<[number, number] | null>(null);
+  const systemReports = useRef(false);
+  const point = (target: EventTarget | null) => { pointed.current = markPointed(pointed.current, bar.current, target); };
   const changingPanel = useRef(false);
+  const pointAgain = () => {
+    if (pointerIs.current) point(document.elementFromPoint?.(...pointerIs.current) ?? null);
+  };
+  const pointAgainRef = useRef(pointAgain);
   const leaveForHoverRef = useRef(() => {});
   const pointerAtRef = useRef<(x: number, y: number) => void>(() => {});
   const cancelHoverRef = useRef(() => {});
@@ -215,6 +226,7 @@ function Bar() {
     hoverTimer.current = { key, timer: window.setTimeout(() => { hoverTimer.current = null; action(); }, delay) };
   };
   const open = (id: BarPanelId, hover: boolean) => {
+    gaveBack.current = false;
     const opened = hover ? barPanelOpen(id, true) : barPanelOpen(id);
     opening.current = { id, hover, opened };
     return opened.finally(() => { opening.current = null; });
@@ -264,11 +276,16 @@ function Bar() {
     openPanel.current = panel;
     leaveForHoverRef.current = () => {
       setPointerSession(undefined);
+      pointerIs.current = null;
+      point(null);
       leaveForHover();
     };
     pointerAtRef.current = (x, y) => {
+      systemReports.current = true;
+      pointerIs.current = [x, y];
       if (!hovering) setPointerSession(panelSession);
       const target = document.elementFromPoint(x, y);
+      point(target);
       hoverMoved({ target, clientX: x, clientY: y });
     };
     cancelHoverRef.current = cancelHover;
@@ -293,7 +310,7 @@ function Bar() {
   const openBenchDetails = useCallback(() => openBenchDetailsRef.current(), []);
   const run = (action: Promise<unknown>) => {
     setFailed(null);
-    void action.catch((error: unknown) => setFailed({ message: String(error), workspace: currentName }));
+    void action.catch((error: unknown) => setFailed({ message: String(error), workspace: currentName, bench: runningBench }));
   };
   const changePanel = (action: () => Promise<unknown>) => {
     if (changingPanel.current) return;
@@ -310,7 +327,7 @@ function Bar() {
   const closePanelToTrigger = () => {
     const trigger = panelTrigger;
     const close = () => closeFromBar().then(() => {
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      if (trigger?.isConnected && !gaveBack.current) trigger.focus({ preventScroll: true });
     });
     if (opening.current) run(opening.current.opened.then(close));
     else changePanel(close);
@@ -443,11 +460,20 @@ function Bar() {
     onKeyDownRef.current = onKeyDown;
     closePanelRef.current = closePanel;
     pointerMovedRef.current = (event) => {
+      if (systemReports.current) {
+        pointAgain();
+        return;
+      }
       if (!hovering) setPointerSession(panelSession);
+      pointerIs.current = [event.clientX, event.clientY];
+      point(event.target);
       if (!event.buttons && event.pointerType !== "touch") hoverMoved(event);
     };
     pointerLeftRef.current = () => {
+      if (systemReports.current) return;
       setPointerSession(undefined);
+      pointerIs.current = null;
+      point(null);
       leaveForHover();
     };
   });
@@ -506,6 +532,14 @@ function Bar() {
     };
   }, []);
 
+  useLayoutEffect(() => { pointAgainRef.current(); }, [state]);
+
+  useEffect(() => {
+    const scrolled = () => pointAgainRef.current();
+    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", scrolled, { capture: true });
+  }, []);
+
   useEffect(() => {
     if (!keyboard) return;
     window.addEventListener("blur", leave);
@@ -524,6 +558,7 @@ function Bar() {
     const focus = getCurrentWindow().listen<BarFocusStart | null>(BAR_FOCUS_EVENT, ({ payload }) => {
       if (disposed) return;
       passing.current = false;
+      gaveBack.current = false;
       setKeyboard(true);
       if (payload === "layout") {
         const trigger = bar.current?.querySelector<HTMLButtonElement>(`.bar-workspace[aria-current]:not(.${LEAVING})`);
@@ -549,8 +584,9 @@ function Bar() {
     });
     const resigned = getCurrentWindow().listen(BAR_RESIGNED_EVENT, () => {
       if (disposed) return;
+      gaveBack.current = true;
       setKeyboard(false);
-      if (document.activeElement instanceof HTMLElement && document.activeElement.matches(".bar-slot")) {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.matches(".bar-slot, .bench-details")) {
         document.activeElement.blur();
       }
     });

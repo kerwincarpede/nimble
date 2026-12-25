@@ -47,4 +47,4 @@
 }
 
 :where(.workspace-bar:not([data-effects])) .bar-cap { transition: transform var(--motion-fast) var(--motion-ease); }
-.workspace-bar:where(:not([data-effects]))[data-hover] .bar-cap:hover { transform: translateY(.5px); }
+.workspace-bar:where(:not([data-effects]))[data-hover] .bar-cap[data-pointed] { transform: translateY(.5px); }

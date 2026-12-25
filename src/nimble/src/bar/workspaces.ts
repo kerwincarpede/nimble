@@ -29,16 +29,16 @@ export function splitSlots<T>(slots: T[], notched: boolean): [T[], T[]] {
   return [slots.slice(0, midpoint), slots.slice(midpoint)];
 }
 
-const SLOT_LIMIT = 10;
+export const SLOT_LIMIT = 10;
 
-export function limitSlots(slots: WorkspaceSlot[]): WorkspaceSlot[] {
-  if (slots.length <= SLOT_LIMIT) return slots;
+export function limitSlots(slots: WorkspaceSlot[], limit = SLOT_LIMIT): WorkspaceSlot[] {
+  if (slots.length <= limit) return slots;
   const byPriority = [
     ...slots.filter((slot) => slot.current),
     ...slots.filter((slot) => slot.showingElsewhere),
     ...slots.filter((slot) => !slot.current && !slot.showingElsewhere),
   ];
-  const visible = new Set(byPriority.slice(0, SLOT_LIMIT - 1));
+  const visible = new Set(byPriority.slice(0, limit - 1));
   return slots.filter((slot) => visible.has(slot));
 }
 

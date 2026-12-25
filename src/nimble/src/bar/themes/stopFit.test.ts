@@ -10,7 +10,7 @@ describe("room beside Transit's stations", () => {
   });
 
   it("gives up the date, then the ordinary figures, then the high ones, and a low battery's last", () => {
-    expect([410, 400, 340, 220, 185].map(gave)).toEqual([[], ["date"], ["date", "figures"], ["date", "figures", "hot"], ["date", "figures", "hot", "low"]]);
+    expect([410, 379, 307, 217, 187].map(gave)).toEqual([[], ["date"], ["date", "figures"], ["date", "figures", "hot"], ["date", "figures", "hot", "low"]]);
   });
 
   it("brings nothing back as the room shrinks", () => {
@@ -22,13 +22,18 @@ describe("room beside Transit's stations", () => {
     }
   });
 
-  it("closes up the readings before it drops a high figure, and the stations before a low battery's", () => {
-    expect(stopRoom([side(240)], 3)).toEqual({ fits: [{ gave: ["date", "figures"], squeeze: 2 }], pinch: 0 });
-    expect(stopRoom([side(192)], 3)).toEqual({ fits: [{ gave: ["date", "figures", "hot"], squeeze: 3 }], pinch: 2 });
+  it("closes up the readings before the date goes, and the stations too before a figure does", () => {
+    expect(stopRoom([side(400)], 3)).toEqual({ fits: [{ gave: [], squeeze: 1 }], pinch: 0 });
+    expect(stopRoom([side(330)], 3)).toEqual({ fits: [{ gave: ["date"], squeeze: 2 }], pinch: 0 });
+    expect(stopRoom([side(312)], 3)).toEqual({ fits: [{ gave: ["date"], squeeze: 3 }], pinch: 2 });
+  });
+
+  it("closes up no more than it still has to once something has gone", () => {
+    expect(stopRoom([side(307)], 3)).toEqual({ fits: [{ gave: ["date", "figures"], squeeze: 0 }], pinch: 0 });
   });
 
   it("keeps both halves of the line in step", () => {
-    expect(stopRoom([side(500), side(192)], 3)).toMatchObject({ fits: [{ gave: [] }, { gave: ["date", "figures", "hot"] }], pinch: 2 });
+    expect(stopRoom([side(500), side(192)], 3)).toMatchObject({ fits: [{ gave: [], squeeze: 0 }, { gave: ["date", "figures", "hot"] }], pinch: 2 });
   });
 });
 

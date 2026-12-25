@@ -3,14 +3,15 @@ import type { BarState, LayoutNotice } from "../api";
 import { nameRoom, type Dropped, type NameSide, type NamedSlot } from "./nameFit";
 import { useRoom } from "./useRoom";
 
-const VALUES = ".bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > span, .bar-device-volume > span";
+const VALUES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > span, .bar-device-volume > span";
+const HOT = ".bar-system-reading[data-level] > .bar-system-value";
 const DOT = 5;
 const LONGEST_NAME = 150;
 const SPARE = 4;
 const LONGEST_NOTICE = 220;
 const CAMERA_GAP = 10;
 const NOTICE_GAP = 14;
-const GIVES_WAY: Record<Dropped, readonly Dropped[]> = { none: ["date", "values"], date: ["values"], values: [], tight: [] };
+const GIVES_WAY: readonly Dropped[] = ["date", "values", "hot"];
 
 const length = (value: string) => Number.parseFloat(value) || 0;
 
@@ -30,8 +31,8 @@ function slotOf(button: HTMLElement): NamedSlot {
 
 const spanOf = (element: HTMLElement) => element.offsetWidth + length(getComputedStyle(element.parentElement!).columnGap);
 
-function sideOf(caps: HTMLElement[], slots: HTMLElement[], room: number, dropped: string | undefined): NameSide {
-  const side = { room, slots: slots.map(slotOf), front: 0, date: 0, values: 0 };
+function sideOf(caps: HTMLElement[], slots: HTMLElement[], room: number, dropped: readonly string[]): NameSide {
+  const side = { room, slots: slots.map(slotOf), front: 0, date: 0, values: 0, hot: 0 };
   for (const cap of caps) {
     const app = cap.querySelector<HTMLElement>(":scope > .bar-front-app");
     const appName = app?.querySelector<HTMLElement>(".bar-front-app-name");
@@ -44,28 +45,39 @@ function sideOf(caps: HTMLElement[], slots: HTMLElement[], room: number, dropped
     side.room -= cap.offsetWidth;
     for (const date of cap.querySelectorAll<HTMLElement>(".bar-device-date")) side.date += spanOf(date);
     for (const value of cap.querySelectorAll<HTMLElement>(VALUES)) side.values += spanOf(value);
+    for (const value of cap.querySelectorAll<HTMLElement>(HOT)) side.hot += spanOf(value);
   }
-  if (dropped === "date" || dropped === "values" || dropped === "tight") side.room -= side.date;
-  if (dropped === "values" || dropped === "tight") side.room -= side.values;
+  for (const name of ["date", "values", "hot"] as const) if (dropped.includes(name)) side.room -= side[name];
   return side;
 }
 
-function sidesOf(bar: HTMLElement): NameSide[] {
-  const dropped = bar.dataset.dropped;
+const zonesOf = (bar: HTMLElement) => [...bar.querySelectorAll<HTMLElement>(".bar-preset-zone")];
+const droppedIn = (zone: HTMLElement | null) => zone?.dataset.dropped?.split(" ") ?? [];
+
+function drop(zone: HTMLElement, names: readonly string[]) {
+  const dropped = names.join(" ");
+  if (!dropped) delete zone.dataset.dropped;
+  else if (zone.dataset.dropped !== dropped) zone.dataset.dropped = dropped;
+}
+
+interface Measured { zones: HTMLElement[]; side: NameSide }
+
+function sidesOf(bar: HTMLElement): Measured[] {
   const navs = [...bar.querySelectorAll<HTMLElement>(".bar-preset-workspaces")];
   const capsIn = (within: Element) => [...within.querySelectorAll<HTMLElement>(".bar-cap:not(.bar-preset-workspaces, .bar-error-cap, :empty)")];
   const slotsIn = (nav: HTMLElement) => [...nav.querySelectorAll<HTMLElement>(":scope > button")];
   if (bar.dataset.notch !== undefined) {
     return navs.flatMap((nav) => {
       const zone = nav.parentElement!;
-      return zone.offsetWidth ? [sideOf(capsIn(zone), slotsIn(nav), zone.offsetWidth - SPARE, dropped)] : [];
+      return zone.offsetWidth ? [{ zones: [zone], side: sideOf(capsIn(zone), slotsIn(nav), zone.offsetWidth - SPARE, droppedIn(zone)) }] : [];
     });
   }
   const surface = bar.querySelector<HTMLElement>(".bar-preset-surface");
   if (!surface?.offsetWidth || !navs.length) return [];
   const style = getComputedStyle(surface);
   const room = surface.offsetWidth - length(style.paddingLeft) - length(style.paddingRight) - 2 * length(style.columnGap) - SPARE;
-  return [sideOf(capsIn(surface), navs.flatMap(slotsIn), room, dropped)];
+  const zones = zonesOf(bar);
+  return [{ zones, side: sideOf(capsIn(surface), navs.flatMap(slotsIn), room, droppedIn(zones[0])) }];
 }
 
 const messageOf = (bar: HTMLElement) => bar.querySelector<HTMLElement>(".bar-error-cap .bar-error-text");
@@ -101,12 +113,16 @@ const noticeCut = (bar: HTMLElement) => {
   return span !== null && span.need > span.room;
 };
 
-function settle(bar: HTMLElement, least: Dropped) {
-  bar.dataset.dropped = least;
+const leastOf = (zone: HTMLElement) => zone.dataset.least?.split(" ").filter(Boolean) ?? [];
+const restore = (bar: HTMLElement) => { for (const zone of zonesOf(bar)) drop(zone, leastOf(zone)); };
+
+function settle(bar: HTMLElement) {
+  restore(bar);
   bar.style.removeProperty("--folio-notice");
-  for (const next of GIVES_WAY[least]) {
+  const zones = bar.dataset.notch === undefined ? zonesOf(bar) : [...bar.querySelectorAll<HTMLElement>(".bar-preset-end")];
+  for (const next of GIVES_WAY) {
     if (!messageCut(bar) && !noticeCut(bar)) return;
-    bar.dataset.dropped = next;
+    for (const zone of zones) drop(zone, [...new Set([...droppedIn(zone), next])]);
   }
   const span = noticeSpan(bar);
   if (span && span.need > span.room) bar.style.setProperty("--folio-notice", `${Math.max(0, Math.floor(span.room))}px`);
@@ -132,9 +148,9 @@ function hold(bar: HTMLElement) {
   }
 }
 
-const RAIL_STEPS: readonly { dropped: Dropped; close: boolean }[] = [
-  { dropped: "none", close: false }, { dropped: "date", close: false }, { dropped: "values", close: false },
-  { dropped: "values", close: true }, { dropped: "tight", close: true },
+const RAIL_STEPS: readonly { dropped: readonly Dropped[]; close: boolean }[] = [
+  { dropped: [], close: false }, { dropped: ["date"], close: false }, { dropped: ["date", "values", "hot"], close: false },
+  { dropped: ["date", "values", "hot"], close: true }, { dropped: ["date", "values", "hot", "tight"], close: true },
 ];
 
 function fitRail(bar: HTMLElement) {
@@ -142,18 +158,18 @@ function fitRail(bar: HTMLElement) {
   const above = bar.querySelector(".bar-preset-start");
   if (!readings || !above) return;
   for (const { dropped, close } of RAIL_STEPS) {
-    bar.dataset.dropped = dropped;
+    for (const zone of zonesOf(bar)) drop(zone, dropped);
     bar.toggleAttribute("data-close", close);
     if (above.getBoundingClientRect().bottom <= readings.getBoundingClientRect().top) return;
   }
 }
 
-function holdCalm(bar: HTMLElement, least: Dropped) {
+function holdCalm(bar: HTMLElement) {
   const message = bar.querySelector<HTMLElement>(".bar-error-cap");
   const problem = bar.dataset.problem;
   delete bar.dataset.problem;
   message?.style.setProperty("display", "none");
-  bar.dataset.dropped = least;
+  restore(bar);
   hold(bar);
   message?.style.removeProperty("display");
   if (problem !== undefined) bar.dataset.problem = problem;
@@ -170,22 +186,26 @@ function fit(bar: HTMLElement) {
   if (!failing || bar.dataset.fitted !== width) {
     const sides = sidesOf(bar);
     if (!sides.length) return;
-    const { names, dropped, lead, front } = nameRoom(sides);
-    bar.dataset.names = names ? "all" : "current";
-    bar.dataset.least = dropped;
+    const { sides: fits, lead, front } = nameRoom(sides.map(({ side }) => side));
+    sides.forEach(({ zones }, index) => {
+      for (const zone of zones) {
+        zone.dataset.names = fits[index].names ? "all" : "current";
+        zone.dataset.least = fits[index].dropped.join(" ");
+      }
+    });
     bar.dataset.fitted = width;
     delete bar.dataset.held;
     bar.style.setProperty("--folio-lead", `${lead}px`);
     if (Number.isFinite(front)) bar.style.setProperty("--folio-front", `${front}px`);
     else bar.style.removeProperty("--folio-front");
   }
-  const least = (bar.dataset.least ?? "none") as Dropped;
-  if (failing && bar.dataset.held === undefined) holdCalm(bar, least);
-  settle(bar, least);
+  if (failing && bar.dataset.held === undefined) holdCalm(bar);
+  settle(bar);
 }
 
 function clear(bar: HTMLElement) {
-  for (const name of ["names", "dropped", "close", "least", "fitted", "held"]) delete bar.dataset[name];
+  for (const name of ["close", "fitted", "held"]) delete bar.dataset[name];
+  for (const zone of zonesOf(bar)) for (const name of ["names", "dropped", "least"]) delete zone.dataset[name];
   for (const name of ["--folio-lead", "--folio-front", "--folio-notice", ...HELD]) bar.style.removeProperty(name);
 }
 

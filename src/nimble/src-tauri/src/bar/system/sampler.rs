@@ -11,6 +11,13 @@ const HISTORY_LENGTH: usize = 30;
 const INTERVAL: Duration = Duration::from_secs(2);
 const HISTORY_WINDOW: Duration = Duration::from_secs(60);
 const HEADLINE_LIFETIME: Duration = INTERVAL.saturating_mul(2);
+const LEAST_PROCESS_SPAN: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Copy)]
+pub(super) struct Wanted {
+    pub cpu: bool,
+    pub detail: bool,
+}
 
 #[cfg(any(test, target_os = "macos"))]
 #[derive(Clone, Copy)]
@@ -135,8 +142,10 @@ struct State {
     next_sample: Duration,
     detail_open: bool,
     detail_session: u64,
+    detail_due: bool,
     previous_cpu: Option<CpuBaseline>,
-    previous_processes: Option<ProcessSnapshot>,
+    previous_processes: Option<(Duration, ProcessSnapshot)>,
+    core_load: Vec<Option<u8>>,
     revision: u64,
     cpu_percent: Option<u8>,
     memory: Option<(Duration, MemoryReading)>,
@@ -148,7 +157,13 @@ struct State {
 
 impl State {
     fn sample_delay(&self, now: Duration) -> Option<Duration> {
-        self.visible.then(|| self.next_sample.saturating_sub(now))
+        self.visible.then(|| {
+            if self.detail_due {
+                Duration::ZERO
+            } else {
+                self.next_sample.saturating_sub(now)
+            }
+        })
     }
 
     fn percentages(&self) -> (Option<u8>, Option<u8>) {
@@ -199,25 +214,11 @@ impl State {
         self.expire(at);
         let (cpu_percent, core_load, cores, next_baseline) =
             resolve_cpu(self.previous_cpu.as_ref(), sample.cpu);
-        let detail = sample.detail.map(|extra| {
-            let busiest_apps = extra
-                .processes
-                .as_ref()
-                .zip(self.previous_processes.as_ref())
-                .and_then(|(after, before)| after.busiest(before, cores));
-            let largest_apps = extra.processes.as_ref().map(ProcessSnapshot::largest);
-            self.previous_processes = extra.processes;
-            Detail {
-                core_load,
-                core_counts: extra.core_counts,
-                memory: sample.memory.as_ref().and_then(MemorySample::breakdown),
-                pressure: extra.pressure,
-                busiest_apps,
-                largest_apps,
-                swap: extra.swap,
-                system_monitor: extra.system_monitor,
-            }
-        });
+        self.core_load = core_load;
+        let breakdown = sample.memory.as_ref().and_then(MemorySample::breakdown);
+        let detail = sample
+            .detail
+            .map(|extra| self.detail(at, extra, breakdown, cores));
         self.previous_cpu = next_baseline;
 
         self.memory = sample
@@ -252,6 +253,55 @@ impl State {
             cpu: expired.cpu || before.0 != after.0,
             memory: expired.memory || before.1 != after.1,
             detail: detail_changed,
+        }
+    }
+
+    fn record_detail(&mut self, at: Duration, sample: Measurement) -> Changes {
+        let Some(extra) = sample.detail else {
+            return Changes::default();
+        };
+        let before = self.percentages();
+        let breakdown = sample.memory.as_ref().and_then(MemorySample::breakdown);
+        self.detail = Some(self.detail(at, extra, breakdown, 0));
+        if let Some(reading) = sample.memory.and_then(MemorySample::reading) {
+            self.memory = Some((at, reading));
+        }
+        self.revision += 1;
+        Changes {
+            memory: before.1 != self.percentages().1,
+            detail: true,
+            ..Changes::default()
+        }
+    }
+
+    fn detail(
+        &mut self,
+        at: Duration,
+        extra: DetailMeasurement,
+        memory: Option<MemoryBreakdown>,
+        cores: usize,
+    ) -> Detail {
+        let largest_apps = extra.processes.as_ref().map(ProcessSnapshot::largest);
+        let before = self
+            .previous_processes
+            .take_if(|(before, _)| at.saturating_sub(*before) >= LEAST_PROCESS_SPAN);
+        let busiest_apps = extra
+            .processes
+            .as_ref()
+            .zip(before.as_ref())
+            .and_then(|(after, (_, before))| after.busiest(before, cores));
+        if self.previous_processes.is_none() {
+            self.previous_processes = extra.processes.map(|processes| (at, processes));
+        }
+        Detail {
+            core_load: self.core_load.clone(),
+            core_counts: extra.core_counts,
+            memory,
+            pressure: extra.pressure,
+            busiest_apps,
+            largest_apps,
+            swap: extra.swap,
+            system_monitor: extra.system_monitor,
         }
     }
 }
@@ -481,6 +531,7 @@ impl Sampler {
         if !visible {
             state.session += 1;
             state.previous_cpu = None;
+            state.core_load.clear();
         }
         self.wake.notify_one();
     }
@@ -489,33 +540,42 @@ impl Sampler {
         let mut state = self.state.lock().unwrap();
         if state.detail_open != open {
             state.detail_open = open;
+            state.detail_due = open;
             state.detail_session += 1;
             state.previous_processes = None;
             state.revision += 1;
             state.detail = None;
             state.expired_on_read.detail = false;
+            self.wake.notify_one();
         }
     }
 
     #[cfg(test)]
     fn sample(&self, now: Duration, read: impl FnOnce(bool) -> Sample) -> Option<Changes> {
-        self.sample_measurement(now, |open| read(open).into())
+        self.sample_measurement(now, |wanted| read(wanted.detail).into())
     }
 
     pub(super) fn sample_measurement(
         &self,
         now: Duration,
-        read: impl FnOnce(bool) -> Measurement,
+        read: impl FnOnce(Wanted) -> Measurement,
     ) -> Option<Changes> {
-        let (session, detail_session, detail_open) = {
+        let (session, detail_session, wanted) = {
             let mut state = self.state.lock().unwrap();
             if !state.sample_delay(now)?.is_zero() {
                 return None;
             }
-            state.next_sample = now + INTERVAL;
-            (state.session, state.detail_session, state.detail_open)
+            let wanted = Wanted {
+                cpu: now >= state.next_sample,
+                detail: state.detail_open,
+            };
+            if wanted.cpu {
+                state.next_sample = now + INTERVAL;
+            }
+            state.detail_due = false;
+            (state.session, state.detail_session, wanted)
         };
-        let mut sample = read(detail_open);
+        let mut sample = read(wanted);
         let mut state = self.state.lock().unwrap();
         if state.session != session {
             return None;
@@ -523,7 +583,11 @@ impl Sampler {
         if state.detail_session != detail_session {
             sample.detail = None;
         }
-        let changes = state.record(now, sample);
+        let changes = if wanted.cpu {
+            state.record(now, sample)
+        } else {
+            state.record_detail(now, sample)
+        };
         (changes.cpu || changes.memory || changes.detail).then_some(changes)
     }
 
@@ -538,7 +602,11 @@ impl Sampler {
         }
     }
 
-    pub(super) fn run(&self, mut read: impl FnMut(bool) -> Measurement, publish: impl Fn(Changes)) {
+    pub(super) fn run(
+        &self,
+        mut read: impl FnMut(Wanted) -> Measurement,
+        publish: impl Fn(Changes),
+    ) {
         loop {
             self.wait_until_due();
             if let Some(changes) = self.sample_measurement(super::now(), &mut read) {
@@ -550,6 +618,7 @@ impl Sampler {
 
 #[cfg(test)]
 mod tests {
+    use super::super::processes::Process;
     use super::*;
 
     fn at(seconds: u64) -> Duration {
@@ -762,6 +831,89 @@ mod tests {
                 ..Changes::default()
             }
         );
+    }
+
+    #[test]
+    fn opening_a_panel_samples_its_detail_at_once_and_keeps_the_regular_ticks() {
+        let sampler = Sampler::default();
+        sampler.set_visible(true);
+        let read = |busy, idle| {
+            move |open: bool| Sample {
+                detail: open.then(|| DetailSample {
+                    pressure: Some(Pressure::Normal),
+                    ..DetailSample::default()
+                }),
+                ..with_memory(busy, idle)
+            }
+        };
+        sampler.sample(at(0), read(10, 10));
+        sampler.sample(at(2), read(30, 70));
+        let early = at(2) + Duration::from_millis(300);
+        assert!(sampler.sample(early, read(130, 70)).is_none());
+
+        sampler.set_detail_open(true);
+        let closed = sampler.current(early);
+        assert!(closed.detail.is_none());
+        let changes = sampler.sample(early, read(130, 70)).unwrap();
+        assert_eq!(
+            changes,
+            Changes {
+                detail: true,
+                ..Changes::default()
+            }
+        );
+        let opened = sampler.current(early);
+        assert!(opened.revision > closed.revision);
+        let detail = opened.detail.unwrap();
+        assert_eq!(detail.pressure, Some(Pressure::Normal));
+        assert_eq!(detail.memory.unwrap().apps_bytes, 50);
+        assert_eq!(detail.core_load, [Some(25)]);
+        assert_eq!(opened.cpu_percent, Some(25));
+        assert_eq!(opened.cpu_history, [25]);
+        assert_eq!(opened.memory_history, [50, 50]);
+
+        assert!(sampler.sample(at(3), read(130, 70)).is_none());
+        sampler.sample(at(4), read(80, 120)).unwrap();
+        assert_eq!(sampler.current(at(4)).cpu_history, [25, 50]);
+    }
+
+    #[test]
+    fn ranks_busy_apps_only_over_a_long_enough_span() {
+        let sampler = Sampler::default();
+        sampler.set_visible(true);
+        let read = |time| {
+            move |open: bool| Sample {
+                detail: open.then(|| DetailSample {
+                    processes: Some(ProcessSample {
+                        time,
+                        processes: [(
+                            7,
+                            Process {
+                                parent: 1,
+                                started: (1, 0),
+                                cpu_time: time / 2,
+                                memory_bytes: 5,
+                            },
+                        )]
+                        .into(),
+                        apps: [(7, "Editor".to_owned())].into(),
+                    }),
+                    ..DetailSample::default()
+                }),
+                ..cpu(vec![ticks(time as u32, time as u32)])
+            }
+        };
+        sampler.sample(at(0), read(100));
+        sampler.set_detail_open(true);
+        sampler.sample(Duration::from_millis(1_900), read(290));
+        sampler.sample(at(2), read(300));
+        let detail = sampler.current(at(2)).detail.unwrap();
+        assert_eq!(detail.busiest_apps, None);
+        assert_eq!(detail.largest_apps.unwrap().len(), 1);
+
+        sampler.sample(at(4), read(500));
+        let detail = sampler.current(at(4)).detail.unwrap();
+        assert_eq!(detail.busiest_apps.unwrap()[0].cpu_tenths, 500);
     }
 
     #[test]

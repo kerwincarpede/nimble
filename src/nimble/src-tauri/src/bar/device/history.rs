@@ -2,6 +2,8 @@ use std::collections::VecDeque;
 
 use serde::Serialize;
 
+use super::reading_types::{Battery, Power};
+
 pub(super) const INTERVAL: i64 = 30 * 60;
 pub(super) const SPAN: i64 = 12 * 60 * 60;
 
@@ -10,7 +12,17 @@ pub(super) const SPAN: i64 = 12 * 60 * 60;
 pub(crate) struct BatterySample {
     pub at: i64,
     pub percent: u8,
-    pub charging: bool,
+    pub on_power: bool,
+}
+
+impl BatterySample {
+    pub(super) fn new(at: i64, battery: &Battery) -> Self {
+        Self {
+            at,
+            percent: battery.percent,
+            on_power: !matches!(battery.power, Power::Discharging { .. }),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -59,14 +71,29 @@ impl BatteryHistory {
 
 #[cfg(test)]
 mod tests {
-    use super::{BatteryHistory, BatterySample, INTERVAL, SPAN};
+    use super::{Battery, BatteryHistory, BatterySample, INTERVAL, Power, SPAN};
 
     fn at(at: i64, percent: u8) -> BatterySample {
         BatterySample {
             at,
             percent,
-            charging: false,
+            on_power: false,
         }
+    }
+
+    #[test]
+    fn counts_every_plugged_in_state_as_on_power() {
+        let on_power = |power| {
+            let battery = Battery {
+                percent: 100,
+                power,
+            };
+            BatterySample::new(0, &battery).on_power
+        };
+        assert!(on_power(Power::Charging { minutes: None }));
+        assert!(on_power(Power::Charged));
+        assert!(on_power(Power::PluggedIn));
+        assert!(!on_power(Power::Discharging { minutes: None }));
     }
 
     #[test]
@@ -97,7 +124,7 @@ mod tests {
         let live = BatterySample {
             at: 10 * 60,
             percent: 40,
-            charging: true,
+            on_power: true,
         };
         let shown = history.with_current(Some(live));
         assert_eq!(shown, [at(0, 15), live]);

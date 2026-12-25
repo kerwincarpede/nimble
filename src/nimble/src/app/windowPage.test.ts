@@ -1,13 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { clearPage } from "./windowPage";
 
 const styles = readFileSync("src/App.css", "utf8");
+const markup = new DOMParser().parseFromString(readFileSync("index.html", "utf8"), "text/html");
 
 function page(which: string | null) {
-  const root = document.createElement("html");
-  clearPage(which, root);
-  return root;
+  const fresh = document.implementation.createHTMLDocument();
+  const blocking = Array.from(markup.head.querySelectorAll("script:not([type], [src], [async], [defer])"));
+  for (const script of blocking) {
+    new Function("document", "location", script.textContent)(fresh, { search: which === null ? "" : `?window=${which}&label=bar-1` });
+  }
+  return fresh.documentElement;
 }
 
 describe("a window that shows the desktop through it", () => {

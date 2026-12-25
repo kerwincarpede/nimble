@@ -116,7 +116,7 @@ describe("Folio", () => {
       expect(visible(draw(folio("top", { notch: 32 })))).toEqual(["Design"]);
     });
 
-    it("fits the names again when a reading arrives late", async () => {
+    it("fits the names beside a reading again when it arrives late, and leaves the other half's alone", async () => {
       vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function width(this: HTMLElement) {
         if (this.matches(".bar-preset-start, .bar-preset-end")) return 440;
         if (this.matches(".bar-cap")) return this.querySelector(".bar-network") ? 220 : 60;
@@ -130,7 +130,7 @@ describe("Folio", () => {
       const bar = view.container.querySelector("main")!;
       expect(visible(bar)).toEqual(NAMES);
       view.rerender(late(WIDGET_SAMPLES.network));
-      await waitFor(() => expect(visible(bar)).toEqual(["Design"]));
+      await waitFor(() => expect(visible(bar)).toEqual(["Code", "Design"]));
     });
 
     it("leaves no trace of the fit when the theme changes", () => {
@@ -140,7 +140,7 @@ describe("Folio", () => {
       const other = { ...state, display: { ...state.display, preset: { ...state.display.preset!, skin: "tide" as const } } };
       view.rerender(<SampleReadings><BarFace state={other} /></SampleReadings>);
       const bar = view.container.querySelector("main")!;
-      expect(bar.dataset.names).toBeUndefined();
+      expect(bar.querySelector("[data-names], [data-dropped], [data-least]")).toBeNull();
       expect(bar.style.getPropertyValue("--folio-lead")).toBe("");
     });
   });

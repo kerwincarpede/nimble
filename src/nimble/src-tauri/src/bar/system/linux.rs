@@ -9,7 +9,7 @@ use crate::runtime::executor::{Launcher, SystemLauncher, command_search_path};
 
 use super::processes::{NamedProcess, NamedProcessSample, Pid, ProcessSnapshot};
 use super::sampler::{
-    CpuSample, CpuTicks64, DetailMeasurement, Measurement, MemorySample, memory_reading,
+    CpuSample, CpuTicks64, DetailMeasurement, Measurement, MemorySample, Wanted, memory_reading,
 };
 use super::{MemoryReading, Swap};
 
@@ -32,10 +32,14 @@ impl Default for Reader {
 }
 
 impl Reader {
-    pub(super) fn read(&mut self, detail_open: bool) -> Measurement {
-        let cpu = read_cpu(&self.proc_root).map(CpuSample::Ticks64);
+    pub(super) fn read(&mut self, wanted: Wanted) -> Measurement {
+        let cpu = wanted
+            .cpu
+            .then(|| read_cpu(&self.proc_root))
+            .flatten()
+            .map(CpuSample::Ticks64);
         let (memory, swap) = read_meminfo(&self.proc_root);
-        let detail = detail_open.then(|| DetailMeasurement {
+        let detail = wanted.detail.then(|| DetailMeasurement {
             core_counts: None,
             pressure: None,
             processes: read_processes(

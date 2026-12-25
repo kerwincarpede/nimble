@@ -26,28 +26,21 @@ export const MOST_SQUEEZE = 3;
 
 const inHalves = (length: number, most: number) => Math.min(most, Math.ceil(length * 2) / 2);
 
+const GIVES: readonly Gave[] = ["date", "figures", "hot", "low"];
+
 function fitSide(side: StopSide, mostPinch: number): StopFit & { pinch: number } {
-  const gave: Gave[] = [];
-  let over = side.bare + side.date + side.figures + side.hot + side.low - side.room;
+  let gave: Gave[] = [];
   let squeeze = 0;
   let pinch = 0;
-  const give = (name: Gave) => {
-    if (over <= 0) return;
-    gave.push(name);
-    over -= side[name];
-  };
-  give("date");
-  give("figures");
-  if (over > 0 && side.squeezed) {
-    squeeze = inHalves(over / side.squeezed, MOST_SQUEEZE);
+  for (let count = 0; count <= GIVES.length; count += 1) {
+    gave = GIVES.slice(0, count);
+    let over = side.bare - side.room;
+    for (const name of GIVES.slice(count)) over += side[name];
+    squeeze = over > 0 && side.squeezed ? inHalves(over / side.squeezed, MOST_SQUEEZE) : 0;
     over -= squeeze * side.squeezed;
+    pinch = over > 0 && count > 0 && side.pinched ? inHalves(over / side.pinched, mostPinch) : 0;
+    if (over - pinch * side.pinched <= 0) break;
   }
-  give("hot");
-  if (over > 0 && side.pinched) {
-    pinch = inHalves(over / side.pinched, mostPinch);
-    over -= pinch * side.pinched;
-  }
-  give("low");
   return { gave, squeeze, pinch };
 }
 

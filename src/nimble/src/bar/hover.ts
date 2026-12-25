@@ -70,3 +70,13 @@ export function hoverPanel(target: EventTarget | null, x = 0, y = 0): { id: BarP
   const id = panelOfTrigger(trigger);
   return id ? { id, trigger } : null;
 }
+
+export function markPointed(marked: Element[], root: Element | null, target: EventTarget | null): Element[] {
+  const start = target instanceof Element && root?.contains(target) ? target : null;
+  if (start === (marked[0] ?? null)) return marked;
+  const pointed: Element[] = [];
+  for (let element = start; element && element !== root; element = element.parentElement) pointed.push(element);
+  for (const element of marked) if (!pointed.includes(element)) element.removeAttribute("data-pointed");
+  for (const element of pointed) if (!element.hasAttribute("data-pointed")) element.setAttribute("data-pointed", "");
+  return pointed;
+}

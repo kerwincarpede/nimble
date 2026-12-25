@@ -15,7 +15,7 @@ use super::{
     history::{BatteryHistory, BatterySample},
     native::{self, DisplayAssertion, Output},
     reading::{self, Changes, DeviceError, Reader as _, require_output},
-    reading_types::{Audio, Battery, Clock, DisplayAwake, Power, Snapshot},
+    reading_types::{Audio, Battery, Clock, DisplayAwake, Snapshot},
 };
 
 const BAR_LABEL: &str = "bar-";
@@ -43,11 +43,7 @@ struct DeviceState {
 impl DeviceState {
     fn sample(&self) -> Option<BatterySample> {
         let battery = self.reading.sample.battery.as_ref()?;
-        Some(BatterySample {
-            at: since_epoch().as_secs() as i64,
-            percent: battery.percent,
-            charging: matches!(battery.power, Power::Charging { .. }),
-        })
+        Some(BatterySample::new(since_epoch().as_secs() as i64, battery))
     }
 
     fn record_battery(&mut self) {

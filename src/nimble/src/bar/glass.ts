@@ -22,18 +22,23 @@ export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
   return invoke("bar_glass_update", { rects });
 }
 
+const CAPSULE_EARS = '.bar-preset[data-skin="capsule"][data-notch] > .bar-preset-surface > .bar-preset-zone';
+
 /**
  * Native glass goes behind Nimble's capsules, panels, and a preset's surface
  * or islands; a preset's capsules sit flat on its surface. A theme made of
  * capsules has no surface: they have separate panes and the Workspaces tab uses
  * CSS alone so its square and rounded corners can share an edge. Halo's
  * island takes glass except where it is the black camera housing, and Tide's
- * card is two cards beside one. Halo's, Orchid's and Tide's panels take none.
+ * card is two cards beside one. Beside a camera Dynamic Capsule's surface is
+ * clear and wider than its two ears, so the ears take one pane between them.
+ * Halo's, Orchid's and Tide's panels take none.
  */
 export function glassSelector(theme: string, sleeve: string, skin?: string): string {
   const surface = themeOf(skin)?.bar.body === "capsules" ? [".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)"]
     : skin === "halo" ? [".bar-preset:not([data-notch]) > .bar-preset-surface"]
     : skin === "tide" ? [".bar-preset:not([data-notch]) > .bar-preset-surface", ".bar-preset[data-notch] .bar-preset-surface > .bar-preset-zone"]
+    : skin === "capsule" ? [".bar-preset:not([data-notch]) > .bar-preset-surface", CAPSULE_EARS, ".bar-preset-island"]
     : [".bar-preset-surface", ".bar-preset-island"];
   // Halo's panels are near-opaque on their own: native glass behind one that
   // fades out would linger as a pane after its contents have gone.
@@ -52,7 +57,7 @@ export function clipInsets(clipPath: string, width: number, height: number): [nu
   const values = match[1].split(/\s+round\s+/)[0].trim().split(/\s+/).filter(Boolean);
   if (values.length === 0) return [0, 0, 0, 0];
   const [top, right = top, bottom = top, left = right] = values;
-  const length = (value: string, of: number) => value.endsWith("%") ? (Number.parseFloat(value) || 0) * of / 100 : px(value);
+  const length = (value: string, of: number) => Math.max(0, value.endsWith("%") ? (Number.parseFloat(value) || 0) * of / 100 : px(value));
   return [length(top, height), length(right, width), length(bottom, height), length(left, width)];
 }
 
@@ -82,7 +87,7 @@ function measureGlassElement(element: HTMLElement): GlassRect | null {
     y,
     width,
     height,
-    radius: px(style.borderBottomLeftRadius),
+    radius: Math.max(px(style.borderBottomLeftRadius), px(style.borderBottomRightRadius)),
     topRadius: px(style.borderTopLeftRadius),
     alpha: Number.isFinite(opacity) ? Math.round(Math.min(1, Math.max(0, opacity)) * 100) / 100 : 1,
   };
@@ -90,10 +95,22 @@ function measureGlassElement(element: HTMLElement): GlassRect | null {
 
 export function measureGlassTargets(targets: Iterable<HTMLElement>): GlassRect[] {
   const rects: GlassRect[] = [];
+  let ears: GlassRect | null = null;
   for (const element of targets) {
     if (!element.isConnected) continue;
     const rect = measureGlassElement(element);
-    if (rect) rects.push(rect);
+    if (!rect) continue;
+    if (element.matches(CAPSULE_EARS)) {
+      if (ears) {
+        const right = Math.max(ears.x + ears.width, rect.x + rect.width);
+        ears.x = Math.min(ears.x, rect.x);
+        ears.width = right - ears.x;
+        ears.radius = Math.max(ears.radius, rect.radius);
+        continue;
+      }
+      ears = rect;
+    }
+    rects.push(rect);
   }
   return rects;
 }

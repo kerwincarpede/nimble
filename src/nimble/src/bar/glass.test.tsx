@@ -57,6 +57,41 @@ it("gives Tide's card glass, or each of its two cards beside a camera, and its o
   expect(glazed).toEqual([plain, ...split.children]);
 });
 
+function dynamicCapsule(notch: boolean, boxes: { surface: DOMRect; start?: DOMRect; end?: DOMRect }) {
+  const root = document.createElement("div");
+  root.innerHTML = `<main class="workspace-bar bar-preset" data-skin="capsule"${notch ? " data-notch" : ""}>`
+    + '<div class="bar-preset-surface" style="border-top-left-radius: 17px; border-bottom-left-radius: 17px; border-bottom-right-radius: 17px">'
+    + (boxes.start ? '<div class="bar-preset-zone bar-preset-start" style="border-bottom-left-radius: 18px; clip-path: inset(0px 0px -40px -40px)"></div>' : "")
+    + (boxes.end ? '<div class="bar-preset-zone bar-preset-end" style="border-bottom-right-radius: 18px; clip-path: inset(0px -40px -40px 0px)"></div>' : "")
+    + "</div></main>";
+  document.body.append(root);
+  const place = (selector: string, box?: DOMRect) => {
+    const element = root.querySelector<HTMLElement>(selector);
+    if (element && box) element.getBoundingClientRect = () => box;
+  };
+  place(".bar-preset-surface", boxes.surface);
+  place(".bar-preset-start", boxes.start);
+  place(".bar-preset-end", boxes.end);
+  return root;
+}
+
+it("gives Dynamic Capsule beside a camera one pane as wide as its two ears, not as its symmetric surface", () => {
+  const surface = new DOMRect(236, 0, 1020, 38);
+  const both = dynamicCapsule(true, { surface, start: new DOMRect(500, 0, 246, 38), end: new DOMRect(746, 0, 510, 38) });
+  expect(glassRects(both, "glass", "black", "capsule")).toEqual([{ x: 500, y: 0, width: 756, height: 38, radius: 18, topRadius: 0, alpha: 1 }]);
+  expect(glassRects(both, "black", "black", "capsule")).toEqual([]);
+  both.remove();
+  const lone = dynamicCapsule(true, { surface, end: new DOMRect(746, 0, 510, 38) });
+  expect(glassRects(lone, "glass", "black", "capsule")).toEqual([{ x: 746, y: 0, width: 510, height: 38, radius: 18, topRadius: 0, alpha: 1 }]);
+  lone.remove();
+});
+
+it("gives Dynamic Capsule away from a camera one pane behind the whole pill", () => {
+  const root = dynamicCapsule(false, { surface: new DOMRect(400, 8, 700, 34), start: new DOMRect(404, 8, 200, 34), end: new DOMRect(700, 8, 390, 34) });
+  expect(glassRects(root, "glass", "black", "capsule")).toEqual([{ x: 400, y: 8, width: 700, height: 34, radius: 17, topRadius: 17, alpha: 1 }]);
+  root.remove();
+});
+
 it("reports each visible capsule's rect with its top and bottom corner radii", () => {
   const root = document.createElement("main");
   root.innerHTML = '<div class="bar-cap" style="border-bottom-left-radius: 10px; border-top-left-radius: 0px"></div><div class="bar-cap"></div>';

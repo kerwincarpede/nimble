@@ -96,6 +96,7 @@ export interface BenchProgress {
   currentIcon?: string | null;
   landingDesk?: string | null;
   detail?: string | null;
+  detailItem?: string | null;
   durationMs: number;
 }
 
