@@ -79,6 +79,69 @@ pub fn replace<R: Runtime>(
     Ok(())
 }
 
+pub(super) type Refused = (Shortcut, String);
+
+pub(super) fn usable(
+    registered: &[Shortcut],
+    triggers: &[LeaderTrigger],
+    mut set: impl FnMut(&[Shortcut]) -> Result<(), String>,
+) -> (Vec<LeaderTrigger>, Vec<Refused>) {
+    let requested = bindings(triggers).unwrap_or_default();
+    let mut kept: Vec<_> = registered
+        .iter()
+        .copied()
+        .filter(|key| requested.iter().any(|(wanted, _)| wanted == key))
+        .collect();
+    let mut refused = Vec::new();
+    for (shortcut, _) in requested {
+        if kept.contains(&shortcut) {
+            continue;
+        }
+        kept.push(shortcut);
+        if let Err(error) = set(&kept) {
+            kept.pop();
+            refused.push((shortcut, error));
+        }
+    }
+    let usable = triggers
+        .iter()
+        .filter(|trigger| !names_any(trigger, &refused))
+        .cloned()
+        .collect();
+    (usable, refused)
+}
+
+fn names_any(trigger: &LeaderTrigger, refused: &[Refused]) -> bool {
+    trigger.mode == TriggerMode::Shortcut
+        && parse(&trigger.key).is_ok_and(|key| refused.iter().any(|(refused, _)| *refused == key))
+}
+
+pub(super) fn newly_refused(refused: &[Refused], before: &[LeaderTrigger]) -> Vec<Refused> {
+    refused
+        .iter()
+        .filter(|&key| {
+            !before
+                .iter()
+                .any(|trigger| names_any(trigger, std::slice::from_ref(key)))
+        })
+        .cloned()
+        .collect()
+}
+
+pub(super) fn refusal(refused: &[Refused]) -> Option<String> {
+    match refused {
+        [] => None,
+        [(_, error)] => Some(error.clone()),
+        _ => {
+            let keys: Vec<_> = refused.iter().map(|(key, _)| key.to_string()).collect();
+            Some(format!(
+                "Could not use {}. Choose other shortcuts or check your desktop settings.",
+                keys.join(", ")
+            ))
+        }
+    }
+}
+
 #[cfg(any(target_os = "windows", test))]
 fn opens_menu_alone(modifiers: Modifiers) -> bool {
     modifiers.intersects(Modifiers::ALT | Modifiers::SUPER)
@@ -535,6 +598,68 @@ mod tests {
         assert!(opens_menu_alone(Modifiers::SUPER));
         assert!(!opens_menu_alone(Modifiers::ALT | Modifiers::CONTROL));
         assert!(!opens_menu_alone(Modifiers::SHIFT));
+    }
+
+    fn trigger(key: &str, mode: TriggerMode) -> LeaderTrigger {
+        LeaderTrigger {
+            path: vec![key.into()],
+            key: key.into(),
+            mode,
+            hold_ms: 300,
+        }
+    }
+
+    #[test]
+    fn a_shortcut_another_app_owns_leaves_the_other_leaders_working() {
+        let taken = [
+            parse("Hyper+KeyW").unwrap(),
+            parse("Control+Alt+KeyT").unwrap(),
+        ];
+        let mut registered = vec![parse("Control+Alt+KeyA").unwrap()];
+        let triggers = [
+            trigger("Control+Alt+KeyA", TriggerMode::Shortcut),
+            trigger("Hyper+KeyW", TriggerMode::Shortcut),
+            trigger("ScrollLock", TriggerMode::Tap),
+            trigger("Control+Alt+KeyB", TriggerMode::Shortcut),
+            trigger("Control+Alt+KeyT", TriggerMode::Shortcut),
+        ];
+        let (kept, refused) = usable(&registered.clone(), &triggers, |keys| {
+            if let Some(key) = keys.iter().find(|key| taken.contains(key)) {
+                return Err(format!("Could not use {key}."));
+            }
+            registered = keys.to_vec();
+            Ok(())
+        });
+
+        let keys: Vec<_> = kept.iter().map(|trigger| trigger.key.as_str()).collect();
+        assert_eq!(keys, ["Control+Alt+KeyA", "ScrollLock", "Control+Alt+KeyB"]);
+        assert_eq!(
+            registered,
+            [
+                parse("Control+Alt+KeyA").unwrap(),
+                parse("Control+Alt+KeyB").unwrap()
+            ]
+        );
+        assert_eq!(
+            refused.iter().map(|(key, _)| *key).collect::<Vec<_>>(),
+            taken
+        );
+        let both = refusal(&refused).unwrap();
+        assert!(taken.iter().all(|key| both.contains(&key.to_string())));
+        assert_eq!(refusal(&refused[..1]), Some(refused[0].1.clone()));
+        assert_eq!(refusal(&[]), None);
+    }
+
+    #[test]
+    fn saving_is_refused_only_for_a_shortcut_that_was_not_already_refused() {
+        let refused = |key: &str| (parse(key).unwrap(), "taken".to_owned());
+        let both = [refused("Hyper+KeyW"), refused("Control+Alt+KeyT")];
+        let before = [
+            trigger("Hyper+KeyW", TriggerMode::Shortcut),
+            trigger("Tab", TriggerMode::Tap),
+        ];
+        assert_eq!(newly_refused(&both, &before), both[1..]);
+        assert!(newly_refused(&both[..1], &before).is_empty());
     }
 
     #[test]

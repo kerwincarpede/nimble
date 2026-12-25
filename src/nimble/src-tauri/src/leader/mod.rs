@@ -1186,11 +1186,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                 } else {
                     Vec::new()
                 };
-                let registration = replace_triggers(&app, &triggers);
-                if registration.is_err() {
-                    let _ = set_shortcuts(&app, &[]);
-                    state.native.configure(&[]);
-                }
+                let registration = use_triggers(&app, &triggers);
                 let triggers = if registration.is_ok() {
                     triggers
                 } else {
@@ -1200,7 +1196,7 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                     &app,
                     live,
                     &triggers,
-                    validation.err().or_else(|| registration.err()),
+                    validation.err().or_else(|| refusal(&registration)),
                     include_shift,
                 );
             }
@@ -1275,6 +1271,32 @@ fn replace_triggers<R: Runtime>(
         return Err(error);
     }
     Ok(())
+}
+
+fn use_triggers<R: Runtime>(
+    app: &AppHandle<R>,
+    triggers: &[LeaderTrigger],
+) -> Result<Vec<shortcut::Refused>, String> {
+    let Err(error) = replace_triggers(app, triggers) else {
+        return Ok(Vec::new());
+    };
+    let state = app.state::<LeaderState>();
+    let registered = lock(&state.bindings).registered.clone();
+    let (usable, refused) =
+        shortcut::usable(&registered, triggers, |keys| set_shortcuts(app, keys));
+    if replace_triggers(app, &usable).is_err() {
+        let _ = set_shortcuts(app, &[]);
+        state.native.configure(&[]);
+        return Err(error);
+    }
+    Ok(refused)
+}
+
+fn refusal(registration: &Result<Vec<shortcut::Refused>, String>) -> Option<String> {
+    match registration {
+        Ok(refused) => shortcut::refusal(refused),
+        Err(error) => Some(error.clone()),
+    }
 }
 
 fn install_config<R: Runtime>(
@@ -1373,10 +1395,15 @@ fn save_config<R: Runtime>(
     if was_recording {
         state.native.pause(false);
     }
-    if let Err(error) = replace_triggers(app, &triggers) {
+    let registration = use_triggers(app, &triggers);
+    let problem = match &registration {
+        Ok(refused) => shortcut::refusal(&shortcut::newly_refused(refused, &old)),
+        Err(error) => Some(error.clone()),
+    };
+    if let Some(error) = problem {
+        let restore = use_triggers(app, &old);
         if was_recording {
-            let restore = replace_triggers(app, &old);
-            lock(&state.bindings).error = old_error.or_else(|| restore.err());
+            lock(&state.bindings).error = old_error.or_else(|| refusal(&restore));
             let _ = app.emit(TRIGGER_STATUS_EVENT, ());
         }
         return Err(error);
@@ -1385,9 +1412,9 @@ fn save_config<R: Runtime>(
     let revision = match saved {
         Ok(revision) => revision,
         Err(error) => {
-            let restore = replace_triggers(app, &old);
+            let restore = use_triggers(app, &old);
             if was_recording {
-                lock(&state.bindings).error = old_error.or_else(|| restore.err());
+                lock(&state.bindings).error = old_error.or_else(|| refusal(&restore));
                 let _ = app.emit(TRIGGER_STATUS_EVENT, ());
             }
             return Err(error.to_string());
@@ -1400,7 +1427,7 @@ fn save_config<R: Runtime>(
             revision: revision.clone(),
         },
         &triggers,
-        None,
+        refusal(&registration),
         include_shift,
     );
     runtime::announce_change(app, &revision);
@@ -1424,11 +1451,11 @@ fn stop_recording<R: Runtime>(app: &AppHandle<R>, lease: Option<u64>) -> Result<
         )
     };
     state.native.pause(false);
-    let update = replace_triggers(app, &triggers);
+    let update = use_triggers(app, &triggers);
     sync_secure_input(app, hyper::active_runtime(app));
-    lock(&state.bindings).error = validation_error.or_else(|| update.clone().err());
+    lock(&state.bindings).error = validation_error.or_else(|| refusal(&update));
     let _ = app.emit(TRIGGER_STATUS_EVENT, ());
-    update
+    update.map(|_| ())
 }
 
 fn record<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<(), String> {
