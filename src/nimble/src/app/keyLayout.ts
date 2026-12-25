@@ -5,7 +5,7 @@ import { rememberKeyLabels, rememberRecordedKeys } from "./keys";
 export async function readKeyLayout(): Promise<KeyLayout> {
   const layout = await runtime({ kind: "keyLayout" });
   rememberKeyLabels(layout.labels);
-  rememberRecordedKeys(layout.recorded);
+  rememberRecordedKeys(layout.recorded, layout.typed);
   return layout;
 }
 

@@ -124,7 +124,13 @@ async function virtualDesktop() {
     const compositor = start('picom', ['--backend', 'xrender', '--config', '/dev/null'], { env: isolated });
     await Promise.race([new Promise((resolve) => compositor.once('spawn', resolve)), compositor.failed]);
   }
-  return { ...real, ...shaderCache(), XDG_RUNTIME_DIR: throwaway.runtime, DBUS_SESSION_BUS_ADDRESS: bus };
+  return {
+    ...real,
+    ...shaderCache(),
+    XDG_RUNTIME_DIR: throwaway.runtime,
+    DBUS_SESSION_BUS_ADDRESS: bus,
+    NIMBLE_DESKTOP_WINDOW_MANAGER_PID: String(manager.pid),
+  };
 }
 
 // A headless Sway session for the layer-shell cases. Sway runs one command

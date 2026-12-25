@@ -7,6 +7,7 @@
 //! which libinput reports only for three or more fingers.
 
 use std::{
+    cell::Cell,
     sync::{Arc, Once},
     time::{Duration, Instant},
 };
@@ -27,7 +28,7 @@ use super::{
     gestures::{Gestures, Lookup, Trigger},
     pointer::{self, Bindings, Button, Grab, Grabbed, Live, ModifierDrag, Surface, Swipes},
     tree::Rect,
-    x11,
+    x11::{self, SizeLimits},
     x11_desktop::{Connected, connect},
     zones::Modifiers,
 };
@@ -151,19 +152,33 @@ pub(crate) fn binding_masks(gestures: &Gestures) -> Vec<(u8, u16)> {
     masks
 }
 
-struct X(Connected);
+struct X {
+    desktop: Connected,
+    read_with_the_smallest: Cell<Option<(u32, SizeLimits)>>,
+}
+
+impl X {
+    fn new(desktop: Connected) -> Self {
+        Self {
+            desktop,
+            read_with_the_smallest: Cell::default(),
+        }
+    }
+}
 
 impl Surface for X {
     fn frame(&self, window: &WindowHandle) -> Option<Rect> {
         let client = u32::try_from(*window.native::<WindowId>()?).ok()?;
-        self.0.frame_within(client, self.0.extents(client))
+        self.desktop
+            .frame_within(client, self.desktop.extents(client))
     }
     fn set_frame(&self, window: &WindowHandle, frame: Rect) {
         if let Some(client) = window
             .native::<WindowId>()
             .and_then(|&id| u32::try_from(id).ok())
         {
-            self.0.move_to(client, frame, self.0.extents(client));
+            self.desktop
+                .move_to(client, frame, self.desktop.extents(client));
         }
     }
     fn settled(&self) {
@@ -171,7 +186,17 @@ impl Surface for X {
     }
     fn smallest(&self, window: &WindowHandle) -> Option<(i32, i32)> {
         let client = u32::try_from(*window.native::<WindowId>()?).ok()?;
-        self.0.smallest(client)
+        let limits = self.desktop.size_limits(client);
+        let smallest = limits.smallest;
+        self.read_with_the_smallest.set(Some((client, limits)));
+        smallest
+    }
+    fn largest(&self, window: &WindowHandle) -> Option<(i32, i32)> {
+        let client = u32::try_from(*window.native::<WindowId>()?).ok()?;
+        match self.read_with_the_smallest.take() {
+            Some((read, limits)) if read == client => limits.largest,
+            _ => self.desktop.size_limits(client).largest,
+        }
     }
 }
 
@@ -188,7 +213,7 @@ pub(crate) fn start() {
             .spawn(move || keep_grab(&grabs, root));
         let _ = std::thread::Builder::new()
             .name("nimble-move-key".into())
-            .spawn(move || follow(&conn, &X(Connected::new(surface))));
+            .spawn(move || follow(&conn, &X::new(Connected::new(surface))));
     });
 }
 
@@ -355,7 +380,7 @@ fn follow(conn: &RustConnection, surface: &X) {
                     // The connection is gone, and the release with it.
                     drag.cancel(&Windows, surface);
                     pointer::set_dragging(false);
-                    surface.0.watch_escape(false);
+                    surface.desktop.watch_escape(false);
                     return;
                 }
             },
@@ -376,7 +401,7 @@ fn follow(conn: &RustConnection, surface: &X) {
                 // The swipe carries no buttons, and a click on the touchpad
                 // reaches Nimble only when bound, so ask for them.
                 let button = surface
-                    .0
+                    .desktop
                     .pointer()
                     .is_some_and(|(_, held)| held & BUTTONS != 0);
                 swipes.frame(&runner, fingers, swiped, button);
@@ -429,7 +454,7 @@ fn follow(conn: &RustConnection, surface: &X) {
                 config = settings;
                 let at = (i32::from(press.root_x), i32::from(press.root_y));
                 if press.child != x11rb::NONE
-                    && let Some(client) = surface.0.client_in(press.child)
+                    && let Some(client) = surface.desktop.client_in(press.child)
                 {
                     drag.press(
                         surface,
@@ -439,7 +464,7 @@ fn follow(conn: &RustConnection, surface: &X) {
                     );
                 }
                 pointer::set_dragging(drag.active());
-                surface.0.watch_escape(drag.active());
+                surface.desktop.watch_escape(drag.active());
             }
             Event::MotionNotify(mut motion) if drag.active() => {
                 // Only the latest of several waiting motions matters.
@@ -453,7 +478,7 @@ fn follow(conn: &RustConnection, surface: &X) {
                 }
                 let held = x11::modifiers(u16::from(motion.state));
                 let keys = || config.modifier_drag_keys(Platform::Linux, held);
-                if surface.0.escape_pressed() {
+                if surface.desktop.escape_pressed() {
                     drag.escape(&Windows, surface, keys);
                 }
                 let at = (i32::from(motion.root_x), i32::from(motion.root_y));
@@ -463,12 +488,12 @@ fn follow(conn: &RustConnection, surface: &X) {
                 let held = x11::modifiers(u16::from(release.state));
                 let keys = || config.modifier_drag_keys(Platform::Linux, held);
                 // `Esc` pressed while the pointer stood still.
-                if surface.0.escape_pressed() {
+                if surface.desktop.escape_pressed() {
                     drag.escape(&Windows, surface, keys);
                 }
                 drag.release(&Windows, surface, keys);
                 pointer::set_dragging(false);
-                surface.0.watch_escape(false);
+                surface.desktop.watch_escape(false);
             }
             _ => {}
         }

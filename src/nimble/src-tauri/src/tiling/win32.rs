@@ -265,8 +265,8 @@ pub(crate) fn outer_for(target: Rect, outer: Rect, visible: Rect) -> Rect {
 
 pub(crate) fn visible_size(outer_size: (i32, i32), outer: Rect, visible: Rect) -> (i32, i32) {
     (
-        outer_size.0 - (outer.width - visible.width),
-        outer_size.1 - (outer.height - visible.height),
+        outer_size.0.saturating_sub(outer.width - visible.width),
+        outer_size.1.saturating_sub(outer.height - visible.height),
     )
 }
 
@@ -1034,7 +1034,7 @@ mod tests {
     }
 
     #[test]
-    fn a_smallest_size_counts_only_what_shows_of_the_window() {
+    fn a_size_limit_counts_only_what_shows_of_the_window() {
         let outer = Rect {
             x: 93,
             y: 100,
@@ -1049,6 +1049,8 @@ mod tests {
         };
         assert_eq!(visible_size((514, 407), outer, visible), (500, 400));
         assert_eq!(visible_size((514, 407), visible, visible), (514, 407));
+        let unlimited = (i32::MAX, i32::MAX);
+        assert_eq!(visible_size(unlimited, visible, outer), unlimited);
     }
 
     #[test]
