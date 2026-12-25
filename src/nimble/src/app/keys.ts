@@ -28,13 +28,17 @@ export function rememberKeyLabels(labels: Partial<Record<string, string>>) {
 }
 
 let recordedKeys: KeyLayout["recorded"] = {};
+let typedKeys: NonNullable<KeyLayout["typed"]> = {};
 
-export function rememberRecordedKeys(recorded: KeyLayout["recorded"]) {
+export function rememberRecordedKeys(recorded: KeyLayout["recorded"], typed: KeyLayout["typed"] = {}) {
   recordedKeys = recorded;
+  typedKeys = typed;
 }
 
-export function recordedName(code: string): string | null | undefined {
-  return recordedKeys[code];
+export function recordedName(code: string, key: string): string | null | undefined {
+  const layouts = typedKeys[code];
+  if (!layouts?.length) return recordedKeys[code];
+  return (layouts.find(({ types }) => types.includes(key)) ?? layouts[0]).name;
 }
 
 export function keyName(code: string, platform: Platform): string {

@@ -15,8 +15,9 @@ const EDIT_PENDING: &str = "Nimble couldn't finish or undo a Workspace edit. Che
 const BENCH_RUNNING: &str = "Wait for the Bench to finish.";
 const RECORD_KEYS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
-const BENCH_ATTEMPTS: usize = 4;
+const MOVING_ATTEMPTS: usize = 4;
 pub(crate) const WINDOW_MOVING: &str = "A window kept moving. Run the Bench again.";
+const WINDOW_MOVING_FOR_COMMAND: &str = "A window kept moving. Try again.";
 const WINDOW_MINIMISED: &str = "The window is minimised. Restore it, then run the Bench again.";
 const TILING_UNREAD: &str =
     "Nimble won't place windows until the configuration is fixed, so no excluded app is moved.";
@@ -155,6 +156,7 @@ struct Finish {
     wake: bool,
 }
 
+#[derive(Clone, Copy)]
 enum DeskRequest<'a> {
     Command {
         verb: DeskVerb,
@@ -175,6 +177,10 @@ enum DeskRequest<'a> {
 }
 
 impl DeskRequest<'_> {
+    fn is_for_bench(&self) -> bool {
+        matches!(self, Self::Command { bench: true, .. })
+    }
+
     fn unavailable(&self, error: impl Into<String>) -> Result<DeskOutcome, String> {
         match self {
             Self::Command { .. } | Self::Reselect(_) | Self::Restored(_) => Err(error.into()),
@@ -1983,9 +1989,7 @@ impl Manager {
         command: DeskVerb,
         target: Option<&str>,
         bench: bool,
-        identify: impl FnOnce(
-            &mut crate::tiling::Tiler,
-        ) -> Result<Option<crate::tiling::WindowId>, String>,
+        identify: impl Fn(&mut crate::tiling::Tiler) -> Result<Option<crate::tiling::WindowId>, String>,
     ) -> Result<(), String> {
         self.execute_desk_action(
             DeskRequest::Command {
@@ -2137,9 +2141,30 @@ impl Manager {
     fn execute_desk_action(
         &self,
         request: DeskRequest<'_>,
-        identify: impl FnOnce(
-            &mut crate::tiling::Tiler,
-        ) -> Result<Option<crate::tiling::WindowId>, String>,
+        identify: impl Fn(&mut crate::tiling::Tiler) -> Result<Option<crate::tiling::WindowId>, String>,
+    ) -> Result<DeskOutcome, String> {
+        let bench = request.is_for_bench();
+        let mut result = self.try_desk_action(request, bench, &identify);
+        for _ in 1..MOVING_ATTEMPTS {
+            if result.as_ref().err().is_none_or(|e| e != WINDOW_MOVING) {
+                break;
+            }
+            result = self.try_desk_action(request, true, &identify);
+        }
+        result.map_err(|error| {
+            if error == WINDOW_MOVING && !bench {
+                WINDOW_MOVING_FOR_COMMAND.into()
+            } else {
+                error
+            }
+        })
+    }
+
+    fn try_desk_action(
+        &self,
+        request: DeskRequest<'_>,
+        wait_until_still: bool,
+        identify: impl Fn(&mut crate::tiling::Tiler) -> Result<Option<crate::tiling::WindowId>, String>,
     ) -> Result<DeskOutcome, String> {
         let mut _layout_change: Option<crate::highlight::LayoutChange> = None;
         let mut state = self.state.lock().unwrap();
@@ -2275,14 +2300,14 @@ impl Manager {
             }
         }
         let mut desks = state.desks.clone();
-        let settled = if bench && topology.is_some() {
+        let settled = if wait_until_still && topology.is_some() {
             tiler.desktop().settle()
         } else {
-            Ok(false)
+            Ok(true)
         };
-        let sampled = settled.and_then(|settles| tiler.sample_every_app().map(|()| settles));
-        let settles = match sampled {
-            Ok(settles) => settles,
+        let sampled = settled.and_then(|retry| tiler.sample_every_app().map(|()| retry));
+        let retry_if_moved = match sampled {
+            Ok(retry) => retry,
             Err(error) => {
                 if topology.is_some() {
                     state.isolation.decline(error.clone());
@@ -2468,7 +2493,7 @@ impl Manager {
             );
             tiler.set_parked(&state.isolation);
             if let Err(error) = result {
-                if settles && crate::tiling::isolation::window_moved(&error) {
+                if retry_if_moved && crate::tiling::isolation::window_moved(&error) {
                     return Err(WINDOW_MOVING.into());
                 }
                 state.isolation.decline(error.clone());
@@ -2767,7 +2792,7 @@ impl Manager {
     }
 
     fn move_bench_window(&self, id: crate::tiling::WindowId, desk: &str) -> Result<(), String> {
-        while_moving(|| self.desk_action(DeskVerb::Send, Some(desk), true, |_| Ok(Some(id))))
+        self.desk_action(DeskVerb::Send, Some(desk), true, |_| Ok(Some(id)))
     }
 
     fn send_bench(
@@ -2786,10 +2811,8 @@ impl Manager {
         if let Some(hidden) = &elsewhere {
             self.move_bench_window(hidden.id, &hidden.shown)?;
         }
-        let sent = while_moving(|| {
-            self.desk_action(DeskVerb::Send, Some(desk), true, |tiler| {
-                identify(tiler).map(Some)
-            })
+        let sent = self.desk_action(DeskVerb::Send, Some(desk), true, |tiler| {
+            identify(tiler).map(Some)
         });
         if let (Err(error), Some(hidden)) = (&sent, &elsewhere)
             && let Err(back) = self.move_bench_window(hidden.id, &hidden.home)
@@ -2803,7 +2826,7 @@ impl Manager {
     }
 
     fn select_bench(&self, desk: &str) -> Result<(), String> {
-        while_moving(|| self.desk_action(DeskVerb::Switch, Some(desk), true, |_| Ok(None)))
+        self.desk_action(DeskVerb::Switch, Some(desk), true, |_| Ok(None))
     }
 
     /// After a Bench run, moves focus off a window it left in a hidden Workspace, to the
@@ -5094,17 +5117,6 @@ pub(crate) fn cancel_cut_launch(at: std::time::Instant) {
     if let Some(manager) = MANAGER.get() {
         manager.state.lock().unwrap().desks.cancel_launch(at);
     }
-}
-
-fn while_moving(mut act: impl FnMut() -> Result<(), String>) -> Result<(), String> {
-    let mut result = act();
-    for _ in 1..BENCH_ATTEMPTS {
-        if result.as_ref().err().is_none_or(|e| e != WINDOW_MOVING) {
-            break;
-        }
-        result = act();
-    }
-    result
 }
 
 pub(crate) fn send_bench_window(
@@ -8579,6 +8591,73 @@ mod tests {
             assert_eq!(manager.select_bench("mail"), Ok(()), "moves {drift:?}");
             assert_eq!(minimised(), [1].into());
         }
+    }
+
+    #[test]
+    fn a_workspace_command_waits_for_a_window_that_moves_while_it_is_being_hidden() {
+        for drift in [vec![true], vec![false, true], vec![true, true]] {
+            let (desktop, manager, _dir) = minimising_manager(vec![
+                local_window(1, "terminal", 10),
+                local_window(2, "browser", 20),
+                local_window(3, "editor", 30),
+            ]);
+            let minimised = || desktop.lock().unwrap().minimised.clone().unwrap();
+            let send = |window| {
+                desktop.lock().unwrap().focused = Some(window);
+                manager.desk_command(DeskVerb::Send, Some("mail"), false)
+            };
+            desktop.lock().unwrap().motion.settles = true;
+            send(2).unwrap();
+
+            desktop
+                .lock()
+                .unwrap()
+                .motion
+                .resizes
+                .insert(3, drift.clone().into());
+            assert_eq!(send(3), Ok(()), "moves {drift:?}");
+            assert_eq!(minimised(), [2, 3].into());
+
+            desktop
+                .lock()
+                .unwrap()
+                .motion
+                .resizes
+                .insert(1, drift.clone().into());
+            assert_eq!(
+                manager.desk_command(DeskVerb::Switch, Some("mail"), false),
+                Ok(()),
+                "moves {drift:?}"
+            );
+            assert_eq!(minimised(), [1].into());
+        }
+    }
+
+    #[test]
+    fn a_workspace_command_that_gives_up_on_a_moving_window_leaves_the_others_hidden() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+            local_window(3, "editor", 30),
+        ]);
+        let minimised = || desktop.lock().unwrap().minimised.clone().unwrap();
+        let send = |window| {
+            desktop.lock().unwrap().focused = Some(window);
+            manager.desk_command(DeskVerb::Send, Some("mail"), false)
+        };
+        desktop.lock().unwrap().motion.settles = true;
+        send(2).unwrap();
+
+        let restless: std::collections::VecDeque<bool> = [true; 40].into();
+        desktop.lock().unwrap().motion.resizes.insert(3, restless);
+        assert_eq!(send(3), Err("A window kept moving. Try again.".into()));
+        manager.refresh();
+        assert_eq!(minimised(), [2].into());
+        assert!(!manager.state.lock().unwrap().recovery_pending());
+
+        desktop.lock().unwrap().motion.resizes.clear();
+        assert_eq!(send(3), Ok(()));
+        assert_eq!(minimised(), [2, 3].into());
     }
 
     #[test]

@@ -2227,6 +2227,7 @@ mod tests {
             ..Default::default()
         };
         let border = gnome::border(&automatic, Some(&window)).unwrap();
+        assert_eq!(border.radius, 15);
         assert_eq!(auto_radius("gnome"), f64::from(border.radius));
         for backend in ["x11", "compositor", "wayland"] {
             assert_eq!(auto_radius(backend), paint::radius(&automatic));
