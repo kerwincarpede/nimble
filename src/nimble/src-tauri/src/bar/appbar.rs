@@ -573,6 +573,15 @@ fn is_fullscreen_app(window: &AppWindow) -> bool {
     !only_maximised && is_fullscreen(window.frame, window.monitor, false)
 }
 
+pub(super) fn with_store_apps(listed: Vec<isize>, frames: Vec<isize>) -> Vec<isize> {
+    let mut windows: Vec<isize> = frames
+        .into_iter()
+        .filter(|frame| !listed.contains(frame))
+        .collect();
+    windows.extend(listed);
+    windows
+}
+
 pub(super) fn covered(monitor: ScreenRect, front_to_back: &[AppWindow]) -> bool {
     front_to_back
         .iter()
@@ -898,6 +907,31 @@ mod tests {
             "no shadow room beside the Clock"
         );
         assert!(inside_hits((960, 100), &after));
+    }
+
+    #[test]
+    fn a_store_app_windows_leaves_out_of_its_list_still_covers_its_display() {
+        const STORE_APP: u32 = 0x940B_0000;
+        let (editor, maximised, full) = (1, 2, 3);
+        let window = |handle: isize| match handle {
+            1 => styled(MONITOR, -200, ORDINARY),
+            2 => styled(MONITOR, 8, MAXIMISED),
+            _ => AppWindow {
+                topmost: true,
+                ..styled(MONITOR, 0, STORE_APP)
+            },
+        };
+        let covers = |listed: &[isize], frames: &[isize]| {
+            let windows: Vec<AppWindow> = with_store_apps(listed.to_vec(), frames.to_vec())
+                .into_iter()
+                .map(window)
+                .collect();
+            covered(MONITOR, &windows)
+        };
+        assert!(covers(&[editor, maximised], &[full, maximised]));
+        assert!(!covers(&[editor, maximised], &[maximised]));
+        assert!(!covers(&[maximised, editor], &[maximised]));
+        assert_eq!(with_store_apps(vec![1, 2], vec![2, 3]), [3, 1, 2]);
     }
 
     #[test]

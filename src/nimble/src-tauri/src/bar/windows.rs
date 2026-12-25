@@ -30,14 +30,14 @@ use windows::Win32::UI::Shell::{
     APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST,
-    IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, FindWindowExW, GWL_EXSTYLE, GWL_STYLE,
+    GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    HWND_TOPMOST, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
-use windows::core::PCWSTR;
+use windows::core::{HSTRING, PCWSTR};
 
 use super::appbar::{self, AppWindow, Edge, Place, ScreenRect, Shell};
 use super::bench::BenchProgress;
@@ -1917,14 +1917,31 @@ fn monitors() -> Vec<Monitor> {
 }
 
 fn app_windows() -> Vec<AppWindow> {
-    let mut windows: Vec<AppWindow> = Vec::new();
-    let _ = unsafe { EnumWindows(Some(collect_app), LPARAM(&raw mut windows as isize)) };
-    windows
+    let mut listed: Vec<isize> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(collect_app), LPARAM(&raw mut listed as isize)) };
+    appbar::with_store_apps(listed, store_app_frames())
+        .into_iter()
+        .filter_map(|window| app_window(HWND(window as *mut core::ffi::c_void)))
+        .collect()
+}
+
+fn store_app_frames() -> Vec<isize> {
+    let class = HSTRING::from(crate::tiling::win32::APP_FRAME);
+    let mut frames = Vec::new();
+    let mut last = None;
+    while let Ok(frame) = unsafe { FindWindowExW(None, last, &class, None) } {
+        if frame.is_invalid() || frames.contains(&(frame.0 as isize)) {
+            break;
+        }
+        frames.push(frame.0 as isize);
+        last = Some(frame);
+    }
+    frames
 }
 
 unsafe extern "system" fn collect_app(window: HWND, data: LPARAM) -> windows::core::BOOL {
-    let windows = unsafe { &mut *(data.0 as *mut Vec<AppWindow>) };
-    windows.extend(app_window(window));
+    let windows = unsafe { &mut *(data.0 as *mut Vec<isize>) };
+    windows.push(window.0 as isize);
     true.into()
 }
 
