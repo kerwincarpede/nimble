@@ -670,6 +670,22 @@ describe("FirstRun", () => {
     expect(calls.some(({ cmd }) => cmd === "confirm_statistics")).toBe(false);
   });
 
+  it("finishes setup with sharing turned off, and keeps it off", async () => {
+    const user = userEvent.setup();
+    const { calls, state } = backend();
+    const { onDone } = await show(WINDOWS);
+    await press(user, "Quick start");
+    await heading("Help improve Nimble");
+    await user.click(setup().getByRole("switch", { name: "Share usage statistics" }));
+    await waitFor(() => expect(setup().getByRole("switch", { name: "Share usage statistics" })).not.toBeChecked());
+    await press(user, /^Continue/);
+    await heading("You’re set");
+    expect(calls.filter(({ cmd }) => cmd === "set_share_statistics").map(({ payload }) => payload)).toEqual([{ share: false }]);
+    expect(state.statistics).toMatchObject({ share: false, confirmed: true });
+    await press(user, /^Go to Workspaces/);
+    expect(onDone).toHaveBeenCalledWith("live-workspaces", false);
+  });
+
   it("stays on the statistics page when the choice can’t be saved", async () => {
     const user = userEvent.setup();
     backend({ confirmFails: true });
