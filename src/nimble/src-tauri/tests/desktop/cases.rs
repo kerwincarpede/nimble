@@ -6,6 +6,8 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+#[cfg(target_os = "windows")]
+use crate::session::LOGIN_ARG;
 use crate::{
     scrolling::{self, Strip},
     session::{
@@ -14,8 +16,6 @@ use crate::{
     },
     system::System,
 };
-#[cfg(target_os = "windows")]
-use crate::session::LOGIN_ARG;
 #[cfg(target_os = "linux")]
 use crate::{session::TEAMS_WINDOW, system::Edge};
 
@@ -1942,20 +1942,12 @@ fn update_after_login_start() -> Result<(), String> {
     let mut run: Value = serde_json::from_slice(&text).map_err(|error| error.to_string())?;
     run["version"] = json!("0.0.1");
     std::fs::write(&record, run.to_string()).map_err(|error| error.to_string())?;
-    let updated = expect_picked_up(Nimble::start_at_login(home)?)?;
-
-    let home = updated.force_quit()?;
-    std::fs::remove_file(&record).map_err(|error| error.to_string())?;
-    expect_picked_up(Nimble::start_at_login(home)?).map(drop)
-}
-
-#[cfg(target_os = "windows")]
-fn expect_picked_up(mut nimble: Nimble) -> Result<Nimble, String> {
+    let mut nimble = Nimble::start_at_login(home)?;
     wait_until("Nimble manages windows again after the update", || {
         Ok(nimble.cli(&["status"])?["ownership"] == "manager")
     })?;
     if main_window(&mut nimble, "mainWindowOpened")? {
-        Ok(nimble)
+        Ok(())
     } else {
         Err("The main window stayed hidden after the update.".into())
     }

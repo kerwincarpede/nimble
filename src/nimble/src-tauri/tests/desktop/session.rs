@@ -1103,11 +1103,7 @@ impl Nimble {
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    fn start_home_with(
-        home: PathBuf,
-        env: &[(&str, &str)],
-        args: &[&str],
-    ) -> Result<Self, String> {
+    fn start_home_with(home: PathBuf, env: &[(&str, &str)], args: &[&str]) -> Result<Self, String> {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nimble"));
         isolate(&mut command, &home);
         command.args(args).envs(env.iter().copied());
