@@ -52,7 +52,8 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const shifted = chosenShift || holdingShift;
   const [direction, setDirection] = useState(0);
   const [clipboard, setClipboard] = useKeyClipboard();
-  const [copiedShortcut, setCopiedShortcut] = useState<ShortcutValue | null>(null);
+  const [copiedAfter, setCopiedAfter] = useState<{ value: ShortcutValue; clipboard: MenuItem | null } | null>(null);
+  const copiedShortcut = copiedAfter && copiedAfter.clipboard === clipboard ? copiedAfter.value : null;
 
   const settings = draft?.settings ?? snapshot?.tiling ?? {};
   const leaderKeys = snapshot?.leaderKeys ?? [];
@@ -212,9 +213,9 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   };
   const copy = (key: string, cut = false) => {
     const { binding, item, name } = at(key);
-    if (binding) setCopiedShortcut(binding.value);
+    if (binding) setCopiedAfter({ value: binding.value, clipboard });
     else if (item) {
-      setCopiedShortcut(null);
+      setCopiedAfter(null);
       setClipboard(item);
     } else return;
     if (cut) {

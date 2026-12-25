@@ -48,4 +48,13 @@ describe("useKeyClipboard", () => {
     act(() => second.result.current[1](null));
     expect(second.result.current[0]).toBeNull();
   });
+
+  it("shares a copied key with a page that is already open", () => {
+    const leader = renderHook(() => useKeyClipboard());
+    const layer = renderHook(() => useKeyClipboard());
+    act(() => leader.result.current[1](desk));
+    expect(layer.result.current[0]).toBe(desk);
+    act(() => layer.result.current[1](null));
+    expect(leader.result.current[0]).toBeNull();
+  });
 });

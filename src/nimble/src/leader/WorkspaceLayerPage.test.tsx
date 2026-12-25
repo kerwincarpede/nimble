@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { resetSettings } from "../runtime/settingStore";
+import { useKeyClipboard } from "./clipboard";
 import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspaceLayerEditor";
 import { SHIFT_HOLD_MS } from "./useHeldShift";
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
@@ -261,6 +262,21 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(key(/^A, Switch to Mail/)).toBeVisible();
     await user.click(button("Discard changes"));
     expect(key(/^4, Switch to Mail/)).toBeVisible();
+  });
+
+  it("pastes a key copied in a leader after a Workspace key was copied", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    const leader = renderHook(() => useKeyClipboard());
+    await open();
+    await user.pointer({ keys: "[MouseRight]", target: key(/^4, Switch to Mail/) });
+    await menuItem(user, /^Copy/);
+    act(() => leader.result.current[1]({ type: "bench", key: "p", label: "Last Bench", run: "back" }));
+    await user.click(key(/^T, free/));
+    await menuItem(user, "Paste Last Bench");
+    await save(user);
+    await waitFor(() => expect(saves[0]?.shortcuts?.workspaceLayer?.items).toMatchObject([{ key: "t", type: "bench", label: "Last Bench" }]));
+    act(() => leader.result.current[1](null));
   });
 
   it("asks before deleting a Workspace shortcut in the inspector and puts focus on the freed key after any delete", async () => {
