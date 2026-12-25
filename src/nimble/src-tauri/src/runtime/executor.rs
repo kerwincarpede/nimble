@@ -296,6 +296,33 @@ fn read_bounded(
 
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
 
+#[cfg(target_os = "windows")]
+fn windows_shell(script: &str) -> Command {
+    use std::os::windows::process::CommandExt;
+
+    let mut command = Command::new("cmd");
+    command.raw_arg(format!("/S /C \"{script}\""));
+    command
+}
+
+#[cfg(not(target_os = "windows"))]
+fn windows_shell(script: &str) -> Command {
+    let mut command = Command::new("cmd");
+    command.args(["/C", script]);
+    command
+}
+
+#[cfg(target_os = "windows")]
+fn hide_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    command.creation_flags(CREATE_NO_WINDOW.0);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn hide_console(_: &mut Command) {}
+
 pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome, RunError> {
     let mut command = match &spec.mode {
         CommandMode::Argv { program, args } => {
@@ -303,11 +330,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             c.args(args);
             c
         }
-        CommandMode::Shell { script } if platform == Platform::Windows => {
-            let mut c = Command::new("cmd");
-            c.args(["/C", script]);
-            c
-        }
+        CommandMode::Shell { script } if platform == Platform::Windows => windows_shell(script),
         CommandMode::Shell { script } => {
             let mut c = Command::new("sh");
             c.args(["-c", script]);
@@ -333,6 +356,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    hide_console(&mut command);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -421,11 +445,12 @@ fn kill_tree(child: &mut std::process::Child) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
+        let mut stop = Command::new("taskkill");
+        stop.args(["/T", "/F", "/PID", &child.id().to_string()])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+            .stderr(Stdio::null());
+        hide_console(&mut stop);
+        let _ = stop.status();
     }
     let _ = child.kill();
     let _ = child.wait();
@@ -603,6 +628,52 @@ mod tests {
                 truncated: true,
             }
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_commands_keep_their_quotes() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = dir.path().join("my tools");
+        std::fs::create_dir(&tools).unwrap();
+        let tool = tools.join("hello.cmd");
+        std::fs::write(&tool, "@echo hello\r\n").unwrap();
+        let spec = CommandSpec {
+            max_output_bytes: 4096,
+            ..shell(&format!("\"{}\" && echo \"a b\"", tool.display()))
+        };
+        assert_eq!(
+            run_command(&spec, Platform::Windows),
+            Ok(RunOutcome::Exited {
+                code: Some(0),
+                stdout: "hello\r\n\"a b\"\r\n".into(),
+                stderr: String::new(),
+                truncated: false,
+            })
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_commands_open_no_console_window() {
+        let find = "Add-Type -Name W -Namespace N -MemberDefinition \
+            '[DllImport(\"kernel32.dll\")]public static extern IntPtr GetConsoleWindow();'; \
+            [N.W]::GetConsoleWindow().ToInt64()";
+        let spec = CommandSpec {
+            mode: CommandMode::Argv {
+                program: "powershell.exe".into(),
+                args: vec!["-NoProfile".into(), "-Command".into(), find.into()],
+            },
+            timeout_ms: 60_000,
+            max_output_bytes: 4096,
+            ..shell("")
+        };
+        let RunOutcome::Exited { stdout, stderr, .. } =
+            run_command(&spec, Platform::Windows).unwrap()
+        else {
+            panic!("the command did not finish");
+        };
+        assert_eq!(stdout.trim(), "0", "{stderr}");
     }
 
     #[cfg(unix)]
