@@ -47,7 +47,7 @@ Click a folder, website or command to edit it in the details panel.
 
 Commands run with `sh -c`, or `cmd /C` on Windows, so pipes and `&&` work. On macOS and Linux, Nimble adds the usual tool folders, such as Homebrew's and `~/.local/bin`, to `PATH`.
 
-On Windows, put quotes around a path that has spaces, as in `"C:\my tools\backup.cmd" daily`. If you leave them out, Nimble adds them when the command could only fail without them.
+On Windows, put quotes around a path that has spaces, as in `"C:\my tools\backup.cmd" daily`. If you leave them out, Nimble adds them for a command on one line that starts with the full path of a `.com`, `.exe`, `.bat` or `.cmd` file, unless something else could run instead. It never adds them to a command with `&` or `|`, or to a path that starts with a variable such as `%ProgramFiles%`.
 
 A Bench waits for each command to finish before it opens the next item, and stops a command after 60 seconds. Expand **Advanced** to change **Stop it after (seconds)**, up to an hour, **Output kept (KB)** and **Environment, one NAME=value per line**. To start something that keeps running, such as a development server, end the command with `&` on macOS and Linux, or begin it with `start` on Windows.
 
