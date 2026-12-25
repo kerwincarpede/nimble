@@ -745,6 +745,31 @@ impl System {
         ready.and(sent)
     }
 
+    pub fn pause_window_manager(&self, time: Duration) -> Result<(), String> {
+        let pid = std::env::var("NIMBLE_DESKTOP_WINDOW_MANAGER_PID").map_err(text)?;
+        let stopped = std::process::Command::new("kill")
+            .args(["-STOP", &pid])
+            .status()
+            .map_err(text)?;
+        if !stopped.success() {
+            return Err("Could not pause the window manager.".into());
+        }
+        std::process::Command::new("sh")
+            .args([
+                "-c",
+                &format!("sleep {}; kill -CONT {pid}", time.as_secs_f32()),
+            ])
+            .spawn()
+            .map(drop)
+            .map_err(text)
+    }
+
+    pub fn window_manager_runs(&self) -> Result<bool, String> {
+        let pid = std::env::var("NIMBLE_DESKTOP_WINDOW_MANAGER_PID").map_err(text)?;
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).map_err(text)?;
+        Ok(!status.contains("State:\tT"))
+    }
+
     pub fn openbox_windows(&self) -> Result<Vec<Window>, String> {
         let check = self.atoms._NET_SUPPORTING_WM_CHECK;
         let manager = self

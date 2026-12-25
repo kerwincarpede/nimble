@@ -270,6 +270,16 @@ pub const CASES: &[(&str, Case)] = &[
         "Leader Cut jumps to the Workspace holding the app",
         leader_app_workspace,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "A Workspace switch waits for a slow window manager",
+        slow_window_manager,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "A window manager that stops for a while doesn't leave a Workspace empty",
+        stuck_window_manager,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "Opens on follows a renamed Workspace",
@@ -2008,6 +2018,51 @@ fn bench_late_window() -> Result<(), String> {
     })?;
     nimble.cli(&["workspace-switch", "second"])?;
     expect_workspace(&system, &nimble, "Second", &[&late], &[])
+}
+
+#[cfg(target_os = "linux")]
+fn window_on_second_workspace(
+    system: &System,
+) -> Result<(Nimble, crate::session::TestWindows, String), String> {
+    let nimble = Nimble::start_with_workspaces("Second")?;
+    let windows = nimble.open_windows(system, 1)?;
+    nimble.open_other_app(system)?;
+    let target = title(1);
+    expect_workspace(system, &nimble, "First", &[&target, OTHER_WINDOW], &[])?;
+    system.focus(&target)?;
+    nimble.cli(&["workspace-send", "second"])?;
+    expect_workspace(system, &nimble, "First", &[OTHER_WINDOW], &[&target])?;
+    system.focus(OTHER_WINDOW)?;
+    Ok((nimble, windows, target))
+}
+
+#[cfg(target_os = "linux")]
+fn slow_window_manager() -> Result<(), String> {
+    let system = System::open()?;
+    let (nimble, _windows, target) = window_on_second_workspace(&system)?;
+    system.pause_window_manager(Duration::from_secs(1))?;
+    nimble.cli(&["workspace-switch", "second"])?;
+    expect_workspace(&system, &nimble, "Second", &[&target], &[OTHER_WINDOW])?;
+    expect_lasting_focus(&system, &target)
+}
+
+#[cfg(target_os = "linux")]
+fn stuck_window_manager() -> Result<(), String> {
+    let system = System::open()?;
+    let (nimble, _windows, target) = window_on_second_workspace(&system)?;
+    system.pause_window_manager(Duration::from_secs(4))?;
+    if nimble.cli(&["workspace-switch", "second"]).is_ok() {
+        return Err("Nimble switched while the window manager was stopped.".into());
+    }
+    wait_until("the window manager runs again", || {
+        system.window_manager_runs()
+    })?;
+    wait_until("no window is left minimised", || {
+        Ok(!system.minimised(OTHER_WINDOW)? && !system.minimised(&target)?)
+    })?;
+    nimble.cli(&["workspace-switch", "second"])?;
+    nimble.cli(&["workspace-switch", "first"])?;
+    expect_workspace(&system, &nimble, "First", &[OTHER_WINDOW], &[&target])
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
