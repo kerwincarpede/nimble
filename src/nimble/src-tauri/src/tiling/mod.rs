@@ -657,6 +657,15 @@ impl Drop {
 }
 
 impl Engine {
+    fn shows(&self, id: WindowId) -> bool {
+        !self.parked.contains(&id)
+            && self
+                .desks
+                .members
+                .get(&id)
+                .is_none_or(|desk| self.desks.shown(desk))
+    }
+
     fn is_excluded(&self, window: &Observed, config: &TilingConfig) -> bool {
         config.excludes_beside_overlay(window.app(), &self.overlay)
     }
@@ -3595,7 +3604,7 @@ impl Tiler {
         let ids: Vec<WindowId> = self
             .observed
             .iter()
-            .filter(|window| !self.engine.parked.contains(&window.id))
+            .filter(|window| self.engine.shows(window.id))
             .filter(|window| display_of(screens, window.frame).is_some_and(|s| s.id == screen.id))
             .map(|window| window.id)
             .collect();
@@ -4124,14 +4133,8 @@ impl Tiler {
     /// where they were.
     pub(crate) fn refresh_hover(&mut self, screens: &[Screen]) {
         let engine = &self.engine;
-        self.hover.refresh_shown(screens, &self.observed, |window| {
-            !engine.parked.contains(&window.id)
-                && engine
-                    .desks
-                    .members
-                    .get(&window.id)
-                    .is_none_or(|desk| engine.desks.shown(desk))
-        });
+        self.hover
+            .refresh_shown(screens, &self.observed, |window| engine.shows(window.id));
     }
 
     /// Reads the pointer once and focuses the window it crossed into once it
