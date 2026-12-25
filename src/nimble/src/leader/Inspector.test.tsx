@@ -7,6 +7,7 @@ import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { unavailableTargets, type Permissions, type Target } from "../runtime/types";
 import { choose } from "../test/choose";
+import { setLocale } from "../test/locale";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
@@ -227,6 +228,14 @@ describe("LeaderSettings", () => {
     expect(screen.getByText(/Tap the key, or hold it, to open the menu/)).toBeInTheDocument();
     expect(screen.getByLabelText("Hold for")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Main leader key: Tap or hold Right ⌘/ })).toBeInTheDocument();
+  });
+
+  it("says how long to hold with the system's decimal mark", () => {
+    setLocale("de-DE");
+    backend();
+    const held: Leader = { ...main, trigger: { key: "Tab", mode: "hold", holdMs: 350 } };
+    showLeader({ leader: held, leaders: [held, code] });
+    expect(screen.getByText("Hold Tab for 0,35 s anywhere to open this menu.")).toBeInTheDocument();
   });
 
   it("switches between Tap, Hold and Shortcut and sets how long to hold", async () => {

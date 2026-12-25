@@ -1,6 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { setLocale } from "../test/locale";
 import UpdateDialog from "./UpdateDialog";
 import type { AvailableUpdate } from "./updates";
 import type { Updates } from "./useUpdates";
@@ -103,6 +104,12 @@ describe("UpdateDialog", () => {
     expect(within(box).getByText("14.2 of 28.4 MB")).toBeInTheDocument();
     expect(within(box).getByText("50%")).toBeInTheDocument();
     expect(within(box).queryByRole("button", { name: "Install and restart" })).not.toBeInTheDocument();
+  });
+
+  it("writes the download's progress with the system's decimal mark", () => {
+    setLocale("de-DE");
+    const { dialog: box } = dialog({ available: AVAILABLE, installing: { downloaded: 14_200_000, total: 28_400_000 } });
+    expect(within(box).getByText("14,2 of 28,4 MB")).toBeInTheDocument();
   });
 
   it("shows a download of unknown size without a percentage", () => {
