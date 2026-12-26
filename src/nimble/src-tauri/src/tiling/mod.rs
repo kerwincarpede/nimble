@@ -3577,6 +3577,18 @@ pub trait Desktop: Send {
     fn isolation_window_visible(&self, _: &isolation::Identity, _: &isolation::Topology) -> bool {
         false
     }
+    fn tab_changes(&self) -> Vec<isolation::TabChange> {
+        Vec::new()
+    }
+    fn tab_changes_saved(&mut self) {}
+    fn tab_in_place_of(
+        &mut self,
+        _: &isolation::Identity,
+        _: Rect,
+        _: &[u32],
+    ) -> Option<isolation::Identity> {
+        None
+    }
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
         self.apply(moves);
         Ok(())
