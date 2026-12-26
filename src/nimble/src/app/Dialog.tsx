@@ -46,7 +46,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
     const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find(reachable);
     (first ?? panel.current)?.focus();
     const own = panel.current;
-    return () => (before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
+    return () => (before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.({ preventScroll: true });
   }, [before]);
 
   useEffect(() => {

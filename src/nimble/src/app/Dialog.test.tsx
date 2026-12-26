@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
+import { focusClickedButtons } from "./clickFocus";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import Dialog from "./Dialog";
 
 function Opener({ onClose = () => {} }: { onClose?: () => void }) {
@@ -66,6 +68,19 @@ describe("Dialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(open).toHaveFocus();
+  });
+
+  it("gives focus back to a clicked button on macOS, not the card around it, without scrolling", async () => {
+    const stop = [leaveClickedButtonsUnfocused(), focusClickedButtons(window)];
+    onTestFinished(() => stop.forEach((end) => end()));
+    const user = userEvent.setup();
+    render(<section tabIndex={-1}><Opener /></section>);
+    const open = screen.getByRole("button", { name: "Open" });
+    await user.click(open);
+    const focus = vi.spyOn(open, "focus");
+    await user.keyboard("{Escape}");
+    expect(open).toHaveFocus();
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
   });
 
   it("wraps Tab at the end when the last control is a radio Tab doesn't stop on", async () => {
