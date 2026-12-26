@@ -6,6 +6,7 @@ const WIDGETS: Partial<Record<Given, string>> = {
 };
 const HIDEABLE = GIVES.filter((name) => WIDGETS[name]);
 const PIECES = ".bar-workspace:not(.bar-leaving), .bar-overflow:not(.bar-leaving), .bar-cap:not(.bar-preset-workspaces, .bar-error-cap) > *";
+const READINGS = ".bar-system-reading, .bar-device-widget, .bar-ai-reading";
 const TOUCH = 1.5;
 
 interface Span { from: number; to: number }
@@ -55,18 +56,33 @@ function crowdedZones(bar: HTMLElement, surface: HTMLElement) {
   return crowded(pieces, { from: Math.max(whole.from, inner.from + before), to: Math.min(whole.to, inner.to - after) }, camera);
 }
 
-export function showWidgets(bar: HTMLElement) {
+const hiddenLast = new WeakMap<HTMLElement, Map<HTMLElement, Given[]>>();
+const fittedAs = new WeakMap<HTMLElement, string>();
+
+function showWidgets(bar: HTMLElement) {
   for (const zone of bar.querySelectorAll<HTMLElement>(".bar-preset-zone[data-without]")) without(zone, []);
 }
 
-export function hideWidgets(bar: HTMLElement, refit: () => void) {
+function hideAsBefore(bar: HTMLElement, surface: HTMLElement) {
+  const last = hiddenLast.get(bar);
+  if (!last?.size) return false;
+  for (const [zone, names] of last) without(zone, names.slice(0, -1));
+  const short = crowdedZones(bar, surface);
+  if (![...last.keys()].every((zone) => short.has(zone))) return false;
+  for (const [zone, names] of last) without(zone, names);
+  return crowdedZones(bar, surface).size === 0;
+}
+
+function hideWidgets(bar: HTMLElement, refit: () => void) {
   const surface = bar.querySelector<HTMLElement>(".bar-preset-surface");
-  if (!surface) return;
-  const hidden = new Map<HTMLElement, Given[]>();
+  if (!surface || !crowdedZones(bar, surface).size) return;
+  refit();
   let zones = crowdedZones(bar, surface);
   if (!zones.size) return;
-  refit();
-  zones = crowdedZones(bar, surface);
+  if (hideAsBefore(bar, surface)) return;
+  showWidgets(bar);
+  const hidden = new Map<HTMLElement, Given[]>();
+  hiddenLast.set(bar, hidden);
   for (const name of HIDEABLE) {
     if (!zones.size) return;
     const holding = [...zones].filter((zone) => zone.querySelector(WIDGETS[name]!));
@@ -78,4 +94,40 @@ export function hideWidgets(bar: HTMLElement, refit: () => void) {
     }
     zones = crowdedZones(bar, surface);
   }
+}
+
+function looksOf(bar: HTMLElement) {
+  const looks: string[] = [];
+  const add = (element: HTMLElement, held: boolean, reading: boolean) => {
+    for (const { name, value } of element.attributes) {
+      if (name === "class" || (name.startsWith("data-") && name !== "data-panel-trigger") || (held && name === "style")) looks.push(name, value);
+    }
+    looks.push(`${element.offsetWidth} ${element.offsetHeight} ${element.scrollWidth}`);
+    for (const node of element.childNodes) {
+      if (node instanceof Text) looks.push(reading ? node.data.replace(/\d/g, "0") : node.data);
+    }
+  };
+  const walk = (element: HTMLElement, reading: boolean) => {
+    const inReading = reading || element.matches(READINGS);
+    add(element, element.matches(".bar-preset-surface, .bar-preset-zone"), inReading);
+    if (element.matches(".bar-workspace") && !element.querySelector(".bar-slot-name")) return;
+    for (const child of element.children) if (child instanceof HTMLElement && !child.matches(".visually-hidden")) walk(child, inReading);
+  };
+  add(bar, true, false);
+  for (const part of bar.querySelectorAll<HTMLElement>(":scope > .bar-preset-surface, :scope > .bar-notice")) walk(part, false);
+  return looks.join("\n");
+}
+
+export function fitWidgets(bar: HTMLElement, refit: () => void) {
+  if (fittedAs.get(bar) === looksOf(bar)) return;
+  showWidgets(bar);
+  refit();
+  hideWidgets(bar, refit);
+  fittedAs.set(bar, looksOf(bar));
+}
+
+export function forgetWidgets(bar: HTMLElement) {
+  showWidgets(bar);
+  hiddenLast.delete(bar);
+  fittedAs.delete(bar);
 }

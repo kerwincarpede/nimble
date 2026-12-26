@@ -3,7 +3,7 @@ import type { BarState, LayoutNotice } from "../api";
 import { nameRoom, type Dropped, type NameSide, type NamedSlot } from "./nameFit";
 import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
-import { hideWidgets, showWidgets } from "./widgetRoom";
+import { fitWidgets, forgetWidgets } from "./widgetRoom";
 
 const VALUES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > span, .bar-device-volume > span";
 const HOT = ".bar-system-reading[data-level] > .bar-system-value";
@@ -206,14 +206,11 @@ function fitNames(bar: HTMLElement) {
 }
 
 function fit(bar: HTMLElement) {
-  showWidgets(bar);
-  const refit = () => fitNames(bar);
-  refit();
-  hideWidgets(bar, refit);
+  fitWidgets(bar, () => fitNames(bar));
 }
 
 function clear(bar: HTMLElement) {
-  showWidgets(bar);
+  forgetWidgets(bar);
   for (const name of ["close", "fitted", "held"]) delete bar.dataset[name];
   for (const zone of zonesOf(bar)) for (const name of ["names", "dropped", "least"]) delete zone.dataset[name];
   for (const name of ["--folio-lead", "--folio-front", "--folio-notice", ...HELD]) bar.style.removeProperty(name);
