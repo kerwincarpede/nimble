@@ -421,8 +421,20 @@ impl Server {
                 self.devices.push(device);
             }
         }
+        let before = self.devices.len();
         self.devices
             .retain(|device| Path::new(&device.keyboard.path).exists());
+        if self.devices.len() < before {
+            self.lift_held_keys();
+        }
+    }
+
+    fn lift_held_keys(&mut self) {
+        self.last_device = 0;
+        if self.grabbed {
+            let outputs = self.router.release_all();
+            self.deliver_everywhere(&outputs);
+        }
     }
 
     fn read_devices(&mut self) {
@@ -468,8 +480,12 @@ impl Server {
                 }
             }
         }
+        let unplugged = !gone.is_empty();
         for index in gone.into_iter().rev() {
             self.devices.remove(index);
+        }
+        if unplugged {
+            self.lift_held_keys();
         }
     }
 
@@ -477,12 +493,11 @@ impl Server {
         for output in outputs {
             match output {
                 Output::Emit { code, value } => {
-                    if let Some(copy) = self
-                        .devices
-                        .get_mut(index)
-                        .and_then(|device| device.copy.as_mut())
-                    {
-                        let _ = copy.key(code, value);
+                    let reached = reached(value, index, self.devices.len());
+                    for device in &mut self.devices[reached] {
+                        if let Some(copy) = &mut device.copy {
+                            let _ = copy.key(code, value);
+                        }
                     }
                 }
                 Output::Leader(id) => {
@@ -575,6 +590,14 @@ impl Server {
     }
 }
 
+fn reached(value: i32, index: usize, devices: usize) -> std::ops::Range<usize> {
+    if value == 0 {
+        0..devices
+    } else {
+        index.min(devices)..(index + 1).min(devices)
+    }
+}
+
 /// Why the keyboards must be let go now, or `None` when the helper may hold
 /// them: Nimble is connected, spoke within the last second, belongs to the
 /// active session and has keys to match.
@@ -637,6 +660,15 @@ fn pollfd(fd: RawFd) -> libc::pollfd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_let_go_on_one_keyboard_is_lifted_on_every_copy() {
+        assert_eq!(reached(1, 1, 3), 1..2);
+        assert_eq!(reached(2, 0, 3), 0..1);
+        assert_eq!(reached(0, 1, 3), 0..3);
+        assert!(reached(1, 3, 3).is_empty());
+        assert!(reached(1, 0, 0).is_empty());
+    }
 
     #[test]
     fn a_release_mismatch_names_the_stale_side() {
