@@ -242,17 +242,21 @@ pub(super) fn interpret(
     }
 }
 
+const GH_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn token(machine: &Machine) -> Result<String, Outcome> {
     let command = machine.command("gh");
     let bytes = command
         .and_then(|mut command| {
             capture(
                 command.args(["auth", "token", "--hostname", "github.com"]),
-                Duration::from_secs(5),
+                GH_TIMEOUT.min(machine.longest_wait),
             )
         })
         .map_err(|error| match error {
             CliError::Missing => Outcome::Missing,
+            CliError::TimedOut | CliError::Unavailable => Outcome::Failed,
+            CliError::RateLimited => Outcome::RateLimited { retry_at: None },
             _ => Outcome::SignedOut,
         })?;
     let token = String::from_utf8(bytes).map_err(|_| Outcome::SignedOut)?;
@@ -346,12 +350,13 @@ pub(super) fn run(names: &[String], saved_login: Option<&str>) -> Outcome {
     interpret(response, names, login.as_deref(), now())
 }
 
-pub(super) fn account() -> (Status, Option<String>) {
+pub(super) fn account() -> Option<(Status, Option<String>)> {
     let machine = Machine::current();
     match token(&machine) {
-        Ok(_) => (Status::Ready, cli_login(&machine)),
-        Err(Outcome::Missing) => (Status::Missing, None),
-        Err(_) => (Status::SignedOut, None),
+        Ok(_) => Some((Status::Ready, cli_login(&machine))),
+        Err(Outcome::Missing) => Some((Status::Missing, None)),
+        Err(Outcome::SignedOut) => Some((Status::SignedOut, None)),
+        Err(_) => None,
     }
 }
 
@@ -360,6 +365,7 @@ pub(super) fn probe(name: &str) -> Option<Problem> {
     let token = match token(&machine) {
         Ok(token) => token,
         Err(Outcome::Missing) => return Some(Problem::Missing),
+        Err(Outcome::Failed | Outcome::RateLimited { .. }) => return Some(Problem::Unavailable),
         Err(_) => return Some(Problem::SignedOut),
     };
     let names = [name.to_owned()];
@@ -413,6 +419,32 @@ mod tests {
             remaining: Some(4000),
             body,
         })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_gh_is_a_failed_check_and_not_a_lost_sign_in() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let answer = |script: &str, wait: Duration| {
+            let gh = folder.path().join("gh");
+            std::fs::write(&gh, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            token(&Machine {
+                path: std::env::join_paths([folder.path(), "/bin".as_ref(), "/usr/bin".as_ref()])
+                    .unwrap(),
+                longest_wait: wait,
+                ..Machine::current()
+            })
+        };
+        assert_eq!(
+            answer("sleep 5", Duration::from_millis(50)),
+            Err(Outcome::Failed)
+        );
+        assert_eq!(
+            answer("echo 'no oauth token' >&2; exit 1", Duration::MAX),
+            Err(Outcome::SignedOut)
+        );
     }
 
     fn loaded() -> Outcome {
