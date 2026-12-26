@@ -218,6 +218,16 @@ pub struct Shape {
     pub windows: Vec<WindowId>,
 }
 
+impl Shape {
+    pub fn swap_in(&mut self, leaves: WindowId, arrives: WindowId) {
+        for id in self.main.iter_mut().chain(&mut self.windows) {
+            if *id == leaves {
+                *id = arrives;
+            }
+        }
+    }
+}
+
 fn sorted(mut ids: Vec<WindowId>) -> Vec<WindowId> {
     ids.sort_unstable();
     ids

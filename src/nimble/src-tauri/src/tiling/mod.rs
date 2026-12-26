@@ -2841,6 +2841,13 @@ impl Engine {
                     dropzone::swap(&mut a, Some(&mut b), id, hit.target);
                     self.trees.insert(from.to_owned(), a);
                     self.trees.insert(to.clone(), b);
+                    for (key, leaves, arrives) in
+                        [(from, id, hit.target), (to.as_str(), hit.target, id)]
+                    {
+                        if let Some(shape) = self.main_shapes.get_mut(key) {
+                            shape.swap_in(leaves, arrives);
+                        }
+                    }
                     self.transfer(id, &to);
                     self.transfer(hit.target, from);
                 }
@@ -15582,6 +15589,55 @@ mod tests {
                 settle_history(&mut tiler, &screens, &config);
                 assert_eq!(all_frames(&state), paired, "{id}, minimised {minimise}");
             }
+        }
+    }
+
+    fn main_side(side: &str) -> TilingConfig {
+        serde_json::from_value(serde_json::json!({
+            "inner": 0, "outer": 0, "layout": "main-and-stack",
+            "mainAndStack": {"side": side},
+        }))
+        .unwrap()
+    }
+
+    fn drop_at(scenario: &mut Scenario, id: WindowId, point: (i32, i32)) -> dropzone::Hit {
+        let window = scenario.windows.iter_mut().find(|w| w.id == id).unwrap();
+        window.frame.x = point.0 - window.frame.width / 2;
+        window.frame.y = point.1 - 10;
+        let frame = window.frame;
+        assert!(scenario.engine.track_drag(id, frame));
+        let hit = scenario
+            .engine
+            .drop_zone(id, frame, point.0, point.1)
+            .unwrap();
+        scenario.engine.record_drop(id, frame, point.0, point.1);
+        for _ in 0..3 {
+            scenario.step();
+        }
+        hit
+    }
+
+    #[test]
+    fn a_window_swapped_in_from_another_display_takes_the_main_area_on_every_side() {
+        for side in ["left", "top", "right", "bottom", "centre"] {
+            let mut scenario = Scenario::new(
+                vec![
+                    screen("A", "Built-in", rect(0, 0, 1000, 1000), true),
+                    screen("B", "External", rect(1000, 0, 1600, 1000), false),
+                ],
+                [(1, 10), (2, 1010), (3, 1020), (4, 1030)]
+                    .map(|(id, x)| window(id, "Editor", rect(x, 10, 300, 300)))
+                    .into(),
+                main_side(side),
+            );
+            scenario.step();
+            let arranged = scenario.step().1;
+            drop_at(&mut scenario, 1, arranged[&2].centre());
+            let frames = scenario.step().1;
+            assert_eq!(frames[&1], arranged[&2], "{side}");
+            assert_eq!(frames[&2], arranged[&1], "{side}");
+            assert_eq!(frames[&3], arranged[&3], "{side}");
+            assert_eq!(frames[&4], arranged[&4], "{side}");
         }
     }
 
