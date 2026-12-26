@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::rules::{
-    AppPlacementRule, AppRule, Manage, NewWindows, TilingConfig, WindowKind, WindowRule,
+    AppPlacementRule, AppRule, Manage, NewWindows, TilingConfig, WindowKind, WindowRule, same_name,
 };
 
 pub const MAX_IDS: usize = 16;
@@ -69,7 +69,7 @@ fn same_identity(left: &AppRule, right: &AppRule) -> bool {
     let (left, right) = (identity(left), identity(right));
     let exact = |a: &Option<String>, b: &Option<String>| a == b;
     let folded = |a: &Option<String>, b: &Option<String>| match (a, b) {
-        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        (Some(a), Some(b)) => same_name(a, b),
         (None, None) => true,
         _ => false,
     };

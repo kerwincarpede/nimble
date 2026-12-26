@@ -270,6 +270,11 @@ pub(super) fn strip_desktop(value: &str) -> &str {
     trimmed.strip_suffix(".desktop").unwrap_or(trimmed)
 }
 
+pub(crate) fn same_name(one: &str, other: &str) -> bool {
+    one.eq_ignore_ascii_case(other)
+        || (!(one.is_ascii() && other.is_ascii()) && one.to_lowercase() == other.to_lowercase())
+}
+
 fn same_windows_exe(rule: &str, target: &str) -> bool {
     let rule = rule.trim();
     let target = target.trim();
@@ -277,6 +282,9 @@ fn same_windows_exe(rule: &str, target: &str) -> bool {
         return false;
     }
     let eq_path = |a: &str, b: &str| {
+        if !(a.is_ascii() && b.is_ascii()) {
+            return same_name(&a.replace('/', "\\"), &b.replace('/', "\\"));
+        }
         a.len() == b.len()
             && a.bytes().zip(b.bytes()).all(|(x, y)| {
                 let norm = |byte: u8| {
@@ -293,7 +301,7 @@ fn same_windows_exe(rule: &str, target: &str) -> bool {
         eq_path(rule, target)
     } else {
         let target_name = target.rsplit(['\\', '/']).next().unwrap_or(target);
-        rule.eq_ignore_ascii_case(target) || rule.eq_ignore_ascii_case(target_name)
+        same_name(rule, target) || same_name(rule, target_name)
     }
 }
 
@@ -305,7 +313,7 @@ pub fn names_overlay(overlay: &str, app: AppRef<'_>) -> bool {
     if overlay.is_empty() {
         return false;
     }
-    (!app.name.trim().is_empty() && app.name.trim().eq_ignore_ascii_case(overlay))
+    (!app.name.trim().is_empty() && same_name(app.name.trim(), overlay))
         || app.bundle_id == Some(overlay)
         || app.app_ids.iter().any(|id| match id {
             AppId::BundleId { id } | AppId::Aumid { id } => id.trim() == overlay,
@@ -414,7 +422,7 @@ impl AppRule {
         non_empty(self.bundle_id.as_deref())
             .is_some_and(|id| bundle_id.is_some_and(|candidate| candidate == id))
             || non_empty(self.app_name.as_deref())
-                .is_some_and(|name| !app_name.is_empty() && name.eq_ignore_ascii_case(app_name))
+                .is_some_and(|name| !app_name.is_empty() && same_name(name, app_name))
     }
 
     pub fn matches_windows(&self, exe: Option<&str>, aumid: Option<&str>) -> bool {
@@ -2534,6 +2542,32 @@ mod tests {
             ..window
         };
         assert!(!config.excludes(other) && config.rule_for(other).is_none());
+    }
+
+    #[test]
+    fn app_and_program_names_match_in_any_case_with_accented_and_non_latin_letters() {
+        let named = |name: &str| AppRule {
+            app_name: Some(name.into()),
+            ..Default::default()
+        };
+        assert!(named("übersicht").matches_macos(None, "Übersicht"));
+        assert!(named("ЗАМЕТКИ").matches_macos(None, "Заметки"));
+        assert!(!named("ubersicht").matches_macos(None, "Übersicht"));
+        let program = |exe: &str| AppRule {
+            exe: Some(exe.into()),
+            ..Default::default()
+        };
+        let path = Some("C:\\Programme\\Übersicht\\Übersicht.exe");
+        assert!(program("übersicht.exe").matches_windows(path, None));
+        assert!(program("c:/programme/übersicht/übersicht.exe").matches_windows(path, None));
+        let traits = WindowTraits::default();
+        let app = AppRef {
+            bundle_id: None,
+            app_ids: &[],
+            name: "Éditeur",
+            traits: &traits,
+        };
+        assert!(names_overlay("éditeur", app));
     }
 
     #[test]

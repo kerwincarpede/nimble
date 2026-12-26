@@ -1250,7 +1250,7 @@ fn running_apps(overlay: &str) -> Vec<App> {
                     .or_else(|| bundle_id.clone())
                     .unwrap_or_default();
                 let overlay = !overlay.is_empty()
-                    && (name.eq_ignore_ascii_case(overlay)
+                    && (super::rules::same_name(&name, overlay)
                         || bundle_id.as_deref() == Some(overlay));
                 // Nimble runs as a background app with no Dock icon, but its
                 // own window is tiled when the user asks for that.
