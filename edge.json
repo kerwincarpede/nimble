@@ -1,42 +1,48 @@
 {
-  "version": "0.98.6",
-  "notes": "- Keep the tray icon, Workspace bar, focus, Benches and uninstalling dependable on Windows",
-  "pub_date": "2026-12-25T18:34:15Z",
+  "version": "0.98.7",
+  "notes": "- Keep edits, keyboard focus, undo and messages right across Nimble",
+  "pub_date": "2026-12-26T07:04:16Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIankrQUxveGN3TXVpRzRiMmpxWTFzVkFweFg1SGw3UVRkSE5DK2VxY0FDSlEwaXpKeFl4MEg3ZnhsdGJnWWsvS3UzZlhpTXFvYVI3aE5VMkhFdnNXOEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzNjEzCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk4LjYKWVc2bml3dVlyMHdBdE5OV3dmV3EwNnhUMTAvSVVqUy9hb0h4MUc0VXB6ZzI4MkgwUW9sNE1BMmMxMmU5Vm9ndlZnZlk2Q1I1bVdsRWgwOVhQdTFnQUE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajEwQU16bXA2MUM0U0EzZzRqZ3JmZjJFb3h1bktGWGNsQnhVcERQNzRoV1BuTyt4Vzh5MGw0czZNaURrSktaM3VWblNZSDRDN0tDSkU2WHowbTBKMEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3OTc0CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk4LjcKSXphRjlScXprc09qUXV3OGhJcCtFZEMzb3ZZc01zUnM4NHJZVFZ6UUVaYnlzU2RBNXVJaTZmYjBlN25FMk03QzVnR3BKQnZxWTdCaU1sbGc0cWtUQlE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble_aarch64.app.tar.gz"
     },
     "darwin-aarch64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIankrQUxveGN3TXVpRzRiMmpxWTFzVkFweFg1SGw3UVRkSE5DK2VxY0FDSlEwaXpKeFl4MEg3ZnhsdGJnWWsvS3UzZlhpTXFvYVI3aE5VMkhFdnNXOEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzNjEzCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk4LjYKWVc2bml3dVlyMHdBdE5OV3dmV3EwNnhUMTAvSVVqUy9hb0h4MUc0VXB6ZzI4MkgwUW9sNE1BMmMxMmU5Vm9ndlZnZlk2Q1I1bVdsRWgwOVhQdTFnQUE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajEwQU16bXA2MUM0U0EzZzRqZ3JmZjJFb3h1bktGWGNsQnhVcERQNzRoV1BuTyt4Vzh5MGw0czZNaURrSktaM3VWblNZSDRDN0tDSkU2WHowbTBKMEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3OTc0CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk4LjcKSXphRjlScXprc09qUXV3OGhJcCtFZEMzb3ZZc01zUnM4NHJZVFZ6UUVaYnlzU2RBNXVJaTZmYjBlN25FMk03QzVnR3BKQnZxWTdCaU1sbGc0cWtUQlE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble_aarch64.app.tar.gz"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIaitVY0tHZ0xJbGIwVW5GRExmY2FGWmVqNjNSNUNoRHBXT0tSeXY2OWwzeitJZ1RuZlJGZ2prWVlxZEVHZzR5eUdvQnlDbzZjaHJPempiVUR3Y1FoUWd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMTk1CWZpbGU6TmltYmxlXzAuOTguNl9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTguNgo4Siszdk5HQ1pnMFEyUTVJSzkyYk1sUjd4SjdOZTZtZzBreUVhd0VoTEdjUVNuc3pRcHVCNlN4M3l2dVNPTTFhbUxpK1ZnZ1NSUmdhWWdSMjFDUk5EQT09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble_0.98.6_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9LV1lWOGcvMGFXdnNGbjRmVnBtbDdZRngrbllMVElvOXNjbk01dGhpa2RibUJtSTd6dFlrOWoyZkpkL0ZnSzl0SGRzZWE2a2h4L2N2aHQ0YjczMkFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3NzcxCWZpbGU6TmltYmxlXzAuOTguN19hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTguNwpCNU1FL1VDSjlYQ21FWDBheVp6Z3N4aFVJY2pIR29JRjdKNXVpVHFqdlp4cy9QQjA4M1F4NUNNZTVOWm5JZjc0QnpNRkg5a2tRbmpSWWRWZ21lWGdBQT09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble_0.98.7_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIaitVY0tHZ0xJbGIwVW5GRExmY2FGWmVqNjNSNUNoRHBXT0tSeXY2OWwzeitJZ1RuZlJGZ2prWVlxZEVHZzR5eUdvQnlDbzZjaHJPempiVUR3Y1FoUWd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMTk1CWZpbGU6TmltYmxlXzAuOTguNl9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTguNgo4Siszdk5HQ1pnMFEyUTVJSzkyYk1sUjd4SjdOZTZtZzBreUVhd0VoTEdjUVNuc3pRcHVCNlN4M3l2dVNPTTFhbUxpK1ZnZ1NSUmdhWWdSMjFDUk5EQT09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble_0.98.6_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9LV1lWOGcvMGFXdnNGbjRmVnBtbDdZRngrbllMVElvOXNjbk01dGhpa2RibUJtSTd6dFlrOWoyZkpkL0ZnSzl0SGRzZWE2a2h4L2N2aHQ0YjczMkFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3NzcxCWZpbGU6TmltYmxlXzAuOTguN19hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTguNwpCNU1FL1VDSjlYQ21FWDBheVp6Z3N4aFVJY2pIR29JRjdKNXVpVHFqdlp4cy9QQjA4M1F4NUNNZTVOWm5JZjc0QnpNRkg5a2tRbmpSWWRWZ21lWGdBQT09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble_0.98.7_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajZoa2JGU2NSNVg3Vjc3WDRrVGQ1dEVmbTRIOHdzNmo1NFBldndJZnAzTVNQSHFhdEFyNW9NWGhLT2dDU29QWjRxRVRWWmcxQTQ0Q0pKZDJZd2s4SUFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMTk1CWZpbGU6TmltYmxlXzAuOTguNl9hbWQ2NC5kZWIJdmVyc2lvbjowLjk4LjYKdHJsODhlMndpYVJIQlNMeXlDWFNBSEU3Zk5Ebk1TTmNHNTVnampjZFRxZ1hTT0hhU3Rzcm5PdjJqR3Bsemk1aGtreWF0N092TUhTc2p0OWhmQysvQ3c9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble_0.98.6_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanpRNTFmWERqbGxBSU5RZmtBQjROcUdTNFpES1AvK2xxaVhPQnljNmV1V1J6UUpnYUQ5eVQyZ05CZzkxVFl0a2RaWHozbWwzTkVVa3J6bXBRTU5wdFEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3NzcxCWZpbGU6TmltYmxlXzAuOTguN19hbWQ2NC5kZWIJdmVyc2lvbjowLjk4LjcKZTJUd0g5eTc5QWJnNTRtR2VGbnd4cm5ZcGM3U0pMQmVjOW5ja0dNMXNBWURoWTV5T1NDTE9hUVdjazRjWnViRk5hU1NhTnFIMjNkTVBRYXJIZnErRFE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble_0.98.7_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajBWNU1hb2JJcTFKQ29zLzRFMHBCZHVTWkNpNWNFRThJeFFhN0xwNHVwWFVTTXNSMUE3L0xlajZVV2hmN3N6RUx5Y1A1eEFLODZhMFVTSDdpd0crckFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMTk1CWZpbGU6TmltYmxlLTAuOTguNi0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjk4LjYKVUczZGtzb0VROE9meUZ1Tk50MTFvdHNTTEx6Qy9WdGRXdnJsMTVGZHBxTVlWZmdQQWhFRGlFRE1yVVYrSG5Rc3NLYmxaV1h2dnF1YWRIVHBoMzVaRHc9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble-0.98.6-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajVCa2RONHpFSjVCM3FVdiszUmEzeFJCc0FjRDYzdUVZbFFnclByUVdKelNoaVZJYzVWakdTOUwwcFlQRWFKQVp6ODkvbnZUcGszSkJUM2ZtN1J5V1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3NzcxCWZpbGU6TmltYmxlLTAuOTguNy0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjk4LjcKcjlPKzRxVkgrUUFrNHV5NlVIZWl6MkxjT1U1c1p2SEkwRE9SbThUU2hxYjJ3QWZmNmxlZkNYKytaNWFJYkQvdi83blR3T2tqcnVpOGNwYlo3YnptQUE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble-0.98.7-1.x86_64.rpm"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanpEZkMzYkw4NWNQL3RQT2Z2V2E0MXR1Mi9XVWFMWVdKQVVxN0xVY253UkZHbWd6ZVd0Q21vWXlVcVRCb0owY0tvVkFXTEdMSy9NbVdMTWdCVFMvYUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMjg0CWZpbGU6TmltYmxlXzAuOTguNl94NjRfZW4tVVMubXNpCXZlcnNpb246MC45OC42CnpUdEVoUE5NcFh5RE9HdERHWFkyYkpFQjhZK1BCQkllKzB3ZzVnNjQ0bHFqQTE3YktLYW5lM2JsdU9YZEdOWCtzb1IvT0ROaXlQSUJBd1orcVVYT0FBPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble_0.98.6_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanpydmR0WFZxRFdwMys3MEFHZ0xTSDFFK2xOWk9QSyttZ0xaRUpwNlNDY2ZGdnc3RFFZYUhSam4zV29EcHFubG9LZGZtZTlsOEJ0MkxaUGozNCtZWVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3OTM4CWZpbGU6TmltYmxlXzAuOTguN194NjRfZW4tVVMubXNpCXZlcnNpb246MC45OC43CkN6c0pLcVc0cUZyOC9oQVFIRzRFUlc4eFVUUGlpZExWYjZGcmRYVlVqNlhicjZIbGtHeVQwVGZ4dDZ5bFhiUm0zV2VBTlZGV0orbGludWlyUkJyRkNBPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble_0.98.7_x64_en-US.msi"
     },
     "windows-x86_64-msi": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanpEZkMzYkw4NWNQL3RQT2Z2V2E0MXR1Mi9XVWFMWVdKQVVxN0xVY253UkZHbWd6ZVd0Q21vWXlVcVRCb0owY0tvVkFXTEdMSy9NbVdMTWdCVFMvYUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjIzMjg0CWZpbGU6TmltYmxlXzAuOTguNl94NjRfZW4tVVMubXNpCXZlcnNpb246MC45OC42CnpUdEVoUE5NcFh5RE9HdERHWFkyYkpFQjhZK1BCQkllKzB3ZzVnNjQ0bHFqQTE3YktLYW5lM2JsdU9YZEdOWCtzb1IvT0ROaXlQSUJBd1orcVVYT0FBPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.6/Nimble_0.98.6_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanpydmR0WFZxRFdwMys3MEFHZ0xTSDFFK2xOWk9QSyttZ0xaRUpwNlNDY2ZGdnc3RFFZYUhSam4zV29EcHFubG9LZGZtZTlsOEJ0MkxaUGozNCtZWVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY3OTM4CWZpbGU6TmltYmxlXzAuOTguN194NjRfZW4tVVMubXNpCXZlcnNpb246MC45OC43CkN6c0pLcVc0cUZyOC9oQVFIRzRFUlc4eFVUUGlpZExWYjZGcmRYVlVqNlhicjZIbGtHeVQwVGZ4dDZ5bFhiUm0zV2VBTlZGV0orbGludWlyUkJyRkNBPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.98.7/Nimble_0.98.7_x64_en-US.msi"
     }
   },
   "changes": [
+    {
+      "version": "0.98.7",
+      "items": [
+        "Keep edits, keyboard focus, undo and messages right across Nimble"
+      ]
+    },
     {
       "version": "0.98.6",
       "items": [
@@ -348,13 +354,6 @@
       "version": "0.78.6",
       "items": [
         "Keep windows in their places and show layout notices everywhere"
-      ]
-    },
-    {
-      "version": "0.78.5",
-      "items": [
-        "Fix bar panels on Windows and Wayland",
-        "Keep update errors and Leader edits"
       ]
     }
   ]
