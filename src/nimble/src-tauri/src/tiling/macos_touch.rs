@@ -243,6 +243,10 @@ fn step(listening: Option<&[u64]>, wanted: bool, connections: impl FnOnce() -> V
     }
 }
 
+fn refusal(calls: Option<&Calls>) -> Option<&'static str> {
+    calls.is_none().then_some(UNAVAILABLE)
+}
+
 struct Listening {
     devices: CFArray<CFType>,
     connections: Vec<u64>,
@@ -322,7 +326,7 @@ fn follow() {
         match next {
             Step::Start | Step::Restart => {
                 listening = calls().and_then(Listening::start);
-                pointer::set_swipes_unavailable(listening.is_none().then_some(UNAVAILABLE));
+                pointer::set_swipes_unavailable(refusal(calls()));
             }
             Step::Stop => pointer::set_swipes_unavailable(None),
             Step::Keep => {}
@@ -375,6 +379,12 @@ mod tests {
         assert_eq!(step(Some(&[1, 2]), true, &[]), Step::Restart);
         assert_eq!(step(Some(&[1]), false, &[1, 2]), Step::Stop);
         assert_eq!(step(None, false, &[1]), Step::Keep);
+    }
+
+    #[test]
+    fn a_trackpad_that_is_away_is_not_a_refusal() {
+        assert_eq!(refusal(None), Some(UNAVAILABLE));
+        assert_eq!(refusal(calls()), None);
     }
 
     #[test]
