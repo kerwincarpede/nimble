@@ -570,6 +570,18 @@ mod macos {
         desired: Arc<Mutex<Option<AppliedRemap>>>,
     }
 
+    static CONNECTED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    pub(super) fn on_keyboard_connected(run: impl Fn() + Send + Sync + 'static) {
+        let _ = CONNECTED.set(Box::new(run));
+    }
+
+    fn keyboard_connected() {
+        if let Some(run) = CONNECTED.get() {
+            run();
+        }
+    }
+
     static WATCHER: OnceLock<Watcher> = OnceLock::new();
 
     extern "C" fn on_keyboard_added(
@@ -590,13 +602,18 @@ mod macos {
                 set_caps_lock(false);
             }
         }
+        keyboard_connected();
     }
 
     fn set_watched_remap(target: Option<AppliedRemap>) {
         if target.is_none() && WATCHER.get().is_none() {
             return;
         }
-        let watcher = WATCHER.get_or_init(|| {
+        *watcher().desired.lock().unwrap_or_else(|p| p.into_inner()) = target;
+    }
+
+    fn watcher() -> &'static Watcher {
+        WATCHER.get_or_init(|| {
             let desired = Arc::new(Mutex::new(None));
             std::thread::spawn(move || unsafe {
                 let client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
@@ -613,7 +630,10 @@ mod macos {
                 );
                 let existing = IOHIDEventSystemClientCopyServices(client);
                 if !existing.is_null() {
-                    CFRelease(existing.cast());
+                    let keyboards = CFArray::<CFType>::wrap_under_create_rule(existing);
+                    if !keyboards.is_empty() {
+                        keyboard_connected();
+                    }
                 }
                 IOHIDEventSystemClientScheduleWithRunLoop(
                     client,
@@ -624,8 +644,7 @@ mod macos {
                 CFRelease(client.cast());
             });
             Watcher { desired }
-        });
-        *watcher.desired.lock().unwrap_or_else(|p| p.into_inner()) = target;
+        })
     }
 
     pub(super) fn apply_remap(
@@ -657,6 +676,7 @@ mod macos {
 
         if let Some(target) = install {
             if total == 0 {
+                watcher();
                 return Err("No keyboard was found to remap for the Hyper key.".into());
             }
             if updated == 0 {
@@ -737,6 +757,14 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             hyper.needs_verify = true;
         }
         hyper.folder = folder;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let app = app.clone();
+        macos::on_keyboard_connected(move || {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || sync(&app));
+        });
     }
     sync(app);
 }
@@ -1073,6 +1101,30 @@ mod tests {
         lock(&state.hyper).settings.config.quick_press = QuickPress::None;
         lock(&state.hyper).settings.config.key = HyperKey::RightOption;
         assert!(validate_trigger_changes(&state, true, &[], &tap).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn hyper_comes_on_when_the_first_keyboard_connects() {
+        let mut hyper = HyperState {
+            needs_verify: true,
+            ..HyperState::default()
+        };
+        hyper.settings.config.enabled = true;
+        let missing = "No keyboard was found to remap for the Hyper key.";
+        assert!(sync_remap(&mut hyper, true, |_, _| Err(missing.into())));
+        assert!(!hyper.active);
+        assert_eq!(hyper.error.as_deref(), Some(missing));
+
+        assert!(sync_remap(&mut hyper, true, |_, install| {
+            assert!(install.is_some());
+            Ok(())
+        }));
+        assert!(hyper.active);
+        assert_eq!(hyper.error, None);
+        assert!(!sync_remap(&mut hyper, true, |_, _| panic!(
+            "applied twice"
+        )));
     }
 
     #[cfg(target_os = "macos")]
