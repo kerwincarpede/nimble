@@ -908,6 +908,9 @@ impl Engine {
             .keys()
             .chain(self.away.keys())
             .filter(|key| {
+                if self.workspace_modes.contains_key(*key) {
+                    return true;
+                }
                 let display = self.desks.display(key);
                 let name = screens
                     .iter()
@@ -7384,6 +7387,35 @@ mod tests {
         state.lock().unwrap().windows = hidden;
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.trees["Code"].mode, tree::Mode::Tiles);
+    }
+
+    #[test]
+    fn a_new_default_layout_leaves_a_workspace_with_its_own_layout_alone() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = workspace_navigation(&config);
+        tiler
+            .switch_workspace_mode(&screens, &config, "Code", Some(tree::Mode::Tiles))
+            .unwrap();
+        for action in [
+            Action::Move(Direction::Right),
+            Action::Join(Direction::Left),
+            Action::Grow,
+        ] {
+            tiler.action(action, &screens, &config).unwrap();
+            settle_history(&mut tiler, &screens, &config);
+        }
+        let arranged = all_frames(&state);
+        let tree = tiler.engine.trees["Code"].clone();
+        for layout in [tree::Mode::Scrolling, tree::Mode::Split, tree::Mode::Tiles] {
+            let config = TilingConfig {
+                layout,
+                ..no_gaps()
+            };
+            settle_history(&mut tiler, &screens, &config);
+            assert_eq!(tiler.engine.trees["Code"], tree, "{layout:?}");
+            assert_eq!(all_frames(&state), arranged, "{layout:?}");
+        }
     }
 
     #[test]
