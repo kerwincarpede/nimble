@@ -2521,6 +2521,7 @@ dependencies = [
  "gethostname",
  "gio",
  "gtk",
+ "icu_normalizer",
  "libc",
  "notify-debouncer-mini",
  "objc2",

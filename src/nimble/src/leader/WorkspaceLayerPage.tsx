@@ -58,7 +58,7 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
     if (!path.length) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (event.key !== "Backspace" || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg")) return;
+      if (event.key !== "Backspace" || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg, [role='menu']")) return;
       event.preventDefault();
       goTo(path.slice(0, -1));
     };
@@ -267,7 +267,8 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     <>
       <div className="insp-key">
         <button type="button" className={`kc lg${recording ? " listening" : ""}`} aria-label={recording ? "Press keys…" : `Change shortcut ${keyLabel(chord, platform)}`}
-          onClick={() => {
+          onClick={(event) => {
+            event.currentTarget.focus();
             setError(null);
             setReady(false);
             setRecording(true);
@@ -332,10 +333,11 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
           profiles={profiles}
           siblings={itemsAt(layer.items, itemPath.slice(0, -1)) ?? []}
           physicalKey={itemPath.length === 1 ? physicalMenuKey : undefined}
-          renderDoes={itemPath.length > 1 ? undefined : (id) => {
+          renderDoes={itemPath.length > 1 ? undefined : (id, onChoose) => {
             const kind = `kind:${kindOf(item, platform)}`;
-            return <ActionPicker id={id} value={kind} label={actionLabel(groups, kind) ?? ""} groups={groups} onChange={(next) => chooseFor(itemPath, item, next)} />;
+            return <ActionPicker id={id} value={kind} label={actionLabel(groups, kind) ?? ""} groups={groups} onChange={onChoose} />;
           }}
+          onDoes={itemPath.length > 1 ? undefined : (next) => chooseFor(itemPath, item, next)}
           onChange={(next) => editor.updateItem(itemPath, item, next)}
           onDelete={() => {
             editor.removeItem(itemPath);

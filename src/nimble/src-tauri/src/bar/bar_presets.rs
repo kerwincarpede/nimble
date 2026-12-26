@@ -224,12 +224,9 @@ fn read(text: &str) -> Result<Option<BarPreset>, String> {
     }
 }
 
-/// The bar presets in `presets/`, sorted by file name. Subfolders are ignored, and a file that cannot be used is
-/// reported instead of failing the rest.
-pub fn load(config_folder: &Path) -> Catalogue {
-    let mut catalogue = Catalogue::default();
+pub fn files(config_folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder(config_folder)) else {
-        return catalogue;
+        return Vec::new();
     };
     let mut files = entries
         .filter_map(Result::ok)
@@ -237,7 +234,14 @@ pub fn load(config_folder: &Path) -> Catalogue {
         .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "toml"))
         .collect::<Vec<_>>();
     files.sort();
-    for path in files {
+    files
+}
+
+/// The bar presets in `presets/`, sorted by file name. Subfolders are ignored, and a file that cannot be used is
+/// reported instead of failing the rest.
+pub fn load(config_folder: &Path) -> Catalogue {
+    let mut catalogue = Catalogue::default();
+    for path in files(config_folder) {
         let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
             continue;
         };
@@ -310,6 +314,18 @@ pub fn reload(config_folder: &Path) -> std::sync::Arc<Catalogue> {
 /// The preset files last read, or none before the folder has been read.
 pub fn current() -> std::sync::Arc<Catalogue> {
     with_current(|slot| slot.get_or_insert_with(Default::default).clone())
+}
+
+#[derive(Default)]
+pub struct Followed(pub(super) Option<std::sync::Arc<Catalogue>>);
+
+impl Followed {
+    pub fn changed(&mut self) -> bool {
+        let latest = Some(current());
+        let changed = self.0 != latest;
+        self.0 = latest;
+        changed
+    }
 }
 
 /// Whether a change under the config folder touched a preset file, so the
@@ -450,6 +466,31 @@ mod tests {
         let presets = super::folder(folder);
         std::fs::create_dir_all(&presets).unwrap();
         std::fs::write(presets.join(name), text).unwrap();
+    }
+
+    #[test]
+    fn an_edited_theme_file_redraws_a_bar_whose_settings_stayed_the_same() {
+        let config = tempfile::tempdir().unwrap();
+        write(
+            config.path(),
+            "studio.toml",
+            "type = \"bar\"\n[[bars]]\nthickness = 30\n",
+        );
+        reload(config.path());
+        let mut followed = Followed::default();
+        assert!(followed.changed());
+
+        reload(config.path());
+        assert!(!followed.changed());
+
+        write(
+            config.path(),
+            "studio.toml",
+            "type = \"bar\"\n[[bars]]\nthickness = 44\n",
+        );
+        reload(config.path());
+        assert!(followed.changed());
+        assert!(!followed.changed());
     }
 
     #[test]

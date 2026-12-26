@@ -273,6 +273,7 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
   const releases = status.pendingExclusionReleases ?? rules?.pendingReleases ?? [];
   const listed = new Set(shown.filter((row) => row.kind === "exclude").flatMap((row) => pendingFor(row, releases)));
   const unlisted = releases.filter((release) => !listed.has(release));
+  const elsewhere = rules?.unlisted ?? 0;
   const locked = !rules || !!rules.problem || saving;
 
   useEffect(() => {
@@ -323,9 +324,9 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
 
   return (
     <div className="wp-page ar">
-      <PageHead title="App rules" scope="Every Workspace" saveStatus={saveStatus} tools={rows.length > 0 && addRule}
-        sub={rows.length > 0 ? `${plural(rows.length, "rule")} on ${hereName(platform)}. Apps without a rule use the Workspace layout.` : undefined} />
-      <div className="ws-announcement" role="status">{announcement}</div>
+      <PageHead title="App rules" scope="Every Workspace" saveStatus={saveStatus} tools={rows.length + elsewhere > 0 && addRule}
+        sub={rows.length + elsewhere > 0 ? `${plural(rows.length + elsewhere, "rule")} on ${hereName(platform)}. Apps without a rule use the Workspace layout.` : undefined} />
+      <div className={announcement.endsWith(NOT_LISTED) ? "notice info" : "ws-announcement"} role="status">{announcement}</div>
       {error && <div className="notice bad" role="alert">
         <Icon name="warn" /><div>{error} <button type="button" className="btn" onClick={() => void reload()}>Reload</button></div>
       </div>}
@@ -358,7 +359,10 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
             ]} />
           </div>}
           {unlisted.length > 0 && <Pending releases={unlisted} busy={busy} onRecover={onRecover} onRetry={onRetry} />}
-          {rows.length === 0 ? (
+          {elsewhere > 0 && <div className="notice info">
+            <div>{elsewhere === 1 ? "1 rule isn’t listed here, because it sends windows to a Workspace, sets a size, or matches a title or kind." : `${elsewhere} rules aren’t listed here, because they send windows to a Workspace, set a size, or match a title or kind.`} <button type="button" className="ws-link" onClick={onCode}>Open configuration</button></div>
+          </div>}
+          {rows.length === 0 ? elsewhere === 0 && (
             <div className="ws-card wp-card ar-empty">
               <header className="wp-card-h">
                 <h2>No app rules yet</h2>

@@ -159,6 +159,7 @@ struct AppRulesSnapshot {
     exclude: Vec<crate::tiling::AppRule>,
     built_in_exclusions: Vec<crate::tiling::built_in::BuiltInGroup>,
     return_reopened_apps: bool,
+    unlisted: usize,
     pending_releases: Vec<crate::tiling::PendingExclusionRelease>,
     problems: Vec<String>,
 }
@@ -210,6 +211,7 @@ fn app_rules(
         problems,
         built_in_exclusions: tiling.built_in_exclusions.listed_for(Platform::current()),
         return_reopened_apps: tiling.return_reopened_apps,
+        unlisted: tiling.unlisted_rules(),
         float: tiling.app_rules(crate::tiling::Manage::Float),
         exclude: tiling.app_rules(crate::tiling::Manage::Exclude),
         pending_releases: pending,
@@ -675,9 +677,8 @@ fn begin_activate(
                 );
                 let mut late = late.borrow_mut();
                 let reopened = result == ItemResult::Reused
-                    && has_no_window(&plan, item, platform)
                     && check().is_ok()
-                    && crate::runtime::executor::run(item, platform, &SystemLauncher).is_ok();
+                    && bring_back(&plan, item, platform, &SystemLauncher);
                 late.after_item(opens_windows(target, &result), check, report);
                 let fresh = reopened || result != ItemResult::Reused;
                 let (wait, patience) = if fresh {
@@ -777,22 +778,59 @@ fn opens_windows(target: &Target, result: &ItemResult) -> bool {
         && matches!(result, ItemResult::Completed | ItemResult::HandedOff)
 }
 
-fn has_no_window<D: WindowAccess>(
+fn bring_back<D: WindowAccess>(
     plan: &LayoutPlan<'_, D>,
     item: &Action,
     platform: Platform,
+    launcher: &dyn crate::runtime::executor::Launcher,
+) -> bool {
+    let Target::App { app, .. } = item.targets.for_platform(platform) else {
+        return false;
+    };
+    if let LayoutPlan::Selected { desktop, .. } = plan {
+        desktop.unhide_app(app);
+    }
+    may_have_no_window(plan, app, platform)
+        && crate::runtime::executor::run(item, platform, launcher).is_ok()
+}
+
+fn may_have_no_window<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    app: &AppId,
+    platform: Platform,
 ) -> bool {
     platform == Platform::Macos
-        && matches!(
-            (plan, item.targets.for_platform(platform)),
-            (LayoutPlan::Selected { desktop, .. }, Target::App { app, .. })
-                if desktop.windows(app).is_ok_and(|windows| windows.is_empty())
-        )
+        && match plan {
+            LayoutPlan::Selected { desktop, .. } => {
+                desktop.windows(app).is_ok_and(|windows| windows.is_empty())
+            }
+            _ => true,
+        }
+}
+
+fn prefer_in_view<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    held: &mut Option<(AppId, D::Handle)>,
+    found: Option<(AppId, D::Handle)>,
+) {
+    let LayoutPlan::Selected { desktop, .. } = plan else {
+        return;
+    };
+    let Some(found) = found else {
+        return;
+    };
+    let shown = |target: &(AppId, D::Handle)| layout::in_view(desktop, &target.1);
+    if held
+        .as_ref()
+        .is_none_or(|held| !shown(held) && shown(&found))
+    {
+        *held = Some(found);
+    }
 }
 
 fn folder_is_open<D: WindowAccess>(plan: &LayoutPlan<'_, D>, app: &AppId, folder: &str) -> bool {
     let LayoutPlan::Selected { desktop, .. } = plan else {
-        return true;
+        return false;
     };
     desktop.windows(app).map_or(true, |windows| {
         windows
@@ -874,9 +912,7 @@ fn begin_switch(
                 let (placements, candidate) =
                     switch_item_placements(&plan, item, platform, &result, false, placement_check);
                 kept.borrow_mut().extend(placements.iter().cloned());
-                if focus_target.borrow().is_none() {
-                    *focus_target.borrow_mut() = candidate;
-                }
+                prefer_in_view(&plan, &mut focus_target.borrow_mut(), candidate);
                 (result, placements)
             },
             |cancelled, _| {
@@ -886,10 +922,9 @@ fn begin_switch(
                 }
                 let mut placements = kept.take();
                 placements.extend(late.results());
-                Settled {
-                    placements,
-                    focus: focus_target.take().or_else(|| late.focus.take()),
-                }
+                let mut focus = focus_target.take();
+                prefer_in_view(&plan, &mut focus, late.focus.take());
+                Settled { placements, focus }
             },
             || announce_blocking(&app),
         );

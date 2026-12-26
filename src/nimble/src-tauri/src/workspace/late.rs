@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     thread,
     time::{Duration, Instant},
 };
@@ -27,6 +28,14 @@ struct LateItem {
     slots: Vec<Placement>,
     results: Vec<PlacementResult>,
     patience: Duration,
+    launched: bool,
+    stopgaps: HashSet<String>,
+}
+
+impl LateItem {
+    fn unsettled(&self, slot: usize) -> bool {
+        missing(&self.results[slot]) || self.stopgaps.contains(&self.slots[slot].id)
+    }
 }
 
 pub(super) struct LatePlacements<'a, D: WindowAccess> {
@@ -98,6 +107,8 @@ impl<'a, D: WindowAccess> LatePlacements<'a, D> {
             slots,
             results,
             patience,
+            launched: !patience.is_zero(),
+            stopgaps: HashSet::new(),
         });
         let index = self.items.len() - 1;
         self.attempt(index, wait, &check);
@@ -122,11 +133,13 @@ impl<'a, D: WindowAccess> LatePlacements<'a, D> {
         };
         let item = &mut self.items[index];
         let due: Vec<usize> = (0..item.slots.len())
-            .filter(|&slot| missing(&item.results[slot]))
+            .filter(|&slot| item.unsettled(slot))
             .collect();
         if due.is_empty() || check().is_err() {
             return false;
         }
+        let before = item.stopgaps.clone();
+        let stopgaps = &mut item.stopgaps;
         let slots: Vec<&Placement> = due.iter().map(|&slot| &item.slots[slot]).collect();
         let (results, focus) = with_unambiguous(&slots, ambiguous, |safe| {
             restore_with_focus(
@@ -139,15 +152,25 @@ impl<'a, D: WindowAccess> LatePlacements<'a, D> {
                 self.poll,
                 self.platform,
                 tiling,
+                stopgaps,
                 check,
             )
         });
+        if !item.launched {
+            item.stopgaps.clear();
+        }
         let mut changed = false;
         for (slot, result) in due.into_iter().zip(results) {
+            let id = &item.slots[slot].id;
+            if before.contains(id) && item.stopgaps.contains(id) {
+                continue;
+            }
             changed |= item.results[slot] != result;
             item.results[slot] = result;
         }
-        if self.focus.is_none() {
+        let replaced = before.iter().any(|id| !item.stopgaps.contains(id))
+            && self.focus.as_ref().is_some_and(|(app, _)| *app == item.app);
+        if focus.is_some() && (self.focus.is_none() || replaced) {
             self.focus = focus.map(|handle| (item.app.clone(), handle));
         }
         changed
@@ -183,7 +206,8 @@ impl<'a, D: WindowAccess> LatePlacements<'a, D> {
                     report(&self.items[index].id, &self.items[index].results);
                 }
                 let item = &self.items[index];
-                waiting |= item.results.iter().any(missing) && started.elapsed() < item.patience;
+                waiting |= (0..item.slots.len()).any(|slot| item.unsettled(slot))
+                    && started.elapsed() < item.patience;
             }
             if !waiting {
                 break;

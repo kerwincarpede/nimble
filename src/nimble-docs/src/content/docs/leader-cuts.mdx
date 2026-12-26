@@ -30,7 +30,8 @@ A key with nothing on it says so, such as **No key for X**, and leaves the menu 
 
 Once you know a cut, you don't need the menu. On macOS, Windows and X11, keep holding a **Tap** or **Hold** leader and press the cut's key: it opens, and no menu shows. Keep holding to open several in a row.
 
-- This works for keys that type a character: letters, numbers and symbols. A cut on `F5`, an arrow or another named key needs the menu.
+- With **Hold** on `Space` or `Tab`, hold the key for the time you set first. The menu opens then, ready for the cut's key. A letter pressed sooner types as usual, so fast typing never runs a cut.
+- This works for keys that type a character: letters, numbers and symbols. For a capital, press `Shift` as well. A cut on `F5`, an arrow or another named key needs the menu.
 - On a Mac you can walk into a menu inside the menu the same way, such as the leader with `W` and then `N`. On Windows and X11 only the first menu works like this: a key that opens a menu opens the leader menu there, for you to finish with the next key.
 - While you hold the leader, a key that isn't a cut in its first menu works as normal. So with right `⌘` as the leader, right `⌘` and `C` copies, unless `C` is a cut. Then it runs the cut. Your left `⌘` still copies.
 
@@ -54,7 +55,7 @@ You can also select a key in the menu list under the map, or choose **Add** abov
 | **Run command** | Runs in the background. See [Run a command](#run-a-command). |
 | **Launch Bench**, **Switch Bench**, **Rearrange windows** | Runs a [Bench](/nimble/benches/#run-it). |
 | **Previous Bench**, **Reapply Bench** | Goes back to the Bench you ran before this one, or puts this one's windows back in place. Both forget when you quit Nimble. |
-| **Open menu** | Holds more cuts, so you can group them by project or task. |
+| **Open menu** | Holds more cuts, so you can group them by project or task. Nimble asks before you change a menu that holds cuts to something else, because that deletes them. |
 
 Changes save as you make them. If you turn off **Save changes automatically** in **Settings → Leader menu**, choose **Save** when you're done, or **Discard**. If the file changes outside Nimble meanwhile, choose **Reload**.
 
@@ -62,6 +63,7 @@ Changes save as you make them. If you turn off **Save changes automatically** in
 
 - **Change a key:** select the cut, click the big key in its details and press a new one. Letters, numbers, symbols, `F` keys, arrows, numpad keys, `Tab`, `Space`, `Enter`, `Insert`, `Delete`, `Home`, `End`, `Page Up` and `Page Down` all work. `Esc`, `Backspace` and `?` belong to the menu.
 - **Capitals count:** `A` is `Shift` with `A`, a different key from `a`. To use one, press `Shift` with the letter when you change a key. Keys that aren't on the map, such as capitals, show under **Other keys**.
+- **Other scripts:** with a keyboard layout that types another script, such as Russian or Greek, a key also runs the cut on its Latin letter, unless a cut has the letter you typed.
 - **Move:** drag a key to another key. If that key is in use, the two swap. In the menu list, drag a cut to put it in another order or into a menu.
 - **Copy, cut, paste or delete:** right-click a key, or select it and press `⌘ C`, `⌘ X` or `⌘ V` (`Ctrl` on Windows and Linux). A copied key can go into another menu or leader. Pasting on a key in use replaces it.
 - **Find one kind:** choose a tag above the map, such as **App** or **Command**, to show only those keys.
@@ -134,7 +136,7 @@ Choose **Add leader**, or the pencil beside a leader, to name it, add a descript
 - On the right `⌘`, `⌥` and `⌃` keys (right `Win` or `Super`, `Alt` and `Ctrl` on Windows and Linux), **Hold** is called **Tap or hold**: a quick tap opens the menu too, because these keys type nothing on their own.
 - **Shortcut** is a combination such as `Ctrl+Alt+Space`. It works on every desktop. A key that types or moves the caret needs `Ctrl`, `Alt`, `⌘` or `Win` with it, so your apps keep the key.
 
-A Tap or Hold leader only starts when you press its key on its own. A right modifier still opens its leader when you press it before the last letter you typed has come up.
+A Tap or Hold leader only starts when you press its key on its own. A right modifier still opens its leader when you press it before the last letter you typed has come up. If you click or scroll while you hold the key, such as to `⌘`-click a link with the right `⌘`, the menu stays closed.
 
 <Walkthrough scene="trigger" />
 
@@ -167,7 +169,7 @@ On [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME with [N
 
 ### Open an app on a Workspace
 
-While Nimble manages windows, an app cut can choose where its app opens. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When it is, the cut shows it where it is.
+While Nimble manages windows, an app cut can choose where its app opens. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When it is, the cut shows it where it is, even if you hid it or minimised its window.
 
 In your configuration, under `[leaders.<id>.keys]`, the choice is saved as the Workspace's [ID](/nimble/workspaces/#workspace-ids), so renaming the Workspace keeps it:
 

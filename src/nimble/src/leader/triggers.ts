@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from "react";
-import { HYPER_PARTS, keyLabel, recordedName } from "../app/keys";
+import { cutPlace, HYPER_PARTS, keyLabel, recordedName } from "../app/keys";
 import { seconds } from "../app/format";
 import type { Platform } from "../runtime/types";
 import type { Profile } from "../workspace/api";
@@ -176,7 +176,7 @@ export function conflicts(leaders: Leader[]): Set<string> {
   const byKey = new Map<string, string[]>();
   for (const leader of leaders) {
     const keys = leader.trigger.mode === "hyper"
-      ? leader.items.flatMap((item) => ["Hyper", "Control+Alt+Super"].map((mods) => `${mods}+${hyperShortcutKey(item.key) ?? item.key}`))
+      ? leader.items.flatMap((item) => ["Hyper", "Control+Alt+Super"].map((mods) => `${mods}+${cutPlace(hyperShortcutKey(item.key) ?? item.key)}`))
       : leader.trigger.key ? [leader.trigger.key] : [];
     for (const chord of keys) {
       const key = identity(chord);

@@ -309,6 +309,12 @@ describe("Adder", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it.each([["command", "Command"], ["command", "Run in folder (optional)"], ["folder", "Folder"], ["url", "Address"]] as const)("keeps macOS from correcting the %s form's %s", (kind, label) => {
+    backend();
+    render(<Adder kind={kind} taken={[]} onAdd={() => {}} onClose={() => {}} />, { wrapper: host("macos") });
+    expect(screen.getByLabelText(label)).toHaveAttribute("spellcheck", "false");
+  });
+
   it("adds a shell command named after its first line", async () => {
     const user = userEvent.setup();
     backend();

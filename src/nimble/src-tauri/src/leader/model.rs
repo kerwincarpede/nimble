@@ -126,6 +126,10 @@ impl LeaderTrigger {
     pub(super) fn on_right_modifier(&self) -> bool {
         native_code(&self.key).is_some_and(|code| RIGHT_MODIFIERS.contains(&code))
     }
+
+    pub(super) fn on_typing_key(&self) -> bool {
+        native_code(&self.key).is_some_and(|code| matches!(code, Code::Space | Code::Tab))
+    }
 }
 
 pub(super) const NATIVE_CODES: &[Code] = &[

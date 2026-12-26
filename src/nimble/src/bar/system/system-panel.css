@@ -219,7 +219,7 @@
   min-width: 0;
 }
 
-.bar-system-core-group[data-kind="efficiency"] { --cc: var(--cc-e); }
+.bar-system-core-group + .bar-system-core-group { --cc: var(--cc-e); }
 
 .bar-system-core-bars {
   display: grid;

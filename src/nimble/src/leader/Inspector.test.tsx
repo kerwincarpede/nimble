@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
 import { replaceText } from "../test/replaceText";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { OpenSettingsContext } from "../app/openSettings";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
@@ -716,6 +717,31 @@ describe("ItemSettings", () => {
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ autoLabel: follows, label: follows ? "New menu" : label });
   });
 
+  it("asks before changing what a menu with items does, and changes an empty one at once", async () => {
+    const user = userEvent.setup();
+    const { onChange, unmount } = showItem({ item: tools, path: ["m"] });
+    const does = () => screen.getByRole("combobox", { name: "Does" });
+    await choose(user, does(), "Open menu");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await choose(user, does(), "Open app");
+    expect(screen.getByRole("alert")).toHaveTextContent("Changing what this menu does deletes everything in it.");
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(does()).toHaveFocus();
+    expect(does()).toHaveTextContent("Open menu");
+    expect(onChange).not.toHaveBeenCalled();
+
+    await choose(user, does(), "Open app");
+    await user.click(screen.getByRole("button", { name: "Change and delete 1 item" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "action", key: "m" }));
+    unmount();
+
+    const empty = showItem({ item: { ...tools, items: [] } as MenuItem, path: ["m"] });
+    await choose(user, does(), "Open app");
+    expect(empty.onChange).toHaveBeenCalledOnce();
+  });
+
   it("records a new key and refuses the reserved ones", async () => {
     const user = userEvent.setup();
     const { onChange } = showItem();
@@ -737,6 +763,21 @@ describe("ItemSettings", () => {
     fireEvent.keyDown(listening, { key: "z" });
     expect(onChange).toHaveBeenCalledWith({ ...slack, key: "z" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("records the key pressed after a mouse click where the web view leaves the button unfocused", async () => {
+    onTestFinished(leaveClickedButtonsUnfocused());
+    const user = userEvent.setup();
+    const { onChange } = showItem({}, mac);
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: /^Listening/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.click(screen.getByRole("textbox", { name: "Label" }));
+    expect(screen.queryByRole("button", { name: /^Listening/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.keyboard("j");
+    expect(onChange).toHaveBeenLastCalledWith({ ...slack, key: "j" });
   });
 
   it("records named keys, and a numpad digit apart from the top row", async () => {

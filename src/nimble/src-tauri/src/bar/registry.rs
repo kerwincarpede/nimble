@@ -756,9 +756,11 @@ impl Registry {
     ) -> Option<String> {
         // A rail can have a separate Workspaces tab. Readings live on the rail.
         let reading = reading_for(start);
+        let layouts = start == Some("layout");
         let eligible = |panel: &PanelState| {
             panel.shown
                 && reading.is_none_or(|widget| super::opt_in::shows(&panel.display, widget.id))
+                && (!layouts || shows_workspaces_panel(&panel.display))
         };
         let interactive = |label: &str| self.panels.get(label).is_some_and(eligible);
         let first = |on: &dyn Fn(&PanelState) -> bool| {
@@ -772,9 +774,31 @@ impl Registry {
                 keyboard_label(id, interactive).or_else(|| first(&|panel| panel.display.id == id))
             })
             .or_else(|| first(&|_| true))
+            .filter(|label| !layouts || self.has_current_workspace(label))
+    }
+
+    /// Whether a bar's display is showing a Workspace, whose layouts the bar can open.
+    fn has_current_workspace(&self, label: &str) -> bool {
+        self.panels.get(label).is_some_and(|panel| {
+            self.workspaces
+                .rows
+                .iter()
+                .any(|row| row.showing && row.display_id.as_deref() == Some(&panel.display.id))
+        })
     }
 
     pub(super) fn no_keyboard_target(&self, start: Option<&str>) -> String {
+        if start == Some("layout") && self.keyboard_target(None, None).is_some() {
+            let listed = self
+                .panels
+                .values()
+                .any(|panel| panel.shown && shows_workspaces_panel(&panel.display));
+            return if listed {
+                "This display has no Workspace.".into()
+            } else {
+                "Show the Workspaces widget on the Widgets page first.".into()
+            };
+        }
         match reading_for(start) {
             Some(widget) if self.keyboard_target(None, None).is_some() => {
                 super::opt_in::show_first(widget)
@@ -2179,6 +2203,44 @@ mod tests {
         );
         assert_eq!(
             Registry::default().no_keyboard_target(Some("network")),
+            "No Workspace bar is showing."
+        );
+    }
+
+    #[test]
+    fn the_layouts_open_only_where_the_display_shows_a_workspace() {
+        let (mut registry, mut workspaces) = two_displays_with_a_workspace_each();
+        let layouts =
+            |registry: &Registry, on: &str| registry.keyboard_target(Some(on), Some("layout"));
+        assert_eq!(layouts(&registry, "b").as_deref(), Some("bar-b"));
+
+        workspaces.rows.remove(1);
+        registry.set_workspaces(workspaces);
+        assert_eq!(layouts(&registry, "a").as_deref(), Some("bar-a"));
+        assert_eq!(layouts(&registry, "b"), None);
+        assert_eq!(
+            registry.no_keyboard_target(Some("layout")),
+            "This display has no Workspace."
+        );
+        assert_eq!(
+            registry.keyboard_target(Some("b"), None).as_deref(),
+            Some("bar-b")
+        );
+
+        for panel in registry.panels.values_mut() {
+            panel.display.widgets = vec![crate::bar::settings::WidgetSetting {
+                id: "workspaces".into(),
+                enabled: false,
+                zone: None,
+            }];
+        }
+        assert_eq!(layouts(&registry, "a"), None);
+        assert_eq!(
+            registry.no_keyboard_target(Some("layout")),
+            "Show the Workspaces widget on the Widgets page first."
+        );
+        assert_eq!(
+            Registry::default().no_keyboard_target(Some("layout")),
             "No Workspace bar is showing."
         );
     }

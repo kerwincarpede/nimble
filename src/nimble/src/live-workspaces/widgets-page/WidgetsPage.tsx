@@ -122,7 +122,7 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
       const label = widgetById(capsule).label;
       const where = target && (choices.find((choice) => choice.id === target)?.name ?? target);
       void make({
-        part, request: { display: { id, widgetDisplay: { widget: capsule, display: target } } }, undo: { display: { id, widgetDisplay: { widget: capsule, display: before } } },
+        part, request: { display: { id, widgetDisplay: { widget: capsule, display: target } } }, undo: { display: { id, widgetDisplay: { widget: capsule, display: before, lists: status.widgetLists } } },
         text: where ? `${label} shows only on ${where}.` : `${label} shows on every display.`,
       });
     };

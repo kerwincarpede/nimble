@@ -18,7 +18,7 @@ export type LeaderRequest =
   /** A Bench's key was pressed at this time; its run follows once the menu has left. */
   | { kind: "handOff"; leaderId: string; keys: string[]; revision?: string; at: number }
   | { kind: "open"; leaderId: string }
-  | { kind: "dismiss"; capture?: number }
+  | { kind: "dismiss"; capture?: number; leaveMs: number }
   | { kind: "reveal" }
   | { kind: "activate" };
 

@@ -553,29 +553,36 @@ impl Desktop {
             .collect()
     }
 
-    pub(in crate::workspace) fn window_key(&self, (window, _): &(u32, String)) -> Option<String> {
+    pub(in crate::workspace) fn window_key(&self, handle: &(u32, String)) -> Option<String> {
+        (self.window_kind(handle.0) == super::WindowKind::Main).then(|| handle.0.to_string())
+    }
+
+    fn window_kind(&self, window: u32) -> super::WindowKind {
+        use super::WindowKind::{Main, Minimised, Other};
+
         let states = self
-            .values(*window, self.atoms._NET_WM_STATE, AtomEnum::ATOM)
+            .values(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM)
             .unwrap_or_default();
         let minimised = states.contains(&self.atoms._NET_WM_STATE_HIDDEN);
-        if states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR)
-            || (minimised && !hidden_by_nimble(*window))
-        {
-            return None;
+        if states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR) {
+            return Other;
+        }
+        if minimised && !hidden_by_nimble(window) {
+            return Minimised;
         }
         let kinds = self
-            .values(*window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM)
+            .values(window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM)
             .unwrap_or_default();
         if !kinds.is_empty() && !kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_NORMAL) {
-            return None;
+            return Other;
         }
         let transient = self
-            .values(*window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW)
+            .values(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW)
             .unwrap_or_default();
         if transient.iter().any(|owner| *owner != 0) {
-            return None;
+            return Other;
         }
-        Some(window.to_string())
+        Main
     }
 
     fn title(&self, window: u32) -> String {
@@ -790,6 +797,10 @@ impl WindowAccess for Desktop {
             wm_class,
             ..super::WindowIdentity::default()
         }
+    }
+
+    fn kind(&self, (window, _): &Self::Handle) -> super::WindowKind {
+        self.window_kind(*window)
     }
 
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String> {

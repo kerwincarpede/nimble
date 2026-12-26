@@ -48,6 +48,22 @@ impl Manager {
         screens.iter().find(|screen| screen.id == id).cloned()
     }
 
+    pub(super) fn key_display(&self) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        let screens = state.screens();
+        let mut tiler = self.tiler.lock().unwrap();
+        if let Some(stepped) = tiler.key_display() {
+            return Some(stepped.to_owned());
+        }
+        if tiler.focused().is_some() || tiler.desktop().focused_window_app().is_some() {
+            return None;
+        }
+        state
+            .desks
+            .display_of(state.desks.focus().0, screens)
+            .map(|screen| screen.id.clone())
+    }
+
     fn preferred_displays(&self, name: &str) -> PreferredDisplays {
         self.state.lock().unwrap().desks.preferred_displays(name)
     }

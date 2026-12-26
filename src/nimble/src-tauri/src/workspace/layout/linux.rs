@@ -164,6 +164,10 @@ impl WindowAccess for Desktop {
         hidden_by_nimble(*window)
     }
 
+    fn kind(&self, window: &Self::Handle) -> super::WindowKind {
+        each!(self, d => d.kind(window))
+    }
+
     fn send_to_desk(&self, (window, _): &Self::Handle, desk: &str) -> Result<(), String> {
         let pid = self
             .pid(*window)

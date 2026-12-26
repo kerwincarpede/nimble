@@ -2,7 +2,7 @@ import { cleanup, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { apart, contrast, mix, VISIONS } from "../../test/colour";
-import { applyCss } from "../../test/css";
+import { applyCss, readCss } from "../../test/css";
 import { AiUsageReadings } from "../ai-usage/AiUsageWidget";
 import type { AiBalance } from "../ai-usage/api";
 import { usage } from "../ai-usage/fixtures";
@@ -85,6 +85,16 @@ describe("Overdrive", () => {
     cleanup();
     const calm = draw(overdrive(), { cpuPercent: 74 });
     expect(meters(within(calm).getByRole("button", { name: "CPU: 74%" }))).toEqual([["74", "warning"]]);
+  });
+
+  it("ends the red of a full meter inside the meter, so WebKit draws the segments under it", () => {
+    const css = readCss("src/bar/themes/overdrive.css");
+    const stop = /\[data-level="critical"\] \{\s*background:\s*linear-gradient\(.*var\(--theme-bad\) 0 (.+), transparent 0\),/.exec(css)![1];
+    const width = 40;
+    const sum = stop.replace(/var\(--seg-gap\)/g, "2").replace(/var\(--(lit|segs)\)/g, "8")
+      .replace(/100%/g, String(width)).replace(/px/g, "").replace("min(", "Math.min(").replace("calc(", "(");
+    expect(sum).toMatch(/^[\d\s+*/().,-]*(Math\.min)?[\d\s+*/().,-]*$/);
+    expect(new Function(`return ${sum}`)()).toBeLessThanOrEqual(width);
   });
 
   it("gives each AI account its own meter, unlit without a reading", () => {

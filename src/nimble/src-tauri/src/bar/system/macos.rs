@@ -2,15 +2,20 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::mem::{MaybeUninit, offset_of, size_of};
+use std::sync::OnceLock;
 use std::time::Duration;
 use std::{ptr, slice};
 
+use core_foundation::base::{CFType, CFTypeRef, TCFType};
+use core_foundation::data::CFData;
+use core_foundation::number::CFNumber;
+use core_foundation::string::{CFString, CFStringRef};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
 
 use super::processes::{Pid, Process, ProcessSample};
 use super::sampler::{CpuTicks, DetailSample, MemoryPages, Sample, Wanted, pressure_level};
-use super::{CoreCounts, Swap};
+use super::{CoreCount, CoreKind, Swap};
 
 pub(super) fn now() -> Duration {
     let mut time = MaybeUninit::<libc::timespec>::uninit();
@@ -23,17 +28,26 @@ pub(super) fn now() -> Duration {
 #[derive(Default)]
 pub(super) struct Reader {
     host: Option<Host>,
-    core_counts: OnceCell<Option<CoreCounts>>,
+    cores: OnceCell<Option<Cores>>,
 }
 
 impl Reader {
     pub(super) fn read(&mut self, wanted: Wanted) -> Sample {
         let host = self.host.get_or_insert_with(Host::new);
+        let ticks = wanted.cpu.then(|| host.cpu_ticks()).flatten();
+        let cores = self.cores.get_or_init(cores).as_ref().filter(|cores| {
+            ticks
+                .as_ref()
+                .is_none_or(|ticks| ticks.len() == cores.fastest_first.len())
+        });
         Sample {
-            cpu: wanted.cpu.then(|| host.cpu_ticks()).flatten(),
+            cpu: ticks.map(|ticks| match cores {
+                Some(cores) => arranged(&ticks, &cores.fastest_first),
+                None => ticks,
+            }),
             memory: host.memory_pages(),
             detail: wanted.detail.then(|| DetailSample {
-                core_counts: *self.core_counts.get_or_init(core_counts),
+                core_counts: cores.map(|cores| cores.counts.clone()),
                 pressure: sysctl_u32(c"kern.memorystatus_vm_pressure_level")
                     .and_then(pressure_level),
                 processes: process_sample(),
@@ -177,8 +191,10 @@ fn process(pid: Pid) -> Option<Process> {
         return None;
     }
     let info = unsafe { info.assume_init() };
+    let parent = info.pbsd.pbi_ppid as Pid;
     Some(Process {
-        parent: info.pbsd.pbi_ppid as Pid,
+        parent,
+        responsible: (parent == LAUNCHD).then(|| responsible(pid)).flatten(),
         started: (info.pbsd.pbi_start_tvsec, info.pbsd.pbi_start_tvusec),
         cpu_time: info
             .ptinfo
@@ -186,6 +202,24 @@ fn process(pid: Pid) -> Option<Process> {
             .saturating_add(info.ptinfo.pti_total_system),
         memory_bytes: footprint(pid).unwrap_or(0),
     })
+}
+
+const LAUNCHD: Pid = 1;
+
+fn responsible(pid: Pid) -> Option<Pid> {
+    type Lookup = unsafe extern "C" fn(Pid) -> Pid;
+    static LOOKUP: OnceLock<Option<Lookup>> = OnceLock::new();
+    let lookup = (*LOOKUP.get_or_init(|| {
+        let symbol = unsafe {
+            libc::dlsym(
+                libc::RTLD_DEFAULT,
+                c"responsibility_get_pid_responsible_for_pid".as_ptr(),
+            )
+        };
+        (!symbol.is_null())
+            .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, Lookup>(symbol) })
+    }))?;
+    Some(unsafe { lookup(pid) }).filter(|&found| found > LAUNCHD)
 }
 
 fn footprint(pid: Pid) -> Option<u64> {
@@ -228,26 +262,132 @@ fn total_memory() -> Option<u64> {
         .filter(|&bytes| bytes > 0)
 }
 
-fn core_counts() -> Option<CoreCounts> {
+struct Cores {
+    counts: Vec<CoreCount>,
+    fastest_first: Vec<usize>,
+}
+
+fn cores() -> Option<Cores> {
+    let counts = core_counts()?;
+    let fastest_first = fastest_first(&counts, &core_clusters())?;
+    Some(Cores {
+        counts,
+        fastest_first,
+    })
+}
+
+fn core_counts() -> Option<Vec<CoreCount>> {
     let levels = sysctl_u32(c"hw.nperflevels").filter(|&levels| levels > 0)?;
-    let mut counts = CoreCounts {
-        performance: 0,
-        efficiency: 0,
-    };
-    for level in 0..levels {
-        let name_key = CString::new(format!("hw.perflevel{level}.name")).ok()?;
-        let count_key = CString::new(format!("hw.perflevel{level}.logicalcpu")).ok()?;
-        let count = sysctl_u32(&count_key)?;
-        let mut name = [0; 64];
-        let len = sysctl(&name_key, &mut name)?;
-        let name = CStr::from_bytes_with_nul(&name[..len]).ok()?;
-        match name.to_bytes() {
-            b"Efficiency" => counts.efficiency += count,
-            b"Performance" | b"Super" => counts.performance += count,
-            _ => return None,
-        }
+    let counts = (0..levels)
+        .map(|level| {
+            let name_key = CString::new(format!("hw.perflevel{level}.name")).ok()?;
+            let count_key = CString::new(format!("hw.perflevel{level}.logicalcpu")).ok()?;
+            let count = sysctl_u32(&count_key)?;
+            let mut name = [0; 64];
+            let len = sysctl(&name_key, &mut name)?;
+            let kind = match CStr::from_bytes_with_nul(&name[..len]).ok()?.to_bytes() {
+                b"Super" => CoreKind::Super,
+                b"Performance" => CoreKind::Performance,
+                b"Efficiency" => CoreKind::Efficiency,
+                _ => return None,
+            };
+            Some(CoreCount { kind, count })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(counts.into_iter().filter(|level| level.count > 0).collect())
+}
+
+fn fastest_first(counts: &[CoreCount], clusters: &[(usize, u8)]) -> Option<Vec<usize>> {
+    if let [only] = counts {
+        return Some((0..only.count as usize).collect());
     }
-    Some(counts)
+    let groups = b"PME"
+        .iter()
+        .map(|letter| {
+            let mut cores: Vec<_> = clusters
+                .iter()
+                .filter(|(_, cluster)| cluster == letter)
+                .map(|&(core, _)| core)
+                .collect();
+            cores.sort_unstable();
+            cores
+        })
+        .filter(|cores| !cores.is_empty())
+        .collect::<Vec<_>>();
+    let matches = groups.len() == counts.len()
+        && groups
+            .iter()
+            .zip(counts)
+            .all(|(cores, level)| cores.len() == level.count as usize);
+    let order: Vec<_> = groups.into_iter().flatten().collect();
+    let mut sorted = order.clone();
+    sorted.sort_unstable();
+    (matches && sorted.iter().copied().eq(0..clusters.len())).then_some(order)
+}
+
+fn arranged(ticks: &[CpuTicks], order: &[usize]) -> Vec<CpuTicks> {
+    order
+        .iter()
+        .filter_map(|&core| ticks.get(core).copied())
+        .collect()
+}
+
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IORegistryEntryFromPath(main_port: u32, path: *const libc::c_char) -> u32;
+    fn IORegistryEntryGetChildIterator(
+        entry: u32,
+        plane: *const libc::c_char,
+        iterator: *mut u32,
+    ) -> i32;
+    fn IOIteratorNext(iterator: u32) -> u32;
+    fn IORegistryEntryCreateCFProperty(
+        entry: u32,
+        key: CFStringRef,
+        allocator: *const libc::c_void,
+        options: u32,
+    ) -> CFTypeRef;
+    fn IOObjectRelease(object: u32) -> i32;
+}
+
+fn core_clusters() -> Vec<(usize, u8)> {
+    let mut clusters = Vec::new();
+    unsafe {
+        let cpus = IORegistryEntryFromPath(0, c"IODeviceTree:/cpus".as_ptr());
+        if cpus == 0 {
+            return clusters;
+        }
+        let mut iterator = 0;
+        let found = IORegistryEntryGetChildIterator(cpus, c"IODeviceTree".as_ptr(), &mut iterator);
+        IOObjectRelease(cpus);
+        if found != 0 {
+            return clusters;
+        }
+        loop {
+            let core = IOIteratorNext(iterator);
+            if core == 0 {
+                break;
+            }
+            let number = property(core, "logical-cpu-id")
+                .and_then(|value| value.downcast::<CFNumber>())
+                .and_then(|value| usize::try_from(value.to_i64()?).ok());
+            let cluster = property(core, "cluster-type")
+                .and_then(|value| value.downcast::<CFData>())
+                .and_then(|value| value.bytes().first().copied());
+            clusters.extend(number.zip(cluster));
+            IOObjectRelease(core);
+        }
+        IOObjectRelease(iterator);
+    }
+    clusters
+}
+
+fn property(entry: u32, key: &str) -> Option<CFType> {
+    let key = CFString::new(key);
+    let value = unsafe {
+        IORegistryEntryCreateCFProperty(entry, key.as_concrete_TypeRef(), ptr::null(), 0)
+    };
+    (!value.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(value) })
 }
 
 fn sysctl_u32(name: &CStr) -> Option<u32> {
@@ -267,4 +407,77 @@ fn sysctl(name: &CStr, output: &mut [u8]) -> Option<usize> {
         )
     };
     (result == 0 && len <= output.len()).then_some(len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(kind: CoreKind, count: u32) -> CoreCount {
+        CoreCount { kind, count }
+    }
+
+    fn busy(cores: &[u32]) -> Vec<CpuTicks> {
+        cores
+            .iter()
+            .map(|&busy| CpuTicks { busy, idle: 0 })
+            .collect()
+    }
+
+    #[test]
+    fn each_core_load_lands_in_the_group_of_its_own_kind() {
+        let counts = [
+            count(CoreKind::Performance, 2),
+            count(CoreKind::Efficiency, 4),
+        ];
+        let clusters = [
+            (0, b'E'),
+            (1, b'E'),
+            (2, b'E'),
+            (3, b'E'),
+            (4, b'P'),
+            (5, b'P'),
+        ];
+        let order = fastest_first(&counts, &clusters).unwrap();
+        let loads = arranged(&busy(&[90, 91, 92, 93, 1, 2]), &order);
+        assert_eq!(
+            loads.iter().map(|core| core.busy).collect::<Vec<_>>(),
+            [1, 2, 90, 91, 92, 93]
+        );
+    }
+
+    #[test]
+    fn super_cores_come_before_performance_cores() {
+        let counts = [count(CoreKind::Super, 1), count(CoreKind::Performance, 2)];
+        assert_eq!(
+            fastest_first(&counts, &[(1, b'M'), (0, b'M'), (2, b'P')]),
+            Some(vec![2, 0, 1])
+        );
+    }
+
+    #[test]
+    fn cores_stay_in_one_group_when_their_kinds_do_not_add_up() {
+        let counts = [
+            count(CoreKind::Performance, 2),
+            count(CoreKind::Efficiency, 2),
+        ];
+        assert_eq!(fastest_first(&counts, &[]), None);
+        assert_eq!(
+            fastest_first(&counts, &[(0, b'E'), (1, b'P'), (2, b'P'), (3, b'P')]),
+            None
+        );
+        assert_eq!(
+            fastest_first(&counts, &[(0, b'E'), (0, b'E'), (2, b'P'), (3, b'P')]),
+            None
+        );
+        assert_eq!(
+            fastest_first(&[count(CoreKind::Performance, 3)], &[]),
+            Some(vec![0, 1, 2])
+        );
+    }
+
+    #[test]
+    fn the_system_says_which_app_a_process_works_for() {
+        assert!(responsible(std::process::id() as Pid).is_some());
+    }
 }

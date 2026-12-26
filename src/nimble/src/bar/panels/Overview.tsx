@@ -3,6 +3,7 @@ import { LAYOUT_ORDER, LAYOUTS_PER_ROW } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
+import { useReadKeyLayout } from "../../live-workspaces/useKeyLayout";
 import type { Platform } from "../../runtime/types";
 import type { BarOverview, BarOverviewWorkspace } from "../api";
 import { FITTED_EVENT } from "../barMotion";
@@ -75,11 +76,12 @@ function reveal(card: HTMLButtonElement | null | undefined) {
 function navigate(event: KeyboardEvent<HTMLDivElement>) {
   const card = event.target;
   if (!(card instanceof HTMLButtonElement)) return;
-  const rows = Array.from(event.currentTarget.querySelectorAll(".bar-overview-layout-options, .bar-overview-row")).flatMap((group) => {
+  const lines = Array.from(event.currentTarget.querySelectorAll(".bar-overview-layout-options, .bar-overview-row")).flatMap((group, at) => {
     const buttons = Array.from(group.querySelectorAll("button"));
-    if (!group.matches(".bar-overview-layout-options")) return [buttons];
-    return Array.from({ length: Math.ceil(buttons.length / LAYOUTS_PER_ROW) }, (_, row) => buttons.slice(row * LAYOUTS_PER_ROW, (row + 1) * LAYOUTS_PER_ROW));
+    const across = group.matches(".bar-overview-layout-options") ? LAYOUTS_PER_ROW : columns(buttons.length);
+    return Array.from({ length: Math.ceil(buttons.length / across) }, (_, line) => ({ at, buttons: buttons.slice(line * across, (line + 1) * across) }));
   });
+  const rows = lines.map(({ buttons }) => buttons);
   const rowIndex = rows.findIndex((row) => row.includes(card));
   if (rowIndex < 0) return;
   const column = rows[rowIndex].indexOf(card);
@@ -91,8 +93,8 @@ function navigate(event: KeyboardEvent<HTMLDivElement>) {
   } else if (rowStep || colStep) {
     event.preventDefault();
     const isLayout = (button: HTMLButtonElement | undefined) => Boolean(button?.hasAttribute("aria-pressed"));
-    const wraps = colStep !== 0 && isLayout(card) && (column + colStep < 0 || column + colStep >= rows[rowIndex].length)
-      && isLayout(rows[rowIndex + colStep]?.[0]);
+    const wraps = colStep !== 0 && (column + colStep < 0 || column + colStep >= rows[rowIndex].length)
+      && lines[rowIndex + colStep]?.at === lines[rowIndex].at;
     if (wraps) {
       const next = rows[rowIndex + colStep];
       reveal(colStep > 0 ? next[0] : next[next.length - 1]);
@@ -174,6 +176,7 @@ export function Overview({ data, displayId, platform = "macos", onSwitch, onLayo
   focusLayout?: boolean;
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
 }) {
+  useReadKeyLayout();
   const root = useRef<HTMLDivElement>(null);
   const ready = Boolean(data);
   useLayoutEffect(() => {

@@ -15,7 +15,10 @@ use super::preferred::PreferredDisplays;
 use crate::{
     runtime::{
         RuntimeState, announce_change,
-        config::{ConfigError, ConfigStore, held_upgrade, workspace_edit_notice, write_atomic},
+        config::{
+            ConfigError, ConfigStore, held_upgrade, restored_notice, workspace_edit_notice,
+            write_atomic,
+        },
         known_displays::{KnownDisplay, SavedDisplays, connected_first},
     },
     tiling::{actions::DeskCommand, tree::Mode},
@@ -1087,6 +1090,7 @@ pub(super) fn commit(
             if let (Some(manager), Some(state)) = (manager, state.as_mut()) {
                 if let Edit::Remove { .. } = edit {
                     let screens = crate::tiling::screens(&state.observation.displays);
+                    state.rehide = super::Rehide::Waiting;
                     super::Manager::recover_isolation(
                         state,
                         &mut manager.tiler.lock().unwrap(),
@@ -1216,7 +1220,7 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
         "folder": snapshot.folder,
         "revision": snapshot.revision,
         "problem": store.problem_with(&EDITED).map_err(|error| error.to_string())?,
-        "notice": workspace_edit_notice(),
+        "notice": workspace_edit_notice().or_else(|| restored_notice(store.folder())),
         "upgraded": upgraded,
         "benches": benches,
         "upgradeError": upgrade_error,

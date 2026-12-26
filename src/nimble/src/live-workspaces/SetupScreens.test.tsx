@@ -323,6 +323,30 @@ describe("Keys", () => {
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+H": "focus left" });
   });
 
+  it("counts and clears every Workspace key, with Bring here and the send keys", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: {
+      "Alt+1": "workspace-switch Code", "Alt+Control+1": "workspace-move-to-display here Code",
+      "Alt+Shift+N": "workspace-send-next", "Alt+Shift+P": "workspace-send-previous", "Alt+H": "focus left",
+    } } } });
+    page();
+    expect((await menu()).getByRole("button", { name: /^Keys/ })).toHaveTextContent("5 set");
+    await open(user, /^Keys/);
+    await user.click(screen.getByRole("button", { name: "Clear Workspace keys…" }));
+    expect(screen.getByText("Remove all 4 Workspace keys? Window keys stay.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear 4 keys" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+H": "focus left" });
+  });
+
+  it.each(["workspace-send-next", "workspace-move-to-display here Code"])("can clear Workspace keys when only %s is set", async (command) => {
+    const user = userEvent.setup();
+    backend({ tiling: { shortcuts: { direct: { "Alt+Shift+N": command } } } });
+    page();
+    await open(user, /^Keys/);
+    expect(screen.getByRole("button", { name: "Clear Workspace keys…" })).toBeEnabled();
+  });
+
   it.each([["Windows", "windows", false], ["Linux with X11", "linux", false], ["Linux with Wayland", "linux", true]] as const)("sets keys that work on %s where the backend manages windows", async (_, platform, wayland) => {
     const user = userEvent.setup();
     backend({ status: { capabilities: { management: true, automation: true } } });
@@ -1487,6 +1511,13 @@ describe("Management strip", () => {
     expect(await screen.findByText(/Another app holds some keys. Nimble’s other keys still work./)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Keys" }));
     expect(await screen.findByRole("heading", { name: "Keys" })).toBeVisible();
+  });
+
+  it("says why the nimble command is unavailable while windows are managed", async () => {
+    backend({ status: { commandError: "Unrelated file at Nimble socket path" } });
+    page();
+    expect(await screen.findByText(/command isn’t available\. Unrelated file at Nimble socket path/)).toBeVisible();
+    expect(screen.getByText("Managing windows")).toBeVisible();
   });
 
   it("shows the failed key action without a registration warning", async () => {

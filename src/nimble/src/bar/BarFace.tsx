@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type WheelEvent } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type WheelEvent } from "react";
 import { Icon } from "../app/icons";
 import type { BarDisplay, BarState, CapsuleId } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
@@ -16,7 +16,7 @@ import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
 import { repeatedGlyphs } from "./workspaceGlyphs";
-import { limitSlots, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
+import { limitSlots, missedNotch, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
 import { PERCENTAGE_WIDGETS, widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
@@ -150,21 +150,29 @@ export interface BarFaceProps {
   keyboard?: boolean;
   hovering?: boolean;
   still?: boolean;
+  wheelClicks?: boolean;
   onPointerMove?: PointerEventHandler;
   onPointerLeave?: PointerEventHandler;
 }
 
 export function BarFace({
   state, actions = NO_ACTIONS, barRef, failure = null, bench = NO_BENCH, onOpenBenchDetails = ignore,
-  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, still = false, onPointerMove, onPointerLeave,
+  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, still = false, wheelClicks = false, onPointerMove, onPointerLeave,
 }: BarFaceProps) {
   const panel = state.panel;
   const { display, workspaces } = state;
   const travel = useRef<WheelTravel>({ travelled: 0, at: 0 });
-  const onWorkspaceWheel = still || !workspaces.managing ? undefined : (event: WheelEvent<HTMLElement>) => {
-    const steps = wheelSteps(travel.current, event, event.timeStamp);
+  const stepWorkspace = (steps: number) => {
     const name = steppedWorkspace(workspaceSlots(workspaces.rows, display.id).filter((slot) => slot.workspace.displayId === display.id), steps);
     if (name) actions.switchTo(name);
+  };
+  const latestStep = useRef(stepWorkspace);
+  useLayoutEffect(() => { latestStep.current = stepWorkspace; });
+  useEffect(() => {
+    if (wheelClicks) latestStep.current(missedNotch(travel.current, performance.now()));
+  }, [wheelClicks]);
+  const onWorkspaceWheel = still || !workspaces.managing ? undefined : (event: WheelEvent<HTMLElement>) => {
+    stepWorkspace(wheelSteps(travel.current, event, event.timeStamp, wheelClicks));
   };
   const rail = display.layout === "rail-left" || display.layout === "rail-right";
   const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;
@@ -183,7 +191,7 @@ export function BarFace({
   const rings = theme?.bar.rings === true;
   const face = theme?.bar.slots === "stations" ? "station" : theme?.bar.slots === "glyphs" ? "glyph" : theme?.bar.slots === "names" && !rail ? "name" : "number";
   const measured = theme?.bar.slots !== undefined;
-  const flanked = Boolean(theme) && !measured && !rail;
+  const flanked = Boolean(theme) && !measured;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -369,7 +377,7 @@ export function BarFace({
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        {flanked && <FlankRoom key={look.data["data-skin"]} state={state} failure={failure} slots={workspaces.managing ? shapeSlots : NO_SLOTS} most={mostSlots} onMost={setMostSlots} />}
+        {flanked && <FlankRoom key={look.data["data-skin"]} state={state} failure={failure} slots={workspaces.managing && !tabbed ? shapeSlots : NO_SLOTS} most={mostSlots} onMost={setMostSlots} />}
         {theme?.bar.slots === "names" && <NameRoom state={state} problem={Boolean(themedProblem)} notice={notice.shown} />}
         {theme?.bar.slots === "glyphs" && <TideRoom state={state} failure={failure} notice={notice.shown} />}
         {theme?.bar.slots === "stations" && <StopRoom state={state} failure={failure} notice={notice.shown} />}

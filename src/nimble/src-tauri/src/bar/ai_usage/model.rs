@@ -12,7 +12,7 @@ pub(super) struct Provider {
     pub checked_at: Option<i64>,
     #[serde(skip)]
     pub error: Option<String>,
-    #[serde(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_at: Option<i64>,
     /// The last check needs the user to sign in again.
     #[serde(skip)]
@@ -29,6 +29,12 @@ pub(super) struct Limit {
     pub remaining: f64,
     pub resets_at: Option<i64>,
     pub window_seconds: Option<i64>,
+}
+
+impl Provider {
+    pub(super) fn worth_saving(&self) -> bool {
+        self.retry_at.is_some() || (self.checked_at.is_some() && !self.limits.is_empty())
+    }
 }
 
 pub(super) type Readings = BTreeMap<String, Provider>;

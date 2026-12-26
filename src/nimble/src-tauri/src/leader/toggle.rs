@@ -21,6 +21,14 @@ pub fn opens_on_app(action: &Action, platform: Platform) -> Option<&AppId> {
 }
 
 #[cfg(any(target_os = "macos", test))]
+pub(super) fn opens_elsewhere(
+    opens_on: Option<String>,
+    put_away: impl FnOnce() -> bool,
+) -> Option<String> {
+    opens_on.filter(|_| !put_away())
+}
+
+#[cfg(any(target_os = "macos", test))]
 pub fn same_bundle(left: &str, right: &str) -> bool {
     let (left, right) = (left.trim(), right.trim());
     !left.is_empty() && left.eq_ignore_ascii_case(right)
@@ -141,6 +149,15 @@ mod tests {
             opens_on_app(&action(Target::Unavailable), Platform::Windows),
             None
         );
+    }
+
+    #[test]
+    fn an_app_that_is_only_put_away_comes_back_where_it_was() {
+        let workspace = || Some("2".to_owned());
+        assert_eq!(opens_elsewhere(workspace(), || true), None);
+        assert_eq!(opens_elsewhere(workspace(), || false), workspace());
+        let unasked = || panic!("Only a cut with an Opens on Workspace looks at the app.");
+        assert_eq!(opens_elsewhere(None, unasked), None);
     }
 
     #[test]

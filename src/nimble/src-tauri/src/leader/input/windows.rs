@@ -22,9 +22,9 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD,
     KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
-    SendInput, ToUnicodeEx, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU,
-    VK_LSHIFT, VK_LWIN, VK_MENU, VK_NUMLOCK, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL,
-    VK_SHIFT,
+    SendInput, ToUnicodeEx, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LBUTTON,
+    VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MBUTTON, VK_MENU, VK_NUMLOCK, VK_RBUTTON,
+    VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -34,10 +34,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, MSLLHOOKSTRUCT, PBT_APMRESUMEAUTOMATIC,
     PBT_APMRESUMESUSPEND, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
     WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDOWN, WM_XBUTTONUP, WTS_CONSOLE_CONNECT,
-    WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
-    WTS_SESSION_LOGOFF, WTS_SESSION_UNLOCK, WindowFromPoint,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_POWERBROADCAST,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_WTSSESSION_CHANGE, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT,
+    WTS_SESSION_LOCK, WTS_SESSION_LOGOFF, WTS_SESSION_UNLOCK, WindowFromPoint,
 };
 use windows::core::w;
 
@@ -46,7 +46,7 @@ use crate::win32_handle::renew_hook;
 use super::super::hyper::HyperKey;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
-    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
+    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind, NativeInput,
 };
 
 pub(in crate::leader) const REPLAY_TAG: usize = 0x4749_4d42;
@@ -400,9 +400,20 @@ fn code(key: u32) -> Option<Code> {
     })
 }
 
+fn kind(vk: u32) -> KeyKind {
+    match vk {
+        0xa0 | 0xa1 => KeyKind::Shift,
+        0xa2..=0xa5 | 0x5b | 0x5c => KeyKind::Modifier,
+        _ => KeyKind::Key,
+    }
+}
+
 fn modified() -> bool {
-    [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+    let modifiers = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN];
+    let buttons = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2];
+    modifiers
         .into_iter()
+        .chain(buttons)
         .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
 }
 
@@ -468,6 +479,10 @@ fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) 
         )
     };
     typed_char(&buffer, count)
+}
+
+fn latin_letter(vk: u32) -> Option<char> {
+    char::from_u32(vk).filter(char::is_ascii_uppercase)
 }
 
 fn menu_key(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<String> {
@@ -837,6 +852,22 @@ impl Hook {
         Some(menu)
     }
 
+    fn pointer_used(&mut self, message: u32) -> Option<INPUT> {
+        let uses = matches!(
+            message,
+            WM_LBUTTONDOWN
+                | WM_RBUTTONDOWN
+                | WM_MBUTTONDOWN
+                | WM_XBUTTONDOWN
+                | WM_MOUSEWHEEL
+                | WM_MOUSEHWHEEL
+        );
+        (uses && self.gate.pointer_used())
+            .then(|| self.deferred.take())
+            .flatten()
+            .map(input)
+    }
+
     fn mouse(&mut self, message: u32, details: MSLLHOOKSTRUCT) -> bool {
         let (button, down) = match message {
             WM_LBUTTONDOWN => (WM_LBUTTONDOWN, true),
@@ -940,7 +971,13 @@ impl Hook {
         if event.vkCode == u32::from(VK_ESCAPE.0) {
             self.driver.close_menu(menu.id);
         } else if let Some(key) = menu_key(event, is_down) {
-            (self.driver.menu_input)(menu.id, MenuInput::Key { key });
+            (self.driver.menu_input)(
+                menu.id,
+                MenuInput::Key {
+                    key,
+                    latin: latin_letter(event.vkCode),
+                },
+            );
         }
         self.menu_keys.insert(key, event);
         Some(Output::Consume(Vec::new()))
@@ -1036,12 +1073,14 @@ impl Hook {
             &mut self.gate,
             KeyEvent {
                 key,
+                kind: kind(event.vkCode),
                 code: pressed,
                 down,
                 repeat: false,
                 injected: false,
                 modified: down && pressed.is_some() && modified(),
                 text,
+                modified_text: None,
             },
         );
         self.driver.open(response.open, generation);
@@ -1076,6 +1115,8 @@ fn menu_point(menu: Menu, mut point: POINT) -> Option<(f64, f64)> {
 unsafe extern "system" fn mouse_callback(action: i32, message: WPARAM, details: LPARAM) -> LRESULT {
     if action == HC_ACTION as i32 {
         let event = unsafe { *(details.0 as *const MSLLHOOKSTRUCT) };
+        let press = HOOK.with_borrow_mut(|slot| slot.as_mut()?.pointer_used(message.0 as u32));
+        send(press.as_slice());
         if HOOK.with_borrow_mut(|slot| {
             slot.as_mut()
                 .is_some_and(|hook| hook.mouse(message.0 as u32, event))
@@ -1209,6 +1250,23 @@ mod tests {
 
     fn assert_swallowed(output: Output) {
         assert!(matches!(output, Output::Consume(replay) if replay.is_empty()));
+    }
+
+    #[test]
+    fn a_click_or_wheel_gives_a_waiting_leader_key_back_to_the_app() {
+        const WM_MOUSEMOVE: u32 = 0x0200;
+        for message in [WM_LBUTTONDOWN, WM_XBUTTONDOWN, WM_MOUSEWHEEL] {
+            let (mut hook, opened) = test_hook(None, &[tap_trigger("main", "F9")]);
+            assert!(hook.pointer_used(message).is_none());
+            let press = key_press(VIRTUAL_KEY(0x78), 0x43);
+            hook.event(press, |_| false);
+            assert!(hook.gate.pending.is_some());
+            assert!(hook.pointer_used(WM_MOUSEMOVE).is_none());
+            assert!(hook.pointer_used(message).is_some());
+            let release = hook.event(key_release(press), |_| false);
+            assert!(matches!(release, Output::Native(Decision::Pass, None)));
+            assert!(opened.try_recv().is_err());
+        }
     }
 
     #[test]
@@ -1386,7 +1444,7 @@ mod tests {
         let (mut hook, _) = test_hook(None, &[]);
         let (send, chosen) = mpsc::channel();
         hook.driver.menu_input = Arc::new(move |_, input| {
-            if let MenuInput::Key { key } = input {
+            if let MenuInput::Key { key, .. } = input {
                 let _ = send.send(key);
             }
         });
@@ -1532,6 +1590,13 @@ mod tests {
         }
         assert_eq!(state[usize::from(VK_CAPITAL.0)], 0);
         assert_eq!(state[usize::from(VK_NUMLOCK.0)], 1);
+    }
+
+    #[test]
+    fn a_letter_key_names_its_latin_letter_in_every_layout() {
+        assert_eq!(latin_letter(0x53), Some('S'));
+        assert_eq!(latin_letter(0x31), None);
+        assert_eq!(latin_letter(0x70), None);
     }
 
     #[test]

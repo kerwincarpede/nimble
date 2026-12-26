@@ -14,6 +14,7 @@ use core_foundation::{
 use core_graphics::geometry::{CGPoint, CGSize};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use objc2_foundation::NSString;
 
 use crate::backoff::{self, Rest, SystemClock};
 use crate::highlight::{LayoutChange, begin_layout_change};
@@ -239,7 +240,7 @@ fn symbols() -> &'static Symbols {
     })
 }
 
-fn window_number(element: &CFType) -> Option<u32> {
+pub(crate) fn window_number(element: &CFType) -> Option<u32> {
     read_window_number(element, None).ok().flatten()
 }
 
@@ -454,10 +455,37 @@ pub(crate) fn front_window_visible(pid: i32) -> bool {
         .is_some_and(|(frame, topology)| !super::isolation::hidden(frame, &topology))
 }
 
-pub(crate) fn unhide_app(bundle_id: &str) {
-    use objc2_app_kit::NSRunningApplication;
-    use objc2_foundation::NSString;
+pub(crate) fn app_put_away(bundle_id: &str) -> bool {
+    autoreleasepool(|_| {
+        NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+            bundle_id,
+        ))
+        .iter()
+        .any(|app| app.isHidden() || has_minimised_window(app.processIdentifier()))
+    })
+}
 
+fn has_minimised_window(pid: i32) -> bool {
+    if !process_trusted() {
+        return false;
+    }
+    let Some(element) = application_element(pid).filter(|app| set_timeout(app).is_ok()) else {
+        return false;
+    };
+    let Ok(Some(windows)) = attribute(&element, "AXWindows") else {
+        return false;
+    };
+    windows.downcast::<CFArray>().is_some_and(|windows| {
+        windows
+            .get_all_values()
+            .into_iter()
+            .filter(|window| !window.is_null())
+            .map(|window| unsafe { CFType::wrap_under_get_rule(window) })
+            .any(|window| set_timeout(&window).is_ok() && flag(&window, "AXMinimized") == Ok(true))
+    })
+}
+
+pub(crate) fn unhide_app(bundle_id: &str) {
     autoreleasepool(|_| {
         let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
             &NSString::from_str(bundle_id),
@@ -930,6 +958,42 @@ fn focused_unlisted(known: &BTreeMap<WindowId, Known>) -> Option<Observed> {
     })
 }
 
+fn no_window_in_front(
+    focused: Result<Option<bool>, i32>,
+    main: impl FnOnce() -> Result<Option<bool>, i32>,
+) -> bool {
+    let minimised = match focused {
+        Ok(None) => main(),
+        read => read,
+    };
+    matches!(minimised, Ok(None | Some(true)))
+}
+
+fn front_app_shows_no_window() -> Option<bool> {
+    let system = system_wide_element()?;
+    set_timeout(&system).ok()?;
+    let app = match attribute(&system, "AXFocusedApplication").ok()? {
+        Some(app) => app,
+        None => application_element(autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .map(|app| app.processIdentifier())
+        })?)?,
+    };
+    set_timeout(&app).ok()?;
+    let minimised = |name: &str| {
+        attribute(&app, name)?
+            .map(|window| {
+                set_messaging_timeout(&window, APP_TIMEOUT);
+                flag(&window, "AXMinimized")
+            })
+            .transpose()
+    };
+    Some(no_window_in_front(minimised("AXFocusedWindow"), || {
+        minimised("AXMainWindow")
+    }))
+}
+
 fn matching_window<'a>(
     mut known: impl Iterator<Item = &'a Known> + Clone,
     window: &CFType,
@@ -1204,17 +1268,12 @@ fn refuses_resizing(window: &CFType) -> bool {
     attribute_settable(window, &CFString::from_static_string("AXSize")) == Ok(false)
 }
 
-fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
-    let attributes = eligible_attributes(overlay);
+fn eligible(window: &CFType, by_rule: bool) -> Result<Option<Rect>, i32> {
+    let attributes = eligible_attributes(false);
     Ok(
-        eligible_with_attributes(window, overlay, false, &attributes, false)?
+        eligible_with_attributes(window, false, by_rule, &attributes, false)?
             .map(|(frame, _)| frame),
     )
-}
-
-fn eligible_known(window: &CFType) -> Result<Option<Rect>, i32> {
-    let attributes = eligible_attributes(false);
-    Ok(eligible_with_attributes(window, false, true, &attributes, false)?.map(|(frame, _)| frame))
 }
 
 struct App {
@@ -1570,16 +1629,44 @@ impl AxDesktop {
             .collect()
     }
 
+    fn resolve_identity(
+        &mut self,
+        identity: &Identity,
+        apps: Apps,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        let patient = self
+            .patient_until
+            .is_some_and(|until| Instant::now() < until);
+        if let Some(found) = self.known_isolation_window(identity, patient, apps) {
+            return Ok(Some(found));
+        }
+        loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            match identity_window(identity, patient, apps) {
+                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                found => {
+                    return Ok(found?
+                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
+                }
+            }
+        }
+    }
+
     fn known_isolation_window(
         &self,
         identity: &Identity,
         patient: bool,
+        apps: Apps,
     ) -> Option<(WindowId, Rect)> {
         let known = self
             .known
             .values()
             .find(|known| known.pid == identity.pid && known.number == Some(identity.number))?;
-        known_identity_frame(identity, &known.element, known.settable, patient)
+        known_identity_frame(identity, &known.element, known.settable, patient, apps)
             .map(|frame| (known.id, frame))
     }
 
@@ -1848,23 +1935,30 @@ fn in_original_process<T>(
     Ok(window)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Apps {
+    Shown,
+    ShownOrHidden,
+}
+
 fn identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
     if !process_trusted() {
         return Err(IdentityError::Read(ACCESSIBILITY.into()));
     }
     in_original_process(identity, process_start, || {
-        eligible_identity_window(identity, patient)
+        eligible_identity_window(identity, patient, apps)
     })
 }
 
-fn identity_app_eligible(identity: &Identity) -> bool {
+fn identity_app_eligible(identity: &Identity, apps: Apps) -> bool {
     autoreleasepool(|_| {
         objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(identity.pid)
             .is_some_and(|app| {
-                !app.isHidden()
+                (apps == Apps::ShownOrHidden || !app.isHidden())
                     && !app.isTerminated()
                     && app
                         .bundleIdentifier()
@@ -1894,12 +1988,13 @@ fn known_identity_frame(
     element: &CFType,
     confirmed: bool,
     patient: bool,
+    apps: Apps,
 ) -> Option<Rect> {
     if !process_trusted() {
         return None;
     }
     in_original_process(identity, process_start, || {
-        if !identity_app_eligible(identity) {
+        if !identity_app_eligible(identity, apps) {
             return Ok(None);
         }
         let _restore = RestoreTimeout(element);
@@ -1930,7 +2025,7 @@ fn known_identity_frame(
         let matches = string(element, "AXIdentifier")
             .is_ok_and(|found| found.unwrap_or_default() == identity.identifier);
         Ok(matches
-            .then(|| eligible_known(element).ok().flatten())
+            .then(|| eligible(element, true).ok().flatten())
             .flatten())
     })
     .ok()
@@ -1940,14 +2035,14 @@ fn known_identity_frame(
 fn eligible_identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
-    if !identity_app_eligible(identity) {
+    if !identity_app_eligible(identity, apps) {
         return Err(
             identity.refusal("The original app is not currently eligible for Workspace recovery.")
         );
     }
-    let unavailable =
-        || IdentityError::Read("Could not read the original app's Accessibility windows.".into());
+    let unavailable = || IdentityError::Unanswered;
     let (timeout, time) = if patient {
         (PATIENT_TIMEOUT, PATIENT_TIME)
     } else {
@@ -1978,7 +2073,7 @@ fn eligible_identity_window(
     let Some(element) = match_number(identity, candidates, server_has_window)? else {
         return Ok(None);
     };
-    let frame = eligible_known(&element)
+    let frame = eligible(&element, true)
         .map_err(|_| unavailable())?
         .ok_or_else(|| {
             identity.refusal("The original window is minimised, fullscreen or otherwise protected.")
@@ -2150,13 +2245,13 @@ impl Desktop for AxDesktop {
                     })
                 } else {
                     string(&element, "AXIdentifier").map(|identifier| {
-                        let frame = eligible_known(&element).ok().flatten();
+                        let frame = eligible(&element, true).ok().flatten();
                         (identifier.unwrap_or_default(), frame)
                     })
                 }
             } else {
                 string(&element, "AXIdentifier").map(|identifier| {
-                    let frame = eligible_known(&element).ok().flatten();
+                    let frame = eligible(&element, true).ok().flatten();
                     (identifier.unwrap_or_default(), frame)
                 })
             };
@@ -2171,11 +2266,7 @@ impl Desktop for AxDesktop {
                 {
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                Err(code) => {
-                    return Err(IdentityError::Read(format!(
-                        "Could not read the Accessibility identifier ({code})."
-                    )));
-                }
+                Err(_) => return Err(IdentityError::Unanswered),
             }
         };
         let identity = Identity {
@@ -2247,26 +2338,14 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        let patient = self
-            .patient_until
-            .is_some_and(|until| Instant::now() < until);
-        if let Some(found) = self.known_isolation_window(identity, patient) {
-            return Ok(Some(found));
-        }
-        loop {
-            let patient = self
-                .patient_until
-                .is_some_and(|until| Instant::now() < until);
-            match identity_window(identity, patient) {
-                Err(IdentityError::Read(_)) if patient => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                found => {
-                    return Ok(found?
-                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
-                }
-            }
-        }
+        self.resolve_identity(identity, Apps::Shown)
+    }
+
+    fn resolve_for_recovery(
+        &mut self,
+        identity: &Identity,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        self.resolve_identity(identity, Apps::ShownOrHidden)
     }
 
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
@@ -2284,7 +2363,7 @@ impl Desktop for AxDesktop {
         let frames = || -> Result<Vec<Option<Rect>>, Infallible> {
             Ok(elements
                 .iter()
-                .map(|element| eligible_known(element).ok().flatten())
+                .map(|element| eligible(element, true).ok().flatten())
                 .collect())
         };
         let Ok(()) = backoff::wait_still(&SystemClock, &SETTLE, frames);
@@ -2544,6 +2623,9 @@ impl Desktop for AxDesktop {
     fn focused_unlisted(&self) -> Option<Observed> {
         focused_unlisted(&self.known)
     }
+    fn reports_no_active_window(&self) -> bool {
+        front_app_shows_no_window().unwrap_or(false)
+    }
     fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
         let known = self.known.get(&id)?;
         if u32::try_from(known.pid) == Ok(std::process::id()) && !crate::main_window::managed() {
@@ -2657,7 +2739,7 @@ impl Desktop for AxDesktop {
         if !visible {
             return Err("Window is no longer visible.".into());
         }
-        eligible_known(&known.element)
+        eligible(&known.element, true)
             .ok()
             .flatten()
             .ok_or("Could not confirm the window's current frame.".into())
@@ -4173,6 +4255,17 @@ mod tests {
                 height: 600,
             }))
         );
+    }
+
+    #[test]
+    fn an_app_shows_no_window_only_when_it_answers_so_or_its_window_is_minimised() {
+        assert!(no_window_in_front(Ok(None), || Ok(None)));
+        assert!(no_window_in_front(Ok(Some(true)), || unreachable!()));
+        assert!(no_window_in_front(Ok(None), || Ok(Some(true))));
+        assert!(!no_window_in_front(Ok(Some(false)), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Ok(Some(false))));
+        assert!(!no_window_in_front(Err(CANNOT_COMPLETE), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Err(CANNOT_COMPLETE)));
     }
 
     #[test]

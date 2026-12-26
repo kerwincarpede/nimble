@@ -32,7 +32,7 @@ if [ -w /dev/kvm ]; then
   accelerate=(-accel kvm -cpu host)
 fi
 share() { echo "local,path=$2,mount_tag=$1,security_model=none,multidevs=remap,id=$1$3"; }
-timeout "${NIMBLE_HYPRLAND_LIMIT:-1500}" docker run --rm --init --user "$(id -u):$(id -g)" "${kvm[@]}" \
+timeout "${NIMBLE_HYPRLAND_LIMIT:-1500}" docker run --rm --init --user "$(id -u):$(id -g)" ${kvm[@]+"${kvm[@]}"} \
   --volume "$tree:$tree" --volume "$job:/job" "$image" \
   qemu-system-x86_64 -M q35 "${accelerate[@]}" -smp "$(nproc)" -m 5G -no-reboot \
   -display none -vga none -device virtio-gpu-pci,xres=1280,yres=800 \

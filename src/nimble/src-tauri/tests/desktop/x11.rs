@@ -618,7 +618,7 @@ impl System {
         followed
     }
 
-    fn wait_for_the_alt_move_key(&self) -> Result<(), String> {
+    pub fn wait_for_the_alt_move_key(&self) -> Result<(), String> {
         wait_until("Nimble holds the move key's drags", || {
             self.conn
                 .grab_server()

@@ -24,9 +24,10 @@ use super::super::hyper::HyperKey;
 use super::super::model::RIGHT_MODIFIERS;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
-    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
-    X11Status, lock,
+    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind,
+    NativeInput, X11Status, lock,
 };
+use crate::x11_keys::PLACES;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -334,6 +335,19 @@ fn keysym(map: &KeySymMap, types: &[KeyType], state: u16) -> Option<u32> {
         .copied()
 }
 
+fn latin_letter(symbols: &[u32], keycode: u8) -> Option<char> {
+    let typed = symbols
+        .iter()
+        .filter_map(|&symbol| char::from_u32(symbol))
+        .find(char::is_ascii_alphabetic);
+    typed
+        .or_else(|| {
+            let (_, place) = PLACES.iter().find(|(place, _)| *place == keycode)?;
+            place.strip_prefix("Key")?.chars().next()
+        })
+        .map(|letter| letter.to_ascii_uppercase())
+}
+
 fn keysym_char(symbol: u32) -> Option<char> {
     char::from_u32(unsafe { gdk_keyval_to_unicode(symbol) }).filter(|c| !c.is_control())
 }
@@ -519,6 +533,14 @@ impl Keyboard {
         let trigger_mods = self.modifier_masks.get(&trigger).copied().unwrap_or(0);
         let state = u16::from(event.state) & !(trigger_mods & !u16::from(self.lock_mask));
         keysym(self.symbols.get(&event.detail)?, &self.types, state).and_then(keysym_char)
+    }
+
+    fn kind(&self, key: u8) -> KeyKind {
+        match self.modifier_masks.get(&key) {
+            Some(mask) if mask & u16::from(ModMask::SHIFT) != 0 => KeyKind::Shift,
+            Some(_) => KeyKind::Modifier,
+            None => KeyKind::Key,
+        }
     }
 
     fn has_symbol(&self, key: u8, symbols: [u32; 2]) -> bool {
@@ -1301,12 +1323,12 @@ fn install_hyper(
     }
 }
 
-fn holds_back(gate: &InputGate, down: bool) -> bool {
-    !down
-        && gate
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.opens_on_tap)
+fn holds_back(gate: &InputGate, kind: KeyKind, down: bool) -> bool {
+    let shift = kind == KeyKind::Shift;
+    match &gate.pending {
+        Some(pending) => (!down && pending.opens_on_tap) || (shift && pending.shifted),
+        None => shift && gate.holding.is_some(),
+    }
 }
 
 fn take_consumed(gate: &mut InputGate, trigger: u8) -> Vec<u8> {
@@ -1346,6 +1368,7 @@ fn remember_active_window(keyboard: &Keyboard, property: Atom) -> Result<()> {
     Ok(())
 }
 
+const BUTTONS: u16 = 0x1f00;
 const MENU_IDLE: Duration = Duration::from_secs(30);
 
 fn pointer_capture_supported(keyboard: &Keyboard) -> Result<bool> {
@@ -1354,11 +1377,17 @@ fn pointer_capture_supported(keyboard: &Keyboard) -> Result<bool> {
 }
 
 fn watch_pointer(keyboard: &Keyboard, enabled: bool) -> Result<()> {
-    let events = if enabled {
-        XIEventMask::RAW_BUTTON_PRESS | XIEventMask::RAW_MOTION
-    } else {
-        XIEventMask::default()
-    };
+    select_pointer_events(
+        keyboard,
+        if enabled {
+            XIEventMask::RAW_BUTTON_PRESS | XIEventMask::RAW_MOTION
+        } else {
+            XIEventMask::default()
+        },
+    )
+}
+
+fn select_pointer_events(keyboard: &Keyboard, events: XIEventMask) -> Result<()> {
     keyboard
         .connection
         .xinput_xi_select_events(
@@ -1507,7 +1536,17 @@ impl MenuGrab {
         match keyboard.menu_key(event).as_deref() {
             Some("Escape") => MenuKeyResult::Dismiss,
             Some(key) => {
-                (driver.menu_input)(self.menu.id, MenuInput::Key { key: key.into() });
+                let latin = keyboard
+                    .symbols
+                    .get(&event.detail)
+                    .and_then(|map| latin_letter(&map.syms, event.detail));
+                (driver.menu_input)(
+                    self.menu.id,
+                    MenuInput::Key {
+                        key: key.into(),
+                        latin,
+                    },
+                );
                 MenuKeyResult::Continue
             }
             None => MenuKeyResult::Continue,
@@ -1604,6 +1643,7 @@ fn run(driver: &Driver) -> Result<()> {
     let mut gate = InputGate::default();
     let mut original: Option<(u8, XkbLockState)> = None;
     let mut lifted: Vec<Edge> = Vec::new();
+    let mut watching_clicks = false;
     let mut installed_hyper = None;
     let mut installed_runtime = None;
     let mut capture: Option<HyperCapture> = None;
@@ -1615,6 +1655,12 @@ fn run(driver: &Driver) -> Result<()> {
         // Input is frozen while a leader or the Hyper key is undecided.
         if original.is_none() && capture.is_none() {
             keyboard.release_replayed()?;
+        }
+        if watching_clicks && original.is_none() {
+            watching_clicks = false;
+            if menu_grab.is_none() {
+                watch_pointer(&keyboard, false)?;
+            }
         }
         let requested = driver.input.desktop_menu.current();
         if menu_grab.as_ref().is_some_and(|grab| {
@@ -1685,6 +1731,16 @@ fn run(driver: &Driver) -> Result<()> {
                                 )?;
                             }
                         }
+                    }
+                    continue;
+                }
+                Event::XinputRawButtonPress(_) if original.is_some() => {
+                    if gate.pointer_used()
+                        && let Some((first, initial_state)) = original.take()
+                    {
+                        let after = std::mem::take(&mut lifted);
+                        keyboard.replay(&grabbed, first, initial_state, after, &mut queue)?;
+                        gate.down.clear();
                     }
                     continue;
                 }
@@ -1781,22 +1837,26 @@ fn run(driver: &Driver) -> Result<()> {
             let modified = original.is_none()
                 && down
                 && code.is_some()
-                && keyboard.other_keys_down(event.detail)?;
+                && (u16::from(event.state) & BUTTONS != 0
+                    || keyboard.other_keys_down(event.detail)?);
             let text = if down && (gate.pending.is_some() || gate.holding.is_some()) {
                 original.and_then(|(trigger, _)| keyboard.typed(event, trigger))
             } else {
                 None
             };
+            let kind = keyboard.kind(event.detail);
             let (response, generation) = driver.event(
                 &mut gate,
                 KeyEvent {
                     key: u32::from(event.detail),
+                    kind,
                     code: code.filter(|code| *code != Code::CapsLock),
                     down,
                     repeat: false,
                     injected: event.response_type & 0x80 != 0,
                     modified,
                     text,
+                    modified_text: None,
                 },
             );
             match response.decision {
@@ -1809,6 +1869,10 @@ fn run(driver: &Driver) -> Result<()> {
                     keyboard
                         .connection
                         .allow_events(Allow::SYNC_KEYBOARD, event.time)?;
+                    if pointer_available {
+                        select_pointer_events(&keyboard, XIEventMask::RAW_BUTTON_PRESS)?;
+                        watching_clicks = true;
+                    }
                 }
                 Decision::Consume => {
                     if let Some((first, initial_state)) =
@@ -1831,7 +1895,7 @@ fn run(driver: &Driver) -> Result<()> {
                     }
                 }
                 Decision::Pass if event.response_type & 0x80 != 0 => {}
-                Decision::Pass if original.is_some() && holds_back(&gate, down) => {
+                Decision::Pass if original.is_some() && holds_back(&gate, kind, down) => {
                     lifted.push(Edge {
                         key: event.detail,
                         down,
@@ -2671,12 +2735,14 @@ mod tests {
         let decision = gate.decide(
             KeyEvent {
                 key: u32::from(lead.detail),
+                kind: KeyKind::Key,
                 code: Some(Code::Space),
                 down: true,
                 repeat: false,
                 injected: false,
                 modified,
                 text: None,
+                modified_text: None,
             },
             Some(&tap_space),
             Instant::now(),
@@ -2734,12 +2800,14 @@ mod tests {
         let defer = gate.decide(
             KeyEvent {
                 key: u32::from(lead.detail),
+                kind: KeyKind::Key,
                 code: Some(Code::Space),
                 down: true,
                 repeat: false,
                 injected: false,
                 modified: false,
                 text: None,
+                modified_text: None,
             },
             Some(&hold_space),
             now,
@@ -2761,12 +2829,14 @@ mod tests {
         let pass = gate.decide(
             KeyEvent {
                 key: u32::from(rel.detail),
+                kind: KeyKind::Key,
                 code: None,
                 down: false,
                 repeat: false,
                 injected: false,
                 modified: false,
                 text: None,
+                modified_text: None,
             },
             None,
             now + Duration::from_millis(50),
@@ -2897,12 +2967,14 @@ mod tests {
         };
         let event = |key: u8, down: bool| KeyEvent {
             key: u32::from(key),
+            kind: KeyKind::Key,
             code: keyboard.keys.get(&key).copied(),
             down,
             repeat: false,
             injected: false,
             modified: false,
             text: None,
+            modified_text: None,
         };
 
         let hold_super = crate::leader::model::LeaderTrigger {
@@ -2942,7 +3014,7 @@ mod tests {
         };
         let pass = gate.decide(event(lifted.detail, false), None, now);
         assert_eq!(pass.decision, Decision::Pass);
-        assert!(holds_back(&gate, false));
+        assert!(holds_back(&gate, KeyKind::Key, false));
         keyboard
             .connection
             .allow_events(Allow::SYNC_KEYBOARD, lifted.time)
@@ -2995,6 +3067,46 @@ mod tests {
     }
 
     #[test]
+    fn shift_waits_with_a_held_leader_so_a_capital_cut_can_follow() {
+        let leader = crate::leader::model::LeaderTrigger {
+            key: "MetaRight".into(),
+            mode: crate::leader::model::TriggerMode::Tap,
+            path: vec!["main".into()],
+            hold_ms: 300,
+        };
+        let menus = [(leader.path.clone(), ["A".into()].into())].into();
+        let event = |key, kind, down, text| KeyEvent {
+            key,
+            kind,
+            code: None,
+            down,
+            repeat: false,
+            injected: false,
+            modified: false,
+            text,
+            modified_text: None,
+        };
+        let mut gate = InputGate::default();
+        let mut decide = |event, binding| {
+            let response = gate.decide_with(event, binding, &menus, Instant::now());
+            (
+                response.decision,
+                holds_back(&gate, event.kind, event.down),
+                gate.chosen.take().map(|(_, key)| key),
+            )
+        };
+        let shift = |down| event(50, KeyKind::Shift, down, None);
+        decide(event(134, KeyKind::Modifier, true, None), Some(&leader));
+        assert_eq!(decide(shift(true), None), (Decision::Pass, true, None));
+        let letter = decide(event(38, KeyKind::Key, true, Some('A')), None);
+        assert_eq!(letter, (Decision::Consume, false, Some("A".into())));
+        decide(event(38, KeyKind::Key, false, None), None);
+        assert_eq!(decide(shift(false), None), (Decision::Pass, true, None));
+        let other = decide(event(39, KeyKind::Key, true, Some('s')), None);
+        assert_eq!(other, (Decision::Pass, false, None));
+    }
+
+    #[test]
     fn key_table_covers_all_non_macos_native_keys() {
         let codes: BTreeSet<_> = KEYS.iter().map(|(_, code)| *code as u32).collect();
         let expected = super::super::super::model::NATIVE_CODES
@@ -3002,6 +3114,13 @@ mod tests {
             .map(|code| *code as u32)
             .collect();
         assert_eq!(codes, expected);
+    }
+
+    #[test]
+    fn a_letter_key_names_the_letter_of_its_latin_layout_or_its_place() {
+        assert_eq!(latin_letter(&[0x71, 0x51, 0x06c6, 0x06e6], 38), Some('Q'));
+        assert_eq!(latin_letter(&[0x06d9, 0x06f9], 39), Some('S'));
+        assert_eq!(latin_letter(&[0x31, 0x21], 10), None);
     }
 
     #[test]

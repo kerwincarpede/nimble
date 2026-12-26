@@ -24,7 +24,7 @@ use crate::runtime::action::Platform;
 
 use super::{
     WindowHandle,
-    drag::{Host, Reading, Session},
+    drag::{self, Host, Reading, Session},
     gestures::{
         Gestures, Lookup, PanelWay, Run, SwipeSteps, Trigger, WheelSteps, wheel_event,
         wheel_trigger,
@@ -316,10 +316,14 @@ impl<E: Coalesced> Events<E> {
         }
     }
 
-    pub(crate) fn next(&mut self) -> Option<E> {
-        let mut event = match self.pending.take() {
-            Some(event) => event,
-            None => self.receiver.recv().ok()?,
+    pub(crate) fn next(&mut self, wait: Option<Duration>) -> Result<E, mpsc::RecvTimeoutError> {
+        let mut event = match (self.pending.take(), wait) {
+            (Some(event), _) => event,
+            (None, Some(wait)) => self.receiver.recv_timeout(wait)?,
+            (None, None) => self
+                .receiver
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected)?,
         };
         while event.motion() {
             let Ok(later) = self.receiver.try_recv() else {
@@ -332,7 +336,7 @@ impl<E: Coalesced> Events<E> {
                 break;
             }
         }
-        Some(event)
+        Ok(event)
     }
 }
 
@@ -517,6 +521,21 @@ impl ModifierDrag {
             }
         }
         if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(true), held);
+        }
+    }
+
+    pub(crate) fn key_check(&self) -> Option<Duration> {
+        self.held
+            .as_ref()
+            .is_some_and(|held| held.gesture == Gesture::Move && held.moved && !held.cancelled)
+            .then_some(drag::POLL)
+    }
+
+    pub(crate) fn check_keys(&mut self, host: &impl Host, held: impl Fn() -> Modifiers) {
+        if self.key_check().is_some()
+            && let Some(state) = &self.held
+        {
             self.session.step(host, &state.reading(true), held);
         }
     }
@@ -1067,6 +1086,26 @@ mod tests {
     }
 
     #[test]
+    fn the_zone_key_is_followed_while_the_pointer_is_still() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (10, 10));
+        assert_eq!(drag.key_check(), None);
+        drag.motion(&desk, &desk, (300, 200), keys_for(CONTROL_OPTION));
+        assert!(drag.key_check().is_some());
+        desk.calls();
+        drag.check_keys(&desk, keys_for(CONTROL_OPTION_COMMAND));
+        assert_eq!(desk.calls(), [Call::Preview(Some(COMMAND))]);
+        drag.check_keys(&desk, keys_for(CONTROL_OPTION));
+        assert_eq!(desk.calls(), [Call::Preview(None)]);
+        drag.release(&desk, &desk, keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.calls(),
+            [Call::Drop(NONE, true), Call::Preview(None), Call::Settled]
+        );
+        assert_eq!(drag.key_check(), None);
+    }
+
+    #[test]
     fn a_move_key_that_holds_the_zone_key_drops_in_zones() {
         use super::super::zones::{DesktopDragModifier, DragModifier};
         let alt = keys(false, false, true, false);
@@ -1429,11 +1468,13 @@ mod tests {
         ] {
             sender.send(event).unwrap();
         }
-        assert_eq!(events.next(), Some(Seen::Motion(2)));
-        assert_eq!(events.next(), Some(Seen::Release));
-        assert_eq!(events.next(), Some(Seen::Motion(3)));
+        let soon = Some(Duration::from_millis(1));
+        assert_eq!(events.next(None), Ok(Seen::Motion(2)));
+        assert_eq!(events.next(soon), Ok(Seen::Release));
+        assert_eq!(events.next(None), Ok(Seen::Motion(3)));
+        assert_eq!(events.next(soon), Err(mpsc::RecvTimeoutError::Timeout));
         drop(sender);
-        assert_eq!(events.next(), None);
+        assert_eq!(events.next(None), Err(mpsc::RecvTimeoutError::Disconnected));
     }
 
     #[derive(Default)]

@@ -274,6 +274,7 @@ describe("when window focus shows", () => {
     const user = userEvent.setup();
     const { saved, lastSaved } = start();
     const field = screen.getByRole("textbox", { name: "Skip these apps" });
+    expect(field).toHaveAttribute("spellcheck", "false");
     await user.type(field, "Slack{Enter}zoom");
     expect(field).toHaveFocus();
     await waitFor(() => expect(lastSaved()?.ignore).toEqual(["Slack", "zoom"]));

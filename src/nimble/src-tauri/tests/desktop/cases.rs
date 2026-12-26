@@ -444,6 +444,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "the zone key is followed while a move key drag stands still",
+        crate::drag_cases::zone_key_while_still,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "resizing a window shares the space",
         crate::drag_cases::resized,
     ),

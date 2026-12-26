@@ -39,7 +39,7 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
       </>}>
       <form id="github-add" className="dlg-body" onSubmit={submit}>
         <label htmlFor="github-repository"><b>Repository</b></label>
-        <input id="github-repository" className="github-repository" data-autofocus autoComplete="off" placeholder="owner/name" value={text}
+        <input id="github-repository" className="github-repository" data-autofocus autoComplete="off" spellCheck={false} placeholder="owner/name" value={text}
           aria-invalid={problem !== null} aria-describedby="github-repository-note"
           onChange={(event) => { setText(event.currentTarget.value); setProblem(null); }} />
         {problem

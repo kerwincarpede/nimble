@@ -25,7 +25,7 @@ When a sent window doesn't take focus as it opens, the Workspace bar names where
 
 Run **New rule from this window** (`rule-from-window`) from a key in **Workspaces → Keys** or with `nimble rule-from-window`. Nimble opens **Add rule** for the focused window's app, with its title and, for a dialog or fixed-size window, its kind already filled in. **What placed this window** lists the rules that match it, most specific first, so you can see why it landed where it did.
 
-**App rules** lists the rules that cover a whole app with **Float on its Workspace** or **Exclude from management**. Change or remove any other rule, such as one for a window title or one that sends an app to a Workspace, under `[[tiling.rules]]` in the configuration.
+**App rules** lists the rules that cover a whole app with **Float on its Workspace** or **Exclude from management**. Any other rule, such as one for a window title or one that sends an app to a Workspace, is counted there but not listed. Choose **Open configuration** to change or remove it under `[[tiling.rules]]`.
 
 Select a rule to change it, or choose **Use Workspace layout** and **Remove rule** to tile the app like any other. Under **IDs this rule covers**, **Add ID** adds another identifier, for example when an app has a helper process with its own ID. **Filter rules** and **All**, **Floats** and **Excluded** narrow a long list.
 

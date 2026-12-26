@@ -134,6 +134,13 @@ describe("remembered displays", () => {
     ]);
   });
 
+  it("lists a display that only has its own main area", () => {
+    const status = { ownership: "manager" as const, displays: [] };
+    const known = [{ id: "H", name: "HISENSE" }];
+    expect(awayDisplays(known, status, { displays: [{ id: "H", mainAndStack: { size: 70 } }] }, [])).toMatchObject([{ id: "H", mainAndStack: true }]);
+    expect(awayDisplays(known, status, { displays: [{ id: "H", mainAndStack: {} }] }, [])).toEqual([]);
+  });
+
   it("lists displays only the configuration names, so each can still be opened and forgotten", () => {
     const settings = { displays: [{ name: "SAMSUNG", outer: { top: 40 } }, { name: "Built-in", inner: 2 }] };
     const away = awayDisplays([{ id: "1", name: "Built-in" }], unplugged, settings, [row("Code", "DELL"), row("Mail", "built-in"), row("Docs", "SAMSUNG")]);
