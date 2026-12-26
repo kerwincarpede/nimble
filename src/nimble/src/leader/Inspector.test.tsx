@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
+import { focusClickedButtons } from "../app/clickFocus";
 import { replaceText } from "../test/replaceText";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { OpenSettingsContext } from "../app/openSettings";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
@@ -737,6 +739,22 @@ describe("ItemSettings", () => {
     fireEvent.keyDown(listening, { key: "z" });
     expect(onChange).toHaveBeenCalledWith({ ...slack, key: "z" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("records the key pressed after a mouse click where the web view leaves the button unfocused", async () => {
+    const stop = [leaveClickedButtonsUnfocused(), focusClickedButtons(window)];
+    onTestFinished(() => stop.forEach((end) => end()));
+    const user = userEvent.setup();
+    const { onChange } = showItem({}, mac);
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: /^Listening/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.click(screen.getByRole("textbox", { name: "Label" }));
+    expect(screen.queryByRole("button", { name: /^Listening/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Key a/ }));
+    await user.keyboard("j");
+    expect(onChange).toHaveBeenLastCalledWith({ ...slack, key: "j" });
   });
 
   it("records named keys, and a numpad digit apart from the top row", async () => {
