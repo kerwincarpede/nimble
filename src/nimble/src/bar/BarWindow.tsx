@@ -182,8 +182,8 @@ function Bar() {
   const runningBench = state?.bench && !isTerminal(state.bench) ? state.bench.id : null;
   const failure = failed?.workspace === currentName && failed.bench === runningBench ? failed.message : null;
   const capsuleMotion = Boolean(state);
-  const paired = state?.display.layout === "notch-tab" || (state?.platform === "macos" && state.display.notchHeight > 0
-    && (state.display.layout === "rail-left" || state.display.layout === "rail-right"));
+  const paired = state?.display.layout === "notch-tab" || state?.display.moreBars
+    || (state?.platform === "macos" && state.display.notchHeight > 0 && ["bottom", "rail-left", "rail-right"].includes(state.display.layout));
   const panelSession = panel?.session ?? null;
   const [pointerSession, setPointerSession] = useState<number | null | undefined | "reported">(undefined);
   const hovering = pointerSession === "reported" || pointerSession === panelSession;
@@ -566,7 +566,7 @@ function Bar() {
       setKeyboard(true);
       if (payload === "layout") {
         const trigger = bar.current?.querySelector<HTMLButtonElement>(`.bar-workspace[aria-current]:not(.${LEAVING})`);
-        if (!trigger) return;
+        if (!trigger) return leave();
         if (openPanel.current?.id !== "overview") trigger.click();
         setFocusLayout(true);
         bar.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']")?.focus();

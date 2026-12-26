@@ -198,6 +198,7 @@ pub(super) fn plan_in(
                 shape: Some(chosen.shape),
                 kind: chosen.kind,
                 drawn_notch: chosen.drawn_notch,
+                more_bars: !chosen.extras.is_empty(),
                 hidden_percentages: saved.hidden_percentages(),
             };
             let extras: Vec<Screen> = chosen
@@ -1217,6 +1218,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn each_bar_of_a_display_knows_whether_there_are_more() {
+        let told = |bars| {
+            file_theme_on(area("d", false, true), bars)
+                .iter()
+                .map(|screen| screen.display.more_bars)
+                .collect::<Vec<_>>()
+        };
+        let (top, bottom) = (
+            full_length(Edge::Top, 40, 0),
+            full_length(Edge::Bottom, 40, 0),
+        );
+        assert_eq!(told(vec![top.clone()]), [false]);
+        assert_eq!(told(vec![top, bottom]), [true, true]);
     }
 
     #[test]

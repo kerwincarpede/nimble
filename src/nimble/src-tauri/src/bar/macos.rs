@@ -42,8 +42,8 @@ use super::panels::{OpenPanel, PanelId};
 use super::park::{Labels, MAX_PARKED, Monitoring, PARK_TTL, ParkedPool};
 use super::placement::{self, Room};
 use super::registry::{
-    self, PanelState, STATE_CHANGED, State, commit_detail, display_label_is_bar, keyboard_sibling,
-    label_for, pass_start,
+    self, PanelState, STATE_CHANGED, State, commit_detail, display_label_is_bar, label_for,
+    pass_start,
 };
 use super::screens::{self, Screen};
 use super::settings::BarSettings;
@@ -1469,9 +1469,6 @@ fn take_keyboard(target: String) -> Option<String> {
 }
 
 pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {
-    let Some(to) = keyboard_sibling(from) else {
-        return Ok(false);
-    };
     let handle = app.clone();
     let from = from.to_owned();
     let passed = on_main(app, move |_| {
@@ -1481,15 +1478,16 @@ pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Resul
                 .as_ref()
                 .is_some_and(|(owner, _)| *owner == from)
         });
-        let shown = handle
+        if !holds {
+            return None;
+        }
+        let to = handle
             .state::<State>()
             .registry
             .lock()
             .unwrap()
-            .panels
-            .get(&to)
-            .is_some_and(|panel| panel.shown);
-        (holds && shown).then(|| take_keyboard(to)).flatten()
+            .keyboard_sibling(&from, forward)?;
+        take_keyboard(to)
     })?;
     let Some(label) = passed else {
         return Ok(false);

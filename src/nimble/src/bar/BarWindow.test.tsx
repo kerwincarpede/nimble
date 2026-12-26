@@ -383,6 +383,53 @@ describe("Workspace bar", () => {
     expect(rail).toHaveAttribute("data-keyboard", "true");
   });
 
+  const readingsOf = (bar: HTMLElement) => Array.from(bar.querySelectorAll<HTMLButtonElement>(".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup"));
+
+  it("goes back from a bottom bar's first reading to the Workspaces round the camera", async () => {
+    const user = userEvent.setup();
+    const calls = mockCommands({
+      bar_state: () => displayState(4, true, "bottom"),
+      bar_release: () => null,
+      bar_focus_pass: () => true,
+    });
+    render(<BarWindow />);
+    const bar = await screen.findByRole("main");
+    await act(() => emit(BAR_FOCUS_EVENT, "first"));
+    await user.tab({ shift: true });
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_focus_pass", payload: { forward: false } }));
+    await waitFor(() => expect(bar).not.toHaveAttribute("data-keyboard"));
+  });
+
+  it("passes the keyboard on to the display's next bar when a theme file draws several", async () => {
+    const user = userEvent.setup();
+    const state = displayState(0, false, "full", [{ id: "workspaces", enabled: false }]);
+    const calls = mockCommands({
+      bar_state: () => ({ ...state, display: { ...state.display, moreBars: true } }),
+      bar_release: () => null,
+      bar_focus_pass: () => true,
+    });
+    render(<BarWindow />);
+    const bar = await screen.findByRole("main");
+    await act(() => emit(BAR_FOCUS_EVENT, "last"));
+    await waitFor(() => expect(readingsOf(bar).slice(-1)[0]).toHaveFocus());
+    await user.tab();
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_focus_pass", payload: { forward: true } }));
+    await waitFor(() => expect(bar).not.toHaveAttribute("data-keyboard"));
+    expect(calls.some((call) => call.cmd === "bar_release")).toBe(false);
+  });
+
+  it("gives the keyboard back when asked for the layout choices without Workspaces to show", async () => {
+    const calls = mockCommands({
+      bar_state: () => displayState(0, false, "full", [{ id: "workspaces", enabled: false }]),
+      bar_release: () => null,
+    });
+    render(<BarWindow />);
+    const bar = await screen.findByRole("main");
+    await act(() => emit(BAR_FOCUS_EVENT, "layout"));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ cmd: "bar_release" })));
+    expect(bar).not.toHaveAttribute("data-keyboard");
+  });
+
   it("ignores keys until bar-focus gives it the keyboard", async () => {
     const user = userEvent.setup();
     mockCommands({ bar_state: () => displayState(3), bar_release: () => null });

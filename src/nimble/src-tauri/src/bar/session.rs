@@ -293,8 +293,11 @@ fn on_scale_change(app: &AppHandle) {
     }
 }
 
-pub(super) fn pass_keyboard(_app: &AppHandle, _from: &str, _forward: bool) -> Result<bool, String> {
-    Ok(false)
+pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {
+    match backend() {
+        Some(Backend::X11) => x11::pass_keyboard(app, from, forward),
+        _ => Ok(false),
+    }
 }
 
 pub(super) fn pointer_position(_app: &AppHandle, _label: &str) -> Result<(f64, f64), String> {
