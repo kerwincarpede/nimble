@@ -1663,7 +1663,9 @@ fn status<R: Runtime>(app: &AppHandle<R>) -> LeaderStatus {
 
 fn command_failure(outcome: &RunOutcome) -> Option<String> {
     match outcome {
-        RunOutcome::TimedOut => Some("The command timed out.".into()),
+        RunOutcome::TimedOut { output } => {
+            Some(with_output("The command timed out.", output, false))
+        }
         RunOutcome::Exited {
             code,
             stdout,
@@ -1679,20 +1681,24 @@ fn command_failure(outcome: &RunOutcome) -> Option<String> {
             } else {
                 stderr.trim()
             };
-            let mut excerpt = detail.chars();
-            let body: String = excerpt.by_ref().take(600).collect();
-            let suffix = if *truncated || excerpt.next().is_some() {
-                " (Output shortened.)"
-            } else {
-                ""
-            };
-            Some(if body.is_empty() {
-                format!("{message}{suffix}")
-            } else {
-                format!("{message}\n{body}{suffix}")
-            })
+            Some(with_output(&message, detail, *truncated))
         }
         _ => None,
+    }
+}
+
+fn with_output(message: &str, output: &str, truncated: bool) -> String {
+    let mut excerpt = output.trim().chars();
+    let body: String = excerpt.by_ref().take(600).collect();
+    let suffix = if truncated || excerpt.next().is_some() {
+        " (Output shortened.)"
+    } else {
+        ""
+    };
+    if body.is_empty() {
+        format!("{message}{suffix}")
+    } else {
+        format!("{message}\n{body}{suffix}")
     }
 }
 
@@ -2430,8 +2436,18 @@ mod tests {
             None
         );
         assert_eq!(
-            command_failure(&RunOutcome::TimedOut).as_deref(),
+            command_failure(&RunOutcome::TimedOut {
+                output: String::new()
+            })
+            .as_deref(),
             Some("The command timed out.")
+        );
+        assert_eq!(
+            command_failure(&RunOutcome::TimedOut {
+                output: "waiting for the server\n".into()
+            })
+            .as_deref(),
+            Some("The command timed out.\nwaiting for the server")
         );
         assert_eq!(
             command_failure(&RunOutcome::Exited {

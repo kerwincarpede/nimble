@@ -104,7 +104,7 @@ fn run(spec: &CommandSpec) -> HookResult {
             Some(first_line(&stderr).unwrap_or_else(|| "Stopped by a signal.".into())),
             format!("was stopped by a signal: {stderr}"),
         ),
-        Ok(RunOutcome::TimedOut) => failed(
+        Ok(RunOutcome::TimedOut { .. }) => failed(
             None,
             Some("Stopped after 60 seconds.".into()),
             "was stopped after 60 seconds.".into(),

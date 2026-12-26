@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,9 @@ pub enum RunOutcome {
         stderr: String,
         truncated: bool,
     },
-    TimedOut,
+    TimedOut {
+        output: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -290,26 +292,37 @@ fn open_in_order(
     Ok(RunOutcome::HandedOff)
 }
 
-fn read_bounded(
-    mut stream: impl Read + Send + 'static,
-    limit: usize,
-) -> mpsc::Receiver<(Vec<u8>, bool)> {
-    let (send, receive) = mpsc::channel();
+struct Output {
+    kept: Arc<Mutex<(Vec<u8>, bool)>>,
+    ended: mpsc::Receiver<()>,
+}
+
+impl Output {
+    fn after(&self, wait: Duration) -> (String, bool) {
+        let _ = self.ended.recv_timeout(wait);
+        let kept = self.kept.lock().unwrap();
+        (String::from_utf8_lossy(&kept.0).into_owned(), kept.1)
+    }
+}
+
+fn read_bounded(mut stream: impl Read + Send + 'static, limit: usize) -> Output {
+    let (ending, ended) = mpsc::channel::<()>();
+    let kept = Arc::new(Mutex::new((Vec::new(), false)));
+    let shared = kept.clone();
     thread::spawn(move || {
-        let mut kept = Vec::new();
-        let mut truncated = false;
+        let _ending = ending;
         let mut buffer = [0u8; 8192];
         while let Ok(n) = stream.read(&mut buffer) {
             if n == 0 {
                 break;
             }
-            let room = limit.saturating_sub(kept.len());
-            kept.extend_from_slice(&buffer[..n.min(room)]);
-            truncated |= n > room;
+            let mut held = shared.lock().unwrap();
+            let room = limit.saturating_sub(held.0.len());
+            held.0.extend_from_slice(&buffer[..n.min(room)]);
+            held.1 |= n > room;
         }
-        let _ = send.send((kept, truncated));
     });
-    receive
+    Output { kept, ended }
 }
 
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
@@ -381,7 +394,11 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         }
     };
     if let Some(cwd) = spec.cwd.as_deref().filter(|c| !c.is_empty()) {
-        command.current_dir(in_home(cwd));
+        let folder = in_home(cwd);
+        if !folder.is_dir() {
+            return Err(RunError::Failed(MISSING_FOLDER.into()));
+        }
+        command.current_dir(folder);
     }
     #[cfg(unix)]
     command.env(
@@ -405,7 +422,12 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| RunError::Failed(e.to_string()))?;
+        .map_err(|e| {
+            RunError::Failed(match &spec.mode {
+                CommandMode::Argv { program, .. } => format!("{program}: {e}"),
+                CommandMode::Shell { .. } => e.to_string(),
+            })
+        })?;
     let stdout = read_bounded(child.stdout.take().expect("piped"), spec.max_output_bytes);
     let stderr = read_bounded(child.stderr.take().expect("piped"), spec.max_output_bytes);
     let deadline = Instant::now() + Duration::from_millis(spec.timeout_ms);
@@ -417,24 +439,27 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             Some(status) => break status,
             None if Instant::now() >= deadline => {
                 kill_tree(&mut child);
-                return Ok(RunOutcome::TimedOut);
+                let (out, _) = stdout.after(DRAIN_AFTER_EXIT);
+                let (err, _) = stderr.after(DRAIN_AFTER_EXIT);
+                let output = if err.trim().is_empty() { out } else { err };
+                return Ok(RunOutcome::TimedOut { output });
             }
             None => thread::sleep(Duration::from_millis(10)),
         }
     };
     let drained = Instant::now() + DRAIN_AFTER_EXIT;
-    let collect = |receiver: mpsc::Receiver<(Vec<u8>, bool)>| {
+    let collect = |output: Output| {
         let left = deadline
             .min(drained)
             .saturating_duration_since(Instant::now());
-        receiver.recv_timeout(left).unwrap_or((Vec::new(), true))
+        output.after(left)
     };
-    let (out, out_cut) = collect(stdout);
-    let (err, err_cut) = collect(stderr);
+    let (stdout, out_cut) = collect(stdout);
+    let (stderr, err_cut) = collect(stderr);
     Ok(RunOutcome::Exited {
         code: status.code(),
-        stdout: String::from_utf8_lossy(&out).into_owned(),
-        stderr: String::from_utf8_lossy(&err).into_owned(),
+        stdout,
+        stderr,
         truncated: out_cut || err_cut,
     })
 }
@@ -834,7 +859,9 @@ mod tests {
         let started = Instant::now();
         assert_eq!(
             run_command(&spec, Platform::Windows),
-            Ok(RunOutcome::TimedOut)
+            Ok(RunOutcome::TimedOut {
+                output: String::new()
+            })
         );
         assert!(started.elapsed() < Duration::from_secs(30));
         stopped.send(()).unwrap();
@@ -890,6 +917,56 @@ mod tests {
         let outcome = run_command(&spec, Platform::Linux).unwrap();
         assert!(started.elapsed() < Duration::from_secs(3));
         assert!(matches!(outcome, RunOutcome::Exited { code: Some(0), .. }));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failure_keeps_its_output_while_a_background_child_runs_on() {
+        let outcome =
+            run_command(&shell("sleep 5 & echo bad >&2; exit 3"), Platform::Linux).unwrap();
+        assert_eq!(
+            outcome,
+            RunOutcome::Exited {
+                code: Some(3),
+                stdout: String::new(),
+                stderr: "bad\n".into(),
+                truncated: false,
+            }
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_runs_out_of_time_keeps_what_it_said() {
+        let mut spec = shell("echo up; sleep 5");
+        spec.timeout_ms = 300;
+        assert_eq!(
+            run_command(&spec, Platform::Linux).unwrap(),
+            RunOutcome::TimedOut {
+                output: "up\n".into()
+            }
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_folder_or_program_says_which_is_missing() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut spec = shell("true");
+        spec.cwd = Some(folder.path().join("gone").to_string_lossy().into());
+        assert_eq!(
+            run_command(&spec, Platform::Linux),
+            Err(RunError::Failed(MISSING_FOLDER.into()))
+        );
+        let spec = CommandSpec {
+            mode: CommandMode::Argv {
+                program: "no-such-program".into(),
+                args: Vec::new(),
+            },
+            ..shell("")
+        };
+        let error = run_command(&spec, Platform::Linux).unwrap_err().to_string();
+        assert!(error.contains("no-such-program"), "{error}");
     }
 
     #[cfg(unix)]
@@ -1037,7 +1114,9 @@ mod tests {
         spec.timeout_ms = 50;
         assert_eq!(
             run_command(&spec, Platform::Linux),
-            Ok(RunOutcome::TimedOut)
+            Ok(RunOutcome::TimedOut {
+                output: String::new()
+            })
         );
     }
 

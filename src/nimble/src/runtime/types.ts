@@ -69,7 +69,7 @@ export interface ConfigSnapshot {
 export type RunOutcome =
   | { status: "handedOff" }
   | { status: "exited"; code: number | null; stdout: string; stderr: string; truncated: boolean }
-  | { status: "timedOut" };
+  | { status: "timedOut"; output: string };
 
 export interface BackgroundStatus {
   tray: boolean;
