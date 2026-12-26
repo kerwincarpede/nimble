@@ -1170,3 +1170,25 @@ describe("App shortcuts", () => {
     expect(columns(screen.getByRole("dialog", { name: "App shortcuts" }))).toEqual(["App", "Main", "Code"]);
   });
 });
+
+describe("recording a new key for an item", () => {
+  it("keeps focus on the key button", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(within(map()).getByLabelText(/Slack/));
+    await user.click(within(inspector()).getByRole("button", { name: "Key a. Click, then press a new key." }));
+    await user.keyboard("z");
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Key z. Click, then press a new key." })).toHaveFocus());
+  });
+
+  it("drops a refusal when Escape stops listening", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(within(map()).getByLabelText(/Slack/));
+    await user.click(within(inspector()).getByRole("button", { name: "Key a. Click, then press a new key." }));
+    await user.keyboard("m");
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("already uses");
+    await user.keyboard("{Escape}");
+    expect(within(inspector()).queryByRole("alert")).toBeNull();
+  });
+});
