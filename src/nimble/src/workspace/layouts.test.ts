@@ -732,8 +732,17 @@ describe("captureItems", () => {
     const chosen = new Set(["w1", "w2", "w3"]);
     expect(captureItems(managed, chosen, "linux").layouts[0].placements.map((p) => p.desk)).toEqual([undefined, undefined, undefined]);
     const captured = captureItems(managed, chosen, "linux", true);
-    expect(captured.layouts[0].placements.map((p) => [p.title, p.desk])).toEqual([["General", "Code"], ["Notes", "Code"], ["Docs", "Code"]]);
+    expect(captured.layouts[0].placements.map((p) => [p.title, p.desk])).toEqual([["", "Code"], ["Notes", "Code"], ["Docs", "Code"]]);
     expect(captured.items).toHaveLength(2);
+  });
+
+  it("keeps an app's only window untitled when its Workspace is captured, now and on a later update", () => {
+    const only: OpenWindows = { ...open, windows: [{ ...open.windows[2], assignment: { state: "managed", desk: "Code", order: 0 } }] };
+    const saved = mergeCapturedWindows({ id: "work", name: "Work", items: [] }, only, new Set(["w3"]), "linux", true);
+    expect(saved.layouts![0].placements.map((p) => [p.title, p.desk])).toEqual([["", "Code"]]);
+    const later: OpenWindows = { ...only, windows: [{ ...only.windows[0], title: "Another page", assignment: { state: "managed", desk: "Mail", order: 0 } }] };
+    const updated = mergeCapturedWindows(saved, later, new Set(["w3"]), "linux", true);
+    expect(updated.layouts![0].placements.map((p) => [p.id, p.title, p.desk])).toEqual([[saved.layouts![0].placements[0].id, "", "Mail"]]);
   });
 
   it("saves a captured Workspace by ID", () => {

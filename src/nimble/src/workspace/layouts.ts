@@ -662,7 +662,7 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
     const match = candidates.length === 1 ? candidates[0] : folder ? wildcard[0] : peers.length === 1 && wildcard.length === 1 ? wildcard[0] : undefined;
     const where = destination(window.displayId, match);
     const next = match ? { ...match, ...where, rect: placement.rect,
-      ...(placement.desk ? { desk: placement.desk, title: folder ? match.title : window.title } : {}) }
+      ...(placement.desk ? { desk: placement.desk } : {}) }
       : { ...placement, ...where, itemId, title: folder ? "" : peers.length > 1 || before.placements.some((other) => other.itemId === itemId) ? window.title : placement.title };
     used.add(next.id);
     if (match) placements[placements.indexOf(match)] = next;
@@ -721,7 +721,7 @@ export function captureItems(open: OpenWindows, chosen: Set<string>, platform: S
     return {
       id: crypto.randomUUID(),
       itemId: items[index].id,
-      title: open.windows.filter((other) => sameAppIdentity(other.app, window.app)).length > 1 || assignments ? window.title : "",
+      title: open.windows.filter((other) => sameAppIdentity(other.app, window.app)).length > 1 ? window.title : "",
       ...destination(window.displayId),
       rect: clampRect(window.rect),
       ...(assignments && !captureAssignmentProblem(window, open.windows) && window.assignment?.state === "managed" ? { desk: workspaceRef(window.assignment.desk) } : {}),
