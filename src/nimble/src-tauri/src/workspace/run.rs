@@ -42,7 +42,7 @@ pub(super) fn routes(mode: WorkspaceMode, reapply: bool, joins: impl FnOnce() ->
     }
 }
 
-const fn lands(mode: WorkspaceMode) -> bool {
+pub(super) const fn lands(mode: WorkspaceMode) -> bool {
     !matches!(mode, WorkspaceMode::Restore)
 }
 

@@ -90,6 +90,7 @@ struct Drag {
 #[derive(Debug)]
 struct BenchRun {
     name: String,
+    run: u32,
     before: BTreeMap<String, Snapshot>,
     finished: bool,
 }
@@ -850,19 +851,23 @@ impl Tiler {
         result
     }
 
-    pub(crate) fn begin_bench(&mut self, name: &str, screens: &[Screen]) {
-        if self.engine.history.bench.is_some() {
-            return;
+    pub(crate) fn begin_bench(&mut self, name: &str, run: u32, screens: &[Screen]) {
+        if let Some(replaced) = self.engine.history.bench.take() {
+            self.engine
+                .record_all(&replaced.name, replaced.before, screens);
         }
         self.engine.history.bench = Some(BenchRun {
             name: name.to_owned(),
+            run,
             before: self.engine.snapshots(screens),
             finished: false,
         });
     }
 
-    pub(crate) fn end_bench(&mut self) {
-        if let Some(bench) = &mut self.engine.history.bench {
+    pub(crate) fn end_bench(&mut self, run: u32) {
+        if let Some(bench) = &mut self.engine.history.bench
+            && bench.run == run
+        {
             bench.finished = true;
         }
     }

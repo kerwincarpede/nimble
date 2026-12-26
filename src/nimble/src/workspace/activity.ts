@@ -11,7 +11,7 @@ export function when(at: number, now = Date.now()): string {
 }
 
 export function activityText(entry: ActivityEntry): { text: string; tone: "" | "warn" | "info" } {
-  if (entry.state === "cancelled") return { text: `Cancelled · ${entry.done} of ${entry.total} done`, tone: "warn" };
+  if (entry.state === "cancelled") return { text: [`Cancelled · ${entry.done} of ${entry.total} done`, entry.note].filter(Boolean).join(" · "), tone: "warn" };
   if (entry.mode === "restore") {
     if (entry.note) return { text: entry.note, tone: "warn" };
     return entry.displayFallback ? { text: entry.displayFallback, tone: "info" } : { text: "Windows rearranged", tone: "" };

@@ -770,6 +770,57 @@ describe("WorkspacePage", () => {
     expect(within(inspector()).getByText("Not installed")).toBeInTheDocument();
   });
 
+  it("says which window an app that opens your home folder is matched by", async () => {
+    const user = userEvent.setup();
+    backend();
+    renderPage();
+    await loaded();
+    await user.dblClick(orderItem("Figma"));
+    const edit = within(screen.getByRole("dialog", { name: "Edit app" }));
+    const folder = edit.getByLabelText("Open a folder (optional)");
+    await replaceText(user, folder, "/dev/nimble");
+    expect(edit.getByText("Its window is the one with “nimble” in the title.")).toBeInTheDocument();
+    await replaceText(user, folder, "~");
+    expect(edit.getByText("Its window is the one with your home folder’s name in the title.")).toBeInTheDocument();
+  });
+
+  it("keeps a Bench's failed item marked after another Bench runs", async () => {
+    const user = userEvent.setup();
+    backend({ activation: () => running("finished", { id: 8, profileId: "writing", profileName: "Writing", items: [], earlierFailures: { work: { figma: "Wrong folder" } } }) });
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(row("Client work")).toHaveTextContent("Needs attention"));
+    expect(row("Writing")).not.toHaveTextContent("Needs attention");
+    expect(orderItem("Figma")).toHaveTextContent("Failed last run");
+    await user.click(orderItem("Figma"));
+    expect(within(itemDetails()).getByText(/Wrong folder/)).toBeInTheDocument();
+  });
+
+  it("forgets a refused launch once a newer run starts, but not the run that refused it", async () => {
+    const user = userEvent.setup();
+    let now: Activation | null = null;
+    const other = { profileId: "writing", profileName: "Writing", items: [] };
+    backend({
+      activation: () => now,
+      activate: () => {
+        now = running("running", { ...other, id: 8 });
+        throw new Error("A Bench is already running.");
+      },
+    });
+    renderPage();
+    await loaded();
+    await user.click(await within(inspector()).findByRole("button", { name: "Launch" }));
+    expect(await within(inspector()).findByRole("alert")).toHaveTextContent("A Bench is already running.");
+    now = running("finished", { ...other, id: 8 });
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Launch" })).toBeEnabled(), { timeout: 2000 });
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("A Bench is already running.");
+
+    now = running("finished", { id: 9 });
+    await act(() => emit("workspace://activation"));
+    expect(await screen.findByText("Client work is ready · 2 of 2")).toBeInTheDocument();
+    expect(within(inspector()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("steps through each Bench that needs attention", async () => {
     const user = userEvent.setup();
     const design: Profile = { id: "design", name: "Design", items: [{ ...slack, id: "slack-2" }] };

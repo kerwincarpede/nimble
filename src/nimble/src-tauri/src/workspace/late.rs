@@ -193,6 +193,31 @@ impl<'a, D: WindowAccess> LatePlacements<'a, D> {
         }
     }
 
+    pub(super) fn settle(
+        &mut self,
+        check: impl Fn() -> Result<(), String>,
+        report: impl Fn(&str, &[PlacementResult]),
+    ) -> Vec<PlacementResult> {
+        self.finish(&check, &report);
+        if let Err(reason) = check() {
+            for item in self
+                .items
+                .iter_mut()
+                .filter(|item| !item.patience.is_zero())
+            {
+                let mut stopped = false;
+                for result in item.results.iter_mut().filter(|result| missing(result)) {
+                    *result = PlacementResult::skipped(reason.clone());
+                    stopped = true;
+                }
+                if stopped {
+                    report(&item.id, &item.results);
+                }
+            }
+        }
+        self.results()
+    }
+
     pub(super) fn finish(
         &mut self,
         check: impl Fn() -> Result<(), String>,

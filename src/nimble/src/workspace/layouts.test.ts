@@ -605,6 +605,13 @@ describe("named display preferences", () => {
 });
 
 describe("placeFromWindows", () => {
+  it("finds a window saved with a space at the end of its title", () => {
+    const title = "Notes ";
+    const existing: SavedLayout = { ...connectedSetup("linux", liveDisplays), placements: [{ id: "p", itemId: "editor", title, displayId: "DP-1", rect }] };
+    const open = [openWindow("w1", { title: "Other" }), openWindow("w2", { title })];
+    expect(placeFromWindows({ ...profileWithApp(), layouts: [existing] }, "linux", liveDisplays, open, false).placed).toBe(1);
+  });
+
   it("adds a setup for these displays and a placement for each app item with a window", () => {
     const profile = { ...profileWithApp(), layouts: undefined };
     const { layouts, placed } = placeFromWindows(profile, "linux", liveDisplays, [openWindow("w1", { rect: { x: -5, y: 0, width: 120, height: 50 } })]);

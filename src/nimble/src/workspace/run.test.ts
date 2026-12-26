@@ -8,6 +8,7 @@ describe("itemState", () => {
   it("shows waiting and opening items", () => {
     expect(itemState(item({ state: "pending" }), false)).toEqual({ tone: "", text: "Waiting" });
     expect(itemState(item({ state: "running" }), false)).toEqual({ tone: "opening", text: "Opening…" });
+    expect(itemState(item({ state: "running" }), true)).toEqual({ tone: "opening", text: "Placing…" });
   });
 
   it("shows opened items and where their window went", () => {
@@ -95,6 +96,12 @@ describe("runSummary", () => {
       text: "Client work is ready · 4 of 4",
       bad: false,
     });
+  });
+
+  it("says what a stopped Rearrange placed without claiming it opened anything", () => {
+    const results: ItemResult[] = [{ state: "reused" }, { state: "cancelled" }];
+    expect(runSummary(activation(results, { mode: "restore", state: "cancelled" }))).toEqual({ text: "Cancelled · 1 placed, 1 skipped.", bad: true });
+    expect(runSummary(activation(results, { mode: "activate", state: "cancelled" })).text).toBe("Cancelled · 1 opened, 1 skipped. Anything already open stays open.");
   });
 
   it("counts problems and skipped items", () => {

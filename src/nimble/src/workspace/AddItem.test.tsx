@@ -46,7 +46,7 @@ describe("AddMenu", () => {
       "An appOpens it, then puts its window in place.",
       "A folderOpens it in Finder or the app you choose for folders.",
       "A websiteOpens an address in your browser, or the app that owns it.",
-      "A commandRuns it in your login shell.",
+      "A commandRuns it with sh.",
     ]);
     await user.click(screen.getByRole("menuitem", { name: /website/ }));
     expect(onChoose).toHaveBeenCalledWith("url");

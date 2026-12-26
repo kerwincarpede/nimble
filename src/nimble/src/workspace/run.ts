@@ -24,7 +24,7 @@ export function itemState(item: ItemProgress, restore: boolean): { tone: Tone; t
     case "pending":
       return { tone: "", text: "Waiting" };
     case "running":
-      return { tone: "opening", text: "Opening…" };
+      return { tone: "opening", text: restore ? "Placing…" : "Opening…" };
     case "completed":
       return { tone: "ok", text: restore ? `✓ Placed${where.replace(" · placed", "")}` : `✓ Opened${where}` };
     case "reused":
@@ -52,6 +52,11 @@ export function itemState(item: ItemProgress, restore: boolean): { tone: Tone; t
 
 export function settledCount(activation: Activation): number {
   return activation.items.filter(({ result }) => result.state !== "pending" && result.state !== "running").length;
+}
+
+export function failuresOf(profileId: string, lastRun: Activation | null): Map<string, string> {
+  if (lastRun?.profileId !== profileId) return new Map(Object.entries(lastRun?.earlierFailures?.[profileId] ?? {}));
+  return new Map(lastRun.items.flatMap(({ id, result }) => result.state === "failed" ? [[id, result.reason] as const] : []));
 }
 
 export function isRunning({ state }: Activation): boolean {
@@ -91,6 +96,7 @@ export function runSummary(activation: Activation): { text: string; bad: boolean
   const failed = activation.items.filter(({ result }) => result.state === "failed").length;
   const skipped = activation.items.filter(({ result }) => result.state === "cancelled" || result.state === "unavailable" || result.state === "skipped").length;
   if (activation.state === "cancelled") {
+    if (activation.mode === "restore") return { text: `Cancelled · ${opened} placed, ${skipped} skipped.`, bad: true };
     return { text: `Cancelled · ${opened} opened, ${skipped} skipped. Anything already open stays open.`, bad: true };
   }
   if (activation.mode === "restore") {

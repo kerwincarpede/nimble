@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -569,12 +570,14 @@ fn plain_name(text: &str) -> String {
         .to_lowercase()
 }
 
-fn folder_name(folder: &str) -> &str {
-    folder
+fn folder_name(folder: &str) -> String {
+    crate::runtime::executor::in_home(folder)
+        .to_string_lossy()
         .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or_default()
+        .to_owned()
 }
 
 pub(super) fn names_folder(title: &str, folder: &str) -> bool {
@@ -583,7 +586,7 @@ pub(super) fn names_folder(title: &str, folder: &str) -> bool {
             .replace(" \u{2014} ", " - ")
             .replace(" \u{2013} ", " - ")
     };
-    let name = plain(folder_name(folder));
+    let name = plain(&folder_name(folder));
     if name.is_empty() {
         return false;
     }
@@ -597,7 +600,7 @@ fn slots_clash(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> bool 
     match (left, right) {
         (("", None), _) | (_, ("", None)) => true,
         (("", Some(left)), ("", Some(right))) => {
-            plain_name(folder_name(left)) == plain_name(folder_name(right))
+            plain_name(&folder_name(left)) == plain_name(&folder_name(right))
         }
         (("", Some(folder)), (title, _)) | ((title, _), ("", Some(folder))) => {
             names_folder(title, folder)
@@ -1019,6 +1022,9 @@ pub(super) trait WindowAccess {
         WindowKind::Main
     }
     fn unhide_app(&self, _app: &AppId) {}
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        None
+    }
     fn app_identity(&self, _app: &AppId) -> WindowIdentity {
         WindowIdentity::default()
     }
@@ -1054,6 +1060,9 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     }
     fn unhide_app(&self, app: &AppId) {
         self.desktop.unhide_app(app);
+    }
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.desktop.connected_displays()
     }
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         self.desktop.select_desk(desk)
@@ -1203,7 +1212,7 @@ fn match_window<D: WindowAccess>(
         .iter()
         .enumerate()
         .filter(|(_, window)| match folder {
-            _ if !title.is_empty() => window.title == title,
+            _ if !title.is_empty() => window.title.trim() == title,
             Some(folder) => names_folder(&window.title, folder),
             None => true,
         })
@@ -1381,6 +1390,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                 thread::sleep(poll.min(remaining));
             }
         };
+        let connected = OnceCell::new();
         let results: Vec<PlacementResult> = placements
             .iter()
             .map(|placement| {
@@ -1407,8 +1417,16 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     ) {
                         return Ok(PlacementResult::skipped(EXCLUDED_PLACEMENT));
                     }
-                    let (display, fallback) = target_display(&displays, placement, window.frame)
-                        .ok_or("No display work area is available.")?;
+                    let (display, fallback) = target_display(
+                        connected.get_or_init(|| {
+                            desktop
+                                .connected_displays()
+                                .unwrap_or_else(|| displays.clone())
+                        }),
+                        placement,
+                        window.frame,
+                    )
+                    .ok_or("No display work area is available.")?;
                     check()?;
                     let desk_note = desktop.place_slot(
                         &window.handle,

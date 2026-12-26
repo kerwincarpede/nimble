@@ -12,7 +12,7 @@ function addChoices(platform: Platform) {
     app: "Opens it, then puts its window in place.",
     folder: `Opens it in ${manager} or the app you choose for folders.`,
     url: "Opens an address in your browser, or the app that owns it.",
-    command: platform === "windows" ? "Runs it with Command Prompt." : "Runs it in your login shell.",
+    command: platform === "windows" ? "Runs it with Command Prompt." : "Runs it with sh.",
   };
   return addKinds(manager).map(({ kind, label, icon }) => ({ kind, icon, label: `${kind === "app" ? "An" : "A"} ${label.toLowerCase()}`, text: text[kind] }));
 }

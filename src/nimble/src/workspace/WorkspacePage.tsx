@@ -21,7 +21,7 @@ import NewWorkspace, { type Start } from "./NewWorkspace";
 import Plate from "./Plate";
 import { duplicateProfile, isOff, metaLine, plural, thingsText } from "./profile";
 import RunProgress from "./RunProgress";
-import { isRunning, needsRunPanel, settledCount } from "./run";
+import { failuresOf, isRunning, needsRunPanel, settledCount } from "./run";
 import { useActivation } from "./useActivation";
 import { useWorkspaces } from "./useWorkspaces";
 import FileText from "../app/FileText";
@@ -97,8 +97,10 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const stopRun = () => { if (run) void activation.cancel(run.id); };
   const hideRun = () => { if (run) setHiddenRun(run.id); };
   const lastRun = activation.activation;
-  const failures = new Map(lastRun?.items.flatMap(({ id, result }) => result.state === "failed" ? [[id, result.reason] as const] : []));
-  const issuesOf = (profile: Profile) => profile.items.filter((item) => !isOff(profile, item.id) && (needsAttention(health(item)) || (lastRun?.profileId === profile.id && failures.has(item.id)))).length;
+  const issuesOf = (profile: Profile) => {
+    const failures = failuresOf(profile.id, lastRun);
+    return profile.items.filter((item) => !isOff(profile, item.id) && (needsAttention(health(item)) || failures.has(item.id))).length;
+  };
   const attention = profiles.filter((profile) => issuesOf(profile) > 0);
 
   const profileChange = (next: Profile, options?: { quiet?: boolean }) => change((list) => list.map((profile) => (profile.id === next.id ? next : profile)), options);
@@ -226,7 +228,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
               onDiscardEdits={() => void discard()}
               health={health}
               activation={run}
-              failures={lastRun?.profileId === current.id ? failures : new Map<string, string>()}
+              failures={failuresOf(current.id, lastRun)}
               running={running}
               busy={activation.busy}
               arrive={arrived === current.id}
