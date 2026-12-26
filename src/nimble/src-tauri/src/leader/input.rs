@@ -72,6 +72,14 @@ struct Rules {
 
 impl Rules {
     fn hold_generation(&self) -> u64 {
+        if cfg!(target_os = "macos") {
+            self.hyper_generation()
+        } else {
+            self.cancelled
+        }
+    }
+
+    fn hyper_generation(&self) -> u64 {
         self.cancelled - self.menu_changes
     }
 }
@@ -419,7 +427,7 @@ impl NativeInput {
             let mut rules = lock(&self.rules);
             rules.menu_open = open;
             rules.cancelled += 1;
-            if cfg!(target_os = "macos") {
+            if cfg!(any(target_os = "macos", target_os = "windows")) {
                 rules.menu_changes += 1;
             }
         }
@@ -530,9 +538,9 @@ impl Driver {
         expected_generation: Option<u64>,
     ) -> (HyperResponse, u64) {
         let rules = lock(&self.input.rules);
-        gate.sync_cancel(rules.hold_generation());
+        gate.sync_cancel(rules.hyper_generation());
         gate.sync_menu(rules.menu_changes, rules.menu_open);
-        if expected_generation.is_some_and(|expected| expected != rules.cancelled) {
+        if expected_generation.is_some_and(|expected| expected != rules.hyper_generation()) {
             return (HyperResponse::Pass, rules.cancelled);
         }
         let Some(config) = rules.hyper else {
@@ -712,6 +720,8 @@ struct Pending {
     opens_on_tap: bool,
     types: bool,
     shifted: bool,
+    pointer_used: bool,
+    app_has_key: bool,
     path: Vec<String>,
 }
 
@@ -727,6 +737,7 @@ impl Pending {
 
 struct Holding {
     key: u32,
+    app_has_key: bool,
     root: Vec<String>,
     path: Vec<String>,
     in_menu: bool,
@@ -737,6 +748,7 @@ impl Holding {
     fn new(pending: Pending, in_menu: bool) -> Self {
         Self {
             key: pending.key,
+            app_has_key: pending.app_has_key,
             root: pending.path.clone(),
             path: pending.path,
             in_menu,
@@ -803,11 +815,12 @@ impl InputGate {
         }
         if let Some(holding) = &mut self.holding {
             if holding.key == event.key {
+                let decision = if holding.app_has_key { Pass } else { Consume };
                 if !event.down {
                     self.down.remove(&event.key);
                     self.holding = None;
                 }
-                return Consume.into();
+                return decision.into();
             }
             let fresh = event.down
                 && !event.repeat
@@ -852,13 +865,16 @@ impl InputGate {
         if let Some(pending) = &mut self.pending {
             if pending.key == event.key {
                 if event.down {
-                    return Consume.into();
+                    return if pending.app_has_key { Pass } else { Consume }.into();
                 }
                 let Some(pending) = self.pending.take() else {
                     return Pass.into();
                 };
+                if pending.app_has_key {
+                    return Pass.into();
+                }
                 let opens = pending.opens_on_tap || pending.held_long_enough(now);
-                return if opens && !pending.shifted {
+                return if opens && !pending.shifted && !pending.pointer_used {
                     Response {
                         decision: Consume,
                         open: Some(pending.path),
@@ -873,7 +889,7 @@ impl InputGate {
                     pending.deadline = None;
                     return Pass.into();
                 }
-                if pending.shifted {
+                if pending.shifted && !pending.app_has_key {
                     self.pending = None;
                     return Replay.into();
                 }
@@ -891,8 +907,9 @@ impl InputGate {
                     self.holding = Some(holding);
                     return Consume.into();
                 }
+                let app_has_key = pending.app_has_key;
                 self.pending = None;
-                return Replay.into();
+                return if app_has_key { Pass } else { Replay }.into();
             }
         }
         if self.menu_open && event.down && !repeat && event.kind == KeyKind::Key {
@@ -911,6 +928,8 @@ impl InputGate {
                 opens_on_tap: modifier,
                 types: binding.on_typing_key(),
                 shifted: false,
+                pointer_used: false,
+                app_has_key: false,
                 path: binding.path.clone(),
             });
             return Defer.into();
@@ -928,6 +947,12 @@ impl InputGate {
         if self.pending.is_none() && !self.down.is_empty() {
             self.down.retain(|&key| is_down(key));
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn reconcile_taken(&mut self, is_down: impl Fn(u32) -> bool) {
+        self.swallowed.retain(|&key| is_down(key));
+        self.holding.take_if(|holding| !is_down(holding.key));
     }
 
     #[cfg(any(test, target_os = "macos", target_os = "windows"))]
@@ -948,15 +973,33 @@ impl InputGate {
 
     #[cfg(target_os = "macos")]
     fn next_deadline(&self) -> Option<Instant> {
-        self.pending.as_ref()?.deadline
+        self.opening()?.deadline
     }
 
+    fn opening(&self) -> Option<&Pending> {
+        self.pending
+            .as_ref()
+            .filter(|pending| !pending.pointer_used)
+    }
+
+    #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     fn pointer_used(&mut self) -> bool {
-        self.pending.take().is_some()
+        self.pending.as_mut().is_some_and(|pending| {
+            pending.pointer_used = true;
+            !std::mem::replace(&mut pending.app_has_key, true)
+        })
+    }
+
+    #[cfg(any(test, target_os = "linux"))]
+    fn pointer_used_with_keyboard_held(&mut self) -> bool {
+        if let Some(pending) = &mut self.pending {
+            pending.pointer_used = true;
+        }
+        self.pending.take_if(|pending| pending.types).is_some()
     }
 
     fn expire(&mut self, now: Instant) -> Option<Vec<String>> {
-        let deadline = self.pending.as_ref()?.deadline?;
+        let deadline = self.opening()?.deadline?;
         if now < deadline {
             return None;
         }
@@ -987,9 +1030,7 @@ impl InputGate {
             holding.in_menu = open;
             holding.yielded = open;
         }
-        if let Some(pending) = self.pending.take() {
-            self.swallowed.insert(pending.key);
-        }
+        self.drop_pending();
     }
 
     fn sync_cancel(&mut self, version: u64) {
@@ -997,12 +1038,20 @@ impl InputGate {
             self.cancelled = version;
             self.down.clear();
             self.chosen = None;
-            if let Some(holding) = self.holding.take() {
+            if let Some(holding) = self.holding.take()
+                && !holding.app_has_key
+            {
                 self.swallowed.insert(holding.key);
             }
-            if let Some(pending) = self.pending.take() {
-                self.swallowed.insert(pending.key);
-            }
+            self.drop_pending();
+        }
+    }
+
+    fn drop_pending(&mut self) {
+        if let Some(pending) = self.pending.take()
+            && !pending.app_has_key
+        {
+            self.swallowed.insert(pending.key);
         }
     }
 }
@@ -1355,10 +1404,58 @@ mod tests {
             assert!(gate.pointer_used());
             assert!(!gate.pointer_used());
             assert!(gate.expire(late).is_none());
+            #[cfg(target_os = "macos")]
+            assert_eq!(gate.next_deadline(), None);
             let up = gate.decide(right_command(false), Some(&leader), late);
             assert_eq!(up, Decision::Pass.into(), "{mode:?}");
             let next = gate.decide(right_command(true), Some(&leader), late);
             assert_eq!(next, Decision::Defer.into(), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_scroll_while_a_leader_is_held_keeps_its_cuts_running() {
+        use Decision::{Consume, Pass, Replay};
+        let now = Instant::now();
+        let late = now + Duration::from_secs(1);
+        for mode in [TriggerMode::Tap, TriggerMode::Hold] {
+            let leader = LeaderTrigger {
+                mode,
+                ..held_right_command()
+            };
+            let menus = [(leader.path.clone(), ["q".into()].into())].into();
+            for keeps_keyboard in [false, true] {
+                let mut gate = InputGate::default();
+                let scrolls = |gate: &mut InputGate| {
+                    if keeps_keyboard {
+                        gate.pointer_used_with_keyboard_held()
+                    } else {
+                        gate.pointer_used()
+                    }
+                };
+                let decide = |gate: &mut InputGate, event| {
+                    gate.decide_with(event, Some(&leader), &menus, late)
+                };
+                decide(&mut gate, right_command(true));
+                assert_eq!(scrolls(&mut gate), !keeps_keyboard);
+                assert!(gate.expire(late + Duration::from_secs(1)).is_none());
+                let cut = decide(&mut gate, typing(12, true, 'q'));
+                assert_eq!(cut, Consume.into(), "{mode:?}");
+                assert_eq!(gate.chosen.take().unwrap().1, "q");
+                assert_eq!(decide(&mut gate, typing(12, false, 'q')), Consume.into());
+                let up = if keeps_keyboard { Consume } else { Pass };
+                assert_eq!(decide(&mut gate, right_command(false)), up.into());
+
+                decide(&mut gate, right_command(true));
+                scrolls(&mut gate);
+                let up = if keeps_keyboard { Replay } else { Pass };
+                assert_eq!(decide(&mut gate, right_command(false)), up.into());
+
+                decide(&mut gate, right_command(true));
+                scrolls(&mut gate);
+                gate.sync_cancel(7);
+                assert_eq!(gate.swallowed.is_empty(), !keeps_keyboard);
+            }
         }
     }
 
@@ -2275,6 +2372,29 @@ mod tests {
                 .decision,
             Decision::Consume
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keys_let_go_in_a_password_prompt_are_typed_again() {
+        use Decision::{Consume, Defer, Pass};
+        let chosen = Arc::new(Mutex::new(Vec::new()));
+        let driver = menu_driver(chosen.clone());
+        let mut gate = InputGate::default();
+        let decide = |gate: &mut InputGate, event| driver.event(gate, event).0.decision;
+        assert_eq!(decide(&mut gate, right_command(true)), Defer);
+        assert_eq!(decide(&mut gate, typing(1, true, 'w')), Consume);
+        gate.reconcile_taken(|_| true);
+        assert_eq!(decide(&mut gate, typing(1, false, 'w')), Consume);
+        assert_eq!(decide(&mut gate, typing(1, true, 'w')), Consume);
+        assert_eq!(lock(&chosen).len(), 2);
+
+        gate.reconcile_down(|_| false);
+        gate.reconcile_taken(|_| false);
+        assert_eq!(decide(&mut gate, typing(1, true, 'w')), Pass);
+        assert_eq!(decide(&mut gate, typing(1, false, 'w')), Pass);
+        assert_eq!(lock(&chosen).len(), 2);
+        assert_eq!(decide(&mut gate, right_command(true)), Defer);
     }
 
     #[test]
