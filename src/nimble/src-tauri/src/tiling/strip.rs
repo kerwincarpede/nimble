@@ -150,6 +150,9 @@ impl Engine {
         config: &'a TilingConfig,
     ) -> Strip<'a> {
         let own = screen.bounds();
+        let settings = self
+            .rule_column_peek(key)
+            .unwrap_or_else(|| config.peek_for(&screen.id, &screen.name));
         Strip {
             axis: Orientation::automatic(screen.work_area),
             work: crate::bar::available_area(&screen.id, screen.work_area),
@@ -163,13 +166,8 @@ impl Engine {
                 .copied()
                 .filter(|bounds| *bounds != own)
                 .collect(),
-            peek: self
-                .strips
-                .peeks
-                .get(key)
-                .copied()
-                .or_else(|| self.rule_column_peek(key))
-                .unwrap_or_else(|| config.peek_for(&screen.id, &screen.name)),
+            peek: self.strips.peeks.get(key).copied().unwrap_or(settings),
+            settings,
             full: self.fullscreen.get(key).copied(),
             config: &config.scrolling,
         }
@@ -859,7 +857,7 @@ mod tests {
     use proptest::prelude::*;
     use serde_json::json;
 
-    use super::super::actions::{Direction, LEAVES_SCROLLING};
+    use super::super::actions::{Column, Direction, LEAVES_SCROLLING};
     use super::super::isolation::{Identity, IdentityError};
     use super::super::restart::Restart;
     use super::super::tests::{desks, rect, screen, window};
@@ -1498,6 +1496,30 @@ mod tests {
         stage.act(Action::Shrink).unwrap();
         stage.act(Action::Balance).unwrap();
         assert_eq!(stage.across(1), (208, 792));
+    }
+
+    #[test]
+    fn cycle_widths_steps_through_half_two_thirds_and_any_width_in_the_settings() {
+        for (peek, widths) in [
+            (12, vec![744, 484, 650, 744, 484]),
+            (17, vec![644, 484, 644, 484]),
+            (18, vec![624, 484, 650, 624, 484]),
+            (20, vec![584, 484, 650, 584, 484]),
+            (25, vec![484, 650, 484, 650]),
+            (30, vec![384, 484, 650, 384, 484]),
+        ] {
+            let mut stage = Stage::new(
+                vec![screen("A", "Main", rect(0, 0, 1000, 600), true)],
+                3,
+                json!({"peek": peek}),
+            );
+            let mut seen = vec![stage.frame(1).width];
+            while seen.len() < widths.len() {
+                stage.act(Action::Column(Column::CycleWidth)).unwrap();
+                seen.push(stage.frame(1).width);
+            }
+            assert_eq!(seen, widths, "{peek}%");
+        }
     }
 
     #[test]
