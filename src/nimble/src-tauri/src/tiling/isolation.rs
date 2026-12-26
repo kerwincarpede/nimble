@@ -19,6 +19,12 @@ pub struct Identity {
 
 pub type TabChange = (Identity, Identity);
 
+pub struct ParkedWindow {
+    pub identity: Identity,
+    pub parked: Rect,
+    pub others: Vec<u32>,
+}
+
 #[derive(Debug)]
 pub enum IdentityError {
     Window {
@@ -906,20 +912,24 @@ impl Isolation {
     }
 
     fn find_changed_tabs(&mut self, desktop: &mut dyn Desktop) {
-        let mut changes: Vec<TabChange> = Vec::new();
-        for entry in &self.journal.entries {
-            let others: Vec<u32> = self
-                .journal
-                .entries
-                .iter()
-                .map(|other| &other.identity)
-                .filter(|other| other.pid == entry.identity.pid && **other != entry.identity)
-                .map(|other| other.number)
-                .collect();
-            if let Some(now) = desktop.tab_in_place_of(&entry.identity, entry.parked, &others) {
-                changes.push((entry.identity.clone(), now));
-            }
-        }
+        let windows: Vec<ParkedWindow> = self
+            .journal
+            .entries
+            .iter()
+            .map(|entry| ParkedWindow {
+                identity: entry.identity.clone(),
+                parked: entry.parked,
+                others: self
+                    .journal
+                    .entries
+                    .iter()
+                    .map(|other| &other.identity)
+                    .filter(|other| other.pid == entry.identity.pid && **other != entry.identity)
+                    .map(|other| other.number)
+                    .collect(),
+            })
+            .collect();
+        let changes = desktop.tabs_in_place_of(&windows);
         self.renumber(&changes, true);
     }
 
@@ -2231,6 +2241,7 @@ mod tests {
         tabs: BTreeMap<u32, WindowId>,
         tab_changes: Vec<TabChange>,
         tab_in_place: Option<(Identity, Identity)>,
+        tab_searches: usize,
     }
 
     fn tab(number: u32) -> Identity {
@@ -2376,9 +2387,13 @@ mod tests {
             self.tab_changes.clear();
         }
 
-        fn tab_in_place_of(&mut self, key: &Identity, _: Rect, _: &[u32]) -> Option<Identity> {
-            let (before, now) = self.tab_in_place.as_ref()?;
-            (before == key).then(|| now.clone())
+        fn tabs_in_place_of(&mut self, windows: &[ParkedWindow]) -> Vec<TabChange> {
+            self.tab_searches += 1;
+            self.tab_in_place
+                .iter()
+                .filter(|(before, _)| windows.iter().any(|window| window.identity == *before))
+                .cloned()
+                .collect()
         }
 
         fn isolation_identity(&self, id: WindowId) -> Result<Identity, IdentityError> {
@@ -3327,6 +3342,7 @@ mod tests {
 
             let mut next = Isolation::open(Ok(path.clone()));
             next.recover(&mut fake, &screens, Some(&topology)).unwrap();
+            assert_eq!(fake.tab_searches, 1, "one search for both windows");
             assert_eq!(fake.frames[&1], window(1, 20, 20).frame, "saved: {saved}");
             assert_eq!(fake.frames[&2], window(2, 140, 20).frame);
             assert!(numbers(&path).is_empty());

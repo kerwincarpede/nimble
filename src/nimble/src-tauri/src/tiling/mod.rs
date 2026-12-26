@@ -3587,13 +3587,8 @@ pub trait Desktop: Send {
         Vec::new()
     }
     fn tab_changes_saved(&mut self) {}
-    fn tab_in_place_of(
-        &mut self,
-        _: &isolation::Identity,
-        _: Rect,
-        _: &[u32],
-    ) -> Option<isolation::Identity> {
-        None
+    fn tabs_in_place_of(&mut self, _: &[isolation::ParkedWindow]) -> Vec<isolation::TabChange> {
+        Vec::new()
     }
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
         self.apply(moves);

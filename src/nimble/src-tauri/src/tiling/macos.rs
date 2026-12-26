@@ -21,7 +21,7 @@ use crate::highlight::{LayoutChange, begin_layout_change};
 
 use super::animation::AnimationConfig;
 use super::glide::{Glider, Glides};
-use super::isolation::{Identity, IdentityError, TabChange, Topology};
+use super::isolation::{Identity, IdentityError, ParkedWindow, TabChange, Topology};
 use super::pointer::Corner;
 use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowHandle, WindowId, WindowKind};
 
@@ -2523,25 +2523,28 @@ impl Desktop for AxDesktop {
         self.tab_changes.clear();
     }
 
-    fn tab_in_place_of(
-        &mut self,
-        identity: &Identity,
-        parked: Rect,
-        others: &[u32],
-    ) -> Option<Identity> {
-        let server = server_windows()?;
-        let server = server.get(&identity.pid)?;
-        if on_screen(identity.number, server)
-            || (server.iter().any(|(number, ..)| *number == identity.number)
-                && crate::highlight::on_another_space(identity.number))
-        {
-            return None;
-        }
-        in_original_process(identity, process_start, || {
-            Ok(hidden_tab(identity, parked, others))
-        })
-        .ok()
-        .flatten()
+    fn tabs_in_place_of(&mut self, windows: &[ParkedWindow]) -> Vec<TabChange> {
+        let Some(server) = (!windows.is_empty()).then(server_windows).flatten() else {
+            return Vec::new();
+        };
+        windows
+            .iter()
+            .filter_map(|window| {
+                let identity = &window.identity;
+                let server = server.get(&identity.pid)?;
+                if on_screen(identity.number, server)
+                    || (server.iter().any(|(number, ..)| *number == identity.number)
+                        && crate::highlight::on_another_space(identity.number))
+                {
+                    return None;
+                }
+                let now = in_original_process(identity, process_start, || {
+                    Ok(hidden_tab(identity, window.parked, &window.others))
+                })
+                .ok()??;
+                Some((identity.clone(), now))
+            })
+            .collect()
     }
 
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
