@@ -25,10 +25,7 @@ use crate::runtime::action::Platform;
 use super::{
     WindowHandle,
     drag::{Host, Reading, Session},
-    gestures::{
-        Gestures, Lookup, PanelWay, Run, SwipeSteps, Trigger, WheelSteps, wheel_event,
-        wheel_trigger,
-    },
+    gestures::{Gestures, Lookup, PanelWay, Run, SwipeSteps, Trigger, WheelSteps, wheel_event},
     tree::Rect,
     zones::Modifiers,
 };
@@ -775,6 +772,7 @@ pub(crate) struct Bindings {
     vertical: WheelSteps,
     horizontal: WheelSteps,
     pressed: Vec<Trigger>,
+    took_scroll: bool,
     /// The last bindings read. While the manager is busy running the last
     /// step's command, the next notch still runs with these.
     last: Option<Gestures>,
@@ -790,25 +788,28 @@ fn refresh<'a>(last: &'a mut Option<Gestures>, runner: &impl Runner) -> Option<&
 }
 
 impl Bindings {
-    /// A wheel event in the momentum that follows a trackpad swipe once
-    /// the fingers lift. It takes no step, but a bound one is swallowed so
-    /// the app under the pointer doesn't scroll on instead.
     #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-    pub(crate) fn momentum(
+    pub(crate) fn scroll(
         &mut self,
         runner: &impl Runner,
         held: Modifiers,
-        vertical: bool,
-        by: f64,
+        (down, right): (f64, f64),
+        phase: ScrollPhase,
+        smooth: bool,
+        now: Instant,
     ) -> bool {
-        if held == Modifiers::default() || by == 0.0 {
-            return false;
+        match phase {
+            ScrollPhase::Momentum => return self.took_scroll,
+            ScrollPhase::Began => self.took_scroll = false,
+            _ => {}
         }
-        refresh(&mut self.last, runner).is_some_and(|gestures| {
-            gestures
-                .command(held, wheel_trigger(vertical, by > 0.0))
-                .is_some()
-        })
+        let up_down = self.wheel(runner, held, true, down, smooth, now);
+        let sideways = self.wheel(runner, held, false, right, smooth, now);
+        let swallowed = up_down || sideways;
+        if phase != ScrollPhase::Wheel && (down != 0.0 || right != 0.0) {
+            self.took_scroll = swallowed;
+        }
+        swallowed
     }
 
     /// A wheel event: `by` is in notches, positive down or right. Returns
@@ -1610,13 +1611,29 @@ mod tests {
     }
 
     #[test]
-    fn momentum_after_the_fingers_lift_takes_no_step_but_stays_away_from_the_app() {
+    fn coasting_goes_where_the_scroll_it_follows_went_whatever_is_held_by_then() {
+        use ScrollPhase::{Began, Ended, Momentum, Moved, Wheel};
         let bound = Bound::new(&[("Alt+WheelDown", "next")]);
         let mut bindings = Bindings::default();
-        assert!(bindings.momentum(&bound, ALT, true, 3.0));
-        assert!(!bindings.momentum(&bound, ALT, true, -3.0));
-        assert!(!bindings.momentum(&bound, NONE, true, 3.0));
-        assert!(bound.ran().is_empty());
+        let now = Instant::now();
+        let mut scroll = |held, down, phase| {
+            let smooth = phase != Wheel;
+            bindings.scroll(&bound, held, (down, 0.0), phase, smooth, now)
+        };
+
+        scroll(ALT, 0.0, Began);
+        assert!(scroll(ALT, 0.4, Moved));
+        scroll(NONE, 0.0, Ended);
+        assert!(scroll(NONE, 3.0, Momentum), "the page must not coast on");
+        assert!(scroll(ALT, 3.0, Momentum));
+        assert!(!scroll(NONE, 1.0, Wheel), "a mouse wheel still scrolls");
+
+        scroll(NONE, 0.0, Began);
+        assert!(!scroll(NONE, 0.4, Moved));
+        scroll(NONE, 0.0, Ended);
+        assert!(!scroll(ALT, 3.0, Momentum), "the page must not stop dead");
+        assert!(!scroll(NONE, 3.0, Momentum));
+        assert!(bound.ran().is_empty(), "coasting takes no step");
     }
 
     #[test]

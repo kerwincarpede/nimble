@@ -122,11 +122,12 @@ fn other_button(event: &core_graphics::event::CGEvent) -> Option<Trigger> {
 }
 
 /// Runs a wheel binding; whether the tap swallows the event.
-fn wheel(bindings: &RefCell<Bindings>, event: &core_graphics::event::CGEvent) -> bool {
+fn wheel(
+    bindings: &RefCell<Bindings>,
+    event: &core_graphics::event::CGEvent,
+    phase: ScrollPhase,
+) -> bool {
     let held = named_modifiers(event.get_flags().bits());
-    if held == Modifiers::default() {
-        return false;
-    }
     let smooth = event.get_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS) != 0;
     // macOS counts up and left as positive.
     let (vertical, horizontal) = if smooth {
@@ -142,17 +143,14 @@ fn wheel(bindings: &RefCell<Bindings>, event: &core_graphics::event::CGEvent) ->
             -event.get_integer_value_field(EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_2) as f64,
         )
     };
-    let runner = Live(Platform::Macos);
-    let mut bindings = bindings.borrow_mut();
-    if event.get_integer_value_field(MOMENTUM_PHASE) != 0 {
-        let up_down = bindings.momentum(&runner, held, true, vertical);
-        let sideways = bindings.momentum(&runner, held, false, horizontal);
-        return up_down || sideways;
-    }
-    let now = Instant::now();
-    let up_down = bindings.wheel(&runner, held, true, vertical, smooth, now);
-    let sideways = bindings.wheel(&runner, held, false, horizontal, smooth, now);
-    up_down || sideways
+    bindings.borrow_mut().scroll(
+        &Live(Platform::Macos),
+        held,
+        (vertical, horizontal),
+        phase,
+        smooth,
+        Instant::now(),
+    )
 }
 
 fn tap(sender: &mpsc::Sender<Event>) {
@@ -196,7 +194,7 @@ fn tap(sender: &mpsc::Sender<Event>) {
                             event.get_integer_value_field(MOMENTUM_PHASE),
                         );
                         return if super::macos_touch::swallows_scroll(phase)
-                            || wheel(&bindings, event)
+                            || wheel(&bindings, event, phase)
                         {
                             CallbackResult::Drop
                         } else {
