@@ -1170,11 +1170,31 @@ impl Engine {
         }
     }
 
+    fn split_space(
+        &self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+        tree: &Container,
+    ) -> Option<(Rect, tree::InnerGaps)> {
+        if let Some(&(_, area, gap)) = self.areas.get(key) {
+            return Some((area, gap));
+        }
+        tree.orientation?;
+        let display = self.desks.display(key);
+        let screen = screens.iter().find(|screen| screen.id == display)?;
+        Some((
+            config.tiling_area(&screen.id, &screen.name, screen.work_area),
+            config.inner_for(&screen.id, &screen.name),
+        ))
+    }
+
     /// Adds windows to the tree at `key`: beside the centre of a Scrolling
     /// strip, at the end of another tree, or in a new tree. A batch regroups
     /// a new Scrolling tree; a single join leaves it as one column.
     fn join_tree(
         &mut self,
+        screens: &[Screen],
         config: &TilingConfig,
         key: &str,
         ids: &[WindowId],
@@ -1189,6 +1209,11 @@ impl Engine {
             .chain(self.tree_focus.get(key))
             .map(|&id| least_size(&self.minimums, Some(&self.rule_minimums), id))
             .fold((0, 0), |(w, h), (a, b)| (w.max(a), h.max(b)));
+        let space = self
+            .trees
+            .get(key)
+            .filter(|tree| tree.mode == tree::Mode::Split)
+            .and_then(|tree| self.split_space(screens, config, key, tree));
         if let Some(tree) = self.trees.get_mut(key) {
             if tree.mode == tree::Mode::MainAndStack {
                 let mut order = main_stack::order(tree, self.main_shapes.get(key));
@@ -1201,9 +1226,7 @@ impl Engine {
                 tree.insert_all(&order);
                 return;
             }
-            if tree.mode == tree::Mode::Split
-                && let Some(&(_, area, gap)) = self.areas.get(key)
-            {
+            if let Some((area, gap)) = space {
                 let mut focus = self.tree_focus.get(key).copied();
                 for &id in ids {
                     split::insert(
@@ -1244,7 +1267,7 @@ impl Engine {
     fn join_window(&mut self, screens: &[Screen], config: &TilingConfig, key: &str, id: WindowId) {
         let (base, mode) = self.join_modes(screens, config, key);
         self.away.remove(key);
-        self.join_tree(config, key, &[id], mode, false);
+        self.join_tree(screens, config, key, &[id], mode, false);
         self.mark_tree_layout(key, base);
     }
 
@@ -1268,7 +1291,7 @@ impl Engine {
         for (key, ids) in now {
             let (base, mode) = self.join_modes(screens, config, &key);
             if !self.restore_away(screens, &key, &ids, mode) {
-                self.join_tree(config, &key, &ids, mode, true);
+                self.join_tree(screens, config, &key, &ids, mode, true);
             }
             self.mark_tree_layout(&key, base);
             dirty.insert(key);
@@ -7965,6 +7988,57 @@ mod tests {
             .run(Command::Tick { active: true }, &screens, &config)
             .unwrap();
         assert!(!tiler.engine.trees[&key].has_accordion());
+    }
+
+    #[test]
+    fn a_window_sent_to_a_hidden_split_workspace_halves_the_tile_last_focused() {
+        use actions::Action;
+        let arrive = |hidden: bool| {
+            let area = rect(0, 0, 1600, 1000);
+            let config: TilingConfig = serde_json::from_value(
+                serde_json::json!({"inner": 0, "outer": 0, "layout": "split"}),
+            )
+            .unwrap();
+            let mut scenario = Scenario::new(
+                vec![screen("A", "Built-in", area, true)],
+                (1..=3)
+                    .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                    .collect(),
+                config,
+            );
+            let mut members = vec![(1, "Code"), (2, "Code"), (3, "Code")];
+            let places = [("Code", "A"), ("Mail", "A")];
+            scenario.engine.focus = Some(1);
+            scenario.engine.desks = desks(&members, &places, &[("A", "Code")]);
+            scenario.step();
+            let tree = scenario.engine.trees.get_mut("Code").unwrap();
+            for action in [Action::RotateSplit, Action::Grow] {
+                tree.edit(action, 1, area, tree::InnerGaps::all(0), 0)
+                    .unwrap();
+            }
+            scenario.engine.areas.remove("Code");
+            scenario.step();
+            let before = scenario.step().1;
+            if hidden {
+                scenario.engine.focus = None;
+                scenario.engine.desks = desks(&members, &places, &[("A", "Mail")]);
+                scenario.step();
+            }
+            members.push((4, "Code"));
+            let selected = if hidden { "Mail" } else { "Code" };
+            scenario.engine.desks = desks(&members, &places, &[("A", selected)]);
+            scenario
+                .windows
+                .push(window(4, "Editor", rect(40, 10, 300, 300)));
+            scenario.step();
+            scenario.engine.desks = desks(&members, &places, &[("A", "Code")]);
+            scenario.step();
+            (before, scenario.step().1)
+        };
+        let (before, shown) = arrive(false);
+        assert_eq!((shown[&2], shown[&3]), (before[&2], before[&3]));
+        assert_eq!(shown[&1].width + shown[&4].width, before[&1].width);
+        assert_eq!(arrive(true), (before, shown));
     }
 
     #[test]
