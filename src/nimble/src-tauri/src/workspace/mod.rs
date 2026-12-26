@@ -566,11 +566,12 @@ fn announce_blocking(app: &AppHandle) {
 
 fn finish_run(
     app: &AppHandle,
+    run_id: u32,
     profile_id: &str,
     ended: Option<activation::Activation>,
     finished: Box<dyn FnOnce(Option<String>) + Send>,
 ) {
-    crate::manager::bench_finished();
+    crate::manager::bench_finished(run_id);
     let Some(ended) = ended else {
         finished(None);
         return;
@@ -636,7 +637,7 @@ fn begin_activate(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
-    crate::manager::bench_started(&profile.name);
+    crate::manager::bench_started(&profile.name, run_id);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -696,7 +697,7 @@ fn begin_activate(
             },
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
 }
@@ -849,7 +850,7 @@ fn begin_switch(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
-    crate::manager::bench_started(&profile.name);
+    crate::manager::bench_started(&profile.name, run_id);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -926,7 +927,7 @@ fn begin_switch(
             },
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
 }
@@ -1089,7 +1090,7 @@ async fn begin_restore(
         let reserved = hold_recipe(&plan, routing);
         announce_blocking(&app);
         (hooks.started)();
-        crate::manager::bench_started(&profile.name);
+        crate::manager::bench_started(&profile.name, run.id);
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
         let check = || run.check(folder_ok);
         let done = run.execute(
@@ -1101,7 +1102,7 @@ async fn begin_restore(
             |_, collected| Settled::placed(collected.to_vec()),
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     started
         .recv()

@@ -7269,12 +7269,12 @@ mod tests {
         let (state, mut tiler, screens) = navigation(&config);
         let arranged = all_frames(&state);
         let tree = tiler.engine.trees["A"].clone();
-        tiler.begin_bench("Writing", &screens);
+        tiler.begin_bench("Writing", 1, &screens);
         tiler
             .run(Command::Tick { active: false }, &screens, &config)
             .unwrap();
         tiler.engine.set_mode("A", tree::Mode::Accordion);
-        tiler.end_bench();
+        tiler.end_bench(1);
         assert_eq!(tiler.engine.history.counts("A"), (0, 0));
         assert_eq!(
             tiler.action(Action::Move(Direction::Right), &screens, &config),
@@ -7296,6 +7296,42 @@ mod tests {
             tiler.action(Action::Undo(1), &screens, &config),
             Err(history::NOTHING_TO_UNDO.into())
         );
+    }
+
+    #[test]
+    fn a_bench_that_takes_over_from_another_keeps_its_own_step() {
+        use actions::Action;
+        let config = no_gaps();
+        let (_state, mut tiler, screens) = navigation(&config);
+        let tick = |tiler: &mut Tiler| {
+            tiler
+                .run(Command::Tick { active: false }, &screens, &config)
+                .unwrap();
+        };
+        tiler.begin_bench("First", 1, &screens);
+        tick(&mut tiler);
+        tiler.engine.set_mode("A", tree::Mode::Scrolling);
+        tiler.begin_bench("Second", 2, &screens);
+        tiler.end_bench(1);
+        tick(&mut tiler);
+        tick(&mut tiler);
+        tiler.engine.set_mode("A", tree::Mode::Accordion);
+        tiler.end_bench(2);
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.history.counts("A"), (2, 0));
+
+        for (undone, mode) in [
+            ("Undid Second", tree::Mode::Scrolling),
+            ("Undid First", tree::Mode::Tiles),
+        ] {
+            tiler.action(Action::Undo(1), &screens, &config).unwrap();
+            settle_history(&mut tiler, &screens, &config);
+            assert_eq!(tiler.engine.trees["A"].mode, mode);
+            assert_eq!(
+                tiler.take_layout_change().and_then(|change| change.step),
+                Some(undone.into())
+            );
+        }
     }
 
     fn workspace_navigation(config: &TilingConfig) -> (Arc<Mutex<Navigation>>, Tiler, [Screen; 1]) {

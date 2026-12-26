@@ -4835,16 +4835,20 @@ pub(crate) fn bar_changed() {
     }
 }
 
-pub(crate) fn bench_started(name: &str) {
+pub(crate) fn bench_started(name: &str, run: u32) {
     if let Some(manager) = MANAGER.get() {
         let screens = manager.state.lock().unwrap().screens().to_vec();
-        manager.tiler.lock().unwrap().begin_bench(name, &screens);
+        manager
+            .tiler
+            .lock()
+            .unwrap()
+            .begin_bench(name, run, &screens);
     }
 }
 
-pub(crate) fn bench_finished() {
+pub(crate) fn bench_finished(run: u32) {
     if let Some(mut tiler) = MANAGER.get().and_then(|manager| manager.tiler.lock().ok()) {
-        tiler.end_bench();
+        tiler.end_bench(run);
     }
 }
 
