@@ -178,6 +178,7 @@ pub struct LeaderState {
     retrying: std::sync::atomic::AtomicBool,
     reported: Mutex<Option<Instant>>,
     showings: std::sync::atomic::AtomicU64,
+    fading: std::sync::atomic::AtomicU64,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     app_windows: Mutex<crate::workspace::LeaderAppWindows>,
 }
@@ -190,7 +191,7 @@ fn within_grace(reported: Option<Instant>, now: Instant) -> bool {
 
 pub fn on_blur<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<LeaderState>();
-    if state.native.has_desktop_menu() {
+    if state.native.has_desktop_menu() || fading(app) {
         return;
     }
     #[cfg(target_os = "windows")]
@@ -481,7 +482,8 @@ struct BenchClaim(std::sync::atomic::AtomicBool);
 
 impl BenchClaim {
     async fn claim(&self, app: &AppHandle, menu: CutMenu, exit: &Exit) -> Result<(), String> {
-        if menu.claim(app, exit).await?.1.is_some() {
+        let (menu, foreground) = menu.claim(app, exit).await?;
+        if foreground.is_some() || matches!(menu, CutMenu::Focused) && exit.released() {
             self.0.store(true, std::sync::atomic::Ordering::Release);
             #[cfg(target_os = "windows")]
             crate::foreground::share();
@@ -533,6 +535,7 @@ struct Exit {
     ends: Instant,
     showing: u64,
     replaced: std::sync::Arc<std::sync::OnceLock<bool>>,
+    released: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn showing<R: Runtime>(app: &AppHandle<R>) -> u64 {
@@ -541,13 +544,46 @@ fn showing<R: Runtime>(app: &AppHandle<R>) -> u64 {
         .load(std::sync::atomic::Ordering::SeqCst)
 }
 
+fn fading<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.state::<LeaderState>()
+        .fading
+        .load(std::sync::atomic::Ordering::SeqCst)
+        == showing(app)
+}
+
 impl Exit {
     fn starting<R: Runtime>(app: &AppHandle<R>, leave_ms: u64) -> Self {
         Self {
             ends: Instant::now() + leave_time(leave_ms),
             showing: showing(app),
             replaced: std::sync::Arc::default(),
+            released: std::sync::Arc::default(),
         }
+    }
+
+    fn released(&self) -> bool {
+        self.released.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn release<R: Runtime>(&self, app: &AppHandle<R>, fades_without_keys: bool) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if !fades_without_keys || self.remaining().is_zero() {
+            return;
+        }
+        app.state::<LeaderState>()
+            .fading
+            .store(self.showing, SeqCst);
+        self.released.store(true, SeqCst);
+        release_menu(app);
+        let (exit, handle) = (self.clone(), app.clone());
+        let _ = app.run_on_main_thread(move || {
+            if exit.shown(&handle)
+                && let Some(overlay) = handle.get_webview_window(OVERLAY)
+            {
+                panel::hand_back(&overlay);
+            }
+        });
+        self.clone().hide_when_played(app);
     }
 
     fn remaining(&self) -> Duration {
@@ -605,10 +641,17 @@ impl Exit {
                 if self.shown(&handle) {
                     hide_menu(&handle);
                     #[cfg(target_os = "windows")]
-                    crate::foreground::share();
+                    if self.runs_a_cut() {
+                        crate::foreground::share();
+                    }
                 }
             });
         });
+    }
+
+    #[cfg(target_os = "windows")]
+    fn runs_a_cut(&self) -> bool {
+        self.replaced.get().is_some()
     }
 }
 
@@ -616,19 +659,22 @@ impl CutMenu {
     async fn claim(self, app: &AppHandle, exit: &Exit) -> Result<(Self, Option<usize>), String> {
         if let Close::AfterAction(id) = close_order(self, input::session()) {
             exit.decide(false);
-            return dismiss_capture(app, id, Some(exit.clone()))
+            return dismiss_capture(app, id, exit.clone())
                 .await
                 .map(|foreground| (self, Some(foreground)));
         }
-        if matches!(self, Self::Closed) || exit.replaced(app).await {
+        let foreground = match self {
+            Self::Closed => return Ok((self, None)),
+            Self::Captured(id) => Some(dismiss_capture(app, id, exit.clone()).await?),
+            Self::Focused => {
+                exit.release(app, panel::fades_without_keys());
+                None
+            }
+        };
+        if exit.replaced(app).await {
             return Ok((Self::Closed, None));
         }
-        match self {
-            Self::Captured(id) => dismiss_capture(app, id, None)
-                .await
-                .map(|foreground| (self, Some(foreground))),
-            Self::Focused | Self::Closed => Ok((self, None)),
-        }
+        Ok((self, foreground))
     }
 }
 
@@ -670,12 +716,12 @@ async fn run_menu_item(
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = foreground;
     if let Close::BeforeAction { settle } = close_order(menu, input::session()) {
-        let handle = app.clone();
+        let (handle, exit) = (app.clone(), exit.clone());
         runtime::blocking(move || {
-            if matches!(menu, CutMenu::Focused) {
+            if matches!(menu, CutMenu::Focused) && !exit.released() {
                 dismiss(&handle);
             }
-            wait_for_close(&handle, settle);
+            wait_for_close(&handle, &exit, settle);
         })
         .await?;
     }
@@ -1071,18 +1117,17 @@ fn hide_menu<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-async fn dismiss_capture(app: &AppHandle, id: u64, leaving: Option<Exit>) -> Result<usize, String> {
+async fn dismiss_capture(app: &AppHandle, id: u64, leaving: Exit) -> Result<usize, String> {
     let (reply, mut received) = tauri::async_runtime::channel(1);
     let handle = app.clone();
     app.run_on_main_thread(move || {
         let foreground = handle.state::<LeaderState>().native.close_capture(id);
         if foreground.is_some() {
-            match leaving {
-                Some(exit) if !exit.remaining().is_zero() => {
-                    release_menu(&handle);
-                    exit.hide_when_played(&handle);
-                }
-                _ => dismiss_now(&handle),
+            if leaving.remaining().is_zero() {
+                dismiss_now(&handle);
+            } else {
+                release_menu(&handle);
+                leaving.hide_when_played(&handle);
             }
         }
         let _ = reply.try_send(foreground);
@@ -1127,10 +1172,10 @@ fn open_capture(state: &LeaderState) -> Option<Opened> {
     })
 }
 
-fn wait_for_close<R: Runtime>(app: &AppHandle<R>, settle: Duration) {
+fn wait_for_close<R: Runtime>(app: &AppHandle<R>, exit: &Exit, settle: Duration) {
     if let Some(overlay) = app.get_webview_window(OVERLAY) {
         wait_for(
-            || !overlay.is_visible().unwrap_or(false),
+            || !exit.shown(app) || !overlay.is_visible().unwrap_or(false),
             CLOSE_LIMIT,
             Duration::from_millis(5),
         );
@@ -1654,6 +1699,8 @@ pub enum LeaderRequest {
     },
     Dismiss {
         capture: Option<u64>,
+        #[serde(default)]
+        leave_ms: u64,
     },
     Reveal,
     Activate,
@@ -1776,7 +1823,7 @@ async fn run_workspace(
         mode,
         claim.claim(app, menu, exit),
         move || {
-            if matches!(menu, CutMenu::Focused) && leaving.shown(&overlay) {
+            if matches!(menu, CutMenu::Focused) && !leaving.released() && leaving.shown(&overlay) {
                 dismiss(&overlay);
             }
         },
@@ -1806,7 +1853,7 @@ async fn run_bench(
         action,
         claim.claim(app, menu, exit),
         move || {
-            if matches!(menu, CutMenu::Focused) && leaving.shown(&overlay) {
+            if matches!(menu, CutMenu::Focused) && !leaving.released() && leaving.shown(&overlay) {
                 dismiss(&overlay);
             }
         },
@@ -1897,11 +1944,15 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             }
             Ok(Value::Null)
         }
-        LeaderRequest::Dismiss { capture } => {
+        LeaderRequest::Dismiss { capture, leave_ms } => {
+            let exit = Exit::starting(&app, leave_ms);
             if let Some(id) = capture {
-                let _ = dismiss_capture(&app, id, None).await;
+                let _ = dismiss_capture(&app, id, exit).await;
             } else {
-                dismiss(&app);
+                exit.release(&app, panel::fades_without_keys());
+                if !exit.released() && !exit.replaced(&app).await {
+                    dismiss(&app);
+                }
             }
             Ok(Value::Null)
         }
@@ -2464,6 +2515,66 @@ mod tests {
         let started = Instant::now();
         tauri::async_runtime::block_on(closing.left(app));
         assert!(started.elapsed() < Duration::from_millis(60));
+    }
+
+    #[test]
+    fn a_menu_gives_the_keyboard_back_before_it_has_faded() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let state = app.state::<LeaderState>();
+        let show = || {
+            state.native.menu(true);
+            state
+                .showings
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        };
+
+        show();
+        let held = Exit::starting(app, 400);
+        held.release(app, false);
+        assert!(!held.released());
+        assert!(state.native.menu_is_open());
+
+        let exit = Exit::starting(app, 400);
+        exit.release(app, true);
+        assert!(exit.released());
+        assert!(!exit.remaining().is_zero());
+        assert!(!state.native.menu_is_open());
+
+        state.native.menu(true);
+        on_blur(app);
+        assert!(state.native.menu_is_open());
+
+        show();
+        assert!(!exit.shown(app));
+        on_blur(app);
+        assert!(!state.native.menu_is_open());
+    }
+
+    #[test]
+    fn a_cut_does_not_wait_for_the_next_menu_to_close() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        tauri::WebviewWindowBuilder::new(&app, OVERLAY, Default::default())
+            .build()
+            .unwrap();
+        let app = app.handle();
+        let exit = Exit::starting(app, 0);
+        let started = Instant::now();
+        wait_for_close(app, &exit, Duration::ZERO);
+        assert!(started.elapsed() >= CLOSE_LIMIT);
+
+        app.state::<LeaderState>()
+            .showings
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let started = Instant::now();
+        wait_for_close(app, &exit, Duration::ZERO);
+        assert!(started.elapsed() < CLOSE_LIMIT);
     }
 
     #[test]

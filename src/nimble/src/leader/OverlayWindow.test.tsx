@@ -159,7 +159,7 @@ describe("OverlayWindow", () => {
     await act(() => emit(NATIVE_INPUT_EVENT, { capture: 10, input: { kind: "key", key: "t" } }));
     expect(screen.getByRole("status")).toHaveTextContent("The action could not start.");
     await act(() => emit(NATIVE_INPUT_EVENT, { capture: 10, input: { kind: "key", key: "Backspace" } }));
-    await waitFor(() => expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss", capture: 10 }]));
+    await waitFor(() => expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss", capture: 10, leaveMs: 122 }]));
   });
 
   it("restores focused keys when a captured cut reports an error without capture", async () => {
@@ -172,7 +172,7 @@ describe("OverlayWindow", () => {
     expect(screen.getByRole("dialog", { name: "Code leader menu" })).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent("Could not open the app.");
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss" }]));
+    await waitFor(() => expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss", leaveMs: 122 }]));
   });
 
   it("opens an activation at the root when it names no path", async () => {
