@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Listener, Manager};
@@ -31,35 +31,37 @@ enum Message {
     Checked(Job, Result<Reading, Error>),
 }
 
-struct Clock {
-    now: Instant,
-    awake: Instant,
-    wall: SystemTime,
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn elapsed_with_sleep() -> Duration {
+    #[cfg(target_os = "linux")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    #[cfg(target_os = "macos")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid timespec for the call to fill in.
+    if unsafe { libc::clock_gettime(CLOCK, &raw mut time) } != 0 {
+        return Duration::ZERO;
+    }
+    Duration::new(
+        u64::try_from(time.tv_sec).unwrap_or_default(),
+        u32::try_from(time.tv_nsec).unwrap_or_default(),
+    )
 }
 
-impl Clock {
-    fn new(awake: Instant, wall: SystemTime) -> Self {
-        Self {
-            now: awake + CLOCK_HEADROOM,
-            awake,
-            wall,
-        }
-    }
-
-    fn advance(&mut self, awake: Instant, wall: SystemTime) -> Instant {
-        let slept = wall.duration_since(self.wall).unwrap_or_default();
-        self.now += awake.duration_since(self.awake).max(slept);
-        self.awake = awake;
-        self.wall = wall;
-        self.now
-    }
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn elapsed_with_sleep() -> Duration {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    START.elapsed()
 }
 
 fn clock() -> Instant {
-    static CLOCK: LazyLock<Mutex<Clock>> =
-        LazyLock::new(|| Mutex::new(Clock::new(Instant::now(), SystemTime::now())));
-    let mut clock = CLOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    clock.advance(Instant::now(), SystemTime::now())
+    static START: LazyLock<(Instant, Duration)> =
+        LazyLock::new(|| (Instant::now() + CLOCK_HEADROOM, elapsed_with_sleep()));
+    let (start, at) = *START;
+    start + elapsed_with_sleep().saturating_sub(at)
 }
 
 fn unix_now() -> i64 {
@@ -423,19 +425,11 @@ mod tests {
     }
 
     #[test]
-    fn time_asleep_counts_towards_the_next_check() {
-        let minute = Duration::from_secs(60);
-        let (awake, wall) = (Instant::now(), SystemTime::now());
-        let mut clock = Clock::new(awake, wall);
-        let start = clock.advance(awake, wall);
-        let (awake, wall) = (awake + minute, wall + 121 * minute);
-        assert_eq!(clock.advance(awake, wall), start + 121 * minute);
-        let (awake, wall) = (awake + minute, wall - 60 * minute);
-        assert_eq!(
-            clock.advance(awake, wall),
-            start + 122 * minute,
-            "setting the clock back does not hold up the next check"
-        );
+    fn the_clock_keeps_pace_with_time_awake() {
+        let (before, awake) = (clock(), Instant::now());
+        std::thread::sleep(Duration::from_millis(20));
+        let awake = awake.elapsed();
+        assert!(clock().duration_since(before) >= awake.saturating_sub(Duration::from_millis(1)));
     }
 
     #[test]
