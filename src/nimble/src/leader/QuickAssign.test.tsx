@@ -74,6 +74,26 @@ describe("QuickAssign", () => {
     expect(Object.values(after).sort()).toEqual(["Files", "Firefox"]);
   });
 
+  it("takes the plain letter and leaves the app on the same letter with Shift", async () => {
+    const user = userEvent.setup();
+    const keys = show([appItem("F", FILES, "linux"), appItem("f", TERMINAL, "linux")]);
+    await screen.findByRole("option", { name: /Firefox/ });
+    await user.keyboard("fire{Enter}f");
+    expect(message()).toMatch(/^F already opens Terminal\./);
+    await user.keyboard("f");
+    expect(keys()).toEqual({ F: "Files", f: "Firefox" });
+  });
+
+  it("asks before an app moves from a letter with Shift to the same letter without it", async () => {
+    const user = userEvent.setup();
+    const keys = show([appItem("F", FIREFOX, "linux"), appItem("f", TERMINAL, "linux")]);
+    await screen.findByRole("option", { name: /Firefox/ });
+    await user.keyboard("fire{Enter}f");
+    expect(message()).toMatch(/^F already opens Terminal\..* to move Terminal to T\.$/);
+    await user.keyboard(" ");
+    expect(keys()).toEqual({ f: "Firefox", t: "Terminal" });
+  });
+
   it("goes back to search with Escape and removes a key", async () => {
     const user = userEvent.setup();
     const keys = show([appItem("t", TERMINAL, "linux")]);

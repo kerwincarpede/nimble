@@ -29,7 +29,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   const [said, setSaid] = useState<{ text: ReactNode; before: MenuItem[] | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const { items } = leader;
-  const at = (letter: string) => items.find((item) => item.key.toLowerCase() === letter);
+  const at = (letter: string) => items.find((item) => item.key === letter) ?? items.find((item) => item.key.toLowerCase() === letter);
   const keyOf = (app: InstalledApp) => items.find((item) => opens(item, app))?.key ?? null;
   const free = LETTERS.filter((letter) => !at(letter));
   const spareFor = (name: string) => {
@@ -87,7 +87,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   };
   const other = pending ? at(pending) : undefined;
   const spare = other && chosen ? (() => {
-    const own = keyOf(chosen)?.toLowerCase();
+    const own = keyOf(chosen);
     return own && LETTERS.includes(own) ? own : spareFor(labelOf(other));
   })() : null;
   const swap = () => {
