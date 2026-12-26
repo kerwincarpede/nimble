@@ -223,6 +223,25 @@ interface FieldsProps {
   typeLabel?: boolean;
 }
 
+function useFolderPick(onPick: (path: string) => void) {
+  const latest = useRef<typeof onPick | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    latest.current = onPick;
+    return () => {
+      latest.current = null;
+    };
+  });
+  const forget = () => setProblem(null);
+  const pick = () => {
+    runtime({ kind: "pickFolder" }).then((path) => {
+      forget();
+      if (path) latest.current?.(path);
+    }).catch((reason: unknown) => setProblem(String(reason)));
+  };
+  return { pick, problem, forget };
+}
+
 export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, chooseFolder = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
@@ -232,7 +251,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
     if (!picking && picked.current) chooser.current?.focus();
     picked.current = picking;
   }, [picking]);
-  const [pickProblem, setPickProblem] = useState<string | null>(null);
+  const { pick, problem: pickProblem, forget: forgetPickProblem } = useFolderPick((path) => onChange({ type: "folder", path }));
   const problem = targetProblem(target, platform);
   const problemId = problem ? `${ids}-problem` : undefined;
   const label = platformLabel;
@@ -291,13 +310,10 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
             <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" spellCheck={false} onChange={(e) => {
-              setPickProblem(null);
+              forgetPickProblem();
               onChange({ type: "folder", path: unquoted(e.target.value, platform) });
             }} />
-            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
-              setPickProblem(null);
-              if (path) onChange({ type: "folder", path });
-            }).catch((reason: unknown) => setPickProblem(String(reason)))}>
+            {browseHere && <button type="button" className="btn sm" onClick={pick}>
               Choose folder…
             </button>}
           </div>
@@ -401,20 +417,17 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   onClear?: () => void;
 }) {
   const { platform } = useHost();
-  const [problem, setProblem] = useState<string | null>(null);
+  const { pick, problem, forget } = useFolderPick(onChange);
   return (
     <>
       <div className="row nowrap folder-input">
         <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" spellCheck={false}
           aria-describedby={problem ? `${id}-pick-problem` : undefined} onChange={(event) => {
-          setProblem(null);
+          forget();
           onChange(unquoted(event.target.value, platform));
         }} />
         {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
-        <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
-          setProblem(null);
-          if (path) onChange(path);
-        }).catch((reason: unknown) => setProblem(String(reason)))}>Choose…</button>
+        <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={pick}>Choose…</button>
       </div>
       {problem && <p className="msg bad" role="alert" id={`${id}-pick-problem`}>{problem}</p>}
     </>

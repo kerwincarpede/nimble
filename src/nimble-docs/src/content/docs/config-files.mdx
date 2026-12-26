@@ -44,7 +44,7 @@ Use `{ path = "file.toml", into = "section" }` to put a file's contents under a 
 - Several files can add different keys to the same table. Each value, including a list such as Bench profiles, comes from one file. Nimble names both files when two define the same value.
 - A file can be included only once, and can't include itself through another file. Nimble reads up to 128 files, 32 levels deep, and 8 MB in all.
 
-When you change something in the app, Nimble writes it to the file that defines it, and keeps that file's comments and links. A new value goes into the file that holds its table, or into `settings.toml` when several do.
+When you change something in the app, Nimble writes it to the file that defines it, and keeps that file's comments, links and permissions. It doesn't change a read-only file. A new value goes into the file that holds its table, or into `settings.toml` when several do.
 
 ### From an earlier version
 
@@ -78,7 +78,7 @@ Nimble tries again when a file changes, when you choose **Reload**, and when it 
 
 **Export…** saves `settings.toml` and its included files as one ZIP. Inside it, the included files sit in a `parts` folder, and `settings.toml` points at them there. **Import…** takes a ZIP, and **Import folder…** takes a folder. Either one can hold this layout or the separate files of an earlier version.
 
-An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.
+An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. A `#:schema` line that Nimble wrote now points at this computer's schema. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.
 
 :::caution
 Either import replaces your whole configuration straight away, including its commands, without asking first. Choose **Export…** first. Only import files you trust, because a configuration can run commands.

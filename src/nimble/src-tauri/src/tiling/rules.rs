@@ -55,7 +55,11 @@ pub(crate) fn scaled_gap(gap: i32, dpi: u32) -> i32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(untagged, deny_unknown_fields)]
+#[serde(
+    untagged,
+    deny_unknown_fields,
+    expecting = "`inner` must be a whole number, or whole numbers for `horizontal` and `vertical`"
+)]
 pub enum InnerGapInput {
     All(i32),
     Axes {
@@ -102,7 +106,10 @@ impl Edges {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "`outer` must be a whole number, or whole numbers for `top`, `bottom`, `left` and `right`"
+)]
 enum EdgesInput {
     All(i32),
     Each {
@@ -150,7 +157,10 @@ pub struct EdgeOverrides {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "`outer` must be a whole number, or whole numbers for `top`, `bottom`, `left` and `right`"
+)]
 enum EdgeOverridesInput {
     All(i32),
     Each {
@@ -812,7 +822,10 @@ fn decide(matching: impl Iterator<Item = (u8, Manage)>) -> Option<Manage> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "a key or gesture needs a command in quotes, or `{ run = \"…\" }`"
+)]
 pub enum ShortcutValue {
     Command(String),
     Run(RunCommand),

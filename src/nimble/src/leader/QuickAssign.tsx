@@ -12,6 +12,7 @@ import { keyCap, latinKeyOf, letterPlace } from "./menuKeys";
 import LeaderCaps from "./LeaderCaps";
 import { suggestKey } from "./triggers";
 import type { Leader, MenuItem } from "./types";
+import { undoItems } from "./undo";
 import "../live-workspaces/keyStyles.css";
 
 function Key({ letter }: { letter: string }) {
@@ -26,7 +27,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   const [cursor, setCursor] = useState(0);
   const [chosen, setChosen] = useState<InstalledApp | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const [said, setSaid] = useState<{ text: ReactNode; before: MenuItem[] | null } | null>(null);
+  const [said, setSaid] = useState<{ text: ReactNode; made: { before: MenuItem[]; after: MenuItem[] } | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const { items } = leader;
   const at = (letter: string) => items.find((item) => item.key === letter) ?? items.find((item) => item.key.toLowerCase() === letter);
@@ -60,7 +61,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
     input.current?.focus();
   };
   const commit = (next: MenuItem[], text: ReactNode) => {
-    setSaid({ text, before: items });
+    setSaid({ text, made: { before: items, after: next } });
     onItems(next);
     setQuery("");
     setCursor(0);
@@ -92,10 +93,11 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   const swap = () => {
     if (pending && chosen && spare) replaceWith(pending, chosen, spare);
   };
+  const undone = said?.made ? undoItems(items, said.made.before, said.made.after) : null;
   const undo = () => {
-    if (!said?.before) return;
-    onItems(said.before);
-    setSaid({ text: "Undone.", before: null });
+    if (!undone) return;
+    onItems(undone);
+    setSaid({ text: "Undone.", made: null });
     search();
   };
   const use = chosen ? pending ?? spareFor(chosen.name) : null;
@@ -143,7 +145,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
     const key = keyOf(chosen);
     message = <div className="quick-said"><span>Press a letter for <b>{chosen.name}</b>.{key && <> Now <kbd className="kc xs">{keyCap(key, platform)}</kbd>.</>}</span>
       {key ? <button type="button" className="btn sm" onClick={() => remove(chosen)}>Remove key</button> : <button type="button" className="btn sm ghost" onClick={search}>Cancel</button>}</div>;
-  } else if (said) message = <div className="quick-said"><span>{said.text}</span>{said.before && <button type="button" className="btn sm" onClick={undo}>Undo</button>}</div>;
+  } else if (said) message = <div className="quick-said"><span>{said.text}</span>{undone && <button type="button" className="btn sm" onClick={undo}>Undo</button>}</div>;
   else if (!free.length) message = <p className="notice warn"><span>Every letter is taken. Select an app to replace an assignment.</span></p>;
 
   return (

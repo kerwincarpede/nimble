@@ -15,7 +15,7 @@ const FIREFOX = app("Firefox");
 const FILES = app("Files");
 const TERMINAL = app("Terminal");
 
-function show(start: MenuItem[], installed = [FILES, FIREFOX, TERMINAL], windows: OpenWindow[] = []) {
+function show(start: MenuItem[], installed = [FILES, FIREFOX, TERMINAL], windows: OpenWindow[] = [], outside: (items: MenuItem[]) => MenuItem[] = (items) => items) {
   mockCommands({
     workspace_request: ({ request }) => {
       if (request.kind === "apps") return installed as never;
@@ -27,10 +27,14 @@ function show(start: MenuItem[], installed = [FILES, FIREFOX, TERMINAL], windows
   function Harness() {
     const [own, setOwn] = useState(start);
     const leader = { ...newLeader("Main"), trigger: { key: "Control+Alt+Space", mode: "shortcut" as const, holdMs: 300 }, items: own };
-    return <QuickAssign leader={leader} onItems={(next) => {
+    const change = (next: MenuItem[]) => {
       items = next;
       setOwn(next);
-    }} onClose={() => {}} />;
+    };
+    return <>
+      <QuickAssign leader={leader} onItems={change} onClose={() => {}} />
+      <button type="button" onClick={() => change(outside(own))}>Change the file</button>
+    </>;
   }
   render(<HostContext.Provider value={{ platform: "linux", wayland: false }}><Harness /></HostContext.Provider>);
   return () => Object.fromEntries(items.map((item) => [item.key, item.type === "action" ? item.action.label : item.label]));
@@ -40,6 +44,17 @@ const message = () => screen.getByRole("status").textContent?.replace(/(Ctrl|Alt
 
 describe("QuickAssign", () => {
   beforeEach(forgetInstalledApps);
+
+  it("undoes only its own key after the file changed", async () => {
+    const user = userEvent.setup();
+    const keys = show([appItem("w", FILES, "linux")], undefined, undefined, (items) => [...items, appItem("x", TERMINAL, "linux")]);
+    await screen.findByRole("option", { name: /Firefox/ });
+    await user.keyboard("fire{Enter}ww");
+    expect(keys()).toEqual({ w: "Firefox" });
+    await user.click(screen.getByRole("button", { name: "Change the file" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(keys()).toEqual({ w: "Files", x: "Terminal" });
+  });
 
   it("finds an app, gives it a letter and undoes it without the mouse", async () => {
     const user = userEvent.setup();

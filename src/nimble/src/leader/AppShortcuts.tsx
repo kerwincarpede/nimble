@@ -14,6 +14,7 @@ import LeaderCaps from "./LeaderCaps";
 import { isReservedKey, keyCap, keySpoken, menuKeyOf } from "./menuKeys";
 import { isModifierKey, itemsAt } from "./navigation";
 import { HYPER_LEADER_NAME, leaderName, newLeader, type Leader, type MenuItem } from "./types";
+import { undoLeaders } from "./undo";
 import { useHeldKeys } from "./useHeldKeys";
 import "../live-workspaces/keyStyles.css";
 
@@ -74,7 +75,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
   const [recording, setRecording] = useState<Listening | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [said, setSaid] = useState<{ text: ReactNode; before: Leader[] | null } | null>(null);
+  const [said, setSaid] = useState<{ text: ReactNode; made: { before: Leader[]; after: Leader[] } | null } | null>(null);
 
   const hyperLeader = leaders.find(({ trigger }) => trigger.mode === "hyper") ?? null;
   const columns: Column[] = [
@@ -103,7 +104,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     setRecording({ ...cell, path });
   };
   const commit = (next: Leader[], text: ReactNode) => {
-    setSaid({ text, before: leaders });
+    setSaid({ text, made: { before: leaders, after: next } });
     onLeaders(next);
     stop();
   };
@@ -149,10 +150,11 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     const text = others.length ? `${written(from, platform)} no longer opens ${cell.app.name} in ${column.name}.` : `${cell.app.name} no longer has a ${column.name} key.`;
     commit(withItems(column, items), text);
   };
+  const undone = said?.made ? undoLeaders(leaders, said.made.before, said.made.after) : null;
   const undo = () => {
-    if (!said?.before) return;
-    onLeaders(said.before);
-    setSaid({ text: "Undone.", before: null });
+    if (!undone) return;
+    onLeaders(undone);
+    setSaid({ text: "Undone.", made: null });
     stop();
   };
 
@@ -216,7 +218,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     tone = "listening";
     message = <span>Press a key for <b>{recording.app.name}</b> in {recordingColumn?.name}. Press a menu’s key to go into it. <kbd className="kc xs">Esc</kbd> cancels, <Cap letter="Backspace" platform={platform} /> clears.</span>;
   } else if (said) {
-    message = <><span>{said.text}</span>{said.before && <button type="button" className="btn sm" onClick={undo}>Undo</button>}</>;
+    message = <><span>{said.text}</span>{undone && <button type="button" className="btn sm" onClick={undo}>Undo</button>}</>;
   } else {
     message = <span>Click a cell, then press the keys that follow the leader. For a key in a menu, press the menu’s key first, such as <Cap letter="a" platform={platform} /> then <Cap letter="g" platform={platform} />.</span>;
   }

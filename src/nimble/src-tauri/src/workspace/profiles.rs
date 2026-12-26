@@ -361,7 +361,7 @@ pub(super) fn save(
         )
     };
     let revision = match write(&renamed) {
-        Err(ConfigError::Io(_)) if !renamed.is_empty() => write(&[]),
+        Err(ConfigError::Io(_) | ConfigError::ReadOnly(_)) if !renamed.is_empty() => write(&[]),
         written => written,
     }
     .map_err(|error| error.to_string())?;

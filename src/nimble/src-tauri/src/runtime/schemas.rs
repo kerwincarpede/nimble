@@ -271,6 +271,18 @@ pub fn reference(schemas: Option<&Path>, name: &str) -> String {
         .map_or_else(|| format!("./{}", schema_name(name)), String::from)
 }
 
+pub fn referenced(reference: &str) -> Option<&'static str> {
+    let (folder, file) = reference.rsplit_once('/')?;
+    if folder != "." && !(folder.starts_with("file://") && folder.ends_with("/schemas")) {
+        return None;
+    }
+    FILES
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(["configuration"])
+        .find(|name| schema_name(name) == file)
+}
+
 fn point_at(folder: &Path, schemas: &Path) {
     for (name, _) in FILES {
         let path = folder.join(config::file_name(name));

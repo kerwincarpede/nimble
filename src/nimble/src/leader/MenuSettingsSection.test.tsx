@@ -1,8 +1,10 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setting } from "../runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
+import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { SWAY } from "../test/compositors";
 import { mockCommands } from "../test/mockCommands";
 import type { LeaderRequest } from "./api";
@@ -98,6 +100,25 @@ describe("Settings › Leader menu", () => {
     await user.click(screen.getByRole("button", { name: "Roundness: use the theme's" }));
     await waitFor(() => expect(saves()[saves().length - 1]).toEqual(DEFAULT_MENU_SETTINGS));
     expect(screen.queryByRole("button", { name: /use the theme's/ })).not.toBeInTheDocument();
+  });
+
+  it("follows an edit to the file and keeps it when another setting changes", async () => {
+    const user = userEvent.setup();
+    let stored: MenuSettings = DEFAULT_MENU_SETTINGS;
+    mockCommands({
+      leader_request: ({ request }) => {
+        if (request.kind === "menuSettings") return stored;
+        if (request.kind === "setMenuSettings") return (stored = request.settings);
+        throw new Error(`Unexpected ${request.kind}`);
+      },
+    });
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><MenuSettingsSection /></HostContext.Provider>);
+    await screen.findByRole("slider", { name: "Roundness" });
+    stored = { ...stored, roundness: 8, place: "top" };
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "rev-2" }));
+    await waitFor(() => expect(screen.getByRole("slider", { name: "Roundness" })).toHaveValue("8"));
+    await user.click(screen.getByRole("radio", { name: "Calm" }));
+    await waitFor(() => expect(stored).toEqual({ ...DEFAULT_MENU_SETTINGS, roundness: 8, place: "top", motion: "calm" }));
   });
 
   it("saves each change on this computer", async () => {

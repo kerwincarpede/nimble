@@ -372,6 +372,25 @@ describe("TargetFields", () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: "folder", path: "/tmp" });
   });
 
+  it("gives a chosen folder to the item as it is by then", async () => {
+    const user = userEvent.setup();
+    let answer: (path: string) => void = () => {};
+    mockCommands({ runtime_request: () => new Promise((resolve) => (answer = resolve)) as never });
+    const before = vi.fn();
+    const now = vi.fn();
+    const fields = (onChange: typeof now) => <TargetFields target={{ type: "folder", path: "" }} platform="macos" onChange={onChange} />;
+    const { rerender, unmount } = render(fields(before));
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    rerender(fields(now));
+    await act(async () => answer("/Users/me/Projects"));
+    expect(now).toHaveBeenCalledWith({ type: "folder", path: "/Users/me/Projects" });
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    unmount();
+    await act(async () => answer("/tmp"));
+    expect(now).toHaveBeenCalledTimes(1);
+    expect(before).not.toHaveBeenCalled();
+  });
+
   it("keeps the folder when the picker is cancelled or fails", async () => {
     const user = userEvent.setup();
     let fail = false;

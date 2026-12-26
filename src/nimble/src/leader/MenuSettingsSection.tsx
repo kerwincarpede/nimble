@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
 import { useReducedMotion } from "../app/motion";
 import { moveRadio } from "../app/radioGroup";
 import { useHost } from "../app/platform";
+import { useConfigReload, useLatestReply } from "../runtime/usePageEvent";
 import { leader as request } from "./api";
 import { DEFAULT_MENU_SETTINGS, MAX_ROUNDNESS, MAX_SEE_THROUGH, SPOTS, type MenuMotion, type MenuScreen, type MenuSettings } from "./menuSettings";
 import { useAutosave } from "./useAutosave";
@@ -25,18 +26,26 @@ export default function MenuSettingsSection() {
   const saving = useRef(false);
   const waiting = useRef<MenuSettings | null>(null);
 
-  useEffect(() => {
+  const replies = useLatestReply();
+
+  const load = useCallback(() => {
+    if (saving.current) return;
+    const current = replies.ask();
     request({ kind: "menuSettings" })
       .then((loaded) => {
-        if (stored.current) return;
+        if (!current()) return;
+        if (!stored.current) setMessage(null);
         stored.current = loaded;
         setSettings(loaded);
       })
-      .catch((e: unknown) => setMessage(String(e)));
-  }, []);
+      .catch((e: unknown) => { if (current() && !stored.current) setMessage(String(e)); });
+  }, [replies]);
+  useEffect(load, [load]);
+  useConfigReload(load, { focus: true });
 
   const save = (next: MenuSettings) => {
     saving.current = true;
+    replies.settle();
     request({ kind: "setMenuSettings", settings: next })
       .then((saved) => {
         stored.current = saved;

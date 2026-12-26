@@ -50,7 +50,7 @@ const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launc
 export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: LeaderFocus | null; workspaceLayerDraft?: WorkspaceLayerDraftState }) {
   const host = useHost();
   const { platform } = host;
-  const { config, saved, status, edit, recoveredFrom } = useLeaders();
+  const { config, saved, status, edit, error, recoveredFrom, reload } = useLeaders();
   // With the keyboard helper running, Wayland captures keys like X11 does.
   const wayland = waylandKeys(host) && !status?.nativeInput;
   const { profiles } = useWorkspaces();
@@ -103,7 +103,18 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (!config) return <p className="loading" role="status">Loading Leader Cuts…</p>;
+  if (!config) {
+    return (
+      <div className="loading" role="status">
+        {error ? (
+          <>
+            <p><FileText text={error} /></p>
+            <button type="button" className="btn" onClick={reload}>Try again</button>
+          </>
+        ) : "Loading Leader Cuts…"}
+      </div>
+    );
+  }
 
   const setLeader = (next: Leader) => edit({ leaders: leaders.map((l) => (l.id === next.id ? next : l)) });
   const setItems = (items: MenuItem[]) => leader && setLeader({ ...leader, items });
