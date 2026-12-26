@@ -15574,4 +15574,62 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn undo_and_redo_act_on_the_empty_display_the_keys_stepped_onto() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Second", rect(900, 0, 900, 500), false),
+        ];
+        let (state, mut tiler) = spread(
+            &screens,
+            vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Editor", rect(20, 10, 300, 300)),
+            ],
+            Some(desks(
+                &[(1, "Code"), (2, "Code")],
+                &[("Code", "A"), ("Mail", "B")],
+                &[("A", "Code"), ("B", "Mail")],
+            )),
+            &config,
+        );
+        state.lock().unwrap().focused = 2;
+        tiler
+            .action(Action::Move(Direction::Left), &screens, &config)
+            .unwrap();
+        settle_ticks(&mut tiler, &screens, &config);
+        let moved = frames_of(&state);
+        for _ in 0..2 {
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .unwrap();
+        }
+        assert_eq!(tiler.key_display(), Some("B"));
+        tiler
+            .choose_workspace_mode(&screens, &config, "Code", tree::Mode::MainAndStack)
+            .unwrap();
+        let requests = state.lock().unwrap().focus_requests.len();
+
+        assert_eq!(
+            undone(&mut tiler, &screens, &config).as_deref(),
+            Some("Undid Main and stack")
+        );
+        assert_eq!(
+            tiler.engine.current_mode(&screens, &config, "Mail"),
+            tree::Mode::Tiles
+        );
+        assert_eq!(frames_of(&state), moved);
+        assert_eq!(state.lock().unwrap().focus_requests.len(), requests);
+        assert_eq!(tiler.key_display(), Some("B"));
+
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
+        assert_eq!(
+            tiler.engine.current_mode(&screens, &config, "Mail"),
+            tree::Mode::MainAndStack
+        );
+        assert_eq!(frames_of(&state), moved);
+    }
 }

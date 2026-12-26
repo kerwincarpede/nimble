@@ -744,14 +744,17 @@ impl Tiler {
             return Err("No displays available.".into());
         }
         self.check_returned()?;
+        let stepped_onto = self.key_display().map(str::to_owned);
         self.settled_until = None;
         let observed = self.desktop.windows()?;
         let observed = self.logical_windows(observed)?;
         let focused = self.desktop.focused().ok();
         self.engine.focus = focused;
         self.apply_action_layout(screens, &observed, config);
-        let key = focused
-            .and_then(|id| self.engine.history_key(id, screens))
+        let key = stepped_onto
+            .as_deref()
+            .map(|display| self.engine.desks.tree_for(None, display))
+            .or_else(|| focused.and_then(|id| self.engine.history_key(id, screens)))
             .or_else(|| {
                 let display = self
                     .engine
@@ -762,7 +765,7 @@ impl Tiler {
             })
             .ok_or("Focus a window first.")?;
         self.step_key(&key, way, count, screens, observed, config)?;
-        if let Some(id) = focused {
+        if let Some(id) = focused.filter(|_| stepped_onto.is_none()) {
             let _ = self.desktop.focus(id);
         }
         Ok(())
