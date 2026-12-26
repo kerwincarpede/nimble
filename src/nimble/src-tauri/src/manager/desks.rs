@@ -68,6 +68,8 @@ pub(super) struct Desks {
     sent: BTreeMap<WindowId, (String, crate::tiling::NewWindows)>,
     places: bool,
     fresh: BTreeMap<WindowId, Fresh>,
+    /// The app of each known window, minimised ones included.
+    apps: std::sync::Arc<BTreeMap<WindowId, String>>,
     away: Vec<(WindowId, String)>,
     to_hide: BTreeSet<WindowId>,
     reopen: Reopen,
@@ -326,7 +328,7 @@ impl Desks {
                         .find(|index| !hidden.contains(index))
                         .map(|index| named[index].name.clone())
                 });
-            self.current = shown.unwrap_or_default();
+            self.leave_for(shown.unwrap_or_default());
         }
     }
 
@@ -356,6 +358,15 @@ impl Desks {
     /// The Workspace `workspace-back` goes to.
     pub(super) fn previous(&self) -> &str {
         &self.previous
+    }
+
+    /// Makes `desk` current because a display changed, so Back returns to the
+    /// Workspace that was current.
+    fn leave_for(&mut self, desk: String) {
+        if self.config.index(&self.current).is_some() {
+            self.previous = std::mem::take(&mut self.current);
+        }
+        self.current = desk;
     }
 
     pub(super) fn set_current(&mut self, current: String) {
@@ -434,6 +445,7 @@ impl Desks {
             self.reopen.recall = Some(std::sync::Arc::new(super::reopen::Recall {
                 memory: self.reopen.memory.clone(),
                 ids: self.config.named.iter().map(|d| d.id.clone()).collect(),
+                apps: self.apps.clone(),
             }));
         }
         self.reopen.recall.clone()
@@ -491,6 +503,14 @@ impl Desks {
     }
 
     pub fn prune(&mut self, live: Option<BTreeSet<WindowId>>) {
+        if live
+            .as_ref()
+            .is_none_or(|live| self.apps.keys().any(|id| !live.contains(id)))
+        {
+            std::sync::Arc::make_mut(&mut self.apps)
+                .retain(|id, _| live.as_ref().is_some_and(|live| live.contains(id)));
+            self.reopen.recall = None;
+        }
         if let Some(live) = live {
             self.remember_closed(&live);
             self.reopen.opened.retain(|id| live.contains(id));
@@ -539,7 +559,7 @@ impl Desks {
     /// The Workspace reopen memory sends a new window to: where the app's closed
     /// window with the same title was, else its most recent one, while none of
     /// the app's other windows is on a Workspace.
-    fn recalled(&self, window: &Observed, windows: &[Observed]) -> Option<String> {
+    fn recalled(&self, window: &Observed) -> Option<String> {
         if !self.reopen.on || !self.reopen.ready {
             return None;
         }
@@ -547,15 +567,7 @@ impl Desks {
             return None;
         }
         let (app, title) = self.reopen.seen.get(&window.id)?;
-        if windows.iter().any(|other| {
-            other.id != window.id
-                && self.members.contains_key(&other.id)
-                && self
-                    .reopen
-                    .seen
-                    .get(&other.id)
-                    .is_some_and(|(other_app, _)| other_app == app)
-        }) {
+        if self.app_has_another_window(window) {
             return None;
         }
         let closed = self
@@ -565,6 +577,16 @@ impl Desks {
         self.config
             .find(&closed.workspace)
             .map(|desk| desk.id.clone())
+    }
+
+    /// Whether another window of the app is on a Workspace, minimised or not.
+    fn app_has_another_window(&self, window: &Observed) -> bool {
+        let app = self.apps.get(&window.id);
+        app.is_some()
+            && self
+                .members
+                .keys()
+                .any(|id| *id != window.id && self.apps.get(id) == app)
     }
 
     pub fn update_exclusions(
@@ -585,6 +607,13 @@ impl Desks {
         windows: &[Observed],
         config: &crate::tiling::TilingConfig,
     ) {
+        for w in windows {
+            if !self.apps.contains_key(&w.id) {
+                std::sync::Arc::make_mut(&mut self.apps)
+                    .insert(w.id, super::reopen::app_key(w.app()));
+                self.reopen.recall = None;
+            }
+        }
         self.reopen.on = config.return_reopened_apps;
         if self.reopen.on {
             self.match_launches(windows);
@@ -637,7 +666,7 @@ impl Desks {
                 match placement.workspace {
                     Some(workspace) => Some((w.id, (workspace, placement.windows))),
                     None => {
-                        let workspace = self.recalled(w, windows)?;
+                        let workspace = self.recalled(w)?;
                         Some((w.id, (workspace, crate::tiling::NewWindows::Every)))
                     }
                 }
@@ -647,18 +676,9 @@ impl Desks {
 
     /// The Workspace a rule sends a new window to. A rule for the app's first
     /// window sends nothing while another of its windows is on a Workspace.
-    fn sent_to(&self, window: &Observed, windows: &[Observed]) -> Option<String> {
+    fn sent_to(&self, window: &Observed) -> Option<String> {
         let (id, which) = self.sent.get(&window.id)?;
-        let app = window.app();
-        if *which == crate::tiling::NewWindows::First
-            && windows.iter().any(|other| {
-                other.id != window.id
-                    && self.members.contains_key(&other.id)
-                    && other.app().bundle_id == app.bundle_id
-                    && other.app().app_ids == app.app_ids
-                    && other.app().name == app.name
-            })
-        {
+        if *which == crate::tiling::NewWindows::First && self.app_has_another_window(window) {
             return None;
         }
         self.config.find(id).map(|desk| desk.name.clone())
@@ -712,7 +732,7 @@ impl Desks {
             let excluded = self.is_excluded(w.id);
             if !self.members.contains_key(&w.id) && !held.contains(&w.id) {
                 let screen = screen_for(screens, w.frame);
-                let sent = self.sent_to(w, windows);
+                let sent = self.sent_to(w);
                 let was_sent = sent.is_some();
                 let desk = sent
                     .or_else(|| self.active_on(&screen.id, screens).map(str::to_owned))
@@ -743,7 +763,7 @@ impl Desks {
                     fresh.title != w.traits.title && fresh.desk.as_ref() == self.members.get(&w.id)
                 })
             {
-                let sent = self.sent_to(w, windows);
+                let sent = self.sent_to(w);
                 if let Some(fresh) = self.fresh.get_mut(&w.id) {
                     fresh.title.clone_from(&w.traits.title);
                     fresh.sent |= sent.is_some();
@@ -989,7 +1009,7 @@ impl Desks {
             && windows
                 .iter()
                 .find(|window| window.id == id)
-                .and_then(|window| self.sent_to(window, windows))
+                .and_then(|window| self.sent_to(window))
                 .is_some_and(|sent| sent != desk)
         {
             return;
@@ -1093,7 +1113,8 @@ impl Desks {
             && let Some(active) = self.active_on(&screen.id, screens)
             && active != self.current()
         {
-            self.current = active.to_owned();
+            let active = active.to_owned();
+            self.leave_for(active);
         }
         self.leave_hidden(screens);
         stayed
@@ -1528,6 +1549,15 @@ impl Desks {
         self.last.retain(|_, history| !history.is_empty());
     }
 
+    /// The focused window, when its Workspace shows but another one is current.
+    pub fn focus_off_current(&self, screens: &[Screen]) -> Option<WindowId> {
+        self.observed_focus.filter(|id| {
+            self.members
+                .get(id)
+                .is_some_and(|desk| desk != self.current() && self.is_selected(desk, screens))
+        })
+    }
+
     pub fn acknowledge_focus(&mut self, focused: Option<WindowId>) {
         self.observed_focus = focused;
     }
@@ -1601,7 +1631,7 @@ impl Desks {
     }
 }
 
-pub(super) fn move_to(window: &Observed, target: &Screen, screens: &[Screen]) -> Option<Move> {
+pub(crate) fn move_to(window: &Observed, target: &Screen, screens: &[Screen]) -> Option<Move> {
     let (x, y) = window.frame.centre();
     if target.work_area.contains(x, y) {
         return None;
@@ -1901,6 +1931,58 @@ mod tests {
         let windows = [titled(5, "Mail", "Inbox"), titled(6, "Mail", "Inbox")];
         tick(&mut desks, &windows, &config);
         assert_eq!(desks.view(&screens()).members[&6], "1");
+    }
+
+    /// One tick in which the windows of `known` that aren't in `windows` are
+    /// minimised.
+    fn tick_with_minimised(
+        desks: &mut Desks,
+        windows: &[Observed],
+        known: &[WindowId],
+        config: &crate::tiling::TilingConfig,
+    ) {
+        let screens = screens();
+        desks.prune(Some(known.iter().copied().collect()));
+        desks.update_placements(windows, config);
+        desks.observe_with_mode(windows, None, &screens, true, &BTreeSet::new());
+    }
+
+    #[test]
+    fn an_app_whose_only_window_is_minimised_still_has_a_window_open() {
+        let config = reopen_config(json!([]));
+        let mut desks = mail_closed_on("4", &config);
+        let screens = screens();
+        desks.expect_launch(crate::runtime::action::AppId::DesktopId { id: "x".into() });
+        let first = titled(5, "Mail", "Inbox");
+        desks.reopen.opened.insert(5);
+        tick(&mut desks, std::slice::from_ref(&first), &config);
+        assert_eq!(desks.view(&screens).members[&5], "1");
+        tick_with_minimised(&mut desks, &[], &[5], &config);
+        let recall = desks.reopen_recall().unwrap();
+        let new = titled(6, "Mail", "Inbox");
+        assert_eq!(
+            recall.shape(&new, &[], &desks.members, &config),
+            None,
+            "nor does it take the closed window's place"
+        );
+        tick_with_minimised(&mut desks, &[new], &[5, 6], &config);
+        assert_eq!(desks.view(&screens).members[&6], "1");
+
+        let rule = reopen_config(json!([
+            {"appName": "Slack", "manage": "tile", "workspace": "3", "windows": "first"}
+        ]));
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&[], None, &screens);
+        tick(&mut desks, &[window(2, "Slack", 20)], &rule);
+        assert_eq!(desks.view(&screens).members[&2], "3");
+        tick_with_minimised(&mut desks, &[window(3, "Slack", 30)], &[2, 3], &rule);
+        assert_eq!(desks.view(&screens).members[&3], "1");
+        tick_with_minimised(&mut desks, &[], &[], &rule);
+        tick(&mut desks, &[window(4, "Slack", 30)], &rule);
+        assert_eq!(desks.view(&screens).members[&4], "3");
     }
 
     #[test]

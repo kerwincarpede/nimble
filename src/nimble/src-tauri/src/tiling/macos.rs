@@ -2672,6 +2672,15 @@ impl Desktop for AxDesktop {
             });
         Some(super::FocusOwner { app, window })
     }
+    fn front_app_name(&self, bundle_id: &str) -> Option<String> {
+        autoreleasepool(|_| {
+            let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            let id = app.bundleIdentifier()?;
+            (id.to_string() == bundle_id)
+                .then(|| app.localizedName().map(|name| name.to_string()))
+                .flatten()
+        })
+    }
     fn app_shown(&self, pid: i32) -> bool {
         autoreleasepool(|_| {
             NSRunningApplication::runningApplicationWithProcessIdentifier(pid)

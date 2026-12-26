@@ -199,6 +199,8 @@ impl Memory {
 pub(super) struct Recall {
     pub memory: Arc<Memory>,
     pub ids: Vec<String>,
+    /// The app of each window known at the last look, minimised ones included.
+    pub apps: Arc<BTreeMap<WindowId, String>>,
 }
 
 impl crate::tiling::Recall for Recall {
@@ -219,7 +221,10 @@ impl crate::tiling::Recall for Recall {
         let app = app_key(window.app());
         if others.iter().any(|other| {
             other.id != window.id && members.contains_key(&other.id) && app_key(other.app()) == app
-        }) {
+        }) || members
+            .keys()
+            .any(|id| *id != window.id && self.apps.get(id) == Some(&app))
+        {
             return None;
         }
         let closed = self

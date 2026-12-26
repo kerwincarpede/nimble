@@ -1158,13 +1158,17 @@ impl Isolation {
             };
             let screen = screen_for(screens, window.frame);
             let transfer = transfers.iter().find(|movement| movement.id == window.id);
-            if transfer.is_none() && (destination != display || screen.id != display) {
+            if transfer.is_none() && destination != display {
                 continue;
             }
             let visible = unparked || view.selected.get(destination) == Some(desk);
             if visible && transfer.is_none() {
                 continue;
             }
+            let homecoming = screens
+                .iter()
+                .find(|home| home.id == *destination && home.id != screen.id)
+                .and_then(|home| crate::manager::move_to(window, home, screens));
             let read = if stale.contains(&window.id) {
                 Err(IdentityError::Unanswered)
             } else {
@@ -1239,7 +1243,10 @@ impl Isolation {
                 display: screen.id.clone(),
                 original: before,
                 original_area: screen.work_area,
-                activation: transfer.map_or(before, |movement| movement.frame),
+                activation: transfer
+                    .copied()
+                    .or(homecoming)
+                    .map_or(before, |movement| movement.frame),
                 parked: after,
             };
             new_entries.push(entry.clone());

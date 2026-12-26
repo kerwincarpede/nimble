@@ -131,6 +131,7 @@ pub(crate) fn desk_colors(
 mod actions;
 mod cli;
 mod cli_choice;
+mod click_back;
 pub use cli::dispatch;
 #[cfg(windows)]
 mod console;
@@ -151,6 +152,7 @@ mod user_path;
 
 use crate::tiling::actions::{Action, DeskVerb, Toward};
 use crate::tiling::snap::Snap;
+pub(crate) use desks::move_to;
 
 struct Finish {
     announce: Option<crate::tiling::LayoutChange>,
@@ -359,6 +361,8 @@ struct State {
     /// Pausing, a display change and some edits bring every Workspace's
     /// windows back; this hides the others once hiding is ready.
     rehide: Rehide,
+    /// Where the user clicked while `ClickBack` listened.
+    click: Option<(i32, i32)>,
     /// The current Workspace moved to another display, or a new window's
     /// focus made it current; select it there.
     reselect_current: bool,
@@ -464,6 +468,17 @@ impl State {
             && !self.workspace_edit_pending
             && !self.tiling_unread
             && !self.recovery_pending()
+    }
+
+    /// Why a window or display command can't run while `tiling` is false: a
+    /// code for `endpoint::explain`, or a sentence.
+    fn tiling_refusal(&self) -> String {
+        match self.ownership() {
+            Ownership::Manager | Ownership::Disabled => {
+                "Turn on and resume window management first.".into()
+            }
+            ownership => ownership.code().into(),
+        }
     }
 
     fn keys_active(&self, now: std::time::Instant) -> bool {
@@ -639,6 +654,7 @@ struct Manager {
     quit: std::sync::OnceLock<Quitter>,
     snapped: Mutex<crate::tiling::snap::Originals>,
     carried: Mutex<std::collections::BTreeSet<crate::tiling::WindowId>>,
+    click_back: click_back::ClickBack,
     tiling_active: std::sync::atomic::AtomicBool,
     swipes_on: std::sync::atomic::AtomicBool,
     gestures: Mutex<CachedGestures>,
@@ -692,6 +708,7 @@ impl Manager {
                 quitting: false,
                 paused: false,
                 rehide: Rehide::Idle,
+                click: None,
                 reselect_current: false,
                 tiling_config: crate::tiling::TilingConfig::default(),
                 tiling_unread: false,
@@ -755,6 +772,7 @@ impl Manager {
             quit: std::sync::OnceLock::new(),
             snapped: Mutex::default(),
             carried: Mutex::default(),
+            click_back: click_back::ClickBack::default(),
             tiling_active: std::sync::atomic::AtomicBool::new(false),
             swipes_on: std::sync::atomic::AtomicBool::new(false),
             gestures: Mutex::default(),
@@ -1863,6 +1881,7 @@ impl Manager {
             let screens = state.screens().to_vec();
             match config {
                 Ok(config) => {
+                    self.follow_renames(state, &config);
                     let changed_config =
                         config != state.desks.config || state.workspace_edit_pending;
                     state.workspace_edit_pending = false;
@@ -1911,6 +1930,57 @@ impl Manager {
                     )
         });
     }
+
+    /// Keeps the windows, layout and history of each Workspace whose name
+    /// changed in the configuration file.
+    fn follow_renames(&self, state: &mut State, config: &desks::Config) {
+        let renames = state.desks.config.renames(config);
+        if renames.is_empty() {
+            return;
+        }
+        let set_aside = |name: &str| format!("\0{name}");
+        let taken: std::collections::BTreeSet<&str> = renames
+            .iter()
+            .map(|(_, new)| new.as_str())
+            .filter(|new| {
+                state
+                    .desks
+                    .config
+                    .named
+                    .iter()
+                    .any(|desk| desk.name == *new)
+            })
+            .collect();
+        let mut tiler = self.tiler.lock().unwrap();
+        for name in &taken {
+            self.rename_workspace(state, &mut tiler, name, &set_aside(name));
+        }
+        for (old, new) in &renames {
+            if taken.contains(old.as_str()) {
+                self.rename_workspace(state, &mut tiler, &set_aside(old), new);
+            } else {
+                self.rename_workspace(state, &mut tiler, old, new);
+            }
+        }
+    }
+
+    fn rename_workspace(&self, state: &mut State, tiler: &mut Tiler, old: &str, new: &str) {
+        state.isolation.rename(old, new);
+        state.desks.retarget(old, Some(new), false);
+        state.actions.rename(old, new);
+        self.action_results.rename(old, new);
+        if let Some(desk) = state
+            .desks
+            .config
+            .named
+            .iter_mut()
+            .find(|desk| desk.name == old)
+        {
+            desk.name = new.into();
+        }
+        tiler.rename_desk(old, new);
+    }
+
     fn manage_at_launch(
         &self,
         login_launch: bool,
@@ -2067,7 +2137,7 @@ impl Manager {
 
     fn opens_on_name(&self, reference: &str) -> Option<String> {
         let state = self.state.lock().unwrap();
-        if state.ownership() != Ownership::Manager {
+        if state.ownership() != Ownership::Manager || state.paused {
             return None;
         }
         desk_config::opens_on_target(&state.desks.config, Some(reference))
@@ -2764,7 +2834,10 @@ impl Manager {
         hooks::Sample::Focused(hooks::Focus {
             desk: desk.to_owned(),
             window,
-            app: app.map(|w| w.app_name.to_string()).unwrap_or_default(),
+            app: app
+                .map(|w| w.app_name.to_string())
+                .or_else(|| tiler.front_app_name(bundle_id.as_deref()?))
+                .unwrap_or_default(),
             bundle_id: app
                 .and_then(|w| hooks::local_app_id(w.bundle_id.as_deref(), &w.app_ids))
                 .or(bundle_id)
@@ -3125,6 +3198,7 @@ impl Manager {
                             *tiling != state.tiling_config || state.tiling_unread
                         })
                     });
+                state.click = self.click_back.take();
                 let (next, changed, change) = Self::tile_state(
                     state,
                     tiler,
@@ -3134,6 +3208,7 @@ impl Manager {
                     known.get().map(Vec::as_slice).unwrap_or_default(),
                     debounce,
                 );
+                self.listen_for_click(state);
                 sample = next;
                 layout_change = change;
                 let sampled = match tiler.tick_focus() {
@@ -3147,6 +3222,7 @@ impl Manager {
             let known = read_config(false).known;
             let settings = || settings().inspect(|_| self.mark_tiling_read());
             self.update(|state| {
+                state.click = self.click_back.take();
                 let (next, changed, change) = Self::tile_state(
                     state,
                     &mut self.tiler.lock().unwrap(),
@@ -3156,6 +3232,7 @@ impl Manager {
                     &known,
                     debounce,
                 );
+                self.listen_for_click(state);
                 sample = next;
                 layout_change = change;
                 changed
@@ -3187,6 +3264,19 @@ impl Manager {
     /// Selects each display's Workspace again, as a switch does, so windows
     /// that came back are hidden without the user switching. The focus moves
     /// to the current Workspace only when the window that has it is hidden.
+    fn listen_for_click(&self, state: &State) {
+        let kept = state.desks.focus_off_current(state.screens());
+        self.click_back.listen(state.tiling() && kept.is_some());
+    }
+
+    /// Notes a click with the primary button, when one is listened for.
+    #[cfg_attr(windows, allow(dead_code))]
+    fn clicked(&self, at: impl FnOnce() -> Option<(i32, i32)>) {
+        if self.click_back.clicked(at) {
+            self.wake();
+        }
+    }
+
     fn rehide_after_resume(&self) {
         let (desks, current, previous, focus_hides) = {
             let mut state = self.state.lock().unwrap();
@@ -3354,6 +3444,17 @@ impl Manager {
                 let focused = tick_focus.unwrap_or_else(|| tiler.focused());
                 if restoring && tiler.restart.pending.is_none() {
                     state.desks.acknowledge_focus(focused);
+                }
+                if let Some((x, y)) = state.click.take()
+                    && let Some(kept) = state.desks.focus_off_current(&screens)
+                    && focused == Some(kept)
+                    && tiler
+                        .observed
+                        .iter()
+                        .any(|window| window.id == kept && window.frame.contains(x, y))
+                {
+                    state.desks.acknowledge_focus(None);
+                    tiler.leave_key_display();
                 }
                 let shown_by_focus = state.desks.observe_with_mode(
                     &tiler.observed,
@@ -3583,7 +3684,7 @@ impl Manager {
         let config = fresh.as_ref().unwrap_or(config);
         let mut state = self.state.lock().unwrap();
         if !state.tiling() {
-            return Err("Turn on and resume window management first.".into());
+            return Err(state.tiling_refusal());
         }
         if !state.support.layout {
             return Err("Layouts aren’t available on this system.".into());
@@ -3661,7 +3762,7 @@ impl Manager {
         let (desk, focused, target) = {
             let state = self.state.lock().unwrap();
             if !state.tiling() {
-                return Err("Turn on and resume window management first.".into());
+                return Err(state.tiling_refusal());
             }
             let screens = state.screens().to_vec();
             let mut tiler = self.tiler.lock().unwrap();
@@ -4016,6 +4117,15 @@ pub(crate) fn wake() {
     }
 }
 
+/// Notes a click with the primary button. A pointer listener calls this for
+/// every click, so it reads the position only when it is wanted.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn clicked(at: impl FnOnce() -> Option<(i32, i32)>) {
+    if let Some(manager) = MANAGER.get() {
+        manager.clicked(at);
+    }
+}
+
 pub(crate) fn land_windows() {
     if let Some(manager) = MANAGER.get() {
         let _ = manager.tiler.lock().unwrap().desktop().settle();
@@ -4346,7 +4456,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
         let automation = {
             let state = manager.state.lock().unwrap();
             if !state.tiling() {
-                return Err("Turn on and resume window management first.".into());
+                return Err(state.tiling_refusal());
             }
             state.support.automation
         };
@@ -4387,8 +4497,11 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
 
 impl Manager {
     fn key_desk_action(&self, desk: &crate::tiling::actions::DeskCommand) -> Result<(), String> {
-        if !self.state.lock().unwrap().tiling() {
-            return Err("Turn on and resume window management first.".into());
+        {
+            let state = self.state.lock().unwrap();
+            if !state.tiling() {
+                return Err(state.tiling_refusal());
+            }
         }
         self.desk_command_toggled(
             desk.command,
@@ -4479,6 +4592,7 @@ impl Manager {
 
     fn report_key_error(&self, error: Option<String>) {
         self.update(|state| {
+            let error = error.map(|error| endpoint::explain(&error, &state.snapshot()));
             if state.key_action_error == error {
                 return false;
             }
@@ -4908,15 +5022,19 @@ fn run_loop(
                 crate::main_window::toggle_fill(app)
             }
             Action::BarFocus | Action::ChooseLayout | Action::BarPanel(_) => {
-                if manager.state.lock().unwrap().tiling() {
+                let refusal = {
+                    let state = manager.state.lock().unwrap();
+                    (!state.tiling()).then(|| state.tiling_refusal())
+                };
+                if let Some(refusal) = refusal {
+                    Err(refusal)
+                } else {
                     let start = match action {
                         Action::ChooseLayout => Some("layout"),
                         Action::BarPanel(panel) => Some(panel),
                         _ => None,
                     };
                     crate::bar::focus(app, manager.key_display(), start)
-                } else {
-                    Err("Turn on and resume window management first.".into())
                 }
             }
             _ => {
@@ -7415,6 +7533,10 @@ mod tests {
             self.0.lock().unwrap().motion.unlisted.clone()
         }
 
+        fn front_app_name(&self, bundle_id: &str) -> Option<String> {
+            (bundle_id == "com.apple.finder").then(|| "Finder".into())
+        }
+
         fn settle(&mut self) -> Result<bool, String> {
             Ok(self.0.lock().unwrap().motion.settles)
         }
@@ -7859,6 +7981,161 @@ mod tests {
         fn parked(&self, id: crate::tiling::WindowId) -> bool {
             let state = self.manager.state.lock().unwrap();
             state.isolation.parked_frame(id).is_some()
+        }
+    }
+
+    fn only_the_first_display() -> (Value, Topology) {
+        (
+            json!([isolated_displays()[0]]),
+            isolated_topology()[..1].to_vec(),
+        )
+    }
+
+    #[test]
+    fn clicking_the_window_that_kept_focus_makes_its_workspace_current() {
+        let journey = FocusJourney::start();
+        let click = |at| {
+            journey.manager.clicked(|| Some(at));
+            journey.wait_and_tick();
+        };
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("7"), false)
+            .unwrap();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "7");
+        assert_eq!(journey.desktop.lock().unwrap().focused, Some(1));
+
+        click((1400, 200));
+        assert_eq!(journey.workspace(), "7");
+        click(frame_in(&journey.desktop, 1).centre());
+        assert_eq!(journey.workspace(), "1");
+        assert!(!journey.manager.click_back.clicked(|| unreachable!()));
+    }
+
+    #[test]
+    fn back_returns_to_the_workspace_of_a_display_that_went_away() {
+        let journey = FocusJourney::start();
+        let run = |verb, target| journey.manager.desk_command(verb, target, false).unwrap();
+        run(DeskVerb::Switch, Some("6"));
+        journey.wait_and_tick();
+        let (displays, topology) = only_the_first_display();
+        journey.change_displays(displays, topology);
+        assert_eq!(journey.workspace(), "1");
+        run(DeskVerb::Back, None);
+        assert_eq!(journey.workspace(), "6");
+    }
+
+    #[test]
+    fn keys_act_on_the_display_left_after_the_one_stepped_onto_went_away() {
+        let journey = FocusJourney::start();
+        journey
+            .manager
+            .display_action(Toward::parse("next").unwrap(), false)
+            .unwrap();
+        journey.tick();
+        assert!(
+            journey
+                .manager
+                .tiler
+                .lock()
+                .unwrap()
+                .key_display()
+                .is_some()
+        );
+        let (displays, topology) = only_the_first_display();
+        journey.change_displays(displays, topology);
+        assert_ne!(
+            journey
+                .manager
+                .desk_command(DeskVerb::MoveToDisplay, Some("here 3"), false),
+            Err("No displays available.".into())
+        );
+        assert_eq!(journey.manager.tiler.lock().unwrap().key_display(), None);
+    }
+
+    #[test]
+    fn the_focus_event_names_an_app_in_front_without_a_window() {
+        let journey = FocusJourney::start();
+        journey.observation.lock().unwrap().focused = Some("com.apple.finder".into());
+        journey.desktop.lock().unwrap().focused = None;
+        journey.manager.refresh();
+        journey.tick();
+        let state = journey.manager.state.lock().unwrap();
+        let tiler = journey.manager.tiler.lock().unwrap();
+        let hooks::Sample::Focused(focus) = Manager::hook_sample(&state, &tiler, None) else {
+            panic!("expected a focus sample");
+        };
+        assert_eq!(
+            (focus.app.as_str(), focus.bundle_id.as_str()),
+            ("Finder", "com.apple.finder")
+        );
+    }
+
+    #[test]
+    fn an_app_cut_leaves_the_workspace_alone_while_paused() {
+        let journey = FocusJourney::start();
+        journey.manager.pause(true);
+        journey.manager.switch_for_opens_on("2").unwrap();
+        assert_eq!(journey.workspace(), "1");
+        journey.manager.pause(false);
+        journey.manager.switch_for_opens_on("2").unwrap();
+        assert_eq!(journey.workspace(), "2");
+    }
+
+    #[test]
+    fn window_and_display_commands_name_what_stops_window_management() {
+        let journey = FocusJourney::start();
+        let refusals = |change: fn(&mut State)| {
+            journey.manager.update(|state| {
+                state.requested = true;
+                state.paused = false;
+                state.conflict = None;
+                state.recipes = 0;
+                change(state);
+                true
+            });
+            let snapshot = snapshot(&journey.manager);
+            let explain =
+                |result: Result<(), String>| endpoint::explain(&result.unwrap_err(), &snapshot);
+            let next = Toward::parse("next").unwrap();
+            [
+                explain(
+                    journey
+                        .manager
+                        .window_action(Action::Float, &rider_config(false)),
+                ),
+                explain(journey.manager.display_action(next, false)),
+                explain(
+                    journey
+                        .manager
+                        .desk_command(DeskVerb::MoveToDisplay, Some("next"), false),
+                ),
+            ]
+        };
+        for refusal in refusals(|state| state.conflict = Some("AeroSpace".into())) {
+            assert!(refusal.contains("AeroSpace is running"), "{refusal}");
+        }
+        let refused = journey
+            .manager
+            .window_action(Action::Float, &rider_config(false));
+        journey.manager.complete_command(refused, None);
+        let shown = journey
+            .manager
+            .state
+            .lock()
+            .unwrap()
+            .key_action_error
+            .clone();
+        assert!(shown.unwrap().contains("AeroSpace is running"));
+        for refusal in refusals(|state| state.recipes = 1) {
+            assert!(
+                refusal.contains("A Bench is arranging windows"),
+                "{refusal}"
+            );
+        }
+        for refusal in refusals(|state| state.paused = true) {
+            assert_eq!(refusal, "Turn on and resume window management first.");
         }
     }
 
@@ -11536,9 +11813,18 @@ mod tests {
 
     impl EditorSetup {
         fn new(tiling: &str, windows: Vec<crate::tiling::Observed>) -> Self {
+            Self::with_settings(tiling, "version = 1\n", windows)
+        }
+
+        fn with_settings(
+            tiling: &str,
+            settings: &str,
+            windows: Vec<crate::tiling::Observed>,
+        ) -> Self {
             let dirs = [(); 4].map(|()| tempfile::tempdir().unwrap());
             let [config, app_config, app_data, local] = &dirs;
             std::fs::write(config.path().join("tiling.toml"), tiling).unwrap();
+            std::fs::write(config.path().join("settings.toml"), settings).unwrap();
             let runtime = Arc::new(crate::runtime::RuntimeState::open_in(
                 app_config.path().into(),
                 app_data.path().into(),
@@ -11571,8 +11857,10 @@ mod tests {
                 },
                 move || {
                     let store = reader.store();
-                    let value = store.peek_namespace("desks").map_err(|e| e.to_string())?;
-                    desks::Config::parse(reader.desks(&store, value).as_ref())
+                    read_workspaces(&reader, &store, || {
+                        let settings = store.read_namespace("settings").ok().flatten();
+                        crate::runtime::known_displays::SavedDisplays::of(settings.as_ref())
+                    })
                 },
                 Box::new(IsolatedFake(desktop.clone())),
             );
@@ -11657,6 +11945,192 @@ mod tests {
         setup.settle();
         assert!(!setup.parked(1) && setup.parked(2));
         setup
+    }
+
+    fn rewrite_workspaces(setup: &EditorSetup, named: &str) {
+        let text = format!("version = 1\n[workspaces]\nnamed = [{named}]\n");
+        std::fs::write(setup.runtime.store().file("tiling"), text).unwrap();
+        setup.settle();
+    }
+
+    fn members(setup: &EditorSetup) -> BTreeMap<crate::tiling::WindowId, String> {
+        let screens = crate::tiling::screens(&isolated_displays());
+        let state = setup.manager.state.lock().unwrap();
+        (*state.desks.view(&screens).members).clone()
+    }
+
+    /// Code, Chat and Mail on the main display with windows 1 and 3 on Code,
+    /// Side and Media on the built-in one with window 2 on Side.
+    fn workspaces_on_two_displays() -> EditorSetup {
+        let mut setup = EditorSetup::with_settings(
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }, { name = 'Chat' }, \
+             { name = 'Mail' }, { name = 'Side' }, { name = 'Media' }]\n",
+            "version = 1\n[deskDisplays]\nside = 'Retina'\nmedia = 'Retina'\n",
+            vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.example.Browser", "Browser", 1100, 40, 300, 300),
+                observed_win(3, "com.example.Notes", "Notes", 500, 40, 300, 300),
+            ],
+        );
+        let runtime = setup.runtime.clone();
+        setup.manager.edit_workspace = Some(Box::new(move |manager, edit| {
+            let store = runtime.store();
+            let folder = store.folder().display().to_string();
+            let revision = store.current_revision().unwrap();
+            drop(store);
+            editor::commit(Some(manager), &runtime, &folder, &revision, edit).map(|_| ())
+        }));
+        setup.settle();
+        assert_eq!(
+            members(&setup),
+            [(1, "Code".into()), (2, "Side".into()), (3, "Code".into())].into()
+        );
+        setup
+    }
+
+    fn run_desk(setup: &EditorSetup, command: &str) -> Result<(), String> {
+        let desk = crate::tiling::actions::DeskCommand::parse(command).unwrap();
+        setup
+            .manager
+            .desk_command(desk.command, desk.desk.as_deref(), false)
+    }
+
+    /// The windows Nimble hides now.
+    fn hidden_windows(setup: &EditorSetup) -> Vec<crate::tiling::WindowId> {
+        let state = setup.manager.state.lock().unwrap();
+        state.isolation.parked_ids().into_iter().collect()
+    }
+
+    fn prefer_display(setup: &EditorSetup, name: &str, display: &str) {
+        setup
+            .edit(editor::Edit::Displays {
+                name: name.into(),
+                displays: [display.to_owned()].into_iter().collect(),
+            })
+            .unwrap();
+        setup.settle();
+    }
+
+    #[test]
+    fn a_window_sent_to_a_hidden_workspace_on_another_display_hides_again_after_a_pause() {
+        let setup = workspaces_on_two_displays();
+        setup.desktop.lock().unwrap().focused = Some(3);
+        setup.settle();
+        run_desk(&setup, "workspace-send Media").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [3]);
+
+        setup.manager.pause(true);
+        setup.settle();
+        assert!(hidden_windows(&setup).is_empty());
+        assert!(frame_in(&setup.desktop, 3).x < 1000);
+
+        setup.manager.pause(false);
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [3]);
+        assert_eq!(setup.manager.state.lock().unwrap().isolation_reason, None);
+
+        run_desk(&setup, "workspace-switch Media").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert!(frame_in(&setup.desktop, 3).x >= 1000);
+    }
+
+    #[test]
+    fn a_showing_workspace_joins_the_other_display_hidden_when_its_displays_change() {
+        let setup = workspaces_on_two_displays();
+        prefer_display(&setup, "Side", "HISENSE");
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Code");
+
+        run_desk(&setup, "workspace-switch Side").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [1, 3]);
+        assert!(frame_in(&setup.desktop, 2).x < 1000);
+    }
+
+    #[test]
+    fn the_display_a_workspace_leaves_shows_its_next_workspaces_windows() {
+        let setup = workspaces_on_two_displays();
+        run_desk(&setup, "workspace-switch Chat").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [1, 3]);
+        run_desk(&setup, "workspace-move-to-display right").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Chat");
+
+        let setup = workspaces_on_two_displays();
+        run_desk(&setup, "workspace-switch Chat").unwrap();
+        setup.settle();
+        prefer_display(&setup, "Chat", "Retina");
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Chat");
+    }
+
+    #[test]
+    fn back_goes_to_the_workspace_before_a_swap_of_displays() {
+        let setup = workspaces_on_two_displays();
+        run_desk(&setup, "workspace-switch Chat").unwrap();
+        run_desk(&setup, "workspace-switch Code").unwrap();
+        run_desk(&setup, "workspace-swap-displays right").unwrap();
+        let now = || {
+            let state = setup.manager.state.lock().unwrap();
+            (
+                state.desks.focus().0.to_owned(),
+                state.desks.previous().to_owned(),
+            )
+        };
+        assert_eq!(now(), ("Code".into(), "Chat".into()));
+
+        run_desk(&setup, "workspace-move-to-display here Mail").unwrap();
+        assert_eq!(now(), ("Mail".into(), "Code".into()));
+    }
+
+    #[test]
+    fn a_workspace_renamed_in_the_file_keeps_its_windows() {
+        let setup = three_workspaces_with_a_window_hidden_on_the_last();
+        rewrite_workspaces(
+            &setup,
+            "{ id = 'code', name = 'Code', display = 'HISENSE' }, \
+             { id = 'mail', name = 'Post', display = 'HISENSE' }",
+        );
+        assert!(!setup.parked(1) && setup.parked(2));
+        assert_eq!(
+            members(&setup),
+            [(1, "Code".into()), (2, "Post".into())].into()
+        );
+
+        rewrite_workspaces(
+            &setup,
+            "{ id = 'code', name = 'Post', display = 'HISENSE' }, \
+             { id = 'mail', name = 'Code', display = 'HISENSE' }",
+        );
+        assert!(!setup.parked(1) && setup.parked(2));
+        assert_eq!(
+            members(&setup),
+            [(1, "Post".into()), (2, "Code".into())].into()
+        );
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Post");
+    }
+
+    #[test]
+    fn reordering_workspaces_without_ids_is_not_a_rename() {
+        let config = |names: [&str; 2]| {
+            desks::Config::parse(Some(
+                &json!({"named": names.map(|name| json!({"name": name}))}),
+            ))
+            .unwrap()
+        };
+        assert!(
+            config(["\u{1f600}", "\u{1f680}"])
+                .renames(&config(["\u{1f680}", "\u{1f600}"]))
+                .is_empty()
+        );
+        assert_eq!(
+            config(["Dev tools", "Mail"]).renames(&config(["Dev Tools", "Mail"])),
+            [("Dev tools".into(), "Dev Tools".into())]
+        );
     }
 
     #[test]
@@ -12283,9 +12757,9 @@ mod tests {
 
     #[test]
     fn display_commands_go_to_the_other_display_s_workspace() {
-        let setup = EditorSetup::new(
-            "version = 1\n[workspaces]\nnamed = [\
-             { name = 'Code', display = 'HISENSE' }, { name = 'Chat', display = 'Retina' }]\n",
+        let setup = EditorSetup::with_settings(
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }, { name = 'Chat' }]\n",
+            "version = 1\n[deskDisplays]\nchat = 'Retina'\n",
             vec![
                 observed_win(1, "com.example.one", "One", 10, 40, 300, 300),
                 observed_win(2, "com.example.two", "Two", 400, 40, 300, 300),
@@ -14204,6 +14678,50 @@ mod tests {
         assert!(state.isolation.parked_frame(1).is_none());
         assert!(state.isolation.parked_frame(2).is_some());
         assert_eq!(state.isolation_reason, None);
+    }
+
+    #[test]
+    fn a_window_minimised_while_nimble_restarts_keeps_its_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let ChatJourney { desktop, .. } = chat_journey();
+        desktop.lock().unwrap().windows = (1..=3)
+            .map(|id| observed_win(id, "test.app", "App", 20, 50, 300, 300))
+            .collect();
+        let settle = |manager: &Manager| {
+            for _ in 0..4 {
+                std::thread::sleep(std::time::Duration::from_millis(520));
+                manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+            }
+        };
+        let minimise = |ids: &[crate::tiling::WindowId]| {
+            desktop.lock().unwrap().hidden_or_protected = ids.iter().copied().collect();
+        };
+        let old = restart_in(&desktop, dir.path());
+        settle(&old);
+        for id in [2, 3] {
+            desktop.lock().unwrap().focused = Some(id);
+            settle(&old);
+            old.desk_command(DeskVerb::Send, Some("2"), false).unwrap();
+        }
+        desktop.lock().unwrap().focused = Some(1);
+        settle(&old);
+        old.exit().unwrap();
+
+        minimise(&[2, 3]);
+        let second = restart_in(&desktop, dir.path());
+        settle(&second);
+        minimise(&[3]);
+        settle(&second);
+        assert_eq!(second.state.lock().unwrap().desks.member(2), Some("2"));
+        assert_eq!(second.state.lock().unwrap().desks.focus().0, "1");
+        second.exit().unwrap();
+
+        let third = restart_in(&desktop, dir.path());
+        settle(&third);
+        minimise(&[]);
+        settle(&third);
+        let state = third.state.lock().unwrap();
+        assert_eq!(state.desks.member(3), Some("2"));
     }
 
     #[test]

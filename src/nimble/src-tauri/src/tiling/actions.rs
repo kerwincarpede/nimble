@@ -365,9 +365,12 @@ impl DeskCommand {
         let command = DeskVerb::parse(verb)?;
         if command.moves_display() {
             let argument = args.join(" ");
-            return DisplayMove::parse(command, &argument).map(|_| Self {
+            return DisplayMove::parse(command, &argument).map(|to| Self {
                 command,
-                desk: Some(argument.split_whitespace().collect::<Vec<_>>().join(" ")),
+                desk: Some(match to {
+                    DisplayMove::Here(name) => format!("here {name}"),
+                    DisplayMove::Toward(_) => argument.trim().to_owned(),
+                }),
                 no_wrap: false,
                 toggle: false,
             });
@@ -1046,6 +1049,17 @@ mod tests {
             DisplayMove::parse(DeskVerb::MoveToDisplay, "here My Desk"),
             Some(DisplayMove::Here("My Desk".into()))
         );
+        for name in [
+            "Deep  work",
+            "\u{4ed5}\u{4e8b}\u{3000}\u{7528}",
+            "Deep\u{a0}work",
+        ] {
+            let command = parse(&format!("workspace-move-to-display here {name}")).unwrap();
+            assert_eq!(
+                DisplayMove::parse(DeskVerb::MoveToDisplay, &command.desk.unwrap()),
+                Some(DisplayMove::Here(name.into()))
+            );
+        }
         assert_eq!(
             DisplayMove::parse(DeskVerb::SwapDisplays, "up"),
             Some(DisplayMove::Toward(Toward::Up))
