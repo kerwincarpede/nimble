@@ -559,7 +559,7 @@ impl WindowAccess for Desktop {
             set_geometry(window, "AXSize", SIZE, &size)?;
             set_geometry(window, "AXPosition", POSITION, &position)
         })?;
-        if frame(window)?.near(rect, 2) {
+        if super::settled_near(frame(window)?, rect) {
             Ok(())
         } else {
             Err(

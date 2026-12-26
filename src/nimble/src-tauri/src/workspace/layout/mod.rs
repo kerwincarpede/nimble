@@ -916,6 +916,21 @@ impl Rect {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+const LARGEST_RESIZE_STEP: u32 = 32;
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn settled_near(frame: Rect, asked: Rect) -> bool {
+    let moved = Rect {
+        x: frame.x,
+        y: frame.y,
+        ..asked
+    };
+    moved.near(asked, 2)
+        && frame.width.abs_diff(asked.width) <= LARGEST_RESIZE_STEP
+        && frame.height.abs_diff(asked.height) <= LARGEST_RESIZE_STEP
+}
+
 pub(super) struct Window<T> {
     pub(super) handle: T,
     pub(super) title: String,
@@ -2761,6 +2776,33 @@ mod tests {
         assert_eq!(windows[0].rect, rect(50, 0, 50, 50));
         assert_eq!(windows[1].display_id, "DP-1");
         assert_eq!(windows[1].rect, rect(25, 25, 50, 50));
+    }
+
+    #[test]
+    fn a_window_that_snaps_to_rows_and_columns_counts_as_placed() {
+        let area = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let asked = area(100, 50, 503, 407);
+        for landed in [
+            asked,
+            area(101, 49, 505, 402),
+            area(100, 50, 497, 385),
+            area(100, 50, 510, 430),
+        ] {
+            assert!(settled_near(landed, asked), "{landed:?}");
+        }
+        for elsewhere in [
+            area(110, 50, 503, 407),
+            area(100, 60, 503, 407),
+            area(100, 50, 700, 407),
+            area(100, 50, 503, 500),
+        ] {
+            assert!(!settled_near(elsewhere, asked), "{elsewhere:?}");
+        }
     }
 
     #[test]

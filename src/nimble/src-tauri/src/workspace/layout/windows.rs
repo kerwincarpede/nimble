@@ -626,17 +626,18 @@ impl WindowAccess for Desktop {
                 );
             }
         }
+        let frame = || visible_frame(*window).or_else(|| outer_frame(*window));
         for _ in 0..2 {
             set_frame(*window, rect)?;
             for _ in 0..8 {
-                if visible_frame(*window)
-                    .or_else(|| outer_frame(*window))
-                    .is_some_and(|frame| frame.near(rect, 2))
-                {
+                if frame().is_some_and(|frame| frame.near(rect, 2)) {
                     return Ok(());
                 }
                 thread::sleep(Duration::from_millis(60));
             }
+        }
+        if frame().is_some_and(|frame| super::settled_near(frame, rect)) {
+            return Ok(());
         }
         Err("The window did not accept the requested position or size. Check its minimum size and display scaling.".into())
     }
