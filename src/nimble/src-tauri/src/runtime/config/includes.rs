@@ -898,7 +898,7 @@ impl Graph {
                     name: entry.path.display().to_string(),
                     path: Some(entry.path.clone()),
                     before: Some(entry.bytes.clone()),
-                    after: doc.to_string().into_bytes(),
+                    after: document_text(doc, text).into_bytes(),
                 })
             })
             .filter(|write: &Result<WorkspaceWrite, ConfigError>| {
@@ -1303,7 +1303,7 @@ fn legacy_root(
             .map(|line| format!("{line}\n"))
             .collect::<String>(),
     );
-    Ok(doc.to_string().into_bytes())
+    Ok(document_text(doc, text).into_bytes())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1838,7 +1838,7 @@ impl Graph {
                         .collect::<Result<Vec<_>, _>>()?;
                     rebase_includes(&mut doc, names, &entry.path)?;
                 }
-                Ok((path.clone(), doc.to_string().into_bytes()))
+                Ok((path.clone(), document_text(doc, text).into_bytes()))
             })
             .collect()
     }
@@ -2467,6 +2467,206 @@ wmClass = "Gimp"
             assert_ne!(schema(&target), schema(&source));
             let (graph, _) = target.included();
             assert_eq!(graph.sources[1].bytes, own.as_bytes());
+        }
+    }
+
+    fn crlf(text: &str) -> String {
+        text.replace('\n', "\r\n")
+    }
+
+    fn assert_crlf(path: &Path) -> String {
+        let text = fs::read_to_string(path).unwrap();
+        let plain = text.replace("\r\n", "\n");
+        assert!(text.contains('\n'), "{}", path.display());
+        assert_eq!(text, crlf(&plain), "{}", path.display());
+        plain
+    }
+
+    fn assert_seen(store: &ConfigStore, returned: &str) {
+        assert_eq!(store.current_revision().unwrap(), returned);
+        let root = store.folder.join(ROOT);
+        let bytes = fs::read(&root).unwrap();
+        assert_eq!(last_written(&root), Some(revision(Some(&bytes))));
+    }
+
+    #[test]
+    fn saving_keeps_the_line_endings_of_each_file() {
+        let (_dir, store) = fixture();
+        let root = "#:schema ./mine.json\nversion = 2 # Mine\ninclude = [\n  \"parts/tiling.toml\", # Gaps\n  \"parts/benches.toml\",\n]\n\n[settings]\ntheme = \"dark\" # Look\n";
+        let tiling = "# Gaps\n[tiling]\ninner = 4\nouter = 5\n";
+        let benches =
+            "[[benches.profiles]]\nid = \"daily\"\nname = \"Daily\" # Morning\nitems = []\n";
+        write(&store, ROOT, &crlf(root));
+        write(&store, "parts/tiling.toml", tiling);
+        write(&store, "parts/benches.toml", &crlf(benches));
+
+        let revision = store
+            .save_namespace(
+                "settings",
+                json!({"theme": "light", "textScale": 120}),
+                &store.current_revision().unwrap(),
+            )
+            .unwrap();
+        assert_seen(&store, &revision);
+        let revision = store
+            .modify_namespace("workspace", |benches| {
+                let profile = &mut benches.as_mut().unwrap()["profiles"][0];
+                profile["name"] = json!("Morning");
+                profile["landingWorkspace"] = json!("code");
+            })
+            .unwrap();
+        assert_seen(&store, &revision);
+        let revision = store
+            .save_namespace("tiling", json!({"inner": 6, "outer": 5}), &revision)
+            .unwrap();
+        assert_seen(&store, &revision);
+
+        assert_eq!(
+            assert_crlf(&store.folder.join(ROOT)),
+            root.replace("\"dark\"", "\"light\"") + "textScale = 120\n"
+        );
+        let saved = assert_crlf(&store.folder.join("parts/benches.toml"));
+        assert!(saved.contains("name = \"Morning\" # Morning\n"), "{saved}");
+        assert_eq!(
+            fs::read_to_string(store.folder.join("parts/tiling.toml")).unwrap(),
+            tiling.replace('4', "6")
+        );
+    }
+
+    #[test]
+    fn a_file_with_mixed_line_endings_follows_its_first_line() {
+        for (first, rest) in [("\r\n", "\n"), ("\n", "\r\n")] {
+            let (_dir, store) = fixture();
+            write(
+                &store,
+                ROOT,
+                &format!("version = 2{first}[settings]{rest}theme = \"dark\"{rest}"),
+            );
+            super::super::super::settings::save(&store, "theme", json!("light")).unwrap();
+            assert_eq!(
+                fs::read_to_string(store.folder.join(ROOT)).unwrap(),
+                format!("version = 2{first}[settings]{first}theme = \"light\"{first}")
+            );
+        }
+    }
+
+    #[test]
+    fn text_over_several_lines_keeps_its_value_whatever_the_line_endings() {
+        let (_dir, store) = fixture();
+        let root = "version = 2\n[settings]\nbasic = \"\"\"\none\ntwo\"\"\"\nliteral = \'\'\'\none\ntwo\'\'\' # Kept\n";
+        for text in [
+            root.to_owned(),
+            crlf(root),
+            crlf(root).replacen("\r\n", "\n", 1),
+            crlf(root).replace("one\r\n", "one\n"),
+        ] {
+            write(&store, ROOT, &text);
+            let mut expected = store.peek_namespace("settings").unwrap().unwrap();
+            expected["added"] = json!(["a\nb\u{7f}\"", "a\r\nb"]);
+            expected["changed"] = json!("a\nb");
+            let revision = store
+                .save_namespace(
+                    "settings",
+                    expected.clone(),
+                    &store.current_revision().unwrap(),
+                )
+                .unwrap();
+            assert_seen(&store, &revision);
+            assert_eq!(store.peek_namespace("settings").unwrap(), Some(expected));
+            let saved = fs::read_to_string(store.folder.join(ROOT)).unwrap();
+            assert!(saved.contains("# Kept"), "{saved}");
+            if text.starts_with("version = 2\r\n") {
+                assert_crlf(&store.folder.join(ROOT));
+            } else {
+                assert!(saved.starts_with("version = 2\n[settings]\n"), "{saved}");
+                assert!(saved.contains("changed = \"\"\"\na\nb\"\"\"\n"), "{saved}");
+            }
+        }
+    }
+
+    #[test]
+    fn upgrading_importing_and_moving_keep_windows_line_endings() {
+        let (_from, source) = fixture();
+        let settings = "#:schema ./settings.schema.json\n# Mine\nversion = 1\ntheme = \"dark\" # Look\n\n# End\n";
+        let tiling = "version = 1\n# Gaps\ninner = 4\n";
+        write(&source, ROOT, &crlf(settings));
+        write(&source, "tiling.toml", &crlf(tiling));
+        write(&source, "leaders.toml", "version = 1\n# Keys\n");
+        source.upgrade_configuration().unwrap();
+        let root = assert_crlf(&source.folder.join(ROOT));
+        for comment in ["# Mine\n", "# Look\n", "# End\n"] {
+            assert!(root.contains(comment), "{root}");
+        }
+        assert!(
+            root.starts_with(&format!("#:schema {}\n", source.include_schema())),
+            "{root}"
+        );
+        assert_seen(&source, &source.current_revision().unwrap());
+
+        let archive = source.folder.join("setup.zip");
+        source.export(&archive).unwrap();
+        for way in ["zip", "folder", "move"] {
+            let (_to, target) = fixture();
+            let target = if way == "move" {
+                source.relocate(&target.folder).unwrap()
+            } else {
+                write(&target, ROOT, "version = 2\n");
+                let revision = target.current_revision().unwrap();
+                let revision = if way == "zip" {
+                    target.import(&archive, &revision).unwrap()
+                } else {
+                    target.import_folder(&source.folder, &revision).unwrap()
+                };
+                assert_eq!(target.current_revision().unwrap(), revision);
+                target
+            };
+            let root = assert_crlf(&target.folder.join(ROOT));
+            assert!(root.contains("# Mine\n"), "{way}: {root}");
+            let (graph, _) = target.included();
+            let part = |comment: &str| {
+                let source = graph.sources[1..]
+                    .iter()
+                    .find(|source| String::from_utf8_lossy(&source.bytes).contains(comment))
+                    .unwrap();
+                source.path.clone()
+            };
+            assert_eq!(assert_crlf(&part("# Gaps")), tiling, "{way}");
+            assert_eq!(
+                fs::read_to_string(part("# Keys")).unwrap(),
+                "version = 1\n# Keys\n",
+                "{way}"
+            );
+        }
+    }
+
+    #[test]
+    fn seeding_earlier_workspaces_keeps_windows_line_endings() {
+        for rows in [
+            "[[desks.named]]\nname = \"1\" # One\n",
+            "[desks]\nnamed = [\n  { name = \"1\" }, # One\n]\n",
+        ] {
+            let (dir, store) = fixture();
+            write(
+                &store,
+                "tiling.toml",
+                &crlf(&format!("version = 1\n{rows}")),
+            );
+            let revision = store
+                .seed_earlier_workspaces(dir.path(), |namespaces| {
+                    namespaces.insert(
+                        "desks".into(),
+                        json!({"named": [{"name": "1", "id": "a"}, {"name": "2", "id": "b"}]}),
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(store.current_revision().unwrap(), revision);
+            let saved = assert_crlf(&store.file("tiling"));
+            assert!(saved.contains("id = \"b\""), "{saved}");
+            assert_eq!(
+                last_written(&store.file("tiling")),
+                Some(store.file_revision("tiling").unwrap())
+            );
         }
     }
 
