@@ -565,10 +565,14 @@ impl Exit {
         self.released.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn release<R: Runtime>(&self, app: &AppHandle<R>, fades_without_keys: bool) {
+    fn release<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        fades_without_keys: bool,
+    ) -> Option<tauri::async_runtime::Receiver<()>> {
         use std::sync::atomic::Ordering::SeqCst;
         if !fades_without_keys || self.remaining().is_zero() {
-            return;
+            return None;
         }
         app.state::<LeaderState>()
             .fading
@@ -576,14 +580,27 @@ impl Exit {
         self.released.store(true, SeqCst);
         release_menu(app);
         let (exit, handle) = (self.clone(), app.clone());
+        let (handed_back, received) = tauri::async_runtime::channel(1);
         let _ = app.run_on_main_thread(move || {
             if exit.shown(&handle)
                 && let Some(overlay) = handle.get_webview_window(OVERLAY)
             {
                 panel::hand_back(&overlay);
             }
+            let _ = handed_back.try_send(());
         });
         self.clone().hide_when_played(app);
+        Some(received)
+    }
+
+    async fn hand_back<R: Runtime>(&self, app: &AppHandle<R>, fades_without_keys: bool) -> bool {
+        match self.release(app, fades_without_keys) {
+            Some(mut handed_back) => {
+                let _ = handed_back.recv().await;
+                true
+            }
+            None => false,
+        }
     }
 
     fn remaining(&self) -> Duration {
@@ -667,7 +684,9 @@ impl CutMenu {
             Self::Closed => return Ok((self, None)),
             Self::Captured(id) => Some(dismiss_capture(app, id, exit.clone()).await?),
             Self::Focused => {
-                exit.release(app, panel::fades_without_keys());
+                if exit.hand_back(app, panel::fades_without_keys()).await {
+                    return Ok((self, None));
+                }
                 None
             }
         };
@@ -1175,7 +1194,7 @@ fn open_capture(state: &LeaderState) -> Option<Opened> {
 fn wait_for_close<R: Runtime>(app: &AppHandle<R>, exit: &Exit, settle: Duration) {
     if let Some(overlay) = app.get_webview_window(OVERLAY) {
         wait_for(
-            || !exit.shown(app) || !overlay.is_visible().unwrap_or(false),
+            || exit.released() || !exit.shown(app) || !overlay.is_visible().unwrap_or(false),
             CLOSE_LIMIT,
             Duration::from_millis(5),
         );
@@ -1949,7 +1968,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             if let Some(id) = capture {
                 let _ = dismiss_capture(&app, id, exit).await;
             } else {
-                exit.release(&app, panel::fades_without_keys());
+                let _ = exit.release(&app, panel::fades_without_keys());
                 if !exit.released() && !exit.replaced(&app).await {
                     dismiss(&app);
                 }
@@ -2534,12 +2553,12 @@ mod tests {
 
         show();
         let held = Exit::starting(app, 400);
-        held.release(app, false);
+        assert!(held.release(app, false).is_none());
         assert!(!held.released());
         assert!(state.native.menu_is_open());
 
         let exit = Exit::starting(app, 400);
-        exit.release(app, true);
+        assert!(exit.release(app, true).is_some());
         assert!(exit.released());
         assert!(!exit.remaining().is_zero());
         assert!(!state.native.menu_is_open());
@@ -2575,6 +2594,30 @@ mod tests {
         let started = Instant::now();
         wait_for_close(app, &exit, Duration::ZERO);
         assert!(started.elapsed() < CLOSE_LIMIT);
+    }
+
+    #[test]
+    fn a_cut_runs_as_soon_as_the_keyboard_is_back_while_the_menu_fades() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        tauri::WebviewWindowBuilder::new(&app, OVERLAY, Default::default())
+            .build()
+            .unwrap();
+        let app = app.handle();
+        app.state::<LeaderState>()
+            .showings
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let exit = Exit::starting(app, 400);
+        assert!(tauri::async_runtime::block_on(exit.hand_back(app, true)));
+        wait_for_close(app, &exit, Duration::ZERO);
+        assert!(!exit.remaining().is_zero());
+        assert!(exit.shown(app));
+
+        let slow = Exit::starting(app, 400);
+        assert!(!tauri::async_runtime::block_on(slow.hand_back(app, false)));
+        assert!(!slow.released());
     }
 
     #[test]
