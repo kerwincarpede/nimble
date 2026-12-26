@@ -1141,7 +1141,7 @@ describe("WorkspacePage", () => {
     expect((await within(inspector()).findAllByText("Excluded · not positioned"))[0]).toBeInTheDocument();
     await arrange(user);
     const dialog = screen.getByRole("dialog");
-    expect(await within(dialog).findByRole("status")).toHaveTextContent(/Figma is excluded/);
+    expect((await within(dialog).findByText(/Figma is excluded/)).closest("[role=status]")).toBeInTheDocument();
   });
 
   it("moves focus to the Bench that is shown after a delete", async () => {
