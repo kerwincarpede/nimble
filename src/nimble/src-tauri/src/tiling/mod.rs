@@ -15427,4 +15427,62 @@ mod tests {
         );
         assert_eq!(tiler.engine.trees["Code"].windows(), [1, 2, 3, 4]);
     }
+
+    #[test]
+    fn undo_keeps_a_default_layout_chosen_since_the_step() {
+        use actions::{Action, Direction};
+        for layout in [
+            tree::Mode::Scrolling,
+            tree::Mode::Accordion,
+            tree::Mode::Split,
+            tree::Mode::MainAndStack,
+        ] {
+            let before = no_gaps();
+            let (_state, mut tiler, screens) = workspace_navigation(&before);
+            tiler
+                .action(Action::Move(Direction::Right), &screens, &before)
+                .unwrap();
+            settle_history(&mut tiler, &screens, &before);
+            let after = TilingConfig {
+                layout,
+                ..no_gaps()
+            };
+            settle_history(&mut tiler, &screens, &after);
+
+            tiler.action(Action::Undo(1), &screens, &after).unwrap();
+            let change = tiler.take_layout_change().unwrap();
+            assert_eq!(change.step.as_deref(), Some("Undid Move right"));
+            assert_eq!(change.layout, layout);
+            settle_history(&mut tiler, &screens, &after);
+            assert_eq!(tiler.engine.current_mode(&screens, &after, "Code"), layout);
+            assert_eq!(tiler.engine.trees["Code"].windows().len(), 3);
+        }
+    }
+
+    #[test]
+    fn undoing_a_switch_to_float_brings_back_the_layout_a_key_had_chosen() {
+        use actions::Action;
+        let accordion = TilingConfig {
+            layout: tree::Mode::Accordion,
+            ..no_gaps()
+        };
+        for config in [no_gaps(), accordion] {
+            for next in [tree::Mode::Float, tree::Mode::Scrolling] {
+                let (state, mut tiler, screens) = workspace_navigation(&config);
+                tiler.action(Action::Layout, &screens, &config).unwrap();
+                settle_history(&mut tiler, &screens, &config);
+                let switched = tiler.engine.trees["Code"].clone();
+                let arranged = all_frames(&state);
+                assert_ne!(switched.mode, config.layout);
+
+                tiler
+                    .choose_workspace_mode(&screens, &config, "Code", next)
+                    .unwrap();
+                settle_history(&mut tiler, &screens, &config);
+                undone(&mut tiler, &screens, &config);
+                assert_eq!(tiler.engine.trees["Code"].mode, switched.mode, "{next:?}");
+                assert_eq!(all_frames(&state), arranged, "{next:?}");
+            }
+        }
+    }
 }

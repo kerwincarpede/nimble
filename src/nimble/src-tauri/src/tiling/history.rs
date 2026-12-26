@@ -18,6 +18,7 @@ pub(crate) const RESIZE_BY_HAND: &str = "Resize by hand";
 pub(crate) struct Snapshot {
     tree: Option<Container>,
     mode: Option<Mode>,
+    layout: Option<Mode>,
     main_area: Option<MainArea>,
     main_shape: Option<main_stack::Shape>,
     zones: Option<Assignments>,
@@ -348,6 +349,7 @@ impl Engine {
                 .filter(|tree| tree.mode != Mode::Float)
                 .cloned(),
             mode: self.workspace_modes.get(key).copied(),
+            layout: self.tree_layouts.get(key).copied(),
             main_area: self.main_areas.get(key).copied(),
             main_shape: self.main_shapes.get(key).cloned(),
             zones: self.zone_assignments.get(key).cloned(),
@@ -500,6 +502,10 @@ impl Engine {
                 self.trees.remove(key);
             } else {
                 self.trees.insert(key.to_owned(), tree);
+                match snapshot.layout {
+                    Some(layout) => self.tree_layouts.insert(key.to_owned(), layout),
+                    None => self.tree_layouts.remove(key),
+                };
             }
         }
         let tiled = self
@@ -774,6 +780,7 @@ impl Tiler {
     ) -> Result<(), String> {
         let previous = self.engine.current_mode(screens, config, key);
         let step = self.engine.step_many(key, way, count.max(1), screens)?;
+        self.engine.relayout(screens, config);
         let layout = self.engine.current_mode(screens, config, key);
         if let Some(mode) = self.engine.workspace_modes.get(key).copied() {
             self.engine.update_tree_mode(key, mode);
