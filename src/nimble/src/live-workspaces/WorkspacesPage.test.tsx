@@ -207,6 +207,27 @@ describe("Workspaces", () => {
     expect(await screen.findByText("Saved")).toBeVisible();
   });
 
+  it("puts the keyboard back on a control that was off while its change saved", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const { edits } = backend([first, second], {}, new Promise<void>((resolve) => { finish = resolve; }));
+    render(<><WorkspacesPage /><button type="button">Outside</button></>);
+    await openWorkspace(user, "Code");
+    const layouts = within(await screen.findByRole("radiogroup", { name: "Layout for Code" }));
+    layouts.getByRole("radio", { name: "Accordion" }).focus();
+    await user.keyboard(" ");
+    const accordion = layouts.getByRole("radio", { name: "Accordion" });
+    await waitFor(() => expect(accordion).toBeDisabled());
+    act(() => {
+      button("Outside").focus();
+      button("Outside").blur();
+    });
+    expect(document.body).toHaveFocus();
+    finish();
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "layout", name: "Code", layout: "accordion" }));
+    await waitFor(() => expect(accordion).toHaveFocus());
+  });
+
   it("reorders Workspaces by dragging in the menu", async () => {
     const { edits } = backend([first, second]);
     render(<WorkspacesPage />);

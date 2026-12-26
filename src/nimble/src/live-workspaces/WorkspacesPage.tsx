@@ -21,6 +21,7 @@ import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideS
 import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey } from "./keyBindings";
 import { currentStyle, workspaceModifiers } from "./keyStyles";
 import { workspaceLabels } from "./labels";
+import { useKeptFocus } from "./useKeptFocus";
 import { useKeyLayout } from "./useKeyLayout";
 import KeysPage from "./KeysPage";
 import LayoutPage from "./LayoutPage";
@@ -136,6 +137,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const rulesRevision = useCallback(() => latest.current?.revision, []);
   const rulesSaved = useCallback(async () => accept(await liveWorkspaces({ kind: "load" })), [accept]);
   const rules = useAppRules({ queue, revision: rulesRevision, saved: rulesSaved });
+  const keepFocus = useKeptFocus(saving || rules.saving);
 
   const rows = snapshot?.workspaces ?? [];
   const layout = useKeyLayout();
@@ -560,7 +562,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   );
 
   return (
-    <div className="ws-page">
+    <div className="ws-page" {...keepFocus}>
       <ManagementStrip status={status} empty={!rows.length} busy={saving} manage={(action) => void manage(action)}
         openCode={() => void openTiling()} openKeys={() => goTo({ kind: "keys" })} showGuide={showGuide} />
       {(snapshot.problem || error || (failure && !dialogue)) && <div role="alert" className="notice bad">
