@@ -7,7 +7,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
+use toml_edit::visit_mut::VisitMut;
+use toml_edit::{ArrayOfTables, DocumentMut, Formatted, Item, Table};
 
 use super::action::fnv1a;
 use crate::bar::bar_presets;
@@ -448,7 +449,38 @@ pub fn render(
         &join(name, namespaces, before.as_ref())?,
         1,
     );
-    Ok(document.to_string())
+    Ok(document_text(document, existing.unwrap_or_default()))
+}
+
+struct EscapeLineFeeds;
+
+impl VisitMut for EscapeLineFeeds {
+    fn visit_string_mut(&mut self, node: &mut Formatted<String>) {
+        if !node.display_repr().replace("\r\n", "").contains('\n') {
+            return;
+        }
+        let escaped = Value::from(node.value().as_str())
+            .to_string()
+            .replace('\u{7f}', "\\u007F");
+        if let Ok(toml_edit::Value::String(mut line)) = escaped.parse() {
+            *line.decor_mut() = node.decor().clone();
+            *node = line;
+        }
+    }
+}
+
+fn document_text(mut document: DocumentMut, original: &str) -> String {
+    let windows = original
+        .split_once('\n')
+        .is_some_and(|(first, _)| first.ends_with('\r'));
+    if !windows {
+        return document.to_string();
+    }
+    EscapeLineFeeds.visit_document_mut(&mut document);
+    document
+        .to_string()
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n")
 }
 
 fn merge_table(table: &mut Table, fields: &toml::Table, depth: usize) {
@@ -2325,11 +2357,11 @@ fn align_workspace_tables(text: String, desks: Option<&Value>) -> String {
         *tables = place_workspace_tables(entries);
         return if named.is_empty() {
             *item = toml_edit::value(toml_edit::Array::new());
-            doc.to_string()
+            document_text(doc, &text)
         } else {
             let values = to_toml(&Value::Array(named.clone())).expect("named rows are TOML");
             merge_item(item, &values, 2);
-            doc.to_string()
+            document_text(doc, &text)
         };
     }
     if let Some(array) = item.as_array_mut() {
@@ -2353,7 +2385,7 @@ fn align_workspace_tables(text: String, desks: Option<&Value>) -> String {
                 array.push(new_value(&fields));
             }
         }
-        return doc.to_string();
+        return document_text(doc, &text);
     }
     text
 }

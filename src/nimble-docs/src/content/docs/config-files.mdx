@@ -44,7 +44,7 @@ Use `{ path = "file.toml", into = "section" }` to put a file's contents under a 
 - Several files can add different keys to the same table. Each value, including a list such as Bench profiles, comes from one file. Nimble names both files when two define the same value.
 - A file can be included only once, and can't include itself through another file. Nimble reads up to 128 files, 32 levels deep, and 8 MB in all.
 
-When you change something in the app, Nimble writes it to the file that defines it, and keeps that file's comments, links and permissions. It doesn't change a read-only file. A new value goes into the file that holds its table, or into `settings.toml` when several do.
+When you change something in the app, Nimble writes it to the file that defines it, and keeps that file's comments, line endings, links and permissions. It doesn't change a read-only file. A new value goes into the file that holds its table, or into `settings.toml` when several do.
 
 ### From an earlier version
 
