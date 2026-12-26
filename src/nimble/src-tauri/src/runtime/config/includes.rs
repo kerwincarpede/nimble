@@ -718,11 +718,12 @@ impl Graph {
             .map(|entry| (*entry.table).clone())
             .collect::<Vec<_>>();
         self.distribute(&self.merged, &desired, &mut Vec::new(), &mut tables);
+        let moved = crate::runtime::leaders_file::moved_keys(&self.merged, &desired);
         let writes = self
             .sources
             .iter()
             .zip(tables)
-            .filter(|(entry, fields)| *entry.table != *fields)
+            .filter(|(entry, fields)| !moved.is_empty() || *entry.table != *fields)
             .map(|(entry, mut fields)| {
                 let text =
                     std::str::from_utf8(&entry.bytes).map_err(|e| invalid(&entry.path, e))?;
@@ -736,12 +737,22 @@ impl Graph {
                     }
                 }
                 merge_table(doc.as_table_mut(), &fields, 1);
+                for (path, order) in &moved {
+                    if let Some(within) = path.strip_prefix(entry.mount.as_slice()) {
+                        crate::runtime::leaders_file::order_keys(&mut doc, within, order);
+                    }
+                }
                 Ok(WorkspaceWrite {
                     name: entry.path.display().to_string(),
                     path: Some(entry.path.clone()),
                     before: Some(entry.bytes.clone()),
                     after: doc.to_string().into_bytes(),
                 })
+            })
+            .filter(|write: &Result<WorkspaceWrite, ConfigError>| {
+                !write
+                    .as_ref()
+                    .is_ok_and(|write| write.before.as_ref() == Some(&write.after))
             })
             .collect::<Result<Vec<_>, ConfigError>>()?;
         self.verify_writes(&writes, root, desired)?;

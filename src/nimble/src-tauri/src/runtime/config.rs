@@ -654,11 +654,15 @@ fn name_of(table: &Table) -> Option<toml::Value> {
 fn clear_positions(table: &mut Table) {
     table.set_position(None);
     for (_, item) in table.iter_mut() {
-        match item {
-            Item::Table(table) => clear_positions(table),
-            Item::ArrayOfTables(tables) => tables.iter_mut().for_each(clear_positions),
-            _ => {}
-        }
+        clear_item_positions(item);
+    }
+}
+
+pub(super) fn clear_item_positions(item: &mut Item) {
+    match item {
+        Item::Table(table) => clear_positions(table),
+        Item::ArrayOfTables(tables) => tables.iter_mut().for_each(clear_positions),
+        _ => {}
     }
 }
 
@@ -3170,6 +3174,101 @@ vertical = 12 # rows
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("# My keys"), "{text}");
         assert_eq!(store.peek().unwrap().namespaces["leader"], renamed);
+    }
+
+    fn leader_items(store: &ConfigStore) -> Vec<String> {
+        fn list(items: &Value, prefix: &str, out: &mut Vec<String>) {
+            for item in items.as_array().unwrap() {
+                let path = format!("{prefix}{}", item["key"].as_str().unwrap());
+                if item["type"] == "submenu" {
+                    list(&item["items"], &format!("{path} "), out);
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let leaders = store.peek_namespace("leader").unwrap().unwrap();
+        list(&leaders["leaders"][0]["items"], "", &mut out);
+        out
+    }
+
+    fn reorder_leader(
+        leaders: &str,
+        change: impl FnOnce(&mut Vec<Value>),
+    ) -> (Vec<String>, String) {
+        let (dir, store) = store();
+        let path = dir.path().join("leaders.toml");
+        fs::write(&path, format!("version = 1\n\n{leaders}")).unwrap();
+        store.upgrade_configuration().unwrap();
+        store
+            .modify_namespace("leader", |value| {
+                let value = value.as_mut().unwrap();
+                change(value["leaders"][0]["items"].as_array_mut().unwrap());
+            })
+            .unwrap();
+        (leader_items(&store), fs::read_to_string(path).unwrap())
+    }
+
+    #[test]
+    fn a_new_order_of_leader_cuts_is_saved_with_its_comments() {
+        let text = "[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# First\na = { url = \"https://a.example\" }\nb = { url = \"https://b.example\" } # Second\nc = { url = \"https://c.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| items.swap(0, 2));
+        assert_eq!(items, ["c", "b", "a"], "{saved}");
+        assert!(
+            saved.contains("# First\na = { url = \"https://a.example\" }"),
+            "{saved}"
+        );
+        assert!(
+            saved.contains("b = { url = \"https://b.example\" } # Second"),
+            "{saved}"
+        );
+
+        let (items, saved) = reorder_leader(text, |items| {
+            items.swap(0, 2);
+            items[1]["action"]["label"] = json!("Renamed");
+        });
+        assert_eq!(items, ["c", "b", "a"], "{saved}");
+        assert!(saved.contains("Renamed"), "{saved}");
+    }
+
+    #[test]
+    fn a_leader_cut_moved_in_or_out_of_a_menu_keeps_its_place() {
+        let text = "[leaders.main]\nname = \"Main\"\n[leaders.main.menus]\nm = \"More\"\n[leaders.main.keys]\na = { url = \"https://a.example\" }\n\"m x\" = { url = \"https://x.example\" }\n\"m y\" = { url = \"https://y.example\" }\nz = { url = \"https://z.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| {
+            let cut = items.remove(0);
+            items[0]["items"].as_array_mut().unwrap().insert(1, cut);
+        });
+        assert_eq!(items, ["m x", "m a", "m y", "z"], "{saved}");
+        let (items, saved) = reorder_leader(text, |items| items.swap(1, 2));
+        assert_eq!(items, ["a", "z", "m x", "m y"], "{saved}");
+    }
+
+    #[test]
+    fn a_new_order_is_saved_for_cuts_with_their_own_tables() {
+        let own = "[leaders.main]\nname = \"Main\"\n\n# First\n[leaders.main.keys.a]\nurl = \"https://a.example\"\n\n# Second\n[leaders.main.keys.b]\nurl = \"https://b.example\"\n";
+        let (items, saved) = reorder_leader(own, |items| items.swap(0, 1));
+        assert_eq!(items, ["b", "a"], "{saved}");
+        assert!(saved.contains("# First\n[leaders.main.keys.a]"), "{saved}");
+
+        let mixed = "[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# First\na = { url = \"https://a.example\" } # Beside\nc.url = \"https://c.example\"\n\n# Second\n[leaders.main.keys.b]\nurl = \"https://b.example\"\n";
+        let (items, saved) = reorder_leader(mixed, |items| items.reverse());
+        assert_eq!(items, ["b", "c", "a"], "{saved}");
+        for comment in ["# First", "# Beside", "# Second"] {
+            assert!(saved.contains(comment), "{saved}");
+        }
+    }
+
+    #[test]
+    fn saving_a_leader_keeps_the_file_order_when_the_menu_order_is_the_same() {
+        let text = "[leaders.main]\nname = \"Main\"\n[leaders.main.menus]\nm = \"More\"\n[leaders.main.keys]\n\"m x\" = { url = \"https://x.example\" }\na = { url = \"https://a.example\" }\n\"m y\" = { url = \"https://y.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| items[1]["action"]["label"] = json!("A"));
+        assert_eq!(items, ["m x", "m y", "a"]);
+        let at = |key: &str| saved.find(key).unwrap();
+        assert!(
+            at("\"m x\" =") < at("\na =") && at("\na =") < at("\"m y\" ="),
+            "{saved}"
+        );
     }
 
     #[test]
