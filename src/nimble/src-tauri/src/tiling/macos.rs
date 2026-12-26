@@ -472,8 +472,16 @@ pub(crate) fn app_put_away(bundle_id: &str) -> bool {
             bundle_id,
         ))
         .iter()
-        .any(|app| app.isHidden() || has_minimised_window(app.processIdentifier()))
+        .any(|app| {
+            put_away(app.isHidden(), || {
+                has_minimised_window(app.processIdentifier())
+            })
+        })
     })
+}
+
+fn put_away(hidden: bool, minimised: impl FnOnce() -> bool) -> bool {
+    hidden || minimised()
 }
 
 fn has_minimised_window(pid: i32) -> bool {
@@ -3643,6 +3651,16 @@ mod tests {
         assert_eq!(session_flag(&session, "kCGSSessionLoginDoneKey"), None);
         assert!(switched_out(Some(&session)));
         assert!(!switched_out(None));
+    }
+
+    #[test]
+    fn a_running_app_is_put_away_only_when_it_is_hidden_or_minimised() {
+        assert!(put_away(true, || panic!(
+            "a hidden app needs no look at its windows"
+        )));
+        assert!(put_away(false, || true));
+        assert!(!put_away(false, || false));
+        assert!(!app_put_away("com.kerwincarpede.nimble.not-running"));
     }
 
     #[test]
