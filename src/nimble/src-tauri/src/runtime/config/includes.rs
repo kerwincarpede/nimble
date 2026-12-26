@@ -1554,7 +1554,7 @@ impl ConfigStore {
         Ok(self.include_snapshot(true)?.revision)
     }
 
-    fn write_bundle(&self, graph: &Graph) -> Result<(), ConfigError> {
+    fn write_bundle(&self, graph: &Graph) -> Result<PathBuf, ConfigError> {
         let root = self.folder.join(ROOT);
         let parent = resolve_link(&root)?
             .parent()
@@ -1584,18 +1584,18 @@ impl ConfigStore {
             write_atomic(&root, &bytes)
         })();
         if result.is_err() && graph.sources.len() > 1 {
-            let _ = fs::remove_dir_all(parent.join(prefix));
+            let _ = fs::remove_dir_all(parent.join(&prefix));
         }
-        result
+        result.map(|()| parent.join(prefix))
     }
 
-    pub(super) fn relocate_included(&self, target: &Self) -> Result<(), ConfigError> {
+    pub(super) fn relocate_included(&self, target: &Self) -> Result<Option<PathBuf>, ConfigError> {
         if !target.has_no_files() {
-            return Ok(());
+            return Ok(None);
         }
         let (graph, parts) = self.included();
         parts?;
-        target.write_bundle(&graph)
+        target.write_bundle(&graph).map(Some)
     }
 }
 

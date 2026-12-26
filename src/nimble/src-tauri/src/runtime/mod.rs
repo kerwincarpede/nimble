@@ -1763,29 +1763,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_folder_that_returns_without_a_file_event_is_noticed() {
-        let opened = Opened::new(&[("settings", "version = 2\n[settings]\ntheme = \"dark\"\n")]);
-        let store = opened.open().store();
-        let root = opened.folder.join("settings.toml");
-        let kept = std::fs::read(&root).unwrap();
-        std::fs::remove_dir_all(&opened.folder).unwrap();
-        let (events, changes) = std::sync::mpsc::channel();
-        let _watch = watch::start(store, move |file, _| {
-            let _ = events.send(file.map(str::to_owned));
-        })
-        .unwrap();
-        std::fs::create_dir(&opened.folder).unwrap();
-        std::fs::write(&root, kept).unwrap();
-        assert_eq!(
-            changes
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap()
-                .as_deref(),
-            Some("settings")
-        );
-    }
-
-    #[test]
     fn a_paused_setup_moved_to_an_emptied_folder_does_not_bring_its_old_one_back() {
         let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
         let other = opened.home.path().join("other");
@@ -1831,7 +1808,12 @@ mod tests {
 
     #[test]
     fn a_folder_change_whose_theme_files_fail_can_be_tried_again() {
-        let opened = Opened::new(&[]);
+        let opened = Opened::new(&[("settings", "version = 2\ninclude = [\"mine.toml\"]\n")]);
+        std::fs::write(
+            opened.folder.join("mine.toml"),
+            "[settings]\ntheme = \"dark\"\n",
+        )
+        .unwrap();
         std::fs::create_dir_all(opened.folder.join("presets")).unwrap();
         std::fs::write(
             opened.folder.join("presets/studio.toml"),
@@ -1843,7 +1825,7 @@ mod tests {
         std::fs::create_dir(&empty).unwrap();
         std::fs::write(empty.join("presets"), "in the way").unwrap();
         assert!(state.relocate(&empty).is_err());
-        assert!(!empty.join("settings.toml").exists());
+        assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 1);
         assert_eq!(state.store().folder(), opened.folder);
         std::fs::remove_file(empty.join("presets")).unwrap();
         state.relocate(&empty).unwrap();

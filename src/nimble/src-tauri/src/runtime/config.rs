@@ -1619,10 +1619,13 @@ impl ConfigStore {
         let _guard = write_guard();
         self.check_workspace_edit()?;
         let copied = target.has_no_files();
-        let finish = |target: Self| {
+        let finish = |target: Self, included: Option<PathBuf>| {
             if copied && let Err(error) = self.copy_themes(&target) {
                 for (name, _) in FILES {
                     let _ = fs::remove_file(target.file(name));
+                }
+                if let Some(folder) = included {
+                    let _ = fs::remove_dir_all(folder);
                 }
                 note_disk_change();
                 return Err(error);
@@ -1631,17 +1634,19 @@ impl ConfigStore {
         };
         if self.deleted() && target.has_no_files() {
             self.write_last_good_into(&target)?;
+            let target = finish(target, None)?;
             note_restored(&target.folder);
-            let target = finish(target)?;
             drop(_guard);
             target.load()?;
             return Ok(target);
         }
         if self.uses_includes() || (target.uses_includes() && !target.has_no_files()) {
-            if self.uses_includes() {
-                self.relocate_included(&target)?;
-            }
-            let target = finish(target)?;
+            let included = if self.uses_includes() {
+                self.relocate_included(&target)?
+            } else {
+                None
+            };
+            let target = finish(target, included)?;
             drop(_guard);
             target.load()?;
             return Ok(target);
@@ -1659,7 +1664,7 @@ impl ConfigStore {
                 write_atomic(&target.file(name), &bytes)?;
             }
         }
-        let target = finish(target)?;
+        let target = finish(target, None)?;
         drop(_guard);
         target.load()?;
         Ok(target)
