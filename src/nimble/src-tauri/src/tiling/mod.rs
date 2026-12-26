@@ -3597,6 +3597,7 @@ pub struct Tiler {
     pub(crate) observed: Vec<Observed>,
     tiled_now: Vec<WindowId>,
     parked_frames: BTreeMap<WindowId, (Rect, Rect)>,
+    may_return: BTreeSet<WindowId>,
     settled_until: Option<std::time::Instant>,
     returning: Option<Returning>,
     tick_focus: Option<Option<WindowId>>,
@@ -3651,6 +3652,7 @@ impl Tiler {
             observed: Vec::new(),
             tiled_now: Vec::new(),
             parked_frames: BTreeMap::new(),
+            may_return: BTreeSet::new(),
             settled_until: None,
             returning: None,
             tick_focus: None,
@@ -3933,6 +3935,7 @@ impl Tiler {
             .iter()
             .filter_map(|&id| Some((id, isolation.parked_geometry(id)?)))
             .collect();
+        self.may_return.clone_from(isolation.kept());
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -3960,6 +3963,9 @@ impl Tiler {
                         .get_or_insert_with(|| self.desktop.isolation_topology().ok())
                         .as_ref()
                         .is_some_and(|topology| isolation::hidden(window.frame, topology));
+                    if !hidden && self.may_return.contains(&window.id) {
+                        continue;
+                    }
                     if !hidden {
                         return Err("Could not confirm the parked windows' current frames.".into());
                     }

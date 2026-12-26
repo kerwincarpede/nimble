@@ -142,6 +142,8 @@ struct Journal {
     pending: Vec<Transition>,
 }
 
+const WAITING_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[derive(Default)]
 pub(crate) struct Isolation {
     path: Option<PathBuf>,
@@ -150,6 +152,11 @@ pub(crate) struct Isolation {
     parked: BTreeMap<WindowId, Entry>,
     revealed: Option<WindowId>,
     held_back: BTreeSet<WindowId>,
+    kept: BTreeSet<WindowId>,
+    left: BTreeMap<WindowId, Identity>,
+    waiting: Vec<Entry>,
+    waiting_retry: Option<std::time::Instant>,
+    only_unreachable: bool,
     topology: Option<Topology>,
     pending: bool,
     declined: Option<String>,
@@ -785,6 +792,7 @@ impl Isolation {
             .entries
             .iter_mut()
             .chain(self.parked.values_mut())
+            .chain(self.waiting.iter_mut())
         {
             if entry.desk == old {
                 entry.desk = new.into();
@@ -793,7 +801,11 @@ impl Isolation {
     }
 
     pub(crate) fn has_entries(&self) -> bool {
-        self.pending || !self.parked.is_empty()
+        self.pending || !self.parked.is_empty() || !self.waiting.is_empty()
+    }
+
+    pub(crate) fn only_unreachable_windows_left(&self) -> bool {
+        self.pending && self.only_unreachable
     }
 
     pub(crate) fn needs_recovery(&self) -> bool {
@@ -806,6 +818,10 @@ impl Isolation {
 
     pub(crate) fn parked_ids(&self) -> BTreeSet<WindowId> {
         self.parked.keys().copied().collect()
+    }
+
+    pub(crate) fn kept(&self) -> &BTreeSet<WindowId> {
+        &self.kept
     }
 
     pub(crate) fn is_parked_native(&self, window: u64) -> bool {
@@ -918,13 +934,124 @@ impl Isolation {
     }
 
     #[cfg(any(target_os = "macos", test))]
-    pub(crate) fn finish_reveal(&mut self) {
-        if self
-            .revealed
-            .take()
-            .is_some_and(|id| self.parked.contains_key(&id))
+    pub(crate) fn finish_reveal(&mut self, desktop: &mut dyn Desktop) -> bool {
+        let Some(id) = self.revealed.take() else {
+            return false;
+        };
+        let Some(entry) = self.parked.get(&id) else {
+            return false;
+        };
+        if !self.pending {
+            let hidden_again = desktop.isolation_topology().is_ok_and(|topology| {
+                move_verified(desktop, &entry.identity, entry.parked, &topology)
+                    .is_ok_and(|frame| hidden(frame, &topology))
+            });
+            if hidden_again {
+                return false;
+            }
+        }
+        self.require_recovery();
+        true
+    }
+
+    pub(crate) fn take_returned(
+        &mut self,
+        desktop: &dyn Desktop,
+        topology: &Topology,
+        view: &DeskView,
+        windows: &[Observed],
+    ) -> BTreeSet<WindowId> {
+        let mut in_view = BTreeSet::new();
+        if self.kept.is_empty() {
+            return in_view;
+        }
+        let stale = desktop.stale();
+        let Self {
+            kept,
+            parked,
+            held_back,
+            ..
+        } = self;
+        kept.retain(|id| {
+            if !parked.contains_key(id) {
+                return false;
+            }
+            let listed = windows.iter().any(|window| window.id == *id);
+            let Some(frame) = (listed && !stale.contains(id))
+                .then(|| desktop.live_frame(*id).ok())
+                .flatten()
+            else {
+                return true;
+            };
+            let shown = view.members.get(id).is_some_and(|desk| {
+                view.displays
+                    .get(desk)
+                    .is_some_and(|display| view.selected.get(display) == Some(desk))
+            });
+            if shown {
+                held_back.insert(*id);
+                return true;
+            }
+            if desktop.hiding() == Hiding::Park && !hidden(frame, topology) {
+                in_view.insert(*id);
+            }
+            false
+        });
+        parked.retain(|id, _| !in_view.contains(id));
+        in_view
+    }
+
+    pub(crate) fn retry_waiting(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        screens: &[Screen],
+        topology: &Topology,
+    ) {
+        let now = std::time::Instant::now();
+        if self.pending
+            || self.waiting.is_empty()
+            || self.waiting_retry.is_some_and(|retry| now < retry)
         {
-            self.require_recovery();
+            return;
+        }
+        self.waiting_retry = Some(now + WAITING_RETRY);
+        let parks = desktop.hiding() == Hiding::Park;
+        let mut waiting = Vec::new();
+        for entry in &self.waiting {
+            let back = match desktop.resolve_for_recovery(&entry.identity) {
+                Ok(None) => true,
+                Ok(Some((id, frame))) if window_in_view(desktop, id, frame, topology) => true,
+                Ok(Some((id, _))) => restore_frame(entry, screens).is_ok_and(|frame| {
+                    if !parks && set_minimised(desktop, &entry.identity, false).is_err() {
+                        return false;
+                    }
+                    let _ = desktop.place(&[Move { id, frame }]);
+                    desktop
+                        .resolve_for_recovery(&entry.identity)
+                        .is_ok_and(|found| {
+                            found.is_none_or(|(id, frame)| {
+                                window_in_view(desktop, id, frame, topology)
+                            })
+                        })
+                }),
+                Err(_) => false,
+            };
+            if !back {
+                waiting.push(entry.clone());
+            }
+        }
+        if waiting.len() == self.waiting.len() {
+            return;
+        }
+        let journal = Journal {
+            entries: self.parked.values().chain(&waiting).cloned().collect(),
+            pending: Vec::new(),
+        };
+        if let Some(path) = &self.path
+            && save(path, &journal).is_ok()
+        {
+            self.journal = journal;
+            self.waiting = waiting;
         }
     }
 
@@ -1125,6 +1252,14 @@ impl Isolation {
                         id: resolved_id,
                         visibility: Visibility::restore_for(hiding),
                     });
+                } else if self.kept.contains(&id) {
+                    reveals.push(Transition {
+                        identity: entry.identity.clone(),
+                        before,
+                        after: entry.activation,
+                        id: resolved_id,
+                        visibility: Visibility::Unchanged,
+                    });
                 } else if self.revealed != Some(id) {
                     return Err("A parked window no longer has its parked frame.".into());
                 }
@@ -1284,7 +1419,13 @@ impl Isolation {
             return Ok(());
         }
         let in_progress = Journal {
-            entries: self.parked.values().cloned().chain(new_entries).collect(),
+            entries: self
+                .parked
+                .values()
+                .chain(&self.waiting)
+                .cloned()
+                .chain(new_entries)
+                .collect(),
             pending: changes.clone(),
         };
         store(path, &in_progress)?;
@@ -1352,7 +1493,7 @@ impl Isolation {
                     entry.parked = change.after;
                 }
             }
-            committed.entries = next.values().cloned().collect();
+            committed.entries = next.values().chain(&self.waiting).cloned().collect();
             finalizing = true;
             store(path, &committed)
         })();
@@ -1404,7 +1545,8 @@ impl Isolation {
         }
         self.journal = committed;
         self.parked = next;
-        self.revealed = None;
+        self.kept
+            .extend(self.revealed.take().filter(|id| held_back.contains(id)));
         self.skipped.extend(skipped);
         self.held_back.extend(held_back);
         self.unanswered.extend(unanswered);
@@ -1621,6 +1763,8 @@ impl Isolation {
                 return Err(block_all(error, &matching));
             }
             self.journal = journal;
+            self.waiting
+                .retain(|entry| !released_identities.contains(&entry.identity));
             let removed_from_parked: Vec<WindowId> = self
                 .parked
                 .iter()
@@ -1658,6 +1802,26 @@ impl Isolation {
         screens: &[Screen],
         observed_topology: Option<&Topology>,
     ) -> Result<(), String> {
+        self.bring_back(desktop, screens, observed_topology, false)
+    }
+
+    pub(crate) fn recover_to_hide_again(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        screens: &[Screen],
+        observed_topology: Option<&Topology>,
+    ) -> Result<(), String> {
+        self.bring_back(desktop, screens, observed_topology, true)
+    }
+
+    fn bring_back(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        screens: &[Screen],
+        observed_topology: Option<&Topology>,
+        hides_again: bool,
+    ) -> Result<(), String> {
+        self.only_unreachable = false;
         if !self.has_entries() {
             return Ok(());
         }
@@ -1698,12 +1862,31 @@ impl Isolation {
             let _ = set_all_minimised(desktop, &ids, false);
         }
         let mut unresolved = Vec::new();
+        let mut unreachable = Vec::new();
         let mut restored = Vec::new();
+        let stale = desktop.stale();
+        let parked_id = |entry: &Entry| {
+            self.parked
+                .iter()
+                .map(|(id, parked)| (id, &parked.identity))
+                .chain(&self.left)
+                .find(|(_, identity)| **identity == entry.identity)
+                .map(|(&id, _)| id)
+        };
+        let resolve = |desktop: &mut dyn Desktop, entry: &Entry| {
+            if !hides_again {
+                desktop.resolve_for_recovery(&entry.identity)
+            } else if parked_id(entry).is_some_and(|id| stale.contains(&id)) {
+                Err(IdentityError::Unanswered)
+            } else {
+                desktop.resolve_isolation(&entry.identity)
+            }
+        };
         for entry in &self.journal.entries {
             if desktop.recovery_topology()? != topology {
                 return Err(changed());
             }
-            let returned = match desktop.resolve_for_recovery(&entry.identity) {
+            let returned = match resolve(desktop, entry) {
                 Ok(None) => true,
                 Ok(Some((id, current))) => restore_frame(entry, &screens).is_ok_and(|after| {
                     if parks && hidden(after, &topology) {
@@ -1720,6 +1903,10 @@ impl Isolation {
                         false
                     }
                 }),
+                Err(IdentityError::Window { .. } | IdentityError::Unanswered) => {
+                    unreachable.push(entry.clone());
+                    continue;
+                }
                 Err(_) => false,
             };
             if !returned {
@@ -1727,8 +1914,11 @@ impl Isolation {
             }
         }
         for (entry, after) in restored {
-            match desktop.resolve_for_recovery(&entry.identity) {
+            match resolve(desktop, entry) {
                 Ok(None) => {}
+                Err(IdentityError::Window { .. } | IdentityError::Unanswered) => {
+                    unreachable.push(entry.clone());
+                }
                 Ok(Some((_, frame)))
                     if parks
                         && !hidden(frame, &topology)
@@ -1741,11 +1931,42 @@ impl Isolation {
             return Err(changed());
         }
         let remaining = "Some Workspace windows still need to be restored. Choose Bring all windows back to retry.";
+        let mut kept = BTreeMap::new();
+        let mut waiting = Vec::new();
+        let mut left = BTreeMap::new();
+        if hides_again {
+            for mut entry in unreachable {
+                if !screens
+                    .iter()
+                    .any(|screen| fits(entry.activation, screen.work_area))
+                {
+                    entry.activation = restore_frame(&entry, &screens)?;
+                }
+                match parked_id(&entry) {
+                    Some(id) => {
+                        kept.insert(id, entry);
+                    }
+                    None => waiting.push(entry),
+                }
+            }
+        } else {
+            self.only_unreachable = unresolved.is_empty() && !unreachable.is_empty();
+            left = unreachable
+                .iter()
+                .filter_map(|entry| Some((parked_id(entry)?, entry.identity.clone())))
+                .collect();
+            unresolved.extend(unreachable);
+        }
         if !unresolved.is_empty() && unresolved.len() == self.journal.entries.len() {
             return Err(remaining.into());
         }
+        let pending = !unresolved.is_empty();
         let journal = Journal {
-            entries: unresolved,
+            entries: unresolved
+                .into_iter()
+                .chain(kept.values().cloned())
+                .chain(waiting.iter().cloned())
+                .collect(),
             pending: Vec::new(),
         };
         let path = self
@@ -1753,9 +1974,13 @@ impl Isolation {
             .as_ref()
             .ok_or("Workspace recovery storage is unavailable.")?;
         save(path, &journal)?;
-        self.pending = !journal.entries.is_empty();
+        self.pending = pending;
         self.journal = journal;
-        self.parked.clear();
+        self.kept = kept.keys().copied().collect();
+        self.parked = kept;
+        self.left = left;
+        self.waiting = waiting;
+        self.revealed = None;
         if self.pending {
             Err(remaining.into())
         } else {
@@ -2819,6 +3044,58 @@ mod tests {
         view.selected.insert("A".into(), "1".into());
         switch(&mut restarted, &mut fake, &windows, &screens, &view).unwrap();
         assert_eq!(fake.frames[&1], windows[0].frame);
+    }
+
+    #[test]
+    fn a_window_left_unreachable_at_the_last_quit_comes_back_when_its_app_answers() {
+        for minimises in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("recovery.json");
+            let (mut fake, windows, screens) = window_setup();
+            fake.minimised = minimises.then(BTreeSet::new);
+            let topology = fake.topology.clone();
+            switch(
+                &mut Isolation::open(Ok(path.clone())),
+                &mut fake,
+                &windows,
+                &screens,
+                &view(),
+            )
+            .unwrap();
+            fake.silent.insert(1);
+
+            let mut next = Isolation::open(Ok(path.clone()));
+            next.recover(&mut fake, &screens, Some(&topology))
+                .unwrap_err();
+            assert!(next.only_unreachable_windows_left());
+            next.recover_to_hide_again(&mut fake, &screens, Some(&topology))
+                .unwrap();
+            assert!(!next.needs_recovery() && next.has_entries());
+            assert!(window_in_view(&fake, 2, fake.frames[&2], &topology));
+
+            let mut now = windows.clone();
+            now.iter_mut()
+                .for_each(|window| window.frame = fake.frames[&window.id]);
+            now.retain(|window| window.id != 1);
+            switch(&mut next, &mut fake, &now, &screens, &view()).unwrap();
+            let recorded = |path: &Path| {
+                let journal = read(path).unwrap();
+                let mut numbers: Vec<_> = journal
+                    .entries
+                    .iter()
+                    .map(|entry| entry.identity.number)
+                    .collect();
+                numbers.sort_unstable();
+                numbers
+            };
+            assert_eq!(recorded(&path), [1, 2]);
+
+            fake.silent.clear();
+            next.retry_waiting(&mut fake, &screens, &topology);
+            assert_eq!(fake.frames[&1], windows[0].frame);
+            assert!(window_in_view(&fake, 1, fake.frames[&1], &topology));
+            assert_eq!(recorded(&path), [2]);
+        }
     }
 
     #[test]

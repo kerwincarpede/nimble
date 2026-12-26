@@ -1522,9 +1522,14 @@ impl Manager {
         } else {
             state.isolation_visibility =
                 Some("Waiting for a fresh Workspace visibility sample.".into());
-            state
-                .isolation
-                .recover(tiler.desktop(), screens, state.observed_topology.as_ref())
+            let topology = state.observed_topology.as_ref();
+            if state.ownership() == Ownership::Manager && !state.paused {
+                state
+                    .isolation
+                    .recover_to_hide_again(tiler.desktop(), screens, topology)
+            } else {
+                state.isolation.recover(tiler.desktop(), screens, topology)
+            }
         };
         tiler.set_parked(&state.isolation);
         state.isolation_recovery_error = result.as_ref().err().cloned();
@@ -1620,6 +1625,22 @@ impl Manager {
         screens: &[Screen],
         topology: &Topology,
     ) {
+        state
+            .isolation
+            .retry_waiting(tiler.desktop(), screens, topology);
+        let kept = state.isolation.kept().len();
+        let windows = std::mem::take(&mut tiler.observed);
+        let in_view = state.isolation.take_returned(
+            tiler.desktop(),
+            topology,
+            &state.desks.view(screens),
+            &windows,
+        );
+        tiler.observed = windows;
+        if state.isolation.kept().len() != kept {
+            tiler.set_parked(&state.isolation);
+        }
+        state.desks.hide_later(in_view);
         if !state.isolation.holds_windows_back() {
             return;
         }
@@ -1929,7 +1950,12 @@ impl Manager {
                 (true, Ok(true)) if !opted_in => {
                     Some("Resume window management at login is off.".into())
                 }
-                _ if state.recovery_pending() => Some("Workspace recovery was pending.".into()),
+                _ if state.recovery_pending()
+                    && !(state.pending_exclusion_releases.is_empty()
+                        && state.isolation.only_unreachable_windows_left()) =>
+                {
+                    Some("Workspace recovery was pending.".into())
+                }
                 _ if !state.observation.supported || !state.observation.permission => {
                     Some(Access::current().needed_by("Window management"))
                 }
@@ -2197,7 +2223,12 @@ impl Manager {
         if let Err(error) = self.execute_desk_action(request, |_| Ok(None)) {
             eprintln!("Could not switch to the chosen window's Workspace: {error}");
         }
-        self.state.lock().unwrap().isolation.finish_reveal();
+        let mut state = self.state.lock().unwrap();
+        let mut tiler = self.tiler.lock().unwrap();
+        if state.isolation.finish_reveal(tiler.desktop()) {
+            state.rehide = Rehide::Waiting;
+        }
+        tiler.set_parked(&state.isolation);
         true
     }
 
@@ -8483,6 +8514,237 @@ mod tests {
         assert!(given_up > 0);
     }
 
+    fn hide_app_beside_another_hidden_workspace(journey: &FocusJourney) {
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("3"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(journey.parked(2) && journey.parked(3));
+        journey
+            .desktop
+            .lock()
+            .unwrap()
+            .hidden_or_protected
+            .insert(2);
+        journey.wait_and_tick();
+    }
+
+    #[track_caller]
+    fn assert_still_hidden(journey: &FocusJourney, step: &str) {
+        for id in [2, 3] {
+            assert!(journey.parked(id), "{step}: window {id}");
+        }
+        assert!(frame_in(&journey.desktop, 3).x >= 999, "{step}");
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated", "{step}");
+    }
+
+    #[test]
+    fn a_hidden_app_keeps_no_other_workspace_in_view_when_windows_come_back_and_hide_again() {
+        let unplug = |journey: &FocusJourney| {
+            let mut unplugged = isolated_displays();
+            unplugged.as_array_mut().unwrap().truncate(1);
+            journey.change_displays(unplugged, isolated_topology()[..1].to_vec());
+        };
+        let pause = |journey: &FocusJourney| {
+            journey.manager.pause(true);
+            journey.wait_and_tick();
+            journey.manager.pause(false);
+        };
+        let reconfigure = |journey: &FocusJourney| {
+            journey.manager.update(|state| {
+                state.isolation.reset_gate();
+                state.rehide = Rehide::Waiting;
+                true
+            });
+        };
+        type Step<'a> = (&'a str, &'a dyn Fn(&FocusJourney));
+        let steps: [Step; 3] = [
+            ("unplug", &unplug),
+            ("pause", &pause),
+            ("reconfigure", &reconfigure),
+        ];
+        for (step, act) in steps {
+            for relocated in [false, true] {
+                let journey = FocusJourney::start();
+                hide_app_beside_another_hidden_workspace(&journey);
+                act(&journey);
+                journey.wait_and_tick();
+                journey.wait_and_tick();
+                assert_still_hidden(&journey, step);
+                {
+                    let mut desktop = journey.desktop.lock().unwrap();
+                    if relocated {
+                        let window = desktop.windows.iter_mut().find(|w| w.id == 2).unwrap();
+                        (window.frame.x, window.frame.y) = (200, 100);
+                    }
+                    desktop.hidden_or_protected.clear();
+                }
+                journey.wait_and_tick();
+                journey.wait_and_tick();
+                assert_still_hidden(&journey, step);
+                assert!(frame_in(&journey.desktop, 2).x >= 999, "{step}");
+                journey
+                    .manager
+                    .desk_command(DeskVerb::Switch, Some("2"), false)
+                    .unwrap();
+                assert!(!journey.parked(2) && journey.parked(1) && journey.parked(3));
+                assert!(frame_in(&journey.desktop, 2).x < 999, "{step}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hidden_app_whose_workspace_shows_comes_back_there_after_the_displays_change() {
+        let journey = FocusJourney::start();
+        hide_app_beside_another_hidden_workspace(&journey);
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        let mut unplugged = isolated_displays();
+        unplugged.as_array_mut().unwrap().truncate(1);
+        journey.change_displays(unplugged, isolated_topology()[..1].to_vec());
+        assert_eq!(journey.workspace(), "2");
+        assert!(journey.parked(1) && journey.parked(2) && journey.parked(3));
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            let window = desktop.windows.iter_mut().find(|w| w.id == 2).unwrap();
+            (window.frame.x, window.frame.y) = (200, 100);
+            desktop.hidden_or_protected.clear();
+        }
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert!(!journey.parked(2) && journey.parked(1) && journey.parked(3));
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
+    }
+
+    #[test]
+    fn nimble_manages_windows_again_after_quitting_beside_a_window_it_could_not_reach() {
+        let journey = FocusJourney::start();
+        journey
+            .desktop
+            .lock()
+            .unwrap()
+            .hidden_or_protected
+            .insert(2);
+        journey.wait_and_tick();
+        assert!(journey.manager.exit().is_err());
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+
+        let observation = journey.observation.clone();
+        let next = Manager::with_config(
+            move || observation.lock().unwrap().clone(),
+            || Ok(desks::Config::legacy()),
+            Box::new(IsolatedFake(journey.desktop.clone())),
+        );
+        next.update(|state| {
+            state.isolation = Isolation::open(Ok(journey._dir.path().join("recovery.json")));
+            true
+        });
+        next.manage_at_launch(false, Ok(true), true);
+        let tick = || next.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        tick();
+        tick();
+        assert_eq!(snapshot(&next)["ownership"], "manager");
+        assert_eq!(snapshot(&next)["deskMode"], "isolated");
+        next.desk_command(DeskVerb::Switch, Some("3"), false)
+            .unwrap();
+        assert!(frame_in(&journey.desktop, 1).x >= 999);
+
+        next.exit().unwrap_err();
+        assert!(frame_in(&journey.desktop, 1).x < 999);
+        assert_eq!(
+            Isolation::open(Ok(journey._dir.path().join("recovery.json"))).count_for("2"),
+            1,
+            "the window stays recorded until Nimble can reach it"
+        );
+    }
+
+    #[test]
+    fn choosing_a_window_whose_app_does_not_answer_keeps_other_workspaces_hidden() {
+        let journey = FocusJourney::start();
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("3"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale.insert(2);
+            desktop.focused = Some(2);
+        }
+        journey.manager.follow_choice();
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert!(journey.parked(3));
+        assert!(frame_in(&journey.desktop, 3).x >= 999);
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
+
+        journey.desktop.lock().unwrap().stale.clear();
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert!(journey.parked(3));
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
+        journey.focus(1);
+        journey.wait_and_tick();
+        journey.desktop.lock().unwrap().focused = Some(2);
+        journey.manager.follow_choice();
+        assert_eq!(journey.workspace(), "2");
+        assert!(!journey.parked(2) && journey.parked(1) && journey.parked(3));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+    }
+
+    #[test]
+    fn a_refused_choice_that_brings_windows_back_hides_them_again() {
+        let journey = FocusJourney::start();
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale.insert(2);
+            desktop.refuse_parking = Some((2, &[1, 2]));
+            desktop.focused = Some(2);
+        }
+        journey.manager.follow_choice();
+        assert!(journey.manager.state.lock().unwrap().recovery_pending());
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale.clear();
+            desktop.refuse_parking = None;
+        }
+        journey.focus(1);
+        for _ in 0..3 {
+            journey.wait_and_tick();
+        }
+        assert!(journey.parked(2));
+        assert_eq!(journey.workspace(), "1");
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+    }
+
+    #[test]
+    fn a_refused_choice_hides_the_window_it_showed_early_again() {
+        let journey = FocusJourney::start();
+        let topology = isolated_topology();
+        {
+            let mut state = journey.manager.state.lock().unwrap();
+            let mut tiler = journey.manager.tiler.lock().unwrap();
+            assert!(
+                state
+                    .isolation
+                    .reveal_early(tiler.desktop(), 2, Some(&topology))
+            );
+            assert!(frame_in(&journey.desktop, 2).x < 999);
+            assert!(!state.isolation.finish_reveal(tiler.desktop()));
+        }
+        assert!(journey.parked(2));
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+        journey.wait_and_tick();
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
+    }
+
     #[test]
     fn changing_a_tiling_setting_leaves_hidden_windows_hidden() {
         let journey = FocusJourney::start();
@@ -11423,7 +11685,7 @@ mod tests {
         let restarted = isolated_manager(desktop.clone(), obs.clone(), journal);
         assert!(frame_in(&desktop, 1).x < 999);
         assert!(frame_in(&desktop, 2).x >= 999);
-        assert_eq!(snapshot(&restarted)["deskMode"], "recoveryPending");
+        assert_eq!(snapshot(&restarted)["deskMode"], "isolated");
         assert_eq!(frame_in(&desktop, 4), minimised_frame);
 
         desktop.lock().unwrap().unavailable.clear();
