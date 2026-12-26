@@ -474,7 +474,7 @@ input.mono { font-family: var(--mono); font-size: 12.5px; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 [aria-invalid="true"] { border-color: var(--bad) !important; }
 .msg { margin: 0; font-size: 12.5px; display: flex; gap: 6px; align-items: center; color: var(--ink-3); }
-.msg.bad { color: var(--bad); }
+.msg.bad { color: var(--bad); overflow-wrap: anywhere; }
 .msg.ok { color: var(--ok); }
 .msg.warn { color: var(--warn); }
 .msg:empty { display: none; }
