@@ -9,6 +9,25 @@ pub(super) struct Counters {
     pub interface: String,
     pub received: u64,
     pub sent: u64,
+    pub wraps_at: Option<u64>,
+}
+
+impl Counters {
+    fn since(&self, last: &Self) -> Option<(u64, u64)> {
+        let gained = |before: u64, after: u64| {
+            after.checked_sub(before).or_else(|| {
+                let wraps_at = self.wraps_at?;
+                (after + wraps_at)
+                    .checked_sub(before)
+                    .filter(|gained| *gained < wraps_at / 2)
+            })
+        };
+        (last.interface == self.interface).then_some(())?;
+        Some((
+            gained(last.received, self.received)?,
+            gained(last.sent, self.sent)?,
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -35,19 +54,16 @@ impl Meter {
             return None;
         };
         if let Some((last, at)) = &self.last
-            && last.interface == counters.interface
-            && last.received <= counters.received
-            && last.sent <= counters.sent
+            && let Some((received, sent)) = counters.since(last)
         {
             let elapsed = now.saturating_duration_since(*at);
             if elapsed < SHORTEST {
                 return self.speed;
             }
-            let per_second =
-                |before: u64, after: u64| ((after - before) as f64 / elapsed.as_secs_f64()) as u64;
+            let per_second = |gained: u64| (gained as f64 / elapsed.as_secs_f64()) as u64;
             self.speed = Some(Speed {
-                download: per_second(last.received, counters.received),
-                upload: per_second(last.sent, counters.sent),
+                download: per_second(received),
+                upload: per_second(sent),
             });
         } else {
             self.speed = None;
@@ -66,7 +82,35 @@ mod tests {
             interface: interface.into(),
             received,
             sent,
+            wraps_at: None,
         })
+    }
+
+    #[test]
+    fn totals_that_wrap_at_4_gib_keep_the_speed_and_a_restart_does_not() {
+        const FULL: u64 = 1 << 32;
+        let wrapping = |received, sent| {
+            counters("en0", received, sent).map(|counters| Counters {
+                wraps_at: Some(FULL),
+                ..counters
+            })
+        };
+        let mut meter = Meter::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        meter.measure(wrapping(FULL - 60_000_000, 1_000), at(0));
+        assert_eq!(
+            meter.measure(wrapping(40_000_000, 2_000), at(1)),
+            Some(Speed {
+                download: 100_000_000,
+                upload: 1_000
+            })
+        );
+        assert_eq!(
+            meter.measure(wrapping(0, 0), at(2)),
+            None,
+            "a small total that falls has started again"
+        );
     }
 
     #[test]

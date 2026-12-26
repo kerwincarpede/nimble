@@ -43,6 +43,7 @@ impl Reading {
 pub(in crate::bar) enum Error {
     Missing,
     SignIn,
+    Renew,
     RateLimited,
     Http(u16),
     TimedOut,
@@ -69,6 +70,7 @@ impl Error {
         match self {
             Self::Missing => format!("Install {tool}{place} to check limits."),
             Self::SignIn => format!("Sign in with {tool}{place} to check limits."),
+            Self::Renew => format!("Open {tool}{place} to renew its sign-in."),
             Self::RateLimited => format!("{name} is limiting usage checks, so Nimble is waiting."),
             Self::Http(code) => format!("{name} returned HTTP {code}."),
             Self::TimedOut => format!("The {name} check timed out."),

@@ -26,6 +26,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(15);
 pub(super) enum Event {
     Battery,
     Audio,
+    Outputs,
     Stop,
 }
 
@@ -138,6 +139,9 @@ fn watch(app: &AppHandle, sender: Sender<Event>, events: &Receiver<Event>, initi
         if rolled || pending.battery || pending.audio {
             refresh_parts(app, rolled, pending.battery || rolled, pending.audio);
         }
+        if pending.outputs {
+            super::announce_outputs(app);
+        }
         minute = now;
     }
 }
@@ -146,6 +150,7 @@ fn watch(app: &AppHandle, sender: Sender<Event>, events: &Receiver<Event>, initi
 struct Pending {
     battery: bool,
     audio: bool,
+    outputs: bool,
 }
 
 fn next_events(events: &Receiver<Event>, wait: Duration) -> Option<Pending> {
@@ -160,6 +165,7 @@ fn next_events(events: &Receiver<Event>, wait: Duration) -> Option<Pending> {
         match next {
             Event::Battery => pending.battery = true,
             Event::Audio => pending.audio = true,
+            Event::Outputs => pending.outputs = true,
             Event::Stop => return None,
         }
         match events.try_recv() {
@@ -322,14 +328,15 @@ mod tests {
     #[test]
     fn a_burst_of_system_events_becomes_one_refresh_of_each_kind() {
         let (sender, events) = mpsc::channel();
-        for event in [Event::Audio, Event::Audio, Event::Battery, Event::Audio] {
+        for event in [Event::Audio, Event::Outputs, Event::Battery, Event::Audio] {
             sender.send(event).unwrap();
         }
         assert_eq!(
             next_events(&events, Duration::ZERO),
             Some(Pending {
                 battery: true,
-                audio: true
+                audio: true,
+                outputs: true
             })
         );
         assert_eq!(

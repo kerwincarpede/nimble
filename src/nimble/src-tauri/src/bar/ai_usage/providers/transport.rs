@@ -13,12 +13,15 @@ use super::process_tree::ProcessTree;
 pub(in crate::bar) const MAX_RESPONSE: u64 = 1024 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
+type ClaudeKeychain = fn(&Machine) -> Result<Value, Error>;
+
 type Fetch = fn(&str, &str, &[(&str, &str)]) -> Result<Value, Error>;
 
 pub(in crate::bar) struct Machine {
     pub home: Option<PathBuf>,
     pub path: OsString,
     pub fetch: Fetch,
+    pub claude_keychain: ClaudeKeychain,
     pub longest_wait: Duration,
     /// A Nimble-managed or chosen Codex profile folder, passed as `CODEX_HOME`.
     pub codex_home: Option<PathBuf>,
@@ -34,6 +37,7 @@ impl Machine {
             ),
             home,
             fetch: get,
+            claude_keychain: super::claude::system_login,
             longest_wait: Duration::MAX,
             codex_home: None,
         }

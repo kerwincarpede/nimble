@@ -241,14 +241,17 @@ struct DeviceEvents(Sender<Event>);
 impl IMMNotificationClient_Impl for DeviceEvents_Impl {
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> WinResult<()> {
         let _ = self.0.send(Event::Audio);
+        let _ = self.0.send(Event::Outputs);
         Ok(())
     }
 
     fn OnDeviceAdded(&self, _: &PCWSTR) -> WinResult<()> {
+        let _ = self.0.send(Event::Outputs);
         Ok(())
     }
 
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> WinResult<()> {
+        let _ = self.0.send(Event::Outputs);
         Ok(())
     }
 
