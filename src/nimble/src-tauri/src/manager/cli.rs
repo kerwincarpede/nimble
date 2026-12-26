@@ -423,6 +423,13 @@ pub(super) const COMMANDS: &[Command] = &[
         Window,
     ),
     command(
+        "close-window",
+        "",
+        "Close the focused window.",
+        Windows,
+        Window,
+    ),
+    command(
         "close-others",
         "",
         "Close the other windows on the Workspace.",

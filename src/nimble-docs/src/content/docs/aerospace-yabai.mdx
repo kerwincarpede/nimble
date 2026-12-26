@@ -11,10 +11,40 @@ head:
 ## What feels the same
 
 - **Workspaces on number keys.** Press `⌥ 1`, `⌥ 2` and so on to switch, and `⌥ ⇧ 1` to send a window and follow it (`Alt` on Windows and Linux). See [Workspace shortcuts](/nimble/workspace-shortcuts/).
-- **Keyboard focus and moves.** Choose the **Vim** [key style](/nimble/workspace-shortcuts/#key-styles) for `H` `J` `K` `L`, or **Scrolling** for windows in columns.
+- **Keyboard focus and moves.** The default [key style](/nimble/workspace-shortcuts/#key-styles), **Vim**, uses `H` `J` `K` `L`. Most of AeroSpace's keys [do the same thing](#your-keys). Choose **Scrolling** for windows in columns.
 - **Tiling layouts.** **Tiles** and **Accordion** work as you'd expect, **Scrolling** keeps one window in the centre with its neighbours at the sides, and **Zones** fills areas you draw. See [Layouts](/nimble/layouts/).
 - **A config file you can keep in your dotfiles.** Everything lives in plain TOML under `~/.config/nimble`. See [Config files](/nimble/config-files/).
 - **A command for scripts.** The [`nimble` command](/nimble/commands/) switches Workspaces, moves windows and changes layouts from a script or another app.
+
+## Your keys
+
+These compare each app's sample config with Nimble's **Vim** key style, as of December 2026. You can change any of them in [**Workspaces → Keys**](/nimble/workspace-shortcuts/#add-or-change-a-binding).
+
+### AeroSpace
+
+| What it does | AeroSpace | Nimble |
+| --- | --- | --- |
+| Focus or move a window | `⌥` or `⌥ ⇧` with `H` `J` `K` `L` | The same |
+| Go to a Workspace | `⌥ 1` to `⌥ 9`, `⌥ A` and so on | The same for numbers. For a letter, give the Workspace a [label](/nimble/workspaces/#give-a-workspace-a-label). |
+| Send a window to a Workspace | `⌥ ⇧` and its number or letter | The same, and Nimble follows the window. **Send window** in [Workspace shortcuts](/nimble/workspace-shortcuts/#change-them-on-a-keyboard) leaves you where you are. |
+| Back to the last Workspace | `⌥ Tab` | The same |
+| Move the Workspace to the next display | `⌥ ⇧ Tab` | The same |
+| Shrink or grow | `⌥ -` and `⌥ =` | The same |
+| Tiles or Accordion | `⌥ /` and `⌥ ,` | `⌥ /` for both. `⌥ ,` is the previous Workspace. |
+| Service mode | `⌥ ⇧ ;` | The same |
+| Flatten, float or close the others in service mode | `R`, `F`, `Backspace` | The same |
+| Join windows in service mode | `⌥ ⇧` with `H` `J` `K` `L` | `H` `J` `K` `L` on their own |
+| Reload the config | `⌥ ⇧ ;`, then `Esc` | Not needed: Nimble reads its files again when they change |
+
+### yabai with skhd
+
+| What it does | Sample skhdrc | Nimble |
+| --- | --- | --- |
+| Focus or swap a window | `⌥` or `⌥ ⇧` with a letter | `⌥` or `⌥ ⇧` with `H` `J` `K` `L` |
+| Balance sizes | `⌥ ⇧ 0` | `⌥ 0` |
+| Zoom to fill the display | `⌥ F` | The same |
+| Float | `⌥ T` | `⌥ X`. `⌥ T` is the next layout. |
+| Toggle the split | `⌥ E` | `⌥ V` |
 
 ## What Nimble adds
 

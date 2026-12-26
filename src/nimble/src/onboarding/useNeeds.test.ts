@@ -3,7 +3,7 @@ import type { LeaderStatus } from "../leader/types";
 import { HYPER } from "../live-workspaces/keyStyles";
 import { neededFor, stateOf, type Granted, type Wants } from "./useNeeds";
 
-const wants = (change: Partial<Wants> = {}): Wants => ({ tile: true, style: "nimble", modifier: "Alt", trigger: { key: "MetaRight", mode: "tap" }, ...change });
+const wants = (change: Partial<Wants> = {}): Wants => ({ tile: true, style: "vim", modifier: "Alt", trigger: { key: "MetaRight", mode: "tap" }, ...change });
 const leader = (change: Partial<LeaderStatus> = {}): LeaderStatus => ({ error: null, suggestions: [], nativeInput: false, portal: { state: "notUsed" }, ...change });
 const granted = (change: Partial<Granted> = {}): Granted => ({ permissions: null, extension: null, leader: null, status: null, settled: true, ...change });
 

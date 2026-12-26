@@ -110,7 +110,7 @@ const key = (name: string) => screen.getByLabelText(new RegExp(`^${name}:`), { s
 
 const STYLE_CONTEXT: StyleContext = { platform: "macos", layout: NO_LAYOUT, portal: false, workspaces: ["Code", "Web", "Mail"], leaderKeys: [] };
 const styled = (choice: StyleChoice, layout?: TilingSettings["layout"]): TilingSettings => ({ ...applyStyle(null, planStyle(choice, STYLE_CONTEXT), STYLE_CONTEXT), ...(layout && { layout }) });
-const NIMBLE: StyleChoice = { style: "nimble", modifier: "Alt" };
+const VIM: StyleChoice = { style: "vim", modifier: "Alt" };
 
 async function changeStyle(user: UserEvent) {
   render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
@@ -124,7 +124,7 @@ describe("changing key style on Keys", () => {
 
   it("turns tiling off for Snap keys, keeps the Workspaces, and turns it back on with Undo", async () => {
     const user = userEvent.setup();
-    const before = styled(NIMBLE);
+    const before = styled(VIM);
     const { saves, manages, snapshot } = backend({ tiling: before });
     tileLater(true);
     const dialog = await changeStyle(user);
@@ -141,12 +141,12 @@ describe("changing key style on Keys", () => {
     await user.click(await screen.findByText("Undo", { selector: "button" }));
     await waitFor(() => expect(manages).toEqual(['"disable"', '"enable"']));
     expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
-    expect(await screen.findByText("Nimble · Option ⌥ · Tiles layout", {}, { timeout: 4000 })).toBeVisible();
+    expect(await screen.findByText("Vim · Option ⌥ · Tiles layout", {}, { timeout: 4000 })).toBeVisible();
   });
 
   it("changes the layout to Scrolling with its keys, and puts both back with Undo", async () => {
     const user = userEvent.setup();
-    const { saves, manages } = backend({ tiling: styled(NIMBLE, "accordion") });
+    const { saves, manages } = backend({ tiling: styled(VIM, "accordion") });
     const dialog = await changeStyle(user);
     await user.click(dialog.getByRole("radio", { name: /^Scrolling/ }));
     expect(dialog.getByText(/^Accordion → Scrolling/)).toBeVisible();
@@ -173,7 +173,7 @@ describe("changing key style on Keys", () => {
 
   it("turns Hyper on with the key already chosen and puts it back with Undo", async () => {
     const user = userEvent.setup();
-    const { saves, hypers } = backend({ tiling: styled(NIMBLE) });
+    const { saves, hypers } = backend({ tiling: styled(VIM) });
     const dialog = await changeStyle(user);
     await choose(user, dialog.getByRole("combobox", { name: "Modifier" }), "Hyper");
     await user.click(dialog.getByText("Apply key style", { selector: "button" }));
@@ -186,7 +186,7 @@ describe("changing key style on Keys", () => {
 
   it("asks about a clash in service mode and shows where the user's key moves once the new one is chosen", async () => {
     const user = userEvent.setup();
-    const tiling = styled(NIMBLE);
+    const tiling = styled(VIM);
     const { saves } = backend({ tiling: { ...tiling, shortcuts: { ...tiling.shortcuts, service: { ...tiling.shortcuts?.service, H: "toggle-float", X: "toggle-fullscreen" } } } });
     const dialog = await changeStyle(user);
     await user.click(dialog.getByRole("radio", { name: /^Vim/ }));
@@ -215,6 +215,52 @@ describe("changing key style on Keys", () => {
   });
 });
 
+describe("resetting keys on Keys", () => {
+  beforeEach(() => localStorage.clear());
+
+  const changed = (): TilingSettings => {
+    const tiling = styled(VIM);
+    return { ...tiling, layout: "accordion", shortcuts: { ...tiling.shortcuts, direct: { ...tiling.shortcuts?.direct, "Alt+H": { run: "echo hi" }, "Alt+G": "flatten" } } };
+  };
+  const openReset = async (user: UserEvent) => {
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+    await open(user, /^Keys/);
+    await user.click(screen.getByText("Reset keys…", { selector: "button" }));
+    return within(await screen.findByRole("dialog", { name: "Reset keys?" }));
+  };
+
+  it("shows what moves, puts the defaults back, and undoes it", async () => {
+    const user = userEvent.setup();
+    const before = changed();
+    const { saves } = backend({ tiling: before });
+    const dialog = await openReset(user);
+    expect(dialog.getByText("Vim · Option ⌥")).toBeVisible();
+    expect(dialog.getByRole("list", { name: "Keys that move" })).toHaveTextContent("Run echo hi");
+    await user.click(dialog.getByRole("button", { name: "Reset keys" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const direct = saves[0].shortcuts?.direct ?? {};
+    expect(direct["Alt+H"]).toBe("focus left");
+    expect(direct).not.toHaveProperty("Alt+G");
+    expect(Object.values(direct)).toContainEqual({ run: "echo hi" });
+    expect(saves[0].layout).toBe("accordion");
+    expect(screen.queryByRole("dialog", { name: "Reset keys?" })).not.toBeInTheDocument();
+    await user.click(await screen.findByText("Undo", { selector: "button" }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
+  });
+
+  it("changes nothing when cancelled, and says why a reset could not be saved", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: changed(), saveError: "disk is full" });
+    const dialog = await openReset(user);
+    await user.click(dialog.getByRole("button", { name: "Reset keys" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("disk is full");
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Reset keys?" })).not.toBeInTheDocument();
+    expect(saves).toHaveLength(0);
+  });
+});
+
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
@@ -223,7 +269,7 @@ describe("Keys", () => {
     backend();
     page();
     await open(user, /^Keys/);
-    for (const name of ["Split", "Main and stack", "Rotate split", "Make main", "More in main", "Fewer in main"]) {
+    for (const name of ["Split", "Main and stack", "Rotate split", "Make main", "More in main", "Fewer in main", "Close window"]) {
       expect(screen.getByLabelText(new RegExp(`^${name}:`), { selector: "button" })).toBeInTheDocument();
     }
   });
@@ -256,7 +302,7 @@ describe("Keys", () => {
     await user.click(dialog.getByText("Apply key style", { selector: "button" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     const direct = saves[0].shortcuts?.direct ?? {};
-    expect(direct["Alt+J"]).toBe("focus left");
+    expect(direct["Alt+J"]).toBe("focus down");
     expect(Object.values(direct)).toContain("close-others");
   });
 
@@ -277,17 +323,17 @@ describe("Keys", () => {
     expect(saves[0].shortcuts?.direct).toEqual({ "Alt+H": "focus left" });
   });
 
-  it.each(["windows", "linux"] as const)("sets keys that work on %s where the backend manages windows", async (platform) => {
+  it.each([["Windows", "windows", false], ["Linux with X11", "linux", false], ["Linux with Wayland", "linux", true]] as const)("sets keys that work on %s where the backend manages windows", async (_, platform, wayland) => {
     const user = userEvent.setup();
     backend({ status: { capabilities: { management: true, automation: true } } });
-    page(platform, platform === "linux");
+    page(platform, wayland);
     await open(user, /^Keys/);
     expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toHaveTextContent("Esc cancels; Backspace clears.");
     expect(screen.getAllByText("Works with management off")).toHaveLength(2);
     expect(screen.queryByText(/Built in on macOS/)).toBeNull();
-    expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
+    expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(wayland);
     for (const name of ["Focus the Workspace bar", "Choose Workspace layout"]) {
-      expect(screen.queryByText(name) !== null).toBe(platform === "linux");
+      expect(screen.queryByText(name) !== null).toBe(platform === "linux" && !wayland);
     }
     expect(screen.getByText("Cycle Workspace layout")).toBeVisible();
   });
@@ -359,7 +405,7 @@ describe("Keys", () => {
     const windows = within(within(dialog).getByRole("region", { name: "Windows" }));
     expect(windows.getByRole("rowheader", { name: "Focus left" })).toBeVisible();
     expect(windows.getByRole("row", { name: /Keep the display awake/ })).toHaveTextContent("⌥C");
-    await user.click(within(dialog).getByRole("button", { name: "Add 27 keys" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add 30 keys" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(saves[0].shortcuts?.direct).toMatchObject({
@@ -370,7 +416,7 @@ describe("Keys", () => {
       "Alt+H": "focus left", "Alt+Shift+L": "move right", "Alt+Slash": "toggle-layout", "Alt+Minus": "resize shrink",
       "Alt+C": "toggle-display-awake",
     });
-    expect(Object.keys(saves[0].shortcuts?.direct ?? {})).toHaveLength(27);
+    expect(Object.keys(saves[0].shortcuts?.direct ?? {})).toHaveLength(30);
     expect(await screen.findByLabelText("Keep the display awake: ⌥C. Press to record a new key.", { selector: "button" })).toBeVisible();
     expect(screen.getByLabelText(/^Show or hide Nimble: ⌥`\. Press/, { selector: "button" })).toBeVisible();
     expect(await screen.findByLabelText("Switch to Mail: ⌥3. Press to record a new key.", { selector: "button" })).toBeVisible();
@@ -1465,7 +1511,7 @@ describe("Management strip", () => {
 
 it("opens Change key style without an earlier save's error", async () => {
   const user = userEvent.setup();
-  backend({ tiling: styled(NIMBLE), saveError: "disk is full" });
+  backend({ tiling: styled(VIM), saveError: "disk is full" });
   page();
   await open(user, /^Events/);
   await replaceText(user, screen.getAllByRole("textbox", { name: "Command" })[0], "echo hi");
@@ -1478,9 +1524,9 @@ it("opens Change key style without an earlier save's error", async () => {
 
 it("says in the dialog why a key style could not be saved", async () => {
   const user = userEvent.setup();
-  backend({ tiling: styled(NIMBLE), saveError: "disk is full" });
+  backend({ tiling: styled(VIM), saveError: "disk is full" });
   const dialog = await changeStyle(user);
-  await user.click(dialog.getByRole("radio", { name: /^Vim/ }));
+  await user.click(dialog.getByRole("radio", { name: /^Scrolling/ }));
   await user.click(dialog.getByText("Apply key style", { selector: "button" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent("disk is full");
 });

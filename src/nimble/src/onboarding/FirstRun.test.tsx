@@ -774,7 +774,7 @@ describe("FirstRun", () => {
     unmount();
     await show(WINDOWS, "resume");
     expect(await heading("You’re set")).toBeVisible();
-    expect(setup().getByText("4 Workspaces · Tiles layout · Nimble keys")).toBeVisible();
+    expect(setup().getByText("4 Workspaces · Tiles layout · Vim keys")).toBeVisible();
     expect(fake.snapshot().status.enabled).toBe(true);
   });
 
@@ -872,7 +872,7 @@ describe("FirstRun", () => {
     await helpImprove(user);
     await heading("You’re set");
     expect(state.hyper).toEqual({ enabled: true, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true });
-    expect(direct(snapshot().tiling)["Control+Alt+Super+J"]).toBe("focus left");
+    expect(direct(snapshot().tiling)["Control+Alt+Super+H"]).toBe("focus left");
   });
 
   it("says why Hyper couldn't start and saves no Hyper keys", async () => {
@@ -936,7 +936,7 @@ describe("FirstRun", () => {
     await record("{Meta>}l{/Meta}");
     expect(screen.getByRole("alert")).toHaveTextContent("Apps use ⌘L. Add another modifier.");
     await record("{Alt>}j{/Alt}");
-    expect(screen.getByRole("alert")).toHaveTextContent(/is already a key for Focus left/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/is already a key for Focus down/);
     await record("l");
     expect(screen.getByRole("alert")).toHaveTextContent(/^Hold Ctrl, Alt or another modifier/);
     await user.click(within(setup().getByRole("radiogroup", { name: "Main leader" })).getAllByRole("radio")[1]);

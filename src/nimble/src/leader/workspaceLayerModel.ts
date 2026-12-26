@@ -1,4 +1,4 @@
-import { assess, bind, bindingAt, chordId, chordsFor, commandPrefix, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, suggestions, WINDOW_COMMANDS, WINDOW_NAMES, workspaceLayer, workspaceRef, type DeskBinding, type WindowCommand } from "../live-workspaces/keyBindings";
+import { bindingAt, chordId, commandPrefix, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, WINDOW_COMMANDS, WINDOW_NAMES, workspaceLayer, workspaceRef, type DeskBinding, type WindowCommand } from "../live-workspaces/keyBindings";
 import { modifierLabel } from "../app/keys";
 import type { ShortcutValue, TilingSettings, WorkspaceLayer, WorkspaceModifier } from "../live-workspaces/tiling";
 import type { Platform } from "../runtime/types";
@@ -212,46 +212,4 @@ export function changeWorkspaceModifier(settings: TilingSettings, modifier: Work
     direct[moved] = original[chord];
   }
   return { settings: next };
-}
-
-export function restoreWorkspaceDefaults(settings: TilingSettings, names: string[], leaderKeys: LeaderKeys, platform: Platform): Result {
-  const current = workspaceLayer(settings);
-  const layer: WorkspaceLayer = { ...current, modifier: "Alt", enabled: true };
-  if (current.modifier !== layer.modifier) {
-    for (const { key } of layer.items) {
-      const chord = workspaceChord(layer.modifier, key);
-      const problem = chordProblem(settings, chord, leaderKeys, platform);
-      if (problem) return { problem: `${chord}: ${problem}` };
-    }
-  }
-  const original = settings.shortcuts?.direct ?? {};
-  const plan = suggestions({}, names, [], platform).flatMap((step) => {
-    const saved = chordsFor(settings, step.cell);
-    if (saved.some((chord) => chordId(chord) === chordId(step.chord))) return [];
-    return [{ ...step, previous: saved.find((chord) => inWorkspaceLayer(chord, current.modifier)) }];
-  });
-  const skipped: string[] = [];
-  let proposed = plan;
-  for (;;) {
-    const direct = { ...original };
-    for (const { previous } of proposed) {
-      if (previous) delete direct[previous];
-    }
-    const free = withWorkspaceLayer(settings, layer, direct);
-    const keep = proposed.filter(({ cell, chord }) => {
-      const verdict = assess(free, cell, chord, leaderKeys, platform);
-      if (verdict.kind === "refused") skipped.push(`${chord}: ${verdict.message}`);
-      if (verdict.kind === "clash") skipped.push(`${chord}: Already ${verdict.does}.`);
-      return verdict.kind === "ok";
-    });
-    if (keep.length === proposed.length) {
-      for (const { cell, chord, previous } of keep) {
-        const old = previous ? original[previous] : undefined;
-        const command = old ?? bind({}, cell, chord).shortcuts?.direct?.[chord];
-        if (command !== undefined) direct[chord] = command;
-      }
-      return { settings: free, skipped };
-    }
-    proposed = keep;
-  }
 }

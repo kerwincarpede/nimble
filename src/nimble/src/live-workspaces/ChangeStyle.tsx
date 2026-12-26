@@ -5,11 +5,12 @@ import { Icon } from "../app/icons";
 import { moveRadio } from "../app/radioGroup";
 import type { WorkspaceSnapshot } from "./api";
 import { Caps, Chord, NoteText } from "./KeyCaps";
+import KeyChanges from "./KeyChanges";
 import StylePreview from "./StylePreview";
 import KeySheet from "./KeySheet";
 import {
-  boundNow, compareKeys, defaultModifier, modifierName, modifiersFor, modifierCaps, planStyle, STYLE_ABOUT, STYLE_HINTS, STYLE_NAMES, styleNotes, styleSummary, TILING_STYLES,
-  type BoundKey, type StyleChoice, type StyleContext, type StyleId, type StyleModifier, type StylePlan,
+  boundNow, compareKeys, DEFAULT_STYLE, defaultModifier, modifierName, modifiersFor, modifierCaps, planStyle, STYLE_ABOUT, STYLE_HINTS, STYLE_NAMES, styleNotes, styleSummary, TILING_STYLES,
+  type StyleChoice, type StyleContext, type StyleId, type StyleModifier, type StylePlan,
 } from "./keyStyles";
 import "./keyStyles.css";
 import "../onboarding/onboarding.css";
@@ -75,7 +76,7 @@ export default function ChangeStyle({ snapshot, context, current, tiling, movabl
   onClose: () => void;
 }) {
   const { platform, layout } = context;
-  const [choice, setChoice] = useState<StyleChoice>(() => current ?? { style: "nimble", modifier: defaultModifier(platform, layout) });
+  const [choice, setChoice] = useState<StyleChoice>(() => current ?? { style: DEFAULT_STYLE, modifier: defaultModifier(platform, layout) });
   const [given, setGiven] = useState<ReadonlySet<string>>(new Set());
   const [all, setAll] = useState(false);
   const styles: StyleId[] = [...TILING_STYLES, ...(movable ? ["snap" as const] : [])];
@@ -103,17 +104,6 @@ export default function ChangeStyle({ snapshot, context, current, tiling, movabl
   };
   const chord = (key: { chord: string; command?: string }, modifier: string | undefined = choice.modifier) =>
     <Chord chord={key.chord} command={key.command} platform={platform} layout={layout} modifier={modifier} />;
-  const group = (title: string, keys: (BoundKey & { was?: BoundKey })[]) => keys.length > 0 && (
-    <details key={title}>
-      <summary>{keys.length} {title}</summary>
-      <ul>{keys.map((key) => (
-        <li key={`${key.group} ${key.chord}`}>
-          <span>{key.label}{key.own && <span className="pill">Yours</span>}{key.was && key.was.label !== key.label && <small>Was {key.was.label}</small>}</span>
-          <span>{key.was && key.was.chord !== key.chord && <>{chord(key.was, current?.modifier)} → </>}{chord(key)}</span>
-        </li>
-      ))}</ul>
-    </details>
-  );
   return (
     <>
       <Dialog page="titled" label="Change key style" title="Workspaces / Keys" className="change-style" onClose={onClose}
@@ -149,9 +139,7 @@ export default function ChangeStyle({ snapshot, context, current, tiling, movabl
                 </div>
               );
             })}
-            {changed ? <div className="change-groups">
-              {group("added", changes.added)}{group("replaced", changes.replaced)}{group("kept", changes.kept)}{group("removed", changes.removed)}
-            </div> : <p>Nothing changes. These are your keys now.</p>}
+            {changed ? <KeyChanges changes={changes} context={context} before={current?.modifier} after={choice.modifier} /> : <p>Nothing changes. These are your keys now.</p>}
           </section>
         </div></div>
       </Dialog>

@@ -18,14 +18,15 @@ A key style sets your window and Workspace keys together. Choose one in setup, o
 
 | Style | Focus windows with | Good for |
 | --- | --- | --- |
-| **Nimble** | `I` `J` `K` `L`, shaped like arrow keys | Starting out |
-| **Vim** | `H` `J` `K` `L`, on the home row | Keeping your hands in place |
+| **Vim** | `H` `J` `K` `L`, on the home row | Most people. Setup picks it for you. |
 | **Scrolling** | `H` `J` `K` `L`, with windows in columns | Working in one wide strip |
 | **[Snap keys](/nimble/snap-windows/)** | Halves, corners and thirds | Placing windows yourself, without tiling |
 
+Coming from another window manager? The defaults match many of the keys you know: see the tables for [AeroSpace and yabai](/nimble/aerospace-yabai/#your-keys), [GlazeWM and komorebi](/nimble/glazewm-komorebi/#your-keys), or [i3, Sway, Hyprland and niri](/nimble/hyprland-niri/#your-keys).
+
 The tiling styles use `⌥` on macOS and `Alt` on Windows and Linux. On macOS you can choose Hyper or `⌃⌥` instead; setup suggests `⌃⌥` when your keyboard needs Option to type characters such as `@`. Snap uses `⌃⌥`, or `Ctrl+Alt`.
 
-<Shot name="setup-keys" alt="The Key style step in setup, with the Nimble, Vim and Scrolling styles and a sample desktop to try the keys on" />
+<Shot name="setup-keys" alt="The Key style step in setup, with the Vim and Scrolling styles and a sample desktop to try the keys on" />
 
 Try the keys on the sample windows: your own windows stay still. **Show on a keyboard** shows what each key does with each set of modifiers. With an Alt style on Windows and Linux, Alt and a letter controls windows instead of opening an app's menu.
 
@@ -43,35 +44,39 @@ On Windows and Linux, read `⌥` as `Alt`, `⇧` as `Shift` and `⌃` as `Ctrl`.
 
 ### Windows
 
-| What it does | Nimble | Vim | Scrolling |
-| --- | --- | --- | --- |
-| Focus left, down, up, right | `⌥ J` `K` `I` `L` | `⌥ H` `J` `K` `L` | `⌥ H` `J` `K` `L` |
-| Move the window | Add `⇧` | Add `⇧` | Add `⌃` (`Shift` on Windows) |
-| Previous and next window | `⌥ [` and `]` | `⌥ [` and `]` | |
-| Shrink or grow | `⌥ -` and `=` | `⌥ -` and `=` | `⌥ -` and `=` |
-| Even out sizes | `⌥ 0` | `⌥ ⇧ =` | `⌥ ⇧ =` |
-| Float or tile | `⌥ X` | `⌥ ⇧ Space` | `⌥ ⇧ Space` |
-| Fill the display | `⌥ F` | `⌥ ⇧ F` | `⌥ ⇧ F` |
-| Undo or redo a layout change | `⌥ Z` and `⌥ ⇧ Z` | `⌥ Z` and `⌥ ⇧ Z` | `⌥ Z` and `⌥ ⇧ Z` |
-| Tiles or Accordion, for the window's group | `⌥ T` | `⌥ /` | |
-| Next layout | `⌥ /` | `⌥ T` | `⌥ T` |
-| Choose a layout on the bar (macOS, X11 and GNOME) | `⌥ ⇧ T` | `⌥ ⇧ T` | `⌥ ⇧ T` |
+| What it does | Vim | Scrolling |
+| --- | --- | --- |
+| Focus left, down, up, right | `⌥ H` `J` `K` `L` | `⌥ H` `J` `K` `L` |
+| Move the window | Add `⇧` | Add `⌃` (`Shift` on Windows) |
+| Previous and next window | `⌥ [` and `]` | |
+| Shrink or grow | `⌥ -` and `=` | `⌥ -` and `=` |
+| Even out sizes | `⌥ 0` | `⌥ 0` |
+| Float or tile | `⌥ X` or `⌥ ⇧ Space` | `⌥ X` or `⌥ ⇧ Space` |
+| Fill the display | `⌥ F` | `⌥ ⇧ F` |
+| Close the window | `⌥ ⇧ Q` | `⌥ ⇧ Q` |
+| Undo or redo a layout change | `⌥ Z` and `⌥ ⇧ Z` | `⌥ Z` and `⌥ ⇧ Z` |
+| Tiles or Accordion, for the window's group | `⌥ /` | |
+| Rotate the split | `⌥ V` | |
+| Make the window the main one, in Main and stack | `⌥ ⇧ Enter` | |
+| Next layout | `⌥ T` | `⌥ T` |
+| Choose a layout on the bar (macOS, X11 and GNOME) | `⌥ ⇧ T` | `⌥ ⇧ T` |
 
 **Scrolling** has more keys for [its columns](/nimble/layouts/#work-in-columns).
 
 ### Workspaces and displays
 
-| What it does | Nimble and Vim | Scrolling |
+| What it does | Vim | Scrolling |
 | --- | --- | --- |
 | Go to a Workspace | `⌥ 1` to `⌥ 9` | `⌥ 1` to `⌥ 9` |
 | Send the window there and follow it | `⌥ ⇧ 1` to `⌥ ⇧ 9` | `⌥ ⌃ 1` to `⌥ ⌃ 9` (`Alt+Shift` on Windows) |
 | Previous and next Workspace | `⌥ ,` and `⌥ .` | `⌥ Page Up` and `⌥ Page Down` on a Mac with `⌥`; `U` and `I` with Hyper, `⌃⌥`, or on Windows and Linux |
 | Send to the previous or next one and follow | `⌥ ⇧ ,` and `⌥ ⇧ .` | `⌥ ⇧ ,` and `⌥ ⇧ .` |
-| Back to the last Workspace | `⌥ Tab`, or `` Alt+` `` on Windows and Linux | The same |
+| Back to the last Workspace | `⌥ Tab`, `` Alt+` `` on Windows, or `Alt+D` on Linux | The same |
 | Go to another display | `⌥ O` for the next one | `⌥ ⇧ H` and `⌥ ⇧ L` for left and right |
 | Send the window there and follow it | `⌥ ⇧ O` | Add `⌃` |
+| Move the whole Workspace to the next display | `⌥ ⇧ Tab`, or `Alt+Shift+N` on Windows and Linux | The same |
 
-On Windows, Scrolling uses `Alt+O` and `Alt+Shift+O` for displays, like the others. It does the same on a Mac if you choose Hyper or `⌃⌥`; there, the keys that add `⌃` add `⇧` instead. GNOME keeps `` Alt+` `` to switch windows of one app, so Nimble skips it there.
+On Windows, Scrolling uses `Alt+O` and `Alt+Shift+O` for displays, like Vim. It does the same on a Mac if you choose Hyper or `⌃⌥`; there, the keys that add `⌃` add `⇧` instead. Linux goes back with `Alt+D` because GNOME, KDE Plasma and MATE use `` Alt+` `` to switch windows of one app.
 
 ### Everything else
 
@@ -83,7 +88,23 @@ On Windows, Scrolling uses `Alt+O` and `Alt+Shift+O` for displays, like the othe
 | `⌥ C` | [Keep the display awake](/nimble/bar-readings/#keep-the-display-awake). In Scrolling, this centres the column instead. |
 | `` ⌥ ` `` | Show or hide Nimble (macOS) |
 
-The bar keys need a bar that can take the keyboard. On Windows, the key styles and **Keys** leave them out. On Sway, KDE Plasma and Hyprland the keys are set, but the bar can't take the keyboard, and the key says so.
+The bar keys need a bar that can take the keyboard. On Windows, Sway, KDE Plasma and Hyprland it can't, so the key styles and **Keys** leave them out.
+
+### Bar panels
+
+On macOS, X11 and GNOME, `⌥ ⇧` and a letter opens one of the [Workspace bar's panels](/nimble/workspace-bar/#readings-and-panels). Press it again to close it.
+
+| Keys | Panel |
+| --- | --- |
+| `⌥ ⇧ A` | AI usage |
+| `⌥ ⇧ P` | CPU |
+| `⌥ ⇧ M` | Memory |
+| `⌥ ⇧ B` | Battery |
+| `⌥ ⇧ V` | Volume |
+| `⌥ ⇧ D` | Clock, for the date |
+| `⌥ ⇧ W` | Workspaces overview |
+
+A Workspace [labelled](/nimble/workspaces/#give-a-workspace-a-label) with one of these letters gets the key instead. With the Vim style and a Workspace labelled `M`, `⌥ ⇧ M` sends the window there.
 
 ### Service mode
 
@@ -92,15 +113,16 @@ Service mode keeps the keys you need less often out of the way. Press `⌥ ⇧ ;
 | Then press | What it does |
 | --- | --- |
 | `T`, `D`, `M`, `A`, `S` or `Z` | Use Tiles, Split, Main and stack, Accordion, Scrolling or Zones |
-| Your focus letters | [Join](/nimble/layouts/#group-windows) the window with its neighbour on that side |
-| `F` | Flatten the layout |
-| `R` | Even out sizes |
+| `H` `J` `K` `L`, or an arrow key | [Join](/nimble/layouts/#group-windows) the window with its neighbour on that side |
+| `R` | Flatten the layout |
+| `F` | Float or tile |
+| `0` | Even out sizes |
 | `-` and `=` | Shrink or grow. Service mode stays on, so you can press them again. |
 | `P` | Pause window management |
 | `Backspace` | Close the other windows |
 | `Esc` | Leave without doing anything |
 
-On Wayland, Nimble can't listen for plain letters, so service mode isn't available. Give the actions you want their own keys.
+On Wayland, Nimble can't listen for plain letters, so service mode isn't available. Vim and Scrolling use `Alt+Shift` with an arrow key to join windows there, and `Alt+Shift+R` to flatten the layout. Give any other actions you want [their own keys](#add-or-change-a-binding).
 
 ## See every key
 
@@ -108,7 +130,7 @@ Press your modifier with `?`, such as `⌥ ?` or `Alt+?`, to see every key Nimbl
 
 ## How the keys behave
 
-When no window Nimble manages is in front, for example after you click the desktop or Nimble's own window, window keys start from the window you last focused on the display under the pointer, or on the main display when the pointer isn't over one. Closing other windows still needs a window in front. On Windows, going to an empty Workspace leaves the desktop in front.
+When no window Nimble manages is in front, for example after you click the desktop or Nimble's own window, window keys start from the window you last focused on the display under the pointer, or on the main display when the pointer isn't over one. Closing windows still needs one in front. On Windows, going to an empty Workspace leaves the desktop in front.
 
 At the edge of a display, focus and move keys carry on to the nearest window on the next display in that direction. A window you move there joins that display's layout, even when the display is empty. When the next display has no windows, a focus key steps onto it anyway: until a window takes focus or you move the pointer, keys act on that display, so the next focus key carries on from there or comes back.
 
@@ -126,6 +148,7 @@ The **Workspaces** card has a **Switch to it** and a **Send window and follow** 
 | --- | --- |
 | **Join left**, **Join right**, **Join up**, **Join down** | Stacks the window with its neighbour. See [Group windows](/nimble/layouts/#group-windows). |
 | **Flatten the layout** | Puts every window back in one row. |
+| **Close window** | Closes the window in front, as its own close button would. An app may ask about unsaved work first. |
 | **Close other windows** | Closes every other tiled window of this Workspace on this display. It doesn't ask first, though an app may ask about unsaved work. |
 | **Undo layout change**, **Redo layout change** | Steps the Workspace back or forward through its last 50 layout changes. See [Undo a layout change](/nimble/layouts/#undo-a-layout-change). |
 | **Choose Workspace layout** | Opens the layouts on the bar (macOS, X11 and GNOME). |
@@ -138,11 +161,17 @@ Under the Workspaces' keys, **Same key again** decides what pressing the key of 
 
 Under **Step through Workspaces**, **At the ends** decides what **Next** does on the last Workspace: **Stop** there, or **Wrap around** to the first.
 
-If you've reordered your Workspaces, **Match digit keys to the order** gives the first one `1`, the second `2` and so on. A Workspace with a [label](/nimble/workspaces/#give-a-workspace-a-label) gets its label's key, such as `⌥ T`, or the next free number key when something else uses that one. Changing your key style does the same. **Clear Workspace keys…** removes them all.
+If you've reordered your Workspaces, **Match digit keys to the order** gives the first one `1`, the second `2` and so on. A Workspace with a [label](/nimble/workspaces/#give-a-workspace-a-label) gets its label's key, such as `⌥ G`, or the next free number key when something else uses that one. Changing your key style does the same. **Clear Workspace keys…** removes them all.
 
 On Windows, a graphics overlay such as the AMD or NVIDIA one may also use `Alt+Z`. Move either key: give **Undo layout change** another key here, or change the overlay's own shortcut in its settings.
 
 If you set up your keys before **Undo layout change** and **Redo layout change** existed, add them with **Use the suggested window keys…** or give them a key here. A [leader](/nimble/leader-cuts/) menu cut can run `nimble undo` as a command.
+
+### Reset your keys
+
+**Reset keys…** puts your window, Workspace, display, bar panel and service mode keys back to the defaults of the key style and modifier you use now. If your keys don't match a style, you get Vim. Find it in **Workspaces → Keys**, or behind the gear beside **Leader Cuts → Workspace shortcuts**.
+
+Your [command keys](/nimble/config-reference/#command-keys) and the actions you added in **Workspace shortcuts** stay. If a default needs one of their keys, Nimble moves yours to a free one. The dialog lists each move, and every key that's added, replaced, kept or removed, before you confirm. **Same key again** goes back to **Stay**, and **At the ends** to **Stop**. Choose **Undo** afterwards to get your keys back.
 
 ### Suggested keys
 
@@ -173,4 +202,4 @@ Changes save as you make them. If **Save changes automatically** is off in **Set
 Choose the gear beside **Workspace shortcuts**, then pick Option, Control or Command on macOS, Alt, Ctrl or Win on Windows, or Alt, Ctrl or Super on Linux.
 
 - **Disabled** stops your Workspace keys and added actions without losing them. Window keys, command keys from your configuration and shortcuts with other modifiers keep working.
-- **Restore Workspace defaults…** goes back to Option (Alt on Windows and Linux) and adds the suggested keys where they're free. It keeps your other keys.
+- **Reset keys…** puts your keys [back to the defaults](#reset-your-keys), and the Workspace key back to Option (Alt on Windows and Linux).

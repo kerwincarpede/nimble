@@ -7,7 +7,7 @@ import { barSettings } from "../bar/api";
 import { liveWorkspaces, saveTiling, type WorkspaceEdit, type WorkspaceSnapshot } from "../live-workspaces/api";
 import { workspaceLabels } from "../live-workspaces/labels";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
-import { applyStyle, currentStyle, defaultModifier, HYPER, planStyle, type StyleChoice, type StyleContext } from "../live-workspaces/keyStyles";
+import { applyStyle, currentStyle, DEFAULT_STYLE, defaultModifier, HYPER, planStyle, type StyleChoice, type StyleContext } from "../live-workspaces/keyStyles";
 import type { KeyLayout, Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
 import { tileLater } from "./dismissed";
@@ -27,7 +27,7 @@ export interface SetupDraft extends StyleChoice {
 export function startingDraft(platform: Platform, layout: KeyLayout, limited: boolean, names: string[], trigger: Trigger | null): SetupDraft {
   return {
     tile: limited ? null : true,
-    style: limited ? "none" : "nimble",
+    style: limited ? "none" : DEFAULT_STYLE,
     modifier: defaultModifier(platform, layout),
     names: names.length ? names : NUMBERED,
     bar: true,

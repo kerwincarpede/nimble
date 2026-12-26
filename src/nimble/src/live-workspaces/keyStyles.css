@@ -111,6 +111,10 @@ button.key-cell.skip { --group: var(--line-2); border-style: dashed; box-shadow:
 .style-changes > .ob-pair small { color: var(--ink-2); }
 .key-clash { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); font-size: 13px; }
 .key-clash p { margin: 0; }
+.dlg.reset-keys { width: min(560px, 94vw); height: auto; max-height: min(640px, 88vh); }
+.reset-keys p { margin: 0; }
+.moved-keys { list-style: none; margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); font-size: 13px; }
+.moved-keys li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
 .change-groups { display: flex; flex-wrap: wrap; gap: 6px; }
 .change-groups details { padding: 5px 9px; border-radius: 7px; background: var(--surface); font-size: 13px; }
 .change-groups details[open] { order: 1; flex-basis: 100%; }

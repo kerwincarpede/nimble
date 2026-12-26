@@ -129,14 +129,14 @@ async function press(page, locator, pause = 500) {
   await page.waitForTimeout(pause);
 }
 
-// Set it up my way on a new Mac: tile windows, Nimble keys, three named Workspaces, a leader and two apps.
+// Set it up my way on a new Mac: tile windows, Vim keys, three named Workspaces, a leader and two apps.
 await record('setup', { view: 'live-workspaces', fresh: true, running: ['Browser', 'Code', 'Chat'] }, async (page) => {
   const button = (name) => page.getByRole('button', { name }).first();
   await page.waitForTimeout(2600);
   await press(page, button(/^Set it up my way/), 1200);
   await press(page, page.getByRole('radio', { name: 'Tile my windows' }), 700);
   await press(page, button(/^Continue/), 1300);
-  await press(page, page.locator('.style-preview .kc, .direction-keys .kc').nth(1), 700).catch(() => {});
+  await press(page, page.getByRole('button', { name: /^Focus right with/ }), 700);
   await page.waitForTimeout(900);
   await press(page, button(/^Continue/), 1100);
   await press(page, button('Remove a Workspace'), 600);

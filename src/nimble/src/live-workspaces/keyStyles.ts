@@ -1,23 +1,23 @@
 import { keyName } from "../app/keys";
 import type { KeyLayout, Platform } from "../runtime/types";
-import { chordId, commandFor, describe, directKeys, DIGITS, MODIFIER_ORDER, parseDesk, RESERVED, setToggle, toggleState, workspaceLayer, WINDOW_NAMES, type KeyCell, type KeyModifiers, type WindowCommand } from "./keyBindings";
+import { BACK_KEYS, chordId, commandFor, describe, directKeys, DIGITS, MODIFIER_ORDER, PANEL_COMMANDS, parseDesk, RESERVED, setToggle, toggleState, workspaceLayer, WINDOW_NAMES, type KeyCell, type KeyModifiers, type WindowCommand } from "./keyBindings";
 import type { ShortcutValue, TilingSettings } from "./tiling";
 
-export type TilingStyle = "nimble" | "vim" | "scrolling";
+export type TilingStyle = "vim" | "scrolling";
 export type StyleId = TilingStyle | "snap" | "none";
 export type StyleModifier = "Alt" | "Control+Alt" | "Control+Alt+Super";
 export type KeyGroup = "Windows" | "Workspaces" | "Displays" | "Layouts & modes" | "Service mode" | "Mouse" | "Other";
 
 export const HYPER: StyleModifier = "Control+Alt+Super";
 export const GROUPS: KeyGroup[] = ["Windows", "Workspaces", "Displays", "Layouts & modes", "Service mode", "Mouse", "Other"];
-export const TILING_STYLES: TilingStyle[] = ["nimble", "vim", "scrolling"];
+export const TILING_STYLES: TilingStyle[] = ["vim", "scrolling"];
+export const DEFAULT_STYLE: TilingStyle = "vim";
 
 export const STYLE_NAMES: Record<StyleId, string> = {
-  nimble: "Nimble", vim: "Vim", scrolling: "Scrolling", snap: "Snap keys", none: "No keys",
+  vim: "Vim", scrolling: "Scrolling", snap: "Snap keys", none: "No keys",
 };
 
 export const STYLE_HINTS: Record<StyleId, string> = {
-  nimble: "I J K L, shaped like arrow keys",
   vim: "H J K L, on the home row",
   scrolling: "H J K L, with windows in columns",
   snap: "Halves, corners and thirds",
@@ -25,7 +25,6 @@ export const STYLE_HINTS: Record<StyleId, string> = {
 };
 
 export const STYLE_ABOUT: Record<StyleId, string> = {
-  nimble: "Nimble fits every window on the screen, side by side.",
   vim: "Nimble fits every window on the screen, side by side.",
   scrolling: "One window sits in the centre. Its neighbours show at each side.",
   snap: "Windows stay where you put them until you press a key.",
@@ -82,12 +81,12 @@ export interface StylePlan {
   clashes: Clash[];
 }
 
-const DIRECTIONS = ["left", "down", "up", "right"] as const;
+export const DIRECTIONS = ["left", "down", "up", "right"] as const;
 export type StyleDirection = typeof DIRECTIONS[number];
 
 export const ACCENT_KEYS = ["I", "U", "E", "N", "Backquote"];
 
-export function defaultModifier(platform: Platform, layout: KeyLayout, style: StyleId = "nimble"): StyleModifier {
+export function defaultModifier(platform: Platform, layout: KeyLayout, style: StyleId = DEFAULT_STYLE): StyleModifier {
   return style === "snap" || (platform === "macos" && layout.modifierTypes) ? "Control+Alt" : "Alt";
 }
 
@@ -107,16 +106,16 @@ export function joinChord(...parts: string[]): string {
 export function directionKeys(style: StyleId, context: Pick<StyleContext, "platform" | "layout">): Record<StyleDirection, string> {
   const keys = style === "snap"
     ? usesGnomeSnap(context) ? ["H", "PageDown", "PageUp", "L"] : ["ArrowLeft", "ArrowDown", "ArrowUp", "ArrowRight"]
-    : style === "nimble" ? ["J", "K", "I", "L"] : ["H", "J", "K", "L"];
+    : ["H", "J", "K", "L"];
   return Object.fromEntries(DIRECTIONS.map((direction, index) => [direction, keys[index]])) as Record<StyleDirection, string>;
-}
-
-export function shownDirections(style: StyleId): StyleDirection[] {
-  return style === "nimble" ? ["up", "left", "down", "right"] : [...DIRECTIONS];
 }
 
 function usesGnomeSnap({ platform, layout }: Pick<StyleContext, "platform" | "layout">): boolean {
   return platform === "linux" && layout.gnome;
+}
+
+export function takesBarKeys({ platform, layout, portal }: Pick<StyleContext, "platform" | "layout" | "portal">): boolean {
+  return platform !== "windows" && (!portal || layout.gnome);
 }
 
 export function moveModifier({ style, modifier }: StyleChoice, platform: Platform): string {
@@ -125,7 +124,7 @@ export function moveModifier({ style, modifier }: StyleChoice, platform: Platfor
 }
 
 export function workspaceModifiers(choice: StyleChoice | null, platform: Platform): KeyModifiers {
-  const tiling: StyleChoice = choice && (TILING_STYLES as StyleId[]).includes(choice.style) ? choice : { style: "nimble", modifier: "Alt" };
+  const tiling: StyleChoice = choice && (TILING_STYLES as StyleId[]).includes(choice.style) ? choice : { style: DEFAULT_STYLE, modifier: "Alt" };
   return { go: tiling.modifier, send: joinChord(moveModifier(tiling, platform), "X").slice(0, -2) };
 }
 
@@ -186,12 +185,22 @@ const SNAP_LETTERS: [string, WindowCommand][] = [
   ["E", "snap left-two-thirds"], ["T", "snap right-two-thirds"], ["C", "snap centre"],
 ];
 
+const PANEL_KEYS: [string, WindowCommand][] = [
+  ["A", "bar-panel ai"], ["P", "bar-panel cpu"], ["M", "bar-panel memory"], ["B", "bar-panel battery"], ["V", "bar-panel volume"], ["D", "bar-panel clock"], ["W", "bar-panel overview"],
+];
+
+const ARROW_KEYS: Record<StyleDirection, string> = { left: "ArrowLeft", down: "ArrowDown", up: "ArrowUp", right: "ArrowRight" };
+
 type SavedKey = [string, ShortcutValue];
+
+function opensPanel({ command }: Pick<StyleKey, "command">): boolean {
+  return (PANEL_COMMANDS as readonly string[]).includes(command);
+}
 
 function labelKeys(choice: StyleChoice, context: StyleContext, settled: StyleKey[], saved: SavedKey[], present: SavedKey[]): Map<number, string> {
   const { layout, workspaces, labels = [] } = context;
   const { go, send } = workspaceModifiers(choice, context.platform);
-  const claimed = new Set(settled.filter((key) => key.group !== "Service mode").map((key) => placeId(key.chord, layout)));
+  const claimed = new Set(settled.filter((key) => key.group !== "Service mode" && !opensPanel(key)).map((key) => placeId(key.chord, layout)));
   const held = new Map(saved.map(([chord, value]) => [placeId(chord, layout), value]));
   const now = new Map(present.map(([chord, value]) => [chordId(chord), value]));
   const chords = (name: string, key: string) => [
@@ -259,6 +268,7 @@ export function styleKeys(choice: StyleChoice, context: StyleContext, saved: Sav
   }
 
   const scrolling = style === "scrolling";
+  const barKeys = takesBarKeys(context);
   const move = moveModifier(choice, platform);
   for (const direction of DIRECTIONS) window("Windows", `${modifier}+${directions[direction]}`, `focus ${direction}`);
   for (const direction of DIRECTIONS) window("Windows", `${move}+${directions[direction]}`, `move ${direction}`);
@@ -276,17 +286,16 @@ export function styleKeys(choice: StyleChoice, context: StyleContext, saved: Sav
     window("Windows", `${modifier}+Minus`, "resize shrink");
     window("Windows", `${modifier}+Equal`, "resize grow");
   }
-  if (style === "nimble") {
-    window("Windows", `${modifier}+T`, "toggle-layout");
-    window("Windows", `${modifier}+0`, "balance", WINDOW_NAMES.balance, [`${shifted}+0`]);
-    window("Windows", `${modifier}+X`, "toggle-float");
-    window("Windows", `${modifier}+F`, "toggle-fullscreen", "Full screen");
-  } else {
-    if (!scrolling) window("Windows", `${modifier}+Slash`, "toggle-layout", WINDOW_NAMES["toggle-layout"], [`${modifier}+N`]);
-    window("Windows", `${shifted}+Equal`, "balance");
-    window("Windows", `${shifted}+Space`, "toggle-float");
-    window("Windows", `${shifted}+F`, "toggle-fullscreen", "Full screen");
+  if (!scrolling) {
+    window("Windows", `${modifier}+Slash`, "toggle-layout", WINDOW_NAMES["toggle-layout"], [`${modifier}+N`]);
+    window("Windows", `${modifier}+V`, "rotate-split");
+    window("Windows", `${shifted}+Enter`, "make-main");
   }
+  window("Windows", `${modifier}+0`, "balance", WINDOW_NAMES.balance, [`${shifted}+0`]);
+  window("Windows", `${modifier}+X`, "toggle-float");
+  window("Windows", `${shifted}+Space`, "toggle-float");
+  window("Windows", `${scrolling ? shifted : modifier}+F`, "toggle-fullscreen", "Full screen");
+  window("Windows", `${shifted}+Q`, "close-window");
   window("Windows", `${modifier}+Z`, "undo");
   window("Windows", `${shifted}+Z`, "redo");
   const workspace = (chord: string, cell: KeyCell, label: string) => put("Workspaces", chord, commandFor(cell, "workspace-", true), label);
@@ -304,7 +313,7 @@ export function styleKeys(choice: StyleChoice, context: StyleContext, saved: Sav
     workspace(`${modifier}+${next}`, { kind: "next" }, "Next Workspace");
     workspace(`${shifted}+Comma`, { kind: "sendPrevious" }, "Send to previous and follow");
     workspace(`${shifted}+Period`, { kind: "sendNext" }, "Send to next and follow");
-    workspace(platform === "macos" ? `${modifier}+Tab` : "Alt+Backquote", { kind: "back" }, "Last Workspace");
+    workspace(`${modifier}+${BACK_KEYS[platform]}`, { kind: "back" }, "Last Workspace");
   }
   if (scrolling && move !== shifted) {
     window("Displays", `${shifted}+H`, "focus-display left");
@@ -315,20 +324,28 @@ export function styleKeys(choice: StyleChoice, context: StyleContext, saved: Sav
     window("Displays", `${modifier}+O`, "focus-display next");
     window("Displays", `${shifted}+O`, "send-to-display next");
   }
-  window("Layouts & modes", `${modifier}+${style === "nimble" ? "Slash" : "T"}`, "cycle-layout", "Next layout", [`${modifier}+N`]);
-  if (platform !== "windows") window("Layouts & modes", `${shifted}+T`, "choose-layout", "Choose a layout");
+  if (workspaces.length) window("Displays", `${shifted}+${platform === "macos" ? "Tab" : "N"}`, "workspace-move-to-display next");
+  window("Layouts & modes", `${modifier}+T`, "cycle-layout", "Next layout", [`${modifier}+N`]);
+  if (barKeys) window("Layouts & modes", `${shifted}+T`, "choose-layout", "Choose a layout");
   window("Layouts & modes", `${shifted}+Semicolon`, "service", WINDOW_NAMES.service, [`${shifted}+Quote`, `${shifted}+Backslash`]);
+  if (context.portal) {
+    for (const direction of DIRECTIONS) window("Windows", `${shifted}+${ARROW_KEYS[direction]}`, `join ${direction}`, `Join group ${direction}`);
+    window("Windows", `${shifted}+R`, "flatten", "Flatten");
+  }
   for (const [key, command, label] of [
     ["T", "layout tiles"], ["D", "layout split"], ["M", "layout main-and-stack"], ["A", "layout accordion"], ["S", "layout scrolling"], ["Z", "layout zones"],
-    ["R", "balance"], ["F", "flatten", "Flatten"], ["Backspace", "close-others"],
+    ["R", "flatten", "Flatten"], ["F", "toggle-float"], ["Backspace", "close-others"],
   ] as [string, WindowCommand, string?][]) window("Service mode", key, command, label);
+  window("Service mode", "0", "balance", WINDOW_NAMES.balance, ["E"]);
   for (const direction of DIRECTIONS) window("Service mode", directions[direction], `join ${direction}`, `Join group ${direction}`);
+  for (const direction of DIRECTIONS) window("Service mode", ARROW_KEYS[direction], `join ${direction}`, `Join group ${direction}`);
   put("Service mode", "P", "pause", "Pause management");
   put("Service mode", "Minus", "resize shrink --stay", "Shrink repeatedly");
   put("Service mode", "Equal", "resize grow --stay", "Grow repeatedly");
-  if (platform !== "windows") window("Other", `${modifier}+B`, "bar-focus", "Focus Workspace bar");
+  if (barKeys) window("Other", `${modifier}+B`, "bar-focus", "Focus Workspace bar");
   if (!scrolling) window("Other", `${modifier}+C`, "toggle-display-awake", "Keep display awake");
   if (platform === "macos") window("Other", `${modifier}+Backquote`, "toggle-nimble");
+  if (barKeys) for (const [key, command] of PANEL_KEYS) window("Other", `${shifted}+${key}`, command);
   help();
   const settled = settle(keys, layout);
   const chosen = labelKeys(choice, context, settled, saved, present);
@@ -352,6 +369,7 @@ function unavailable(key: StyleKey, context: StyleContext, actions: Set<string>)
   }
   const main = key.chord.split("+").pop() ?? "";
   if (layout.missing.includes(main)) return { by: "keyboard", reason: "Your keyboard has no key for this" };
+  if (key.sharedWith && opensPanel(key)) return { by: "own", reason: `Used by ${key.sharedWith}` };
   if (key.sharedWith) return { by: "keyboard", reason: `Same key as ${key.sharedWith} on your keyboard` };
   if (key.group === "Service mode") return null;
   const place = placeId(key.chord, layout);
@@ -360,7 +378,6 @@ function unavailable(key: StyleKey, context: StyleContext, actions: Set<string>)
   if (actions.has(place)) return { by: "leader", reason: "Used by an action in Workspace shortcuts" };
   const id = chordId(key.chord);
   if (id in RESERVED[context.platform]) return { by: "desktop", reason: `${desktopName(context)} already uses this key` };
-  if (usesGnomeSnap(context) && id === "alt+`") return { by: "desktop", reason: "Switches windows of one app" };
   return null;
 }
 
@@ -573,7 +590,7 @@ function groupOf(command: string): KeyGroup {
   if (/^(workspace|desk)-/.test(command)) return "Workspaces";
   if (/display /.test(command) || /-display$/.test(command)) return "Displays";
   if (/^(layout |cycle-layout|choose-layout|service|rotate-split|make-main|more-in-main|fewer-in-main)/.test(command)) return "Layouts & modes";
-  if (/^(focus|move|join|resize|snap|column) /.test(command) || ["previous", "next", "balance", "toggle-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others"].includes(command)) return "Windows";
+  if (/^(focus|move|join|resize|snap|column) /.test(command) || ["previous", "next", "balance", "toggle-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-window", "close-others"].includes(command)) return "Windows";
   return "Other";
 }
 
@@ -652,9 +669,7 @@ export interface StyleNote {
 
 function accentNote({ style, modifier }: StyleChoice, { platform, layout }: StyleContext): NotePart[] | null {
   if (platform !== "macos" || modifier !== "Alt" || layout.modifierTypes || style === "none" || style === "snap") return null;
-  const window = ["⌥", "`"];
-  if (style === "nimble") return [["⌥", "I"], " and ", window, " normally start accents. Nimble uses them to focus up and to show its window."];
-  const shown = [window, " normally starts an accent. Nimble uses it to show or hide its window."];
+  const shown = [["⌥", "`"], " normally starts an accent. Nimble uses it to show or hide its window."];
   if (style !== "scrolling") return shown;
   return [...shown, " ", ["⌥", "U"], " and ", ["⌥", "I"], " also start accents, so previous and next Workspace use Page Up and Page Down."];
 }
@@ -722,15 +737,14 @@ function rowCaps(bound: BoundKey[], commands: string[], platform: Platform, hype
 type RowContext = Pick<StyleContext, "platform" | "workspaces">;
 
 function rowsFor(choice: StyleChoice | null, bound: BoundKey[], { platform, workspaces }: RowContext) {
-  const style = choice?.style ?? "nimble";
   const named = (verb: string) => workspaces.map((name) => `workspace-${verb} ${name}`);
-  const toward = (verb: string) => shownDirections(style).map((direction) => `${verb} ${direction}`);
+  const toward = (verb: string) => DIRECTIONS.map((direction) => `${verb} ${direction}`);
   const row = (name: string, commands: string[]) => ({ name, caps: rowCaps(bound, commands, platform, choice?.modifier === HYPER) });
   return {
     half: row("Snap to a half", ["snap left", "snap bottom", "snap top", "snap right"]),
     maximise: row("Maximise", ["snap maximise"]),
     corners: row("Corners", ["snap top-left", "snap top-right", "snap bottom-left", "snap bottom-right"]),
-    focus: row(style === "scrolling" ? "Focus a column" : "Focus a window", toward("focus")),
+    focus: row(choice?.style === "scrolling" ? "Focus a column" : "Focus a window", toward("focus")),
     move: row("Move a window", toward("move")),
     go: row("Switch Workspaces", named("switch")),
     send: row("Send a window and follow it", named("send-and-follow")),

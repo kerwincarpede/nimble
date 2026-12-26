@@ -25,10 +25,33 @@ GlazeWM and komorebi details come from their own documentation, checked in Decem
 ## What feels the same
 
 - **Workspaces on number keys.** `Alt+1` switches and `Alt+Shift+1` sends a window and follows it, as in GlazeWM's default config. See [Workspace shortcuts](/nimble/workspace-shortcuts/).
-- **`H` `J` `K` `L`.** Choose the **Vim** [key style](/nimble/workspace-shortcuts/#key-styles) to move focus with `Alt` and to move windows with `Alt+Shift`.
+- **`H` `J` `K` `L`.** The default [key style](/nimble/workspace-shortcuts/#key-styles) moves focus with `Alt` and moves windows with `Alt+Shift`. Many [other keys](#your-keys) are the same too.
 - **Layouts that fill themselves.** [**Split**](/nimble/layouts/#split) opens each new window in half of the one you're using. [**Main and stack**](/nimble/layouts/#main-and-stack) keeps large main windows beside the rest.
 - **Rules for apps.** Choose which apps tile or float with [app rules](/nimble/workspace-rules/#app-rules).
 - **A command for scripts.** The [`nimble` command](/nimble/commands/) switches Workspaces, moves windows and changes layouts.
+
+## Your keys
+
+These compare each app's default keys with Nimble's **Vim** key style, as of December 2026. komorebi's are the ones in its sample whkd config. You can change any of them in [**Workspaces → Keys**](/nimble/workspace-shortcuts/#add-or-change-a-binding).
+
+| What it does | GlazeWM | komorebi | Nimble |
+| --- | --- | --- | --- |
+| Focus a window | `Alt+H` `J` `K` `L` | `Alt+H` `J` `K` `L` | `Alt+H` `J` `K` `L` |
+| Move a window | `Alt+Shift+H` `J` `K` `L` | `Alt+Shift+H` `J` `K` `L` | `Alt+Shift+H` `J` `K` `L` |
+| Go to a Workspace | `Alt+1` to `9` | `Alt+1` to `8` | `Alt+1` to `9` |
+| Send a window there and follow it | `Alt+Shift+1` to `9` | `Alt+Shift+1` to `8` | `Alt+Shift+1` to `9` |
+| Previous and next Workspace | `Alt+A` and `Alt+S` | | `Alt+,` and `Alt+.` |
+| Back to the last Workspace | `Alt+D` | | `` Alt+` `` |
+| Move the Workspace to another display | `Alt+Shift+A` `F` `D` `S`, by direction | | `Alt+Shift+N` for the next one |
+| Close the window | `Alt+Shift+Q` | `Alt+Q` | `Alt+Shift+Q` |
+| Fill the display | `Alt+F` | `Alt+Shift+F` | `Alt+F` |
+| Float or tile | `Alt+Shift+Space` | `Alt+T` | `Alt+Shift+Space` or `Alt+X` |
+| Rotate the split | `Alt+V` | | `Alt+V` |
+| Make the window the main one | | `Alt+Shift+Enter` | `Alt+Shift+Enter` |
+| Shrink or grow | `Alt+U` `I` `O` `P`, or `Alt+R` for resize mode | `Alt+-` and `Alt+=` | `Alt+-` and `Alt+=` |
+| Stack windows, or take one out | | `Alt` with an arrow, `Alt+;` | `Alt+Shift+;`, then an arrow, or `R` to undo every group |
+| Pause | `Alt+Shift+P` | `Alt+P` | `Alt+Shift+;`, then `P` |
+| Open a terminal | `Alt+Enter` | | A [leader](/nimble/leader-cuts/) or a [command key](/nimble/config-reference/#command-keys) |
 
 ## What Nimble adds
 

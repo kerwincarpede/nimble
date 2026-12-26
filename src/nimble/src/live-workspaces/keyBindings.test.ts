@@ -150,11 +150,11 @@ describe("suggested keys and digits", () => {
       { cell: { kind: "send", workspace: "Web" }, chord: "Alt+Shift+2" },
       { cell: { kind: "previous" }, chord: "Alt+Comma", skipped: "The Main Leader Cut opens with this key. Pick another." },
       { cell: { kind: "next" }, chord: "Alt+Period" },
-      { cell: { kind: "back" }, chord: "Alt+Tab", skipped: "Windows keeps Alt+Tab. Pick another." },
+      { cell: { kind: "back" }, chord: "Alt+Backquote" },
     ]);
     expect(applyPlan(settings, plan, true, [], "windows").shortcuts?.direct).toEqual({
       "Alt+2": "focus right", "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code",
-      "Alt+Shift+2": "workspace-send-and-follow Web", "Alt+Period": "workspace-next --no-wrap",
+      "Alt+Shift+2": "workspace-send-and-follow Web", "Alt+Period": "workspace-next --no-wrap", "Alt+Backquote": "workspace-back",
     });
   });
 
@@ -207,6 +207,19 @@ describe("suggested keys and digits", () => {
     expect(plan.filter(({ cell }) => cell.kind === "switch").map(({ chord }) => chord)).toEqual(["Alt+2", "Alt+M", "Alt+1"]);
   });
 
+  it("lets a Workspace label take its letter from a bar panel, but from no other command", () => {
+    const names = ["Code", "Mail"];
+    const labels = ["1", "M"];
+    const mail = { cell: { kind: "send" as const, workspace: "Mail" }, chord: "Alt+Shift+M" };
+    const panel = keys({ "Alt+Shift+M": "bar-panel memory" });
+    const plan = suggestions(panel, names, [], "macos", "workspace", labels);
+    expect(plan).toContainEqual(mail);
+    expect(applyPlan(panel, plan, true, [], "macos").shortcuts?.direct?.["Alt+Shift+M"]).toBe("workspace-send-and-follow Mail");
+    expect(suggestions(keys({ "Alt+Shift+M": "flatten" }), names, [], "macos", "workspace", labels)).not.toContainEqual(mail);
+    const numbered = keys({ "Alt+2": "workspace-switch Mail", "Alt+Shift+2": "workspace-send-and-follow Mail", "Alt+Shift+M": "bar-panel memory" });
+    expect(renumber(numbered, names, "macos", labels).settings.shortcuts?.direct).toEqual({ "Alt+M": "workspace-switch Mail", "Alt+Shift+M": "workspace-send-and-follow Mail" });
+  });
+
   it("finds the chord the system refused to register", () => {
     expect(refusedChords("Cannot register alt+Digit7: already in use")).toEqual([chordId("Alt+7")]);
     expect(refusedChords("Cannot register alt+Digit7, shift+alt+Digit7: HotKey already registered"))
@@ -237,14 +250,15 @@ describe("window keys", () => {
     expect(applyPlan(settings, plan, true, [], "macos").shortcuts?.direct).toMatchObject({ "Alt+L": "focus right", "Alt+Shift+H": "move left", "Alt+Slash": "toggle-layout", "Alt+B": "bar-focus" });
   });
 
-  it("leaves the Workspace bar's keyboard commands out on Windows, where the bar cannot take the keyboard", () => {
-    const suggested = (platform: "windows" | "linux") => suggestions(keys({}), [], [], platform, "window")
+  it("leaves the Workspace bar's keyboard commands out where the bar cannot take the keyboard", () => {
+    const suggested = (platform: "windows" | "linux", barTakesKeys?: boolean) => suggestions(keys({}), [], [], platform, "window", [], barTakesKeys)
       .some((step) => step.cell.kind === "window" && step.cell.command === "bar-focus");
     expect(suggested("windows")).toBe(false);
     expect(suggested("linux")).toBe(true);
-    expect(offered("choose-layout", "windows")).toBe(false);
-    expect(offered("choose-layout", "macos")).toBe(true);
-    expect(offered("toggle-layout", "windows")).toBe(true);
+    expect(suggested("linux", false)).toBe(false);
+    expect(offered("choose-layout", false)).toBe(false);
+    expect(offered("choose-layout", true)).toBe(true);
+    expect(offered("toggle-layout", false)).toBe(true);
   });
 
   it("does not replace an Alt+C binding when suggesting display awake", () => {

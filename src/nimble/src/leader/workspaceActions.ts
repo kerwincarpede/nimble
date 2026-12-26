@@ -42,7 +42,7 @@ export function workspaceActions({ named, actions, run, platform }: { named: boo
       arrowRow("move", "Move", "Swap places or fill an empty zone"),
       arrowRow("join", "Join", "Group with the neighbouring window"),
     ] },
-    { name: "Windows", icon: "float", rows: windowOptions(["previous", "next", "resize grow", "resize shrink", "toggle-float", "toggle-fullscreen", "close-others"]) },
+    { name: "Windows", icon: "float", rows: windowOptions(["previous", "next", "resize grow", "resize shrink", "toggle-float", "toggle-fullscreen", "close-window", "close-others"]) },
     { name: "Layout", icon: "tiles", rows: windowOptions(["undo", "redo", "cycle-layout", "choose-layout", "toggle-layout", "balance", "flatten", "rotate-split", "make-main", "more-in-main", "fewer-in-main"]) },
     { name: "Set layout", icon: "tiles", rows: windowOptions(["layout tiles", "layout split", "layout main-and-stack", "layout accordion", "layout scrolling", "layout zones", "layout float"]) },
     { name: "Columns", icon: "rearrange", rows: windowOptions(["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"]) },
