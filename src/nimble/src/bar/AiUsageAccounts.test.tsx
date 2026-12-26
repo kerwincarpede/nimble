@@ -280,3 +280,18 @@ it("says a chosen profile folder is yours and a browser sign-in is Nimble's", as
     await user.click(screen.getByRole("button", { name: "Done" }));
   }
 });
+
+it("says Paused for a paused account whose sign-in has expired", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex", name: "Work" }] } });
+  setup({ signInNeeded: ["codex"] });
+  render(<AiUsageChoices />);
+  const row = screen.getByRole("listitem");
+  expect(await within(row).findByText("Needs sign-in")).toBeInTheDocument();
+  await user.click(within(row).getByRole("button", { name: "Configure Work" }));
+  await user.click(screen.getByRole("switch", { name: "Check usage for Work" }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(await within(row).findByText("Paused")).toBeInTheDocument();
+  expect(within(row).queryByText("Needs sign-in")).not.toBeInTheDocument();
+  expect(within(row).queryByRole("button", { name: "Reconnect Work" })).not.toBeInTheDocument();
+});

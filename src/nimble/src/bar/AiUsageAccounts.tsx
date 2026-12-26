@@ -219,7 +219,7 @@ export function AiUsageChoices() {
       {accounts.length > 0 && <ul className="ai-accounts" aria-label="Tracked accounts">
         {accounts.map((account) => {
           const name = accountName(account);
-          const expired = attention.has(account.id);
+          const expired = !account.paused && attention.has(account.id);
           const state = expired ? <span className="ws-warn">Needs sign-in</span> : account.paused ? "Paused" : providerOf(account.provider).name;
           return (
             <RowSplit key={account.id} as="li" title={<><ProviderMark id={account.provider} name={providerOf(account.provider).name} />{name}</>} hint={state}>
@@ -267,7 +267,7 @@ export function AiUsageChoices() {
           }} />
       )}
       {open && (
-        <AccountDialog key={open.id} account={open} attention={attention.has(open.id)} onChange={replace}
+        <AccountDialog key={open.id} account={open} attention={!open.paused && attention.has(open.id)} onChange={replace}
           onRemove={() => remove(open)} onReconnect={() => setDialogue({ kind: "codex", reconnect: open })}
           onClose={() => setDialogue(null)} />
       )}
