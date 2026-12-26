@@ -62,7 +62,7 @@ function SkippedApps({ ignore, onIgnore }: { ignore: string[]; onIgnore: (ignore
   );
 }
 
-export default function FocusWhen({ highlight, onHighlight }: { highlight: HighlightSettings; onHighlight: (next: HighlightSettings) => void }) {
+export default function FocusWhen({ highlight, onHighlight }: { highlight: HighlightSettings; onHighlight: (next: HighlightSettings) => Promise<boolean> }) {
   return (
     <section className="fd-when" aria-labelledby="focus-when">
       <header>
@@ -77,11 +77,11 @@ export default function FocusWhen({ highlight, onHighlight }: { highlight: Highl
                 <b>{label}</b>
                 <p id={`focus-${key}`}>{hint}</p>
               </div>
-              <Switch label={label} describedBy={`focus-${key}`} checked={highlight[key]} onChange={(on) => onHighlight({ ...highlight, [key]: on })} />
+              <Switch label={label} describedBy={`focus-${key}`} checked={highlight[key]} onChange={(on) => void onHighlight({ ...highlight, [key]: on })} />
             </div>
           ))}
         </div>
-        <SkippedApps ignore={highlight.ignore} onIgnore={(ignore) => onHighlight({ ...highlight, ignore })} />
+        <SkippedApps ignore={highlight.ignore} onIgnore={(ignore) => void onHighlight({ ...highlight, ignore })} />
       </div>
     </section>
   );

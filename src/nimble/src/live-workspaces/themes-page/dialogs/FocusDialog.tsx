@@ -66,7 +66,7 @@ export default function FocusDialog({ theme, focus, highlight, onChange, onHighl
   focus: ThemeFocus;
   highlight: HighlightSettings;
   onChange: (overrides: FocusOverrides) => void;
-  onHighlight: (next: HighlightSettings) => void;
+  onHighlight: (next: HighlightSettings) => Promise<boolean>;
   onClose: () => void;
 }) {
   const { platform } = useHost();
@@ -100,7 +100,7 @@ export default function FocusDialog({ theme, focus, highlight, onChange, onHighl
           <span>Window focus is off. Turn it on to see your changes on your windows.</span>
           <button type="button" className="btn sm" onClick={() => {
             done.current?.focus();
-            onHighlight({ ...highlight, enabled: true });
+            void onHighlight({ ...highlight, enabled: true });
           }}>Turn on</button>
         </div>}
         <SupportNote support={support} look={look} accent={accent} />

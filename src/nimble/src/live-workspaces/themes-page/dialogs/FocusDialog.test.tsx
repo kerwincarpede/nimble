@@ -26,7 +26,7 @@ function start({ overrides = {}, highlight = ON, support = MAC }: { overrides?: 
     const [settings, setSettings] = useState(highlight);
     return <FocusDialog theme={{ id: "ember", name: "Ember" }} focus={focus} highlight={settings} onClose={onClose}
       onChange={(next) => { changes.push(next); setFocus((current) => ({ ...current, overrides: next })); }}
-      onHighlight={(next) => { saved.push(next); setSettings(next); }} />;
+      onHighlight={(next) => { saved.push(next); setSettings(next); return Promise.resolve(true); }} />;
   }
   render(
     <HostContext.Provider value={{ platform: support.backend === "windows" ? "windows" : support.backend === "macos" ? "macos" : "linux", wayland: support.backend === "wayland" }}>

@@ -23,9 +23,8 @@ function Chip({ name, hint, checked, reachable, onChoose, onDelete }: {
   );
 }
 
-function SaveForm({ presets, onSave, onCancel }: { presets: HighlightSettings["presets"]; onSave: (name: string) => void; onCancel: () => void }) {
+function SaveForm({ name, presets, onName, onSave, onCancel }: { name: string; presets: HighlightSettings["presets"]; onName: (name: string) => void; onSave: (name: string) => void; onCancel: () => void }) {
   const problemId = useId();
-  const [name, setName] = useState("");
   const [tried, setTried] = useState(false);
   const problem = presetNameProblem(name);
   const replaces = presets.some((preset) => preset.name.toLowerCase() === name.trim().toLowerCase());
@@ -50,7 +49,7 @@ function SaveForm({ presets, onSave, onCancel }: { presets: HighlightSettings["p
         aria-describedby={tried && problem ? problemId : undefined}
         value={name}
         autoFocus
-        onChange={(event) => setName(event.target.value)}
+        onChange={(event) => onName(event.target.value)}
       />
       <button type="submit" className="btn sm ink">{replaces ? "Replace" : "Save"}</button>
       <button type="button" className="btn sm ghost" onClick={onCancel}>Cancel</button>
@@ -65,13 +64,14 @@ export default function FocusLooks({ look, defaults, highlight, onLook, onHighli
   defaults: FocusStyle;
   highlight: HighlightSettings;
   onLook: (look: Look) => void;
-  onHighlight: (next: HighlightSettings) => void;
+  onHighlight: (next: HighlightSettings) => Promise<boolean>;
 }) {
   const toast = useToast();
   const group = useRef<HTMLDivElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<"save" | "checked" | { look: string } | null>(null);
   const [naming, setNaming] = useState(false);
+  const [newName, setNewName] = useState("");
   const [tuned, setTuned] = useState<Look | null>(null);
   const [removed, setRemoved] = useState<{ preset: HighlightSettings["presets"][number]; index: number } | null>(null);
   const { presets } = highlight;
@@ -98,19 +98,22 @@ export default function FocusLooks({ look, defaults, highlight, onLook, onHighli
   const remove = (index: number) => {
     const preset = presets[index];
     focusNext.current = "checked";
-    onHighlight(deletePreset(highlight, preset.name));
+    void onHighlight(deletePreset(highlight, preset.name));
     setRemoved({ preset, index });
   };
   const restore = ({ preset, index }: NonNullable<typeof removed>) => {
     focusNext.current = { look: preset.name };
-    onHighlight({ ...highlight, presets: [...presets.slice(0, index), preset, ...presets.slice(index)] });
+    void onHighlight({ ...highlight, presets: [...presets.slice(0, index), preset, ...presets.slice(index)] });
   };
 
   return (
     <section className="fd-looks" aria-labelledby="focus-looks">
       <header>
         <h3 id="focus-looks">Looks</h3>
-        {choice === null && !naming && <button ref={saveButton} type="button" className="link-btn" onClick={() => setNaming(true)}>Save look…</button>}
+        {choice === null && !naming && <button ref={saveButton} type="button" className="link-btn" onClick={() => {
+          setNewName("");
+          setNaming(true);
+        }}>Save look…</button>}
       </header>
       <div ref={group} className="fd-look-group" role="radiogroup" aria-labelledby="focus-looks" onKeyDown={moveRadio}>
         {PRESETS.map((preset) => {
@@ -129,16 +132,18 @@ export default function FocusLooks({ look, defaults, highlight, onLook, onHighli
         <span role="status">{deleted && `Deleted ${deleted.preset.name}.`}</span>
         {deleted && <button type="button" className="link-btn" aria-label={`Undo deleting ${deleted.preset.name}`} onClick={() => restore(deleted)}>Undo</button>}
       </div>
-      {naming && choice === null && <SaveForm presets={presets}
+      {naming && choice === null && <SaveForm name={newName} presets={presets} onName={setNewName}
         onCancel={() => {
           focusNext.current = "save";
           setNaming(false);
         }}
         onSave={(name) => {
-          focusNext.current = { look: name };
-          onHighlight(savePreset(highlight, name, look));
-          setNaming(false);
-          toast(`Saved ${name}`, "ok");
+          void onHighlight(savePreset(highlight, name, look)).then((saved) => {
+            if (!saved) return;
+            focusNext.current = { look: name };
+            setNaming(false);
+            toast(`Saved ${name}`, "ok");
+          });
         }} />}
     </section>
   );
