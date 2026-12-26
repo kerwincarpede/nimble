@@ -21,6 +21,7 @@ mod macos_ax;
 mod macos_windows;
 pub mod main_window;
 pub mod manager;
+mod motion;
 pub mod runtime;
 mod startup;
 mod statistics;
@@ -99,6 +100,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             background::stay_in_background(app);
             appearance::start(app.handle());
+            #[cfg(target_os = "macos")]
+            motion::start(app.handle());
             runtime::start_watch(app.handle());
             let launch = background::launch(app.handle(), login_start);
             bar::start(app.handle());
@@ -186,6 +189,7 @@ pub fn run() {
             appearance::set_text_scale,
             appearance::step_text_scale,
             appearance::theme,
+            motion::reduced_motion,
             appearance::set_theme,
             main_window::manage_nimble,
             main_window::set_manage_nimble,

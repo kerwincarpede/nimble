@@ -1,4 +1,3 @@
-import { reducedMotion } from "../app/motion";
 import { THEMES, themeOf, themeTokensWith, type Theme, type ThemeOverrides, type ThemeTokens } from "../bar/themes/themes";
 
 export type MenuPlace =
@@ -43,10 +42,6 @@ export const SPOTS: { place: MenuPlace; label: string }[] = [
   { place: "bottom", label: "Bottom" },
   { place: "bottomRight", label: "Bottom right" },
 ];
-
-export function effectiveMotion(motion: MenuMotion): MenuMotion {
-  return reducedMotion() ? "off" : motion;
-}
 
 /** What the backend says about the display a menu opens on. */
 export interface MenuLook {

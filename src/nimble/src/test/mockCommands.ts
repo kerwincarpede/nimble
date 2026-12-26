@@ -88,6 +88,7 @@ type Commands = {
   set_text_scale: (args: { scale: number }) => number;
   step_text_scale: (args: { step: TextSizeStep }) => number;
   theme: () => Theme;
+  reduced_motion: () => boolean | null;
   set_theme: (args: { theme: Theme }) => Theme;
   manage_nimble: () => boolean;
   set_manage_nimble: (args: { enabled: boolean }) => boolean;
