@@ -3781,6 +3781,21 @@ mod tests {
         );
         assert_eq!(ids, [2], "a window opened somewhere else");
 
+        let parked = Rect {
+            x: 5000,
+            ..Tabbed::TILE
+        };
+        let mut hidden = Tabbed::new();
+        let hide = |app: &mut Tabbed, window, behind: &[&'static str]| {
+            app.read(&[(window, parked)], &[window], behind, here)
+        };
+        assert_eq!(hide(&mut hidden, "first tab", &["second tab"]), [1]);
+        assert_eq!(
+            hide(&mut hidden, "second tab", &[]),
+            [2],
+            "recovery still names the first tab's window"
+        );
+
         let ids = Tabbed::new().read(
             &[("other window", Tabbed::TILE)],
             &["other window", "first tab"],
