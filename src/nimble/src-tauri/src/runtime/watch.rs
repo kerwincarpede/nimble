@@ -492,6 +492,28 @@ mod tests {
         }
     }
 
+    /// Writes until the change is announced: macOS can miss an event in the
+    /// moment after a watch starts.
+    #[cfg(unix)]
+    fn write_until_announced(
+        events: &mpsc::Receiver<Option<String>>,
+        file: &str,
+        path: &Path,
+        text: &str,
+    ) {
+        let announced = (0..10).any(|_| {
+            std::fs::write(path, text).unwrap();
+            let until = std::time::Instant::now() + Duration::from_secs(2);
+            std::iter::from_fn(|| {
+                events
+                    .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+                    .ok()
+            })
+            .any(|heard| heard.as_deref() == Some(file))
+        });
+        assert!(announced, "{file} was not announced");
+    }
+
     #[cfg(unix)]
     fn watched_folder(folder: &Path) -> (ConfigWatch, mpsc::Receiver<Option<String>>) {
         let store = ConfigStore::new(folder).upgraded();
@@ -548,10 +570,10 @@ mod tests {
         std::fs::write(&studio, "type = \"bar\"\n").unwrap();
         std::os::unix::fs::symlink(&studio, config.join("presets/studio.toml")).unwrap();
         let (_watch, events) = watched_folder(&config);
-        std::fs::write(&studio, "type = \"bar\"\nname = \"Studio\"\n").unwrap();
-        announced(&events, "presets");
-        std::fs::write(&studio, "type = \"bar\"\nname = \"Again\"\n").unwrap();
-        announced(&events, "presets");
+        for name in ["Studio", "Again"] {
+            let text = format!("type = \"bar\"\nname = \"{name}\"\n");
+            write_until_announced(&events, "presets", &studio, &text);
+        }
     }
 
     #[cfg(unix)]
@@ -565,8 +587,8 @@ mod tests {
         std::fs::rename(&config, &moved).unwrap();
         std::os::unix::fs::symlink(&moved, &config).unwrap();
         announced(&events, "presets");
-        std::fs::write(moved.join("presets/new.toml"), "type = \"bar\"\n").unwrap();
-        announced(&events, "presets");
+        let added = moved.join("presets/new.toml");
+        write_until_announced(&events, "presets", &added, "type = \"bar\"\n");
     }
 
     #[test]
