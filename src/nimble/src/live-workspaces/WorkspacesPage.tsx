@@ -587,7 +587,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       {platform === "linux" && host.bar?.unavailable && <p className="notice info" role="note"><Icon name="info" /><span>{host.bar.unavailable}</span></p>}
       <PanelRow panel="workspaces" compact={compact} first={compact ? menu(true) : (fold) => menu(false, fold)} folded={menu(true)}
         second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
-      {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)}
+      {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onReload={() => void reload()} onClose={() => setZoneEditor(null)}
         onSaveDragKeys={macos || status.capabilities?.drag ? (keys) => saveSettings((current) => ({ ...current, ...keys })) : undefined} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null} modifiers={modifiers}
         onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindKey(settings, name, digit, platform, modifiers) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}

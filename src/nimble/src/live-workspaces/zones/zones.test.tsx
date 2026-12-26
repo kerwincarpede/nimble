@@ -478,3 +478,43 @@ describe("focus in the zone editor", () => {
     await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
   });
 });
+
+describe("recovering in the zone editor", () => {
+  it("goes back to the edits when Escape answers the shared layout question", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    const snapshot = { ...base, workspaces: [{ ...docs, zoneLayout: saved.id }], tiling: { zoneLayout: saved.id, zoneLayouts: [saved] } };
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={close} />);
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Use the default instead" }));
+    await user.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
+    await user.click(dialog.getByRole("button", { name: "Top and bottom" }));
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
+    expect(dialog.getByText(/is also used by/)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard("{Escape}");
+    expect(dialog.queryByText(/is also used by/)).toBeNull();
+    expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("reloads after an outside change and applies the same edits", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn().mockRejectedValueOnce("The configuration changed outside Nimble. Reload it before saving.").mockResolvedValue(undefined);
+    const close = vi.fn();
+    const editor = (snapshot: WorkspaceSnapshot, reload = vi.fn()) => <ZoneEditor snapshot={snapshot} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onReload={reload} onClose={close} />;
+    const reload = vi.fn();
+    const { rerender } = render(editor(base, reload));
+    await user.click(screen.getByRole("switch", { name: "Use zones" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(await screen.findByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledOnce();
+    const changed = { ...base, revision: "r2" };
+    rerender(editor(changed, reload));
+    expect(screen.getByRole("status")).toHaveTextContent("Your zone changes are still here");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(onApply.mock.calls.map(([from]) => (from as WorkspaceSnapshot).revision)).toEqual([base.revision, "r2"]);
+    expect(onApply.mock.calls[1][1]).toEqual(onApply.mock.calls[0][1]);
+  });
+});
