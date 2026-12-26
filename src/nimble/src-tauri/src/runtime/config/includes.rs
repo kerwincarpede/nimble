@@ -348,6 +348,118 @@ impl Source {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Step {
+    Key(String),
+    Index(usize),
+}
+
+fn steps_in(value: &toml::Value) -> Vec<Step> {
+    match value {
+        toml::Value::Table(fields) => fields.keys().rev().cloned().map(Step::Key).collect(),
+        toml::Value::Array(values) => (0..values.len()).rev().map(Step::Index).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn step_into<'a>(value: &'a mut toml::Value, step: &Step) -> Option<&'a mut toml::Value> {
+    match step {
+        Step::Key(key) => value.get_mut(key.as_str()),
+        Step::Index(index) => value.get_mut(*index),
+    }
+}
+
+fn without(value: &toml::Value, place: &[Step]) -> Option<toml::Value> {
+    let mut rest = value.clone();
+    let (last, parents) = place.split_last()?;
+    let parent = parents
+        .iter()
+        .try_fold(&mut rest, |value, step| step_into(value, step))?;
+    match (parent, last) {
+        (toml::Value::Table(fields), Step::Key(key)) => drop(fields.remove(key)),
+        (toml::Value::Array(values), Step::Index(index)) => drop(values.remove(*index)),
+        _ => return None,
+    }
+    Some(rest)
+}
+
+fn place_of_mistake(
+    section: &str,
+    name: &str,
+    value: &toml::Value,
+    namespace: &str,
+    error: &str,
+) -> Vec<Step> {
+    let whole = toml::Value::Table([(section.to_owned(), value.clone())].into_iter().collect());
+    let blame = |rest: toml::Value| {
+        let fields = match rest {
+            toml::Value::Table(fields) if section == "leaders" => fields,
+            rest => match rest.get(section) {
+                Some(toml::Value::Table(fields)) => fields.clone(),
+                _ => return Some(0),
+            },
+        };
+        let left = match split(name, fields) {
+            Ok(parts) => parts
+                .get(namespace)
+                .and_then(|value| check_value(namespace, value).err()),
+            Err(error) => Some(error.to_string()),
+        };
+        match left {
+            None => Some(0),
+            Some(left) if left == error => None,
+            Some(left) => Some(1 + u8::from(left.contains("missing field"))),
+        }
+    };
+    let mut place = vec![Step::Key(section.to_owned())];
+    let mut held = value.clone();
+    loop {
+        let found = steps_in(&held)
+            .into_iter()
+            .filter_map(|step| {
+                let inner = [place.as_slice(), std::slice::from_ref(&step)].concat();
+                Some((blame(without(&whole, &inner)?)?, step))
+            })
+            .min_by_key(|(blame, _)| *blame);
+        let Some((_, step)) = found else {
+            return place;
+        };
+        let Some(inner) = step_into(&mut held, &step).cloned() else {
+            return place;
+        };
+        held = inner;
+        place.push(step);
+    }
+}
+
+fn start_of(table: &Table, place: &[Step]) -> Option<usize> {
+    let (Step::Key(name), rest) = place.split_first()? else {
+        return None;
+    };
+    let (key, item) = table.get_key_value(name)?;
+    let named = || key.span().map(|span| span.start);
+    match (item, rest) {
+        (Item::Table(inner), [_, ..]) => start_of(inner, rest).or_else(named),
+        (Item::ArrayOfTables(tables), [Step::Index(index), rest @ ..]) => {
+            let inner = tables.get(*index)?;
+            start_of(inner, rest).or_else(|| inner.span().map(|span| span.start))
+        }
+        (Item::Value(value), _) => start_of_value(value, rest),
+        _ => named(),
+    }
+}
+
+fn start_of_value(value: &toml_edit::Value, place: &[Step]) -> Option<usize> {
+    let inner = match place.first() {
+        Some(Step::Key(key)) => value.as_inline_table().and_then(|table| table.get(key)),
+        Some(Step::Index(index)) => value.as_array().and_then(|array| array.get(*index)),
+        None => None,
+    };
+    inner
+        .and_then(|inner| start_of_value(inner, &place[1..]))
+        .or_else(|| value.span().map(|span| span.start))
+}
+
 impl Graph {
     fn read(&mut self, root: &Path, source: &mut ReadSource<'_>) -> Result<Parts, ConfigError> {
         (*self.read_shared(root, source)).clone()
@@ -627,23 +739,43 @@ impl Graph {
                     .cloned()
                     .ok_or_else(|| invalid(location, format!("{section} must be a table.")))?
             };
-            for (namespace, value) in split(name, fields).map_err(|e| invalid(location, e))? {
-                if let Err(error) = check_value(&namespace, &value) {
-                    let source = quoted(&error)
-                        .and_then(|key| {
-                            self.sources.iter().find(|source| {
-                                source.owns(&keys)
-                                    && std::str::from_utf8(&source.bytes)
-                                        .is_ok_and(|text| text.contains(key))
-                            })
-                        })
-                        .map_or(location, |source| &source.path);
-                    return Err(invalid(source, error));
+            for (namespace, found) in split(name, fields).map_err(|e| invalid(location, e))? {
+                if let Err(error) = check_value(&namespace, &found) {
+                    let place = place_of_mistake(section, name, value, &namespace, &error);
+                    return Err(self.mistake_at(&place, location, &error));
                 }
-                result.insert(namespace, value);
+                result.insert(namespace, found);
             }
         }
         Ok(result)
+    }
+
+    fn mistake_at(&self, place: &[Step], location: &Path, error: &str) -> ConfigError {
+        let keys = place
+            .iter()
+            .map_while(|step| match step {
+                Step::Key(key) => Some(key.clone()),
+                Step::Index(_) => None,
+            })
+            .collect::<Vec<_>>();
+        let Some(source) = self.sources.iter().find(|source| source.owns(&keys)) else {
+            return invalid(location, error);
+        };
+        let start = place
+            .get(source.mount.len()..)
+            .filter(|place| !place.is_empty())
+            .and_then(|place| {
+                let text = std::str::from_utf8(&source.bytes).ok()?;
+                let document = toml_edit::Document::parse(text).ok()?;
+                Some(line_column(text, start_of(document.as_table(), place)?))
+            });
+        match start {
+            Some((line, column)) => invalid(
+                &source.path,
+                format!("line {line}, column {column}: {error}"),
+            ),
+            None => invalid(&source.path, error),
+        }
     }
 
     fn revision(&self, result: &Result<Parts, ConfigError>) -> String {
@@ -2026,6 +2158,105 @@ wmClass = "Gimp"
         let error = store.load().unwrap_err().to_string();
         assert!(error.contains("rules.toml"), "{error}");
         assert!(!error.contains(r"\\?\"), "{error}");
+    }
+
+    fn message(store: &ConfigStore) -> String {
+        store.load().unwrap_err().to_string()
+    }
+
+    fn names(message: &str, store: &ConfigStore, file: &str, place: &str) {
+        let path = shown(&fs::canonicalize(store.folder.join(file)).unwrap());
+        assert!(message.contains(&format!("{path}: {place}: ")), "{message}");
+    }
+
+    #[test]
+    fn a_wrong_value_names_the_included_file_and_line_that_hold_it() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [\"parts/keys.toml\", \"parts/rules.toml\"]\n",
+        );
+        write(
+            &store,
+            "parts/keys.toml",
+            "[tiling.shortcuts.direct]\n\"Alt+1\" = \"focus left\" # not focus-left\n",
+        );
+        write(
+            &store,
+            "parts/rules.toml",
+            "[tiling]\n# left\nlayout = \"left\"\n",
+        );
+        names(
+            &message(&store),
+            &store,
+            "parts/rules.toml",
+            "line 3, column 10",
+        );
+        write(
+            &store,
+            "parts/rules.toml",
+            "[[tiling.workspaces.named]]\nid = \"focus-left\"\nname = \"A\"\n\n[[tiling.workspaces.named]]\nid = \"focus-left\"\nname = \"B\"\n",
+        );
+        names(
+            &message(&store),
+            &store,
+            "parts/rules.toml",
+            "line 6, column 6",
+        );
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/rules.toml\", into = \"settings.bar\" }]\n[settings]\ntextScale = 100\n",
+        );
+        write(
+            &store,
+            "parts/rules.toml",
+            "displays = { x = { name = 3 } }\n",
+        );
+        names(
+            &message(&store),
+            &store,
+            "parts/rules.toml",
+            "line 1, column 27",
+        );
+    }
+
+    #[test]
+    fn a_wrong_value_in_settings_names_its_line_and_the_setting() {
+        let (_dir, store) = fixture();
+        for (text, place, says) in [
+            (
+                "[settings]\ntextScale = 100\ntheme = \"drk\"\n",
+                "line 4, column 9",
+                "`drk`",
+            ),
+            (
+                "[tiling]\nouter = 4\ninner = 4.0\n",
+                "line 4, column 9",
+                "`inner` must be",
+            ),
+            (
+                "[tiling]\ninner = 4\n[[tiling.displays]]\nid = \"a\"\n[[tiling.displays]]\nid = \"b\"\ninner = \"x\"\n",
+                "line 8, column 9",
+                "`inner` must be",
+            ),
+            (
+                "[tiling]\nouter = \"x\"\n",
+                "line 3, column 9",
+                "`outer` must be",
+            ),
+            (
+                "[leaders.main]\nname = \"Main\"\ntrigger = { mode = \"press\", key = \"f1\" }\n",
+                "line 4, column 20",
+                "`press`",
+            ),
+        ] {
+            write(&store, ROOT, &format!("version = 2\n{text}"));
+            let message = message(&store);
+            names(&message, &store, ROOT, place);
+            assert!(message.contains(says), "{message}");
+        }
     }
 
     #[test]

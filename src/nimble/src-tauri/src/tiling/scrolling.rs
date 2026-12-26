@@ -48,7 +48,11 @@ impl Peek {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(untagged, deny_unknown_fields)]
+#[serde(
+    untagged,
+    deny_unknown_fields,
+    expecting = "`peek` must be a whole number, or whole numbers for `left` and `right`"
+)]
 pub enum PeekInput {
     All(#[schemars(range(min = 0, max = 40))] i32),
     Sides {
