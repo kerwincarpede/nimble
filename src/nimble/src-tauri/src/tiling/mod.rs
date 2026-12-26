@@ -3331,6 +3331,10 @@ pub trait Desktop: Send {
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
         None
     }
+    /// The name of the app in front, when its bundle ID is `bundle_id`.
+    fn front_app_name(&self, _bundle_id: &str) -> Option<String> {
+        None
+    }
     /// Why some windows are left floating, such as administrator windows
     /// that Windows does not let Nimble move.
     fn unmanaged_note(&self) -> Option<String> {
@@ -3814,6 +3818,10 @@ impl Tiler {
 
     pub(crate) fn identify(&mut self, pid: i32, window: &WindowHandle) -> Result<WindowId, String> {
         self.desktop.identify(pid, window)
+    }
+
+    pub(crate) fn front_app_name(&self, bundle_id: &str) -> Option<String> {
+        self.desktop.front_app_name(bundle_id)
     }
 
     pub(crate) fn desktop(&mut self) -> &mut dyn Desktop {

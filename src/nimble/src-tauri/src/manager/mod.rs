@@ -2788,7 +2788,10 @@ impl Manager {
         hooks::Sample::Focused(hooks::Focus {
             desk: desk.to_owned(),
             window,
-            app: app.map(|w| w.app_name.to_string()).unwrap_or_default(),
+            app: app
+                .map(|w| w.app_name.to_string())
+                .or_else(|| tiler.front_app_name(bundle_id.as_deref()?))
+                .unwrap_or_default(),
             bundle_id: app
                 .and_then(|w| hooks::local_app_id(w.bundle_id.as_deref(), &w.app_ids))
                 .or(bundle_id)
@@ -7400,6 +7403,10 @@ mod tests {
     }
 
     impl crate::tiling::Desktop for IsolatedFake {
+        fn front_app_name(&self, bundle_id: &str) -> Option<String> {
+            (bundle_id == "com.apple.finder").then(|| "Finder".into())
+        }
+
         fn settle(&mut self) -> Result<bool, String> {
             Ok(self.0.lock().unwrap().motion.settles)
         }
@@ -7825,6 +7832,24 @@ mod tests {
             let state = self.manager.state.lock().unwrap();
             state.isolation.parked_frame(id).is_some()
         }
+    }
+
+    #[test]
+    fn the_focus_event_names_an_app_in_front_without_a_window() {
+        let journey = FocusJourney::start();
+        journey.observation.lock().unwrap().focused = Some("com.apple.finder".into());
+        journey.desktop.lock().unwrap().focused = None;
+        journey.manager.refresh();
+        journey.tick();
+        let state = journey.manager.state.lock().unwrap();
+        let tiler = journey.manager.tiler.lock().unwrap();
+        let hooks::Sample::Focused(focus) = Manager::hook_sample(&state, &tiler, None) else {
+            panic!("expected a focus sample");
+        };
+        assert_eq!(
+            (focus.app.as_str(), focus.bundle_id.as_str()),
+            ("Finder", "com.apple.finder")
+        );
     }
 
     #[test]
