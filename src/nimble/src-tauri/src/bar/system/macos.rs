@@ -2,6 +2,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::mem::{MaybeUninit, offset_of, size_of};
+use std::sync::OnceLock;
 use std::time::Duration;
 use std::{ptr, slice};
 
@@ -177,8 +178,10 @@ fn process(pid: Pid) -> Option<Process> {
         return None;
     }
     let info = unsafe { info.assume_init() };
+    let parent = info.pbsd.pbi_ppid as Pid;
     Some(Process {
-        parent: info.pbsd.pbi_ppid as Pid,
+        parent,
+        responsible: (parent == LAUNCHD).then(|| responsible(pid)).flatten(),
         started: (info.pbsd.pbi_start_tvsec, info.pbsd.pbi_start_tvusec),
         cpu_time: info
             .ptinfo
@@ -186,6 +189,24 @@ fn process(pid: Pid) -> Option<Process> {
             .saturating_add(info.ptinfo.pti_total_system),
         memory_bytes: footprint(pid).unwrap_or(0),
     })
+}
+
+const LAUNCHD: Pid = 1;
+
+fn responsible(pid: Pid) -> Option<Pid> {
+    type Lookup = unsafe extern "C" fn(Pid) -> Pid;
+    static LOOKUP: OnceLock<Option<Lookup>> = OnceLock::new();
+    let lookup = (*LOOKUP.get_or_init(|| {
+        let symbol = unsafe {
+            libc::dlsym(
+                libc::RTLD_DEFAULT,
+                c"responsibility_get_pid_responsible_for_pid".as_ptr(),
+            )
+        };
+        (!symbol.is_null())
+            .then(|| unsafe { std::mem::transmute::<*mut libc::c_void, Lookup>(symbol) })
+    }))?;
+    Some(unsafe { lookup(pid) }).filter(|&found| found > LAUNCHD)
 }
 
 fn footprint(pid: Pid) -> Option<u64> {
@@ -267,4 +288,14 @@ fn sysctl(name: &CStr, output: &mut [u8]) -> Option<usize> {
         )
     };
     (result == 0 && len <= output.len()).then_some(len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_system_says_which_app_a_process_works_for() {
+        assert!(responsible(std::process::id() as Pid).is_some());
+    }
 }

@@ -890,6 +890,7 @@ mod tests {
                             7,
                             Process {
                                 parent: 1,
+                                responsible: None,
                                 started: (1, 0),
                                 cpu_time: time / 2,
                                 memory_bytes: 5,
