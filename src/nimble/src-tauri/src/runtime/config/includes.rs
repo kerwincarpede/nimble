@@ -662,11 +662,9 @@ impl Graph {
     fn owner(&self, path: &[String], exists: bool) -> usize {
         let start = if exists { path.len() } else { path.len() - 1 };
         for len in (1..=start).rev() {
-            let mut owners = self
-                .sources
-                .iter()
-                .enumerate()
-                .filter(|(_, source)| source.owns(&path[..len]));
+            let mut owners = self.sources.iter().enumerate().filter(|(_, source)| {
+                path[..len].starts_with(&source.mount) && source.owns(&path[..len])
+            });
             if let Some((owner, _)) = owners.next() {
                 return if owners.next().is_none() { owner } else { 0 };
             }
@@ -1018,7 +1016,7 @@ impl Graph {
         root: &Path,
         mut expected: toml::Table,
     ) -> Result<(), ConfigError> {
-        if writes.is_empty() {
+        if writes.is_empty() && *self.merged == expected {
             return Ok(());
         }
         let mut candidate = Graph::default();
@@ -2137,5 +2135,82 @@ wmClass = "Gimp"
             changed_sections(&expected, &actual),
             "The upgrade would change the sections [leader], [tiling], so Nimble left the files as they are."
         );
+    }
+
+    #[test]
+    fn a_new_value_beside_a_deeper_include_is_saved_in_the_root_file() {
+        for (into, part, namespace, key) in [
+            (
+                "tiling.workspaces",
+                "[[named]]\nid = \"mail\"\nname = \"Mail\"\n",
+                "tiling",
+                "inner",
+            ),
+            (
+                "settings.bar",
+                "[theme]\nid = \"ember\"\n",
+                "settings",
+                "textScale",
+            ),
+        ] {
+            let (_dir, store) = fixture();
+            let root = format!(
+                "version = 2 # Keep\ninclude = [{{ path = \"parts/part.toml\", into = \"{into}\" }}]\n"
+            );
+            write(&store, ROOT, &root);
+            write(&store, "parts/part.toml", part);
+            store
+                .modify_namespace(namespace, |value| {
+                    value.get_or_insert_with(|| json!({}))[key] = json!(110);
+                })
+                .unwrap();
+            assert_eq!(
+                store.peek_namespace(namespace).unwrap().unwrap()[key],
+                110,
+                "{into}"
+            );
+            assert_eq!(
+                fs::read_to_string(store.folder.join(ROOT)).unwrap(),
+                format!("{root}\n[{namespace}]\n{key} = 110\n")
+            );
+            assert_eq!(
+                fs::read_to_string(store.folder.join("parts/part.toml")).unwrap(),
+                part
+            );
+        }
+    }
+
+    #[test]
+    fn one_save_can_change_a_deeper_include_and_the_section_around_it() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/spaces.toml\", into = \"tiling.workspaces\" }]\n",
+        );
+        write(
+            &store,
+            "parts/spaces.toml",
+            "[[named]]\nid = \"mail\"\nname = \"Mail\" # Keep\n",
+        );
+        let revision = store.current_revision().unwrap();
+        store
+            .edit_workspaces(
+                &revision,
+                &["tiling", "desks"],
+                store.local.as_deref().unwrap(),
+                |parts| {
+                    parts.insert("tiling".into(), json!({"inner": 6}));
+                    parts.get_mut("desks").unwrap()["named"][0]["name"] = json!("Post");
+                    Ok(())
+                },
+                || Ok(None),
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(store.folder.join("parts/spaces.toml")).unwrap(),
+            "[[named]]\nid = \"mail\"\nname = \"Post\" # Keep\n"
+        );
+        assert_eq!(store.peek_namespace("tiling").unwrap().unwrap()["inner"], 6);
     }
 }
