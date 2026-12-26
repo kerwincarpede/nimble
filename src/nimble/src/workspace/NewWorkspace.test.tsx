@@ -418,3 +418,17 @@ describe("focus in New Bench", () => {
     await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
   });
 });
+
+it("keeps a started Bench on Escape and says how to leave", async () => {
+  const user = userEvent.setup();
+  backend();
+  const { onClose } = show("blank");
+  await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing");
+  await user.keyboard("{Escape}");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Writing");
+  expect(screen.getByText(/isn’t created yet/)).toBeVisible();
+  await user.clear(screen.getByRole("textbox", { name: "Name" }));
+  await user.keyboard("{Escape}");
+  expect(onClose).toHaveBeenCalledOnce();
+});
