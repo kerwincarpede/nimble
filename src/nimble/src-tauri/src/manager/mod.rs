@@ -2584,6 +2584,21 @@ impl Manager {
                 Err(_) => {}
             }
         }
+        if !bench && command != "desk-send" && sent.is_none() {
+            let elsewhere = |id| {
+                tiler
+                    .desktop()
+                    .live_frame(id)
+                    .ok()
+                    .and_then(|frame| crate::tiling::display_of(&screens, frame))
+                    .is_some_and(|screen| screen.id != switch.display)
+            };
+            let empty = switch.focus.is_none() && focused.is_some_and(elsewhere);
+            match screens.iter().find(|screen| screen.id == switch.display) {
+                Some(screen) if empty => tiler.step_onto(screen),
+                _ => tiler.leave_key_display(),
+            }
+        }
         state.desks = desks;
         if let Some(topology) = &topology {
             Self::report_desk_visibility(&mut state, &mut tiler, &screens, topology);
@@ -4816,7 +4831,7 @@ fn run_loop(
                         Action::BarPanel(panel) => Some(panel),
                         _ => None,
                     };
-                    crate::bar::focus(app, start)
+                    crate::bar::focus(app, manager.key_display(), start)
                 } else {
                     Err("Turn on and resume window management first.".into())
                 }
@@ -11801,6 +11816,40 @@ mod tests {
         }
         assert_eq!(members_of(&setup)[&3], "Side");
         assert_eq!(current_desk(&setup), ("Side".into(), Some(3)));
+    }
+
+    #[test]
+    fn keys_act_on_the_display_of_an_empty_workspace_switched_to() {
+        let setup = two_display_setup();
+        settle_with(&setup, &plain_config());
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+        assert_eq!(setup.manager.key_display(), None);
+        let switch = |desk| {
+            setup
+                .manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+                .unwrap();
+        };
+        switch("Media");
+        settle_with(&setup, &plain_config());
+        assert_eq!(current_desk(&setup).0, "Media");
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+        assert_eq!(setup.manager.key_display().as_deref(), Some("int"));
+
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(current_desk(&setup).0, "Code");
+        assert_eq!(setup.manager.key_display(), None);
+
+        switch("Media");
+        switch("Side");
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(2));
+        assert_eq!(setup.manager.key_display(), None);
+
+        switch("Chat");
+        switch("Media");
+        setup.desktop.lock().unwrap().focused = None;
+        settle_with(&setup, &plain_config());
+        assert_eq!(setup.manager.key_display().as_deref(), Some("int"));
     }
 
     #[test]

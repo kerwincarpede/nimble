@@ -1386,12 +1386,18 @@ fn on_main<T: Send + 'static>(
         .map_err(|_| "The Workspace bar did not answer.".to_owned())
 }
 
-pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
+pub(super) fn focus(
+    app: &AppHandle,
+    display: Option<String>,
+    start: Option<&'static str>,
+) -> Result<(), String> {
     let handle = app.clone();
     let target = on_main(app, move |mtm| {
-        let wanted = NSScreen::mainScreen(mtm)
-            .and_then(|screen| crate::workspace::screen_number(&screen))
-            .and_then(crate::workspace::display_uuid);
+        let wanted = display.or_else(|| {
+            NSScreen::mainScreen(mtm)
+                .and_then(|screen| crate::workspace::screen_number(&screen))
+                .and_then(crate::workspace::display_uuid)
+        });
         let target = {
             let state = handle.state::<State>();
             let registry = state.registry.lock().unwrap();

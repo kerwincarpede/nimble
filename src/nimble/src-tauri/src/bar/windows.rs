@@ -559,7 +559,11 @@ pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::t
     )
 }
 
-pub(super) fn focus(_app: &AppHandle, _start: Option<&'static str>) -> Result<(), String> {
+pub(super) fn focus(
+    _app: &AppHandle,
+    _display: Option<String>,
+    _start: Option<&'static str>,
+) -> Result<(), String> {
     Err(super::no_keyboard(super::window::support().shows_bar).into())
 }
 

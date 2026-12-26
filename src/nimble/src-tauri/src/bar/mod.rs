@@ -97,7 +97,11 @@ mod platform {
         None
     }
 
-    pub(super) fn focus(_app: &AppHandle, _start: Option<&'static str>) -> Result<(), String> {
+    pub(super) fn focus(
+        _app: &AppHandle,
+        _display: Option<String>,
+        _start: Option<&'static str>,
+    ) -> Result<(), String> {
         Err(super::no_keyboard(window::support().shows_bar).into())
     }
 
@@ -453,8 +457,12 @@ const FOCUS_EVENT: &str = "bar://focus";
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const RESIGNED_EVENT: &str = "bar://resigned";
 
-pub(crate) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
-    platform::focus(app, start)
+pub(crate) fn focus(
+    app: &AppHandle,
+    display: Option<String>,
+    start: Option<&'static str>,
+) -> Result<(), String> {
+    platform::focus(app, display, start)
 }
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]

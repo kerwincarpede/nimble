@@ -969,7 +969,11 @@ pub(crate) fn hold_for_restore() -> keyboard::RestoreGuard {
     keyboard::hold_for_restore()
 }
 
-pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
+pub(super) fn focus(
+    app: &AppHandle,
+    display: Option<String>,
+    start: Option<&'static str>,
+) -> Result<(), String> {
     {
         let state = app.state::<State>();
         let registry = state.registry.lock().unwrap();
@@ -979,7 +983,7 @@ pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), 
     }
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        let display = display_in_use();
+        let display = display.or_else(display_in_use);
         let target = handle
             .state::<State>()
             .registry

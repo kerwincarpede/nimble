@@ -4215,11 +4215,15 @@ impl Tiler {
             std::time::Instant::now(),
         )?;
         desktop.pointer_moves().ok()?;
-        if let Err(error) = desktop.move_pointer(target) {
+        let stepped = self.key_display().is_some();
+        if let Err(error) = self.desktop.move_pointer(target) {
             eprintln!("Nimble could not move the pointer. {error}");
             return None;
         }
         self.hover.settle(Some(target));
+        if stepped && let Some(key) = &mut self.key_display {
+            key.pointer = self.desktop.pointer();
+        }
         Some(target)
     }
 
