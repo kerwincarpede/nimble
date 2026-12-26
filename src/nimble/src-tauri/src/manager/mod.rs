@@ -1496,7 +1496,7 @@ impl Manager {
             Ok(())
         } else if !state.observation.permission {
             Err(Access::current().needed_by("Workspace recovery"))
-        } else if state.conflict.is_some() || state.recipes > 0 {
+        } else if state.conflict.is_some() || (state.recipes > 0 && !state.quitting) {
             Err("Workspace recovery is waiting for exclusive placement access.".into())
         } else {
             state.isolation_visibility =
@@ -7891,6 +7891,17 @@ mod tests {
             assert!(journey.parked(2));
             assert!(frame_in(&journey.desktop, 2).x >= 999);
         }
+    }
+
+    #[test]
+    fn quitting_while_a_bench_runs_brings_hidden_windows_back() {
+        let journey = FocusJourney::start();
+        journey.manager.recipe(true);
+        journey.manager.refresh();
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+        assert_eq!(journey.manager.exit(), Ok(()));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+        assert!(!journey.parked(2));
     }
 
     #[test]
