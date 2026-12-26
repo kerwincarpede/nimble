@@ -5657,6 +5657,8 @@ impl Tiler {
     ) -> Result<usize, String> {
         self.tick_focus = None;
         self.focus_layout_fresh = None;
+        self.key_display
+            .take_if(|key| !screens.iter().any(|screen| screen.id == key.display));
         match command {
             Command::Restore => {
                 if !self.engine.placed.is_empty() {

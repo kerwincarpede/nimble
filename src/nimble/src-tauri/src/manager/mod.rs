@@ -7855,6 +7855,34 @@ mod tests {
     }
 
     #[test]
+    fn keys_act_on_the_display_left_after_the_one_stepped_onto_went_away() {
+        let journey = FocusJourney::start();
+        journey
+            .manager
+            .display_action(Toward::parse("next").unwrap(), false)
+            .unwrap();
+        journey.tick();
+        assert!(
+            journey
+                .manager
+                .tiler
+                .lock()
+                .unwrap()
+                .key_display()
+                .is_some()
+        );
+        let (displays, topology) = only_the_first_display();
+        journey.change_displays(displays, topology);
+        assert_ne!(
+            journey
+                .manager
+                .desk_command(DeskVerb::MoveToDisplay, Some("here 3"), false),
+            Err("No displays available.".into())
+        );
+        assert_eq!(journey.manager.tiler.lock().unwrap().key_display(), None);
+    }
+
+    #[test]
     fn the_focus_event_names_an_app_in_front_without_a_window() {
         let journey = FocusJourney::start();
         journey.observation.lock().unwrap().focused = Some("com.apple.finder".into());
