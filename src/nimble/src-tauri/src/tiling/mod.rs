@@ -473,6 +473,7 @@ pub struct Engine {
     zone_floats: BTreeMap<WindowId, Option<String>>,
     overlay: String,
     fullscreen: BTreeMap<String, WindowId>,
+    filled_before: BTreeMap<WindowId, String>,
     float_slots: BTreeMap<WindowId, FloatSlot>,
     focus: Option<WindowId>,
     focus_display: Option<String>,
@@ -793,6 +794,7 @@ impl Engine {
         self.float_overrides.remove(&id);
         self.zone_floats.remove(&id);
         self.fullscreen.retain(|_, window| *window != id);
+        self.filled_before.remove(&id);
         self.minimums.remove(&id);
         self.rule_minimums.remove(&id);
         self.rule_columns.remove(&id);
@@ -804,6 +806,7 @@ impl Engine {
     }
 
     fn forget_places(&mut self, screens: &[Screen], id: WindowId) {
+        self.filled_before.remove(&id);
         let mut away = std::mem::take(&mut self.away);
         for (key, (tree, _)) in &mut away {
             tree.remove(id, self.orientation(screens, key));
@@ -852,6 +855,7 @@ impl Engine {
             new,
         );
         rename_values(self.reassigned.values_mut(), old, new);
+        rename_values(self.filled_before.values_mut(), old, new);
         rename_values(
             self.float_slots.values_mut().map(|slot| &mut slot.tree),
             old,
@@ -1813,6 +1817,11 @@ impl Engine {
                 if self.alive.contains(&id) && !self.away.contains_key(&*key) {
                     self.note_minimised(&key, id);
                 }
+                if self.fullscreen.get(&*key) == Some(&id)
+                    && (self.alive.contains(&id) || self.away.contains_key(&*key))
+                {
+                    self.filled_before.insert(id, key.to_string());
+                }
                 self.leave(screens, id, &key);
                 dirty.insert(key);
             }
@@ -2117,6 +2126,9 @@ impl Engine {
                     member.as_ref(),
                     false,
                 );
+                if self.filled_before.remove(&id).as_deref() == Some(&*key) {
+                    self.fullscreen.entry(key.to_string()).or_insert(id);
+                }
                 if beside {
                     tracked.tree = Some(key.clone());
                     dirty.insert(key);
@@ -7207,6 +7219,67 @@ mod tests {
     }
 
     type Frames = BTreeMap<WindowId, Rect>;
+
+    #[test]
+    fn a_window_that_fills_the_display_fills_it_again_after_it_was_away() {
+        use actions::Action;
+        let config = no_gaps();
+        let full = rect(0, 0, 900, 500);
+        for all_at_once in [false, true] {
+            let (state, mut tiler, screens) = navigation(&config);
+            let tiled = all_frames(&state);
+            tiler.action(Action::Fullscreen, &screens, &config).unwrap();
+            settle_history(&mut tiler, &screens, &config);
+            assert_eq!(frame_of(&state, 1), full);
+
+            let away: Vec<Observed> = {
+                let mut held = state.lock().unwrap();
+                held.minimised = (!all_at_once).then_some(1);
+                held.focused = 2;
+                if all_at_once {
+                    std::mem::take(&mut held.windows)
+                } else {
+                    vec![held.windows.remove(0)]
+                }
+            };
+            settle_history(&mut tiler, &screens, &config);
+            {
+                let mut held = state.lock().unwrap();
+                held.windows.extend(away);
+                held.focused = 1;
+            }
+            settle_history(&mut tiler, &screens, &config);
+            assert_eq!(frame_of(&state, 1), full, "all at once: {all_at_once}");
+
+            tiler.action(Action::Fullscreen, &screens, &config).unwrap();
+            settle_history(&mut tiler, &screens, &config);
+            let mut after = all_frames(&state);
+            after.sort_by_key(|(id, _)| *id);
+            assert_eq!(after, tiled);
+        }
+    }
+
+    #[test]
+    fn a_window_back_from_the_dock_leaves_another_window_filling_the_display() {
+        use actions::Action;
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        tiler.action(Action::Fullscreen, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        let away = {
+            let mut held = state.lock().unwrap();
+            held.minimised = Some(1);
+            held.focused = 2;
+            held.windows.remove(0)
+        };
+        settle_history(&mut tiler, &screens, &config);
+        tiler.action(Action::Fullscreen, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        state.lock().unwrap().windows.push(away);
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(frame_of(&state, 2), rect(0, 0, 900, 500));
+        assert_eq!(frame_of(&state, 1).width, 300);
+    }
 
     #[test]
     fn a_window_floated_or_minimised_comes_back_to_its_zone() {
