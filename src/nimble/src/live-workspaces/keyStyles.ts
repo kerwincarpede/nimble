@@ -416,7 +416,7 @@ function withoutOldKeys(entries: SavedKey[], current: StyleChoice | null, { plat
 }
 
 export function ownKeys(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): Record<"direct" | "service", SavedKey[]> {
-  const saved = Object.entries(directKeys(settings, context.platform));
+  const saved = Object.entries(directKeys(settings));
   const keys = current ? styleKeys(current, context, saved) : [];
   return {
     direct: unstyled(withoutOldKeys(saved, current, context), keys.filter((key) => key.group !== "Service mode")),
@@ -491,7 +491,7 @@ export function planStyle(
 
   const keys = styleKeys(choice, context, [
     ...owned.direct, ...layer.items.map((item): SavedKey => [`${layer.modifier}+${item.key}`, { run: "" }]),
-  ], Object.entries(directKeys(settings, platform)));
+  ], Object.entries(directKeys(settings)));
   fill(keys.filter((key) => key.group !== "Service mode"), false, (main) => [
     `${modifier}+Shift+${main}`, ...LETTERS.map((letter) => `${modifier}+${letter}`), ...LETTERS.map((letter) => `${modifier}+Shift+${letter}`),
   ]);
@@ -502,7 +502,7 @@ export function planStyle(
   return plan;
 }
 
-export function applyStyle(settings: TilingSettings | null, plan: StylePlan, context: StyleContext): TilingSettings {
+export function applyStyle(settings: TilingSettings | null, plan: StylePlan): TilingSettings {
   const base = settings ?? {};
   const write = (service: boolean, saved: Record<string, ShortcutValue>) => {
     const before = new Map(Object.keys(saved).map((chord) => [chordId(chord), chord]));
@@ -511,21 +511,21 @@ export function applyStyle(settings: TilingSettings | null, plan: StylePlan, con
   };
   const layered = !workspaceLayer(settings).enabled && plan.bound.some((key) => !key.own && key.group === "Workspaces");
   // Same key again belongs to the user, not the style: Go back stays on every Switch to it key.
-  const back = toggleState(settings, context.platform) === "back";
+  const back = toggleState(settings) === "back";
   const styled: TilingSettings = {
     ...base,
     shortcuts: {
       ...base.shortcuts,
-      direct: write(false, directKeys(settings, context.platform)),
+      direct: write(false, directKeys(settings)),
       service: write(true, base.shortcuts?.service ?? {}) as Record<string, string>,
       ...(layered && { workspaceLayer: { ...base.shortcuts?.workspaceLayer, enabled: true } }),
     },
   };
-  return back ? setToggle(styled, true, context.platform) : styled;
+  return back ? setToggle(styled, true) : styled;
 }
 
 export function currentStyle(settings: TilingSettings | null, context: StyleContext): StyleChoice | null {
-  const direct = new Map(Object.entries(directKeys(settings, context.platform)).map(([chord, value]) => [chordId(chord), value]));
+  const direct = new Map(Object.entries(directKeys(settings)).map(([chord, value]) => [chordId(chord), value]));
   if (!direct.size) return null;
   let best: { choice: StyleChoice; share: number } | null = null;
   for (const style of [...TILING_STYLES, "snap"] as StyleId[]) {
@@ -570,7 +570,7 @@ export function compareKeys(before: BoundKey[], after: BoundKey[]): StyleChanges
 
 export function boundNow(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): BoundKey[] {
   const named = new Map<string, StyleKey>();
-  for (const key of current ? styleKeys(current, context, Object.entries(directKeys(settings, context.platform))) : []) {
+  for (const key of current ? styleKeys(current, context, Object.entries(directKeys(settings))) : []) {
     named.set(`${key.group === "Service mode" ? "service" : "direct"} ${chordId(key.chord)} ${key.command}`, key);
   }
   const read = (scope: "direct" | "service", entries: [string, ShortcutValue][]) => entries.map(([chord, value]): BoundKey => {
@@ -582,7 +582,7 @@ export function boundNow(settings: TilingSettings | null, current: StyleChoice |
     };
   });
   return [
-    ...read("direct", Object.entries(directKeys(settings, context.platform))),
+    ...read("direct", Object.entries(directKeys(settings))),
     ...read("service", Object.entries(settings?.shortcuts?.service ?? {})),
   ];
 }

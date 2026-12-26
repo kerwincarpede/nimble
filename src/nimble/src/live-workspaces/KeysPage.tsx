@@ -29,7 +29,7 @@ import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
 import { plateStyle } from "./presentation";
 import ResetKeys from "./ResetKeysDialog";
-import { resetKeys, withShortcutsOf } from "./resetKeys";
+import { resetKeys, undoShortcuts, type ShortcutChange } from "./resetKeys";
 import type { SetupProps } from "./SetupControls";
 import type { TilingSettings } from "./tiling";
 import { useStyleContext } from "./useStyleContext";
@@ -206,17 +206,20 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
   const blank = !nowBound.length && !config?.leaders.some((leader) => leader.trigger.key || leader.items.length);
   const off = needs.some(({ state }) => state !== "allowed" && state !== "waiting");
   const applyStyleChange = async ({ choice, given, current }: StyleChange) => {
-    const before = tiling;
+    const change: ShortcutChange = { before: tiling, after: tiling };
     const wasManaging = managing || tilesLater();
     let restoreHyper: (() => Promise<void>) | null = null;
     const fill = (settings: TilingSettings | null, leaderKeys: StyleContext["leaderKeys"]) => {
       const now = { ...styleContext, leaderKeys };
-      const next = applyStyle(settings, planStyle(choice, now, settings, current, given), now);
+      const next = applyStyle(settings, planStyle(choice, now, settings, current, given));
       if (choice.style === "scrolling") return { ...next, layout: "scrolling" as const };
       return choice.style !== "snap" && next.layout === "scrolling" ? { ...next, layout: "tiles" as const } : next;
     };
     setApplying(true);
-    const done = await save((settings, latest) => fill(settings, latest.leaderKeys), { checkLeaderRevision: true });
+    const done = await save((settings, latest) => {
+      Object.assign(change, { before: settings, after: fill(settings, latest.leaderKeys) });
+      return change.after ?? settings;
+    }, { checkLeaderRevision: true });
     setStyleRefused(!done);
     if (!done) return setApplying(false);
     try {
@@ -229,7 +232,9 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     setApplying(false);
     setChanging(false);
     toast("Key style saved.", "ok", { label: "Undo", run: () => {
-      void save((settings) => ({ ...withShortcutsOf(settings, before), layout: before?.layout })).then(async (undone) => {
+      void save((settings) => ({
+        ...undoShortcuts(settings, change), layout: settings.layout === change.after?.layout ? change.before?.layout : settings.layout,
+      })).then(async (undone) => {
         if (!undone) return;
         await restoreHyper?.();
         if (wasManaging && choice.style === "snap") await startTiling();
@@ -239,19 +244,22 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     } });
   };
   const reset = async () => {
-    const before = tiling;
+    const change: ShortcutChange = { before: tiling, after: tiling };
     setApplying(true);
-    const done = await save((settings, latest) => resetKeys(settings, { ...styleContext, leaderKeys: latest.leaderKeys }).settings, { checkLeaderRevision: true });
+    const done = await save((settings, latest) => {
+      Object.assign(change, { before: settings, after: resetKeys(settings, { ...styleContext, leaderKeys: latest.leaderKeys }).settings });
+      return change.after ?? settings;
+    }, { checkLeaderRevision: true });
     setApplying(false);
     setResetRefused(!done);
     if (!done) return;
     setResetting(false);
     toast("Keys reset.", "ok", { label: "Undo", run: () => {
-      void save((settings) => withShortcutsOf(settings, before)).then((undone) => { if (undone) toast("Your keys are back."); });
+      void save((settings) => undoShortcuts(settings, change)).then((undone) => { if (undone) toast("Your keys are back."); });
     } });
   };
-  const wrap = wrapState(tiling, platform);
-  const again = toggleState(tiling, platform);
+  const wrap = wrapState(tiling);
+  const again = toggleState(tiling);
   const againDisabled = again === null ? "Set a Switch to it key first"
     : disabled ? "Fix the configuration first" : undefined;
   const [stopPreference, setStopPreference] = useState(true);
@@ -292,11 +300,11 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     if (verdict.kind === "same") return;
     if (verdict.kind === "clash") return setClash({ cell, chord: verdict.chord, does: verdict.does });
     setClash(null);
-    void apply((current) => bind(current, cell, chord, stop, platform), cellId(cell));
+    void apply((current) => bind(current, cell, chord, stop), cellId(cell));
   };
   const cellProps = (cell: KeyCell) => {
     const id = cellId(cell);
-    const saved = chordsFor(tiling, cell, platform);
+    const saved = chordsFor(tiling, cell);
     const builtIn = cell.kind === "window" && cell.command === "toggle-nimble" && defaultToggleActive(tiling, platform)
       ? DEFAULT_TOGGLE_NIMBLE
       : cell.kind === "window" && cell.command === "cycle-layout" && defaultCycleActive(tiling, platform)
@@ -328,7 +336,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
         holdKeys(false);
         setNotice({ cell: id, text });
       },
-      onClear: () => { if (saved.length) void apply((current) => unbind(current, cell, platform), id); },
+      onClear: () => { if (saved.length) void apply((current) => unbind(current, cell), id); },
     };
   };
   const focusCell = (id: string) => [...document.querySelectorAll<HTMLButtonElement>("button[data-cell]")]
@@ -336,14 +344,14 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
   const inline = (cell: KeyCell) => {
     const id = cellId(cell);
     if (clash && cellId(clash.cell) === id) {
-      const old = chordsFor(tiling, cell, platform)[0];
+      const old = chordsFor(tiling, cell)[0];
       return (
         <div className="ws-clash" role="alert">
           <p>{keyLabel(clash.chord, platform)} already {clash.does}.</p>
           <button type="button" className="btn" disabled={disabled} onClick={() => {
             setClash(null);
             focusCell(id);
-            void apply((current) => bind(current, cell, clash.chord, stop, platform), id);
+            void apply((current) => bind(current, cell, clash.chord, stop), id);
           }}>Use it here</button>
           <button type="button" className="btn ghost" onClick={() => { setClash(null); focusCell(id); }}>{old ? `Keep ${keyLabel(old, platform)}` : "Cancel"}</button>
         </div>
@@ -352,7 +360,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     if (notice?.cell === id) return <p className="ws-clash" role="alert"><Icon name="lock" /> {notice.text}</p>;
     return null;
   };
-  const bound = workspaceKeyCount(tiling, names, platform);
+  const bound = workspaceKeyCount(tiling, names);
   const suggest = (scope: "all" | "window") => {
     setClearing(false);
     setSkipped([]);
@@ -364,7 +372,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
   const adding = plan?.steps.filter((step) => !step.skipped).length ?? 0;
   const windowCell = (command: WindowCommand): KeyCell => ({ kind: "window", command });
   const lastName = names[names.length - 1];
-  const nextKey = chordsFor(tiling, { kind: "next" }, platform)[0];
+  const nextKey = chordsFor(tiling, { kind: "next" })[0];
 
   return (
     <div className="wp-page wp-keys">
@@ -417,7 +425,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
         <button type="button" className="btn danger" disabled={disabled} onClick={() => {
           setClearing(false);
           focusOn(TITLE_ID);
-          void apply((current) => clearAll(current, names, platform));
+          void apply((current) => clearAll(current, names));
         }}>Clear {plural(bound, "key")}</button>
         <button type="button" className="btn ghost" autoFocus onClick={() => { setClearing(false); clearButton.current?.focus(); }}>Keep</button>
       </section>}
@@ -465,7 +473,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
               ? "Go back · pressing the key of the Workspace you're on goes back to the last one"
               : "Stay · pressing the key of the Workspace you're on keeps you there"}>
               <Segmented<"stay" | "back"> label="Same key again" size="sm" value={again === "back" ? "back" : "stay"}
-                onChange={(value) => void apply((current) => setToggle(current, value === "back", platform))}
+                onChange={(value) => void apply((current) => setToggle(current, value === "back"))}
                 options={[
                   { value: "stay", label: "Stay", disabled: againDisabled },
                   { value: "back", label: "Go back", disabled: againDisabled },
@@ -501,7 +509,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
               <Segmented<"stop" | "wrap"> label="At the ends" size="sm" value={stop ? "stop" : "wrap"}
                 onChange={(value) => {
                   setStopPreference(value === "stop");
-                  void apply((current) => setWrap(current, value === "stop", platform));
+                  void apply((current) => setWrap(current, value === "stop"));
                 }}
                 options={[
                   { value: "stop", label: "Stop", disabled: wrapDisabled },
@@ -528,7 +536,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
             </table>
           </div>
           <div className="wp-singles">
-            {SINGLE_COMMANDS.filter((command) => offered(command, barTakesKeys) || chordsFor(tiling, windowCell(command), platform).length).map((command) => {
+            {SINGLE_COMMANDS.filter((command) => offered(command, barTakesKeys) || chordsFor(tiling, windowCell(command)).length).map((command) => {
               const cell = windowCell(command);
               const hint = windowHint(command, platform);
               return (
@@ -541,9 +549,9 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
               );
             })}
           </div>
-          {MORE_COMMANDS.filter(({ commands }) => commands.some((command) => offered(command, barTakesKeys) || chordsFor(tiling, windowCell(command), platform).length)).map(({ title, commands, snap }) => (
+          {MORE_COMMANDS.filter(({ commands }) => commands.some((command) => offered(command, barTakesKeys) || chordsFor(tiling, windowCell(command)).length)).map(({ title, commands, snap }) => (
             <details key={title} className="key-more">
-              <summary>{title}<small className="ws-muted">{plural(commands.filter((command) => chordsFor(tiling, windowCell(command), platform).length).length, "key")} set{snap ? " · works with management off" : ""}</small></summary>
+              <summary>{title}<small className="ws-muted">{plural(commands.filter((command) => chordsFor(tiling, windowCell(command)).length).length, "key")} set{snap ? " · works with management off" : ""}</small></summary>
               <div className="wp-singles">{commands.map((command) => {
                 const cell = windowCell(command);
                 const hint = windowHint(command, platform);

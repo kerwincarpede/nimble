@@ -16,6 +16,8 @@ import { ToastProvider } from "../app/toasts";
 import { resetSettings } from "../runtime/settingStore";
 import { useKeyClipboard } from "./clipboard";
 import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspaceLayerEditor";
+import { itemsAt } from "./navigation";
+import type { MenuItem } from "./types";
 import { SHIFT_HOLD_MS } from "./useHeldShift";
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
@@ -354,6 +356,27 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.click(inspector().getByRole("button", { name: "Delete…" }));
     await user.click(inspector().getByRole("button", { name: "Delete" }));
     expect(key(/^T, free/)).toHaveFocus();
+  });
+
+  it("follows the open menu when it moves into another menu, and adds the next action there", async () => {
+    const menu = (key: string, items: MenuItem[] = []): MenuItem => ({ type: "submenu", key, label: `Menu ${key}`, items });
+    backend(undefined, undefined, false, { tiling: { shortcuts: { workspaceLayer: { items: [menu("a", [menu("f")]), menu("b")] } } } });
+    const { result } = renderHook(() => useWorkspaceLayerEditor(useWorkspaceSnapshot(), useState<WorkspaceLayerDraft | null>(null)), {
+      wrapper: ({ children }) => <HostContext.Provider value={{ platform: "macos", wayland: false }}>{children}</HostContext.Provider>,
+    });
+    await waitFor(() => expect(result.current.snapshot).not.toBeNull());
+    act(() => result.current.goTo(["a"]));
+    act(() => result.current.moveItem(["a"], { menu: ["b"], index: 0 }));
+    expect(result.current.path).toEqual(["b", "a"]);
+    act(() => result.current.addItem("n", "folder"));
+    expect(itemsAt(result.current.layer.items, ["b", "a"])?.map(({ key }) => key)).toEqual(["f", "n"]);
+    act(() => result.current.moveItem(["b", "a"], { menu: [], index: 0 }));
+    expect(result.current.path).toEqual(["a"]);
+    expect(result.current.itemPath).toEqual(["a", "n"]);
+    act(() => result.current.discard());
+    act(() => result.current.goTo(["a", "f"]));
+    act(() => result.current.removeItem(["a", "f"]));
+    expect(result.current.path).toEqual(["a"]);
   });
 
   it("drags a Workspace key to another key and refuses a leader's key", async () => {

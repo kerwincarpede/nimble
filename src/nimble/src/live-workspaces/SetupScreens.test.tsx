@@ -111,7 +111,7 @@ async function open(user: UserEvent, setup: RegExp) {
 const key = (name: string) => screen.getByLabelText(new RegExp(`^${name}:`), { selector: "button" });
 
 const STYLE_CONTEXT: StyleContext = { platform: "macos", layout: NO_LAYOUT, portal: false, workspaces: ["Code", "Web", "Mail"], leaderKeys: [] };
-const styled = (choice: StyleChoice, layout?: TilingSettings["layout"]): TilingSettings => ({ ...applyStyle(null, planStyle(choice, STYLE_CONTEXT), STYLE_CONTEXT), ...(layout && { layout }) });
+const styled = (choice: StyleChoice, layout?: TilingSettings["layout"]): TilingSettings => ({ ...applyStyle(null, planStyle(choice, STYLE_CONTEXT)), ...(layout && { layout }) });
 const VIM: StyleChoice = { style: "vim", modifier: "Alt" };
 
 async function changeStyle(user: UserEvent) {
@@ -293,6 +293,35 @@ describe("Keys", () => {
     expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
   });
 
+  it.each([
+    ["key style", async (user: UserEvent) => {
+      await user.click(screen.getByText("Change key style…", { selector: "button" }));
+      await user.click(within(await screen.findByRole("dialog", { name: "Change key style" })).getByText("Apply key style", { selector: "button" }));
+    }],
+    ["key reset", async (user: UserEvent) => {
+      await user.click(screen.getByText("Reset keys…", { selector: "button" }));
+      await user.click(within(await screen.findByRole("dialog")).getByText("Reset keys", { selector: "button" }));
+    }],
+  ])("keeps the keys changed after a %s when it is undone", async (_, apply) => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+J": "toggle-float", "Alt+Shift+Y": "close-others" } } } });
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+    await open(user, /^Keys/);
+    await apply(user);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await waitFor(() => expect(key("Flatten the layout")).toBeEnabled());
+    await user.click(key("Flatten the layout"));
+    fireEvent.keyDown(key("Flatten the layout"), { key: "F9", code: "F9", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(2));
+    await user.click(key("Focus right"));
+    fireEvent.keyDown(key("Focus right"), { key: "F8", code: "F8", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(3));
+    await user.click(await screen.findByText("Undo", { selector: "button" }));
+    await waitFor(() => expect(saves).toHaveLength(4));
+    expect(saves[3].shortcuts?.direct).toEqual({ "Alt+J": "toggle-float", "Alt+Shift+Y": "close-others", "Control+Alt+F9": "flatten", "Control+Alt+F8": "focus right" });
+    expect(saves[3].shortcuts?.service).toEqual({});
+  });
+
   it("gives a clashing key to the style and moves the user's action to a free key", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+J": "close-others" } } } });
@@ -405,6 +434,20 @@ describe("Keys", () => {
     await choose(user, screen.getByRole("combobox", { name: "Keys" }), "No number keys");
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout" });
+  });
+
+  it.each([["Tiles or Accordion", "toggle-layout"], ["Choose Workspace layout", "choose-layout"]])("gives ⌥T to %s on macOS when it is moved there", async (name, command) => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    page();
+    await open(user, /^Keys/);
+    expect(key("Cycle Workspace layout")).toHaveAccessibleName("Cycle Workspace layout: ⌥T. Press to record a new key.");
+    await user.click(key(name));
+    fireEvent.keyDown(key(name), { key: "†", code: "KeyT", altKey: true });
+    await user.click(await screen.findByRole("button", { name: "Use it here" }));
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({ "Alt+T": command }));
+    await waitFor(() => expect(key(name)).toHaveAccessibleName(`${name}: ⌥T. Press to record a new key.`));
+    expect(key("Cycle Workspace layout")).toHaveAccessibleName("Cycle Workspace layout: No key. Press to record a new key.");
   });
 
   it("refuses a Shift key that would stop a capital letter from typing", async () => {
@@ -1076,6 +1119,37 @@ describe("Layout", () => {
     expect(saves[2]).toMatchObject({ layout: "scrolling", accordionPadding: 40 });
   });
 
+  it("moves past Zones with the arrow keys and opens the zone editor only when Zones is chosen", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { layout: "scrolling" } });
+    page();
+    await open(user, /^Layout/);
+    act(() => screen.getByRole("radio", { name: "Scrolling" }).focus());
+    await user.keyboard("{ArrowRight}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Zones" })).toHaveFocus();
+    expect(screen.getByRole("radio", { name: "Scrolling" })).toBeChecked();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(saves.map(({ layout }) => layout)).toEqual(["float"]));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Float" })).toBeChecked());
+    act(() => screen.getByRole("radio", { name: "Float" }).focus());
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Zones" })).toHaveFocus();
+  });
+
+  it.each(["{Enter}", " ", "click"])("opens the zone editor from Zones with %j", async (how) => {
+    const user = userEvent.setup();
+    backend({ tiling: { layout: "scrolling" } });
+    page();
+    await open(user, /^Layout/);
+    act(() => screen.getByRole("radio", { name: "Scrolling" }).focus());
+    await user.keyboard("{ArrowRight}");
+    if (how === "click") await user.click(screen.getByRole("radio", { name: "Zones" }));
+    else await user.keyboard(how);
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
   it("adds only the suggested window shortcuts", async () => {
     const user = userEvent.setup();
     const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
@@ -1090,8 +1164,8 @@ describe("Layout", () => {
     await waitFor(() => expect(saves).toHaveLength(1));
     const direct = saves[0].shortcuts?.direct ?? {};
     expect(Object.values(direct).filter((command) => typeof command === "string" && command.startsWith("workspace-"))).toEqual(["workspace-switch Code"]);
-    expect(direct).toMatchObject({ "Alt+1": "workspace-switch Code", "Alt+T": "cycle-layout", "Alt+BracketLeft": "previous", "Alt+BracketRight": "next" });
-    expect(direct).toHaveProperty("Alt+Slash", "toggle-layout");
+    expect(direct).toMatchObject({ "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout", "Alt+BracketLeft": "previous", "Alt+BracketRight": "next" });
+    expect(direct).not.toHaveProperty("Alt+Slash");
     expect(calls).toContainEqual({ cmd: "runtime_request", payload: { request: { kind: "saveNamespace", namespace: "tiling", value: saves[0], basedOn: "r1", checkLeaderRevision: true } } });
   });
 

@@ -126,6 +126,23 @@ describe("useUpdates", () => {
     expect(result.current.available?.info.version).toBe("0.5.0");
   });
 
+  it("opens the Updates window again when an install fails after it was closed", async () => {
+    let fail: (reason: string) => void = () => {};
+    backend(() => "0.5.0", { install_update: () => new Promise<null>((_, reject) => (fail = reject)) });
+    const { result } = renderHook(() => useUpdates());
+    await waitFor(() => expect(result.current.available).not.toBeNull());
+    let installing: Promise<void> | undefined;
+    act(() => { installing = result.current.install(); });
+    act(() => result.current.closeDialog());
+    expect(result.current.dialog).toBe(false);
+    await act(async () => {
+      fail("The update could not be downloaded: offline");
+      await installing;
+    });
+    expect(result.current.dialog).toBe(true);
+    expect(result.current.installError).toBe("The update could not be downloaded: offline");
+  });
+
   it("finishes a fake install without restarting, and offers nothing more", async () => {
     const calls = mockCommands({
       app_info: () => ({ name: "Nimble", version: "0.4.0" }),

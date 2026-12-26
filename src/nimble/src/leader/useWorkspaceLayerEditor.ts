@@ -4,14 +4,14 @@ import { useToast } from "../app/toast";
 import { liveWorkspaces, saveTiling } from "../live-workspaces/api";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
 import type { StyleContext } from "../live-workspaces/keyStyles";
-import { resetKeys, withShortcutsOf } from "../live-workspaces/resetKeys";
+import { resetKeys, undoShortcuts, type ShortcutChange } from "../live-workspaces/resetKeys";
 import type { ShortcutValue, TilingSettings } from "../live-workspaces/tiling";
 import type { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { useKeyClipboard } from "./clipboard";
 import { insertAt, itemAt, labelOf, moveTo, newItem, pasted, pasteKey, rekey, removeAt, updateAt, type Kind } from "./keymap";
 import { keyText } from "./menuKeys";
 import type { Drop } from "./MenuTree";
-import { itemsAt, menuProblem } from "./navigation";
+import { followPath, itemsAt, menuProblem, openMenu } from "./navigation";
 import type { MenuItem } from "./types";
 import { AUTOSAVE_DELAY_MS, useAutosave } from "./useAutosave";
 import { stable } from "./useLeaders";
@@ -46,7 +46,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [path, setPath] = useState<string[]>([]);
+  const [wantedPath, setPath] = useState<string[]>([]);
   const [selected, setSelected] = useState<Selected>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [chosenShift, setChosenShift] = useState(false);
@@ -61,6 +61,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const settings = draft?.settings ?? snapshot?.tiling ?? {};
   const leaderKeys = snapshot?.leaderKeys ?? [];
   const layer = workspaceLayer(settings);
+  const path = openMenu(layer.items, wantedPath);
   const bindings = workspaceBindings(settings);
   const board = path.length ? [] : bindings.filter((binding) => binding.grouped && binding.shifted === shifted);
   const items = itemsAt(layer.items, path) ?? [];
@@ -138,17 +139,17 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     changeNow.current = change;
     settingsNow.current = settings;
   });
-  const undoReset = async (before: TilingSettings) => {
-    if (!gone.current) return changeNow.current(withShortcutsOf(settingsNow.current, before));
-    if (latest.current.draft) return setDraft((held) => held && { ...held, settings: withShortcutsOf(held.settings, before) });
+  const undoReset = async (reset: ShortcutChange) => {
+    if (!gone.current) return changeNow.current(undoShortcuts(settingsNow.current, reset));
+    if (latest.current.draft) return setDraft((held) => held && { ...held, settings: undoShortcuts(held.settings, reset) });
     const now = await liveWorkspaces({ kind: "load" });
-    await saveTiling(withShortcutsOf(now.tiling ?? {}, before), now.revision, true);
+    await saveTiling(undoShortcuts(now.tiling ?? {}, reset), now.revision, true);
   };
   const resetAll = (context: StyleContext) => {
-    const before = settings;
-    change(resetKeys(settings, context).settings);
+    const reset = { before: settings, after: resetKeys(settings, context).settings };
+    change(reset.after);
     toast(autosave ? "Keys reset." : "Keys reset. Save to keep them.", "ok", {
-      label: "Undo", run: () => void undoReset(before).catch((failure: unknown) => toast(String(failure).replace(/^Error: /, ""), "warn")),
+      label: "Undo", run: () => void undoReset(reset).catch((failure: unknown) => toast(String(failure).replace(/^Error: /, ""), "warn")),
     });
   };
   const changeItems = (next: MenuItem[]) => change(withWorkspaceLayer(settings, { ...layer, items: next }));
@@ -283,7 +284,10 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
       if (drop.menu.length) chooseSet(false);
       setPath(drop.menu);
       setSelected({ path: moved.path });
+      return;
     }
+    setPath(followPath(path, from, moved.path));
+    if (selected && "path" in selected) setSelected({ path: followPath(selected.path, from, moved.path) });
   };
   const addItem = (key: string, kind: Kind) => {
     if (!refuse(keyProblem(key))) place(settings, key, newItem(kind, key, platform));

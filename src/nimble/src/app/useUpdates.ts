@@ -125,6 +125,7 @@ export function useUpdates(): Updates {
       setDialog(false);
     } catch (e) {
       setInstallError(String(e));
+      setDialog(true);
     } finally {
       busy.current = false;
       setInstalling(null);
