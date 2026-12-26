@@ -1011,8 +1011,8 @@ impl ConfigStore {
         if latest != on_disk {
             return Err(ConfigError::Conflict { on_disk: latest });
         }
+        self.check_writable(data.unwrap_or(&self.folder), &writes)?;
         if let Some(data) = data {
-            self.check_writable(data, &writes)?;
             let intent = WorkspaceIntent {
                 folder: self.folder.clone(),
                 writes,
@@ -1283,6 +1283,7 @@ impl ConfigStore {
         if let Some(original) = &original {
             write_atomic(&self.last_good("settings-before-includes"), original)?;
         }
+        check_link_writable(&root)?;
         upgrade_moment(UpgradeMoment::BeforeWriting)?;
         if read_optional(&root)? != original {
             return Err(ConfigError::Conflict {
@@ -1484,6 +1485,7 @@ impl ConfigStore {
 
     fn write_bundle(&self, graph: &Graph) -> Result<(), ConfigError> {
         let root = self.folder.join(ROOT);
+        check_link_writable(&root)?;
         let parent = resolve_link(&root)?
             .parent()
             .unwrap_or(&self.folder)

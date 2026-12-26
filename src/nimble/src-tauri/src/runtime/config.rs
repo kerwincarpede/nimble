@@ -94,6 +94,7 @@ pub struct ConfigSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
     Io(String),
+    ReadOnly(String),
     Invalid(String),
     Conflict { on_disk: String },
     UnknownNamespace(String),
@@ -125,7 +126,7 @@ impl std::fmt::Display for ConfigError {
                 f,
                 "{problem} Fix it in your editor; Nimble saves nothing to it until then."
             ),
-            Self::NotUpgraded(reason) => f.write_str(reason),
+            Self::ReadOnly(reason) | Self::NotUpgraded(reason) => f.write_str(reason),
         }
     }
 }
@@ -1188,6 +1189,52 @@ pub(super) fn note_disk_change() {
     WRITE_GENERATION.fetch_add(1, Ordering::Release);
 }
 
+#[cfg(target_os = "macos")]
+fn locked_in_finder(path: &Path) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    fs::metadata(path)
+        .is_ok_and(|metadata| metadata.st_flags() & (libc::UF_IMMUTABLE | libc::SF_IMMUTABLE) != 0)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn locked_in_finder(_path: &Path) -> bool {
+    false
+}
+
+fn read_only(target: &Path, label: &str) -> ConfigError {
+    if locked_in_finder(target) {
+        return ConfigError::ReadOnly(format!(
+            "{label} is locked. Unlock it in Finder, then try again."
+        ));
+    }
+    if let Some(folder) = target.parent().filter(|folder| locked_in_finder(folder)) {
+        return ConfigError::ReadOnly(format!(
+            "The folder {} is locked. Unlock it in Finder, then try again.",
+            shown(folder)
+        ));
+    }
+    ConfigError::ReadOnly(format!(
+        "{label} can't be written. Check that it and its folder aren't read-only."
+    ))
+}
+
+fn check_file_writable(target: &Path, label: &str) -> Result<(), ConfigError> {
+    let Ok(metadata) = fs::metadata(target) else {
+        return Ok(());
+    };
+    let refused = metadata.permissions().readonly()
+        || (cfg!(unix) && fs::OpenOptions::new().write(true).open(target).is_err());
+    if refused {
+        Err(read_only(target, label))
+    } else {
+        Ok(())
+    }
+}
+
+fn check_link_writable(path: &Path) -> Result<(), ConfigError> {
+    check_file_writable(&resolve_link(path)?, &shown(path))
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
     let resolved = resolve_link(path)?;
     let path = resolved.as_path();
@@ -1202,12 +1249,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
         std::process::id()
     ));
     let written = fs::File::create(&temporary).and_then(|mut file| {
+        #[cfg(unix)]
+        if let Ok(replaced) = fs::metadata(path) {
+            file.set_permissions(replaced.permissions())?;
+        }
         file.write_all(bytes)?;
         file.sync_all()
     });
     let result = written
         .and_then(|()| fs::rename(&temporary, path))
-        .map_err(io);
+        .map_err(|error| ConfigError::Io(format!("{}: {error}", shown(path))));
     if result.is_ok() {
         note_disk_change();
     } else {
@@ -1988,17 +2039,10 @@ impl ConfigStore {
 
     fn check_writable(&self, data: &Path, writes: &[WorkspaceWrite]) -> Result<(), ConfigError> {
         for write in writes {
-            let refused = || {
-                ConfigError::Io(format!(
-                    "{} can't be written. Check that it and its folder aren't read-only.",
-                    write.label()
-                ))
-            };
             let target = resolve_link(&self.workspace_path(write, data)?)?;
-            #[cfg(windows)]
-            if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
-                return Err(refused());
-            }
+            let label = write.label();
+            let refused = || read_only(&target, &label);
+            check_file_writable(&target, &label)?;
             let folder = target.parent().unwrap_or(Path::new("."));
             fs::create_dir_all(folder).map_err(|_| refused())?;
             let probe = folder.join(format!(
@@ -2714,6 +2758,67 @@ mod tests {
         assert!(error.contains("tiling.toml can't be written"), "{error}");
         assert!(!store.has_workspace_edit());
         assert_eq!(holds(&store, local.path(), &intent), [Holds::Before; 4]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_a_private_file_private_and_refuses_a_read_only_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, store) = store();
+        write_text(
+            &store,
+            "settings",
+            "version = 2\n[settings]\ntextScale = 100\n",
+        );
+        let local = tempfile::tempdir().unwrap();
+        for store in [store, ConfigStore::new(dir.path()).with_local(local.path())] {
+            let file = store.file("settings");
+            let mode = |mode| {
+                fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+            };
+            let held = || fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            let save = |theme: &str| super::super::settings::save(&store, "theme", json!(theme));
+            mode(0o600);
+            save("dark").unwrap();
+            assert_eq!(held(), 0o600);
+            let before = fs::read(&file).unwrap();
+            mode(0o444);
+            let error = save("light").unwrap_err().to_string();
+            assert!(error.contains("settings.toml can't be written"), "{error}");
+            assert_eq!(held(), 0o444);
+            assert_eq!(fs::read(&file).unwrap(), before);
+            mode(0o644);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_locked_in_finder_is_named_with_how_to_unlock_it() {
+        let (_dir, store) = store();
+        write_text(
+            &store,
+            "settings",
+            "version = 2\n[settings]\ntextScale = 100\n",
+        );
+        let file = store.file("settings");
+        let flags = |flags: &str| {
+            assert!(
+                std::process::Command::new("/usr/bin/chflags")
+                    .arg(flags)
+                    .arg(&file)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        flags("uchg");
+        let saved = super::super::settings::save(&store, "theme", json!("dark"));
+        flags("nouchg");
+        let error = saved.unwrap_err().to_string();
+        assert!(
+            error.ends_with("settings.toml is locked. Unlock it in Finder, then try again."),
+            "{error}"
+        );
     }
 
     #[test]
