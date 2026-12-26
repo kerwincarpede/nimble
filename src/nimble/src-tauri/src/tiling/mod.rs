@@ -15618,6 +15618,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn flatten_puts_a_rotated_row_back_in_one_row() {
+        use actions::Action;
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        let row = all_frames(&state);
+        for action in [Action::RotateSplit, Action::Flatten] {
+            tiler.action(action, &screens, &config).unwrap();
+            settle_history(&mut tiler, &screens, &config);
+        }
+        assert_eq!(all_frames(&state), row);
+    }
+
     fn main_side(side: &str) -> TilingConfig {
         serde_json::from_value(serde_json::json!({
             "inner": 0, "outer": 0, "layout": "main-and-stack",

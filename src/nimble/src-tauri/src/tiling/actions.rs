@@ -797,10 +797,8 @@ impl Container {
                 *self = super::split::spiral(&ids, area, gap);
             }
             Flatten => {
-                self.children.clear();
-                for (w, _) in frames {
-                    self.insert(w);
-                }
+                let order: Vec<WindowId> = frames.iter().map(|(w, _)| *w).collect();
+                self.arrange_again(&order);
                 self.mode = Mode::Tiles;
             }
             RotateSplit => super::split::rotate(self, id, area)?,
