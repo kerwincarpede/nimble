@@ -73,14 +73,6 @@ pub(super) fn is_narrow(width: f64) -> bool {
     width < NARROW_BELOW
 }
 
-pub(super) fn in_shadow_room(closed: Frame, margin: f64, pointer: (f64, f64)) -> bool {
-    margin > 0.0
-        && pointer.0 >= closed.x
-        && pointer.0 < closed.x + closed.width
-        && pointer.1 >= closed.y
-        && pointer.1 < closed.y + margin
-}
-
 /// The most parts a page may report for one bar: three islands, with room.
 const MOST_PARTS: usize = 8;
 
@@ -97,26 +89,6 @@ pub(super) fn checked_parts(parts: Vec<(f64, f64)>) -> Result<Vec<(f64, f64)>, S
         return Err("Each part must have a width.".into());
     }
     Ok(parts)
-}
-
-/// Whether the pointer is over a resting bar's window but beside the parts
-/// the page drew, so a click there should reach the window beneath. Each
-/// part is a span along the bar in points: `(left, right)` from the window's
-/// left edge on a top or bottom bar, or `(top, bottom)` from its top edge on
-/// a side rail, a window taller than it is wide. Frames and the pointer use
-/// AppKit's origin at the bottom left. With no parts the whole window takes
-/// clicks.
-pub(super) fn beside_parts(closed: Frame, parts: &[(f64, f64)], pointer: (f64, f64)) -> bool {
-    let along = if closed.height > closed.width {
-        closed.y + closed.height - pointer.1
-    } else {
-        pointer.0 - closed.x
-    };
-    !parts.is_empty()
-        && contains(closed, pointer)
-        && !parts
-            .iter()
-            .any(|&(start, end)| along >= start && along < end)
 }
 
 /// Where the pointer sits inside a window, in points from its top-left, or
@@ -614,67 +586,8 @@ mod tests {
     }
 
     #[test]
-    fn clicks_pass_through_only_the_shadow_room_under_the_row() {
-        let window = frame(0.0, 914.0, 1512.0, 68.0);
-        assert!(in_shadow_room(window, SHADOW_BELOW, (100.0, 920.0)));
-        assert!(!in_shadow_room(window, SHADOW_BELOW, (100.0, 940.0)));
-        assert!(!in_shadow_room(window, SHADOW_BELOW, (1600.0, 920.0)));
-        assert!(!in_shadow_room(window, 0.0, (100.0, 920.0)));
-    }
-
-    #[test]
-    fn a_click_beside_a_pill_or_between_islands_passes_through_on_macos() {
-        // A Pill row across the top of a 2560-point display, origin bottom left.
-        let window = Frame {
-            x: 0.0,
-            y: 1370.0,
-            width: 2560.0,
-            height: 70.0,
-        };
+    fn a_page_reports_only_parts_that_have_a_width() {
         let pill = [(1080.0, 1480.0)];
-        assert!(
-            beside_parts(window, &pill, (300.0, 1420.0)),
-            "beside the pill"
-        );
-        assert!(
-            !beside_parts(window, &pill, (1200.0, 1420.0)),
-            "on the pill"
-        );
-        assert!(
-            !beside_parts(window, &pill, (300.0, 1300.0)),
-            "below the window"
-        );
-        let islands = [(8.0, 380.0), (1180.0, 1380.0), (2200.0, 2552.0)];
-        assert!(
-            beside_parts(window, &islands, (900.0, 1420.0)),
-            "between islands"
-        );
-        assert!(!beside_parts(window, &islands, (2300.0, 1420.0)));
-        assert!(
-            !beside_parts(window, &[], (300.0, 1420.0)),
-            "no parts: it all takes clicks"
-        );
-        // A left rail 48 points wide on a 1440-point-tall display: parts run
-        // down from its top.
-        let rail = Frame {
-            x: 8.0,
-            y: 8.0,
-            width: 48.0,
-            height: 1424.0,
-        };
-        let capsules = [(0.0, 160.0), (1200.0, 1424.0)];
-        assert!(
-            !beside_parts(rail, &capsules, (30.0, 1400.0)),
-            "on the top capsule"
-        );
-        assert!(
-            beside_parts(rail, &capsules, (30.0, 800.0)),
-            "in the empty run of the rail"
-        );
-        assert!(
-            !beside_parts(rail, &capsules, (30.0, 100.0)),
-            "on the bottom capsule"
-        );
         assert_eq!(checked_parts(pill.to_vec()), Ok(pill.to_vec()));
         assert!(checked_parts(vec![(10.0, 5.0)]).is_err());
         assert!(checked_parts(vec![(f64::NAN, 5.0)]).is_err());
