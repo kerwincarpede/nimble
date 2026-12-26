@@ -45,7 +45,7 @@ const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "
 const MORE_COMMANDS: { title: string; commands: WindowCommand[]; snap?: boolean }[] = [
   { title: "Bar panels", commands: [...PANEL_COMMANDS] },
   { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "focus-display up", "focus-display down", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right", "send-to-display up", "send-to-display down", ...WINDOW_COMMANDS.filter((command) => command.startsWith("workspace-"))] },
-  { title: "Layouts", commands: ["layout tiles", "layout accordion", "layout scrolling", "layout zones", "layout float"] },
+  { title: "Layouts", commands: ["layout tiles", "layout split", "layout main-and-stack", "layout accordion", "layout scrolling", "layout zones", "layout float", "rotate-split", "make-main", "more-in-main", "fewer-in-main"] },
   { title: "Scrolling columns", commands: ["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"] },
   { title: "Snap", snap: true, commands: WINDOW_COMMANDS.filter((command) => command.startsWith("snap ")) },
 ];
