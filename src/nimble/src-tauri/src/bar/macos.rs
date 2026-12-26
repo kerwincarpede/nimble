@@ -175,7 +175,7 @@ struct Panel {
     steady: Option<(NSRect, Layout)>,
     bench_expanded: bool,
     notice_expanded: bool,
-    wheel_clicks: Cell<bool>,
+    wheel_clicks: Cell<Option<bool>>,
     original_class: Option<&'static objc2::runtime::AnyClass>,
 }
 
@@ -895,9 +895,22 @@ fn wheel_turned(event: &NSEvent) {
     }
 }
 
-fn wheel_changed(known: &Cell<bool>, precise: bool) -> Option<bool> {
+fn wheel_changed(known: &Cell<Option<bool>>, precise: bool) -> Option<bool> {
     let clicks = !precise;
-    (known.replace(clicks) != clicks).then_some(clicks)
+    (known.replace(Some(clicks)) != Some(clicks)).then_some(clicks)
+}
+
+pub(super) fn page_asked(app: &AppHandle, label: &str) {
+    let label = label.to_owned();
+    let _ = app.run_on_main_thread(move || {
+        DESKTOP.with(|desktop| {
+            if let Ok(desktop) = desktop.try_borrow()
+                && let Some(panel) = desktop.panels.get(&label)
+            {
+                panel.wheel_clicks.set(None);
+            }
+        });
+    });
 }
 
 fn pointer_moved() {
@@ -1272,7 +1285,7 @@ impl BarWindows for AppKit<'_> {
         KEYABLE.store(true, Ordering::Relaxed);
         window.makeKeyWindow();
         KEYABLE.store(false, Ordering::Relaxed);
-        true
+        window.isKeyWindow()
     }
 
     fn watch_pointer(&mut self, watch: bool) {
@@ -1350,7 +1363,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             steady: None,
             bench_expanded: false,
             notice_expanded: false,
-            wheel_clicks: Cell::new(false),
+            wheel_clicks: Cell::new(None),
             original_class,
         });
     }
@@ -2036,7 +2049,12 @@ pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
             HOVER.replace(None);
             refresh_pointer_watch();
         }
-    })
+        if pinned || !open {
+            Ok(())
+        } else {
+            Err("The Workspace bar could not take the keyboard.".into())
+        }
+    })?
 }
 
 pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
@@ -2168,10 +2186,13 @@ mod tests {
 
     #[test]
     fn a_bar_hears_once_when_a_clicking_wheel_takes_over_from_a_trackpad() {
-        let known = Cell::new(false);
+        let known = Cell::new(None);
+        assert_eq!(wheel_changed(&known, true), Some(false));
         assert_eq!(wheel_changed(&known, true), None);
         assert_eq!(wheel_changed(&known, false), Some(true));
         assert_eq!(wheel_changed(&known, false), None);
+        assert_eq!(wheel_changed(&known, true), Some(false));
+        known.set(None);
         assert_eq!(wheel_changed(&known, true), Some(false));
     }
 

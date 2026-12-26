@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { WHEEL_STEP_PX, limitSlots, sameSlot, steppedWorkspace, wheelSteps, workspaceSlots } from "./workspaces";
+import { LATE_WHEEL_MS, WHEEL_STEP_PX, limitSlots, missedNotch, sameSlot, steppedWorkspace, wheelSteps, workspaceSlots } from "./workspaces";
 
 const row = (name: string, displayId: string, label: string) =>
   ({ name, displayId, showing: false, windows: 1, label });
@@ -47,6 +47,15 @@ it("steps once per notch of a clicking wheel, however little macOS moves for it"
   const travel = { travelled: 0, at: 0 };
   const steps = [40, 40, 4, -40, 0].map((deltaY, index) => wheelSteps(travel, { deltaX: 0, deltaY, deltaMode: 0 }, 1000 + index * 500, true));
   expect(steps).toEqual([1, 1, 1, -1, 0]);
+});
+
+it("counts a notch that came just before macOS said the wheel clicks, once", () => {
+  const travel = { travelled: 0, at: 0 };
+  wheelSteps(travel, { deltaX: 0, deltaY: -4, deltaMode: 0 }, 1000);
+  expect(missedNotch(travel, 1010)).toBe(-1);
+  expect(missedNotch(travel, 1011)).toBe(0);
+  wheelSteps(travel, { deltaX: 0, deltaY: 40, deltaMode: 0 }, 2000);
+  expect(missedNotch(travel, 2001 + LATE_WHEEL_MS)).toBe(0);
 });
 
 it("steps from the current Workspace among the slots given and stops at the ends", () => {

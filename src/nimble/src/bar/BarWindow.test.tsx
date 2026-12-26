@@ -218,6 +218,14 @@ describe("Workspace bar", () => {
     expect(switched()).toHaveLength(1);
   });
 
+  it("counts the first notch when it reaches the page before macOS says the wheel clicks", async () => {
+    const calls = mockCommands({ bar_state: () => displayState(5, false), bar_switch_workspace: () => null });
+    render(<BarWindow />);
+    fireEvent.wheel(await screen.findByRole("navigation", { name: "Workspaces" }), { deltaY: -4, deltaMode: 0 });
+    await act(() => emit(BAR_WHEEL_EVENT, true));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_switch_workspace", payload: { workspace: "4" } }));
+  });
+
   it("switches using the manager and follows its pushed states in the full bar", async () => {
     const user = userEvent.setup();
     const state = displayState(3, false);
@@ -240,7 +248,7 @@ describe("Workspace bar", () => {
     off.getBoundingClientRect = () => new DOMRect(10, 4, 24, 24);
     await waitFor(() => expect(calls).toContainEqual({
       cmd: "bar_tooltips",
-      payload: { tooltips: [{ x: 10, y: 4, width: 24, height: 24, text: expect.stringMatching(/^Window management is off/) }] },
+      payload: { tooltips: [{ x: 10, y: 4, width: 24, height: 24, text: expect.stringMatching(/^Window management is off/) }], side: "top" },
     }), { timeout: 2000 });
     expect(screen.queryByRole("button", { name: "Workspace 2" })).not.toBeInTheDocument();
   });

@@ -264,8 +264,10 @@ export interface BarTooltip {
   text: string;
 }
 
-export function barTooltips(tooltips: BarTooltip[]): Promise<void> {
-  return invoke("bar_tooltips", { tooltips });
+export type BarTooltipSide = "top" | "bottom" | "left" | "right";
+
+export function barTooltips(tooltips: BarTooltip[], side: BarTooltipSide): Promise<void> {
+  return invoke("bar_tooltips", { tooltips, side });
 }
 
 export const BAR_FOCUS_EVENT = "bar://focus";
