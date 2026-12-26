@@ -16,20 +16,29 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const open = useRef(false);
-  useEffect(() => {
-    open.current = true;
-    return () => { open.current = false; };
-  }, []);
+  const asked = useRef<symbol | null>(null);
+  useEffect(() => () => { asked.current = null; }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    const request = Symbol();
+    const current = () => asked.current === request;
+    asked.current = request;
     setChecking(true);
     githubCheckRepository(text).then(async ({ name, problem: found }) => {
-      if (!open.current) return;
+      if (!current()) return;
       if (found) setProblem(PROBLEM_TEXT[found]);
       else if (taken.some((each) => each.toLowerCase() === name.toLowerCase())) setProblem(PROBLEM_TEXT.duplicate);
-      else setProblem(await onAdd(name));
-    }, () => setProblem(PROBLEM_TEXT.unavailable)).finally(() => setChecking(false));
+      else {
+        const refused = await onAdd(name);
+        if (current()) setProblem(refused);
+      }
+    }, () => { if (current()) setProblem(PROBLEM_TEXT.unavailable); }).finally(() => { if (current()) setChecking(false); });
+  };
+  const edit = (next: string) => {
+    asked.current = null;
+    setChecking(false);
+    setText(next);
+    setProblem(null);
   };
   return (
     <Dialog top title="Add repository" className="github-add-dialog" onClose={onClose}
@@ -41,7 +50,7 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
         <label htmlFor="github-repository"><b>Repository</b></label>
         <input id="github-repository" className="github-repository" data-autofocus autoComplete="off" placeholder="owner/name" value={text}
           aria-invalid={problem !== null} aria-describedby="github-repository-note"
-          onChange={(event) => { setText(event.currentTarget.value); setProblem(null); }} />
+          onChange={(event) => edit(event.currentTarget.value)} />
         {problem
           ? <p id="github-repository-note" className="msg bad" role="alert"><FileText text={problem} /></p>
           : <p id="github-repository-note">Enter owner/name or paste a github.com URL. Nimble checks the repository once when you add it.</p>}
