@@ -1593,7 +1593,7 @@ impl Desks {
     }
 }
 
-pub(super) fn move_to(window: &Observed, target: &Screen, screens: &[Screen]) -> Option<Move> {
+pub(crate) fn move_to(window: &Observed, target: &Screen, screens: &[Screen]) -> Option<Move> {
     let (x, y) = window.frame.centre();
     if target.work_area.contains(x, y) {
         return None;

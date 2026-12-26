@@ -151,6 +151,7 @@ mod user_path;
 
 use crate::tiling::actions::{Action, DeskVerb, Toward};
 use crate::tiling::snap::Snap;
+pub(crate) use desks::move_to;
 
 struct Finish {
     announce: Option<crate::tiling::LayoutChange>,
@@ -11432,9 +11433,18 @@ mod tests {
 
     impl EditorSetup {
         fn new(tiling: &str, windows: Vec<crate::tiling::Observed>) -> Self {
+            Self::with_settings(tiling, "version = 1\n", windows)
+        }
+
+        fn with_settings(
+            tiling: &str,
+            settings: &str,
+            windows: Vec<crate::tiling::Observed>,
+        ) -> Self {
             let dirs = [(); 4].map(|()| tempfile::tempdir().unwrap());
             let [config, app_config, app_data, local] = &dirs;
             std::fs::write(config.path().join("tiling.toml"), tiling).unwrap();
+            std::fs::write(config.path().join("settings.toml"), settings).unwrap();
             let runtime = Arc::new(crate::runtime::RuntimeState::open_in(
                 app_config.path().into(),
                 app_data.path().into(),
@@ -11467,8 +11477,10 @@ mod tests {
                 },
                 move || {
                     let store = reader.store();
-                    let value = store.peek_namespace("desks").map_err(|e| e.to_string())?;
-                    desks::Config::parse(reader.desks(&store, value).as_ref())
+                    read_workspaces(&reader, &store, || {
+                        let settings = store.read_namespace("settings").ok().flatten();
+                        crate::runtime::known_displays::SavedDisplays::of(settings.as_ref())
+                    })
                 },
                 Box::new(IsolatedFake(desktop.clone())),
             );
@@ -11565,6 +11577,73 @@ mod tests {
         let screens = crate::tiling::screens(&isolated_displays());
         let state = setup.manager.state.lock().unwrap();
         (*state.desks.view(&screens).members).clone()
+    }
+
+    /// Code, Chat and Mail on the main display with windows 1 and 3 on Code,
+    /// Side and Media on the built-in one with window 2 on Side.
+    fn workspaces_on_two_displays() -> EditorSetup {
+        let mut setup = EditorSetup::with_settings(
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }, { name = 'Chat' }, \
+             { name = 'Mail' }, { name = 'Side' }, { name = 'Media' }]\n",
+            "version = 1\n[deskDisplays]\nside = 'Retina'\nmedia = 'Retina'\n",
+            vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.example.Browser", "Browser", 1100, 40, 300, 300),
+                observed_win(3, "com.example.Notes", "Notes", 500, 40, 300, 300),
+            ],
+        );
+        let runtime = setup.runtime.clone();
+        setup.manager.edit_workspace = Some(Box::new(move |manager, edit| {
+            let store = runtime.store();
+            let folder = store.folder().display().to_string();
+            let revision = store.current_revision().unwrap();
+            drop(store);
+            editor::commit(Some(manager), &runtime, &folder, &revision, edit).map(|_| ())
+        }));
+        setup.settle();
+        assert_eq!(
+            members(&setup),
+            [(1, "Code".into()), (2, "Side".into()), (3, "Code".into())].into()
+        );
+        setup
+    }
+
+    fn run_desk(setup: &EditorSetup, command: &str) -> Result<(), String> {
+        let desk = crate::tiling::actions::DeskCommand::parse(command).unwrap();
+        setup
+            .manager
+            .desk_command(desk.command, desk.desk.as_deref(), false)
+    }
+
+    /// The windows Nimble hides now.
+    fn hidden_windows(setup: &EditorSetup) -> Vec<crate::tiling::WindowId> {
+        let state = setup.manager.state.lock().unwrap();
+        state.isolation.parked_ids().into_iter().collect()
+    }
+
+    #[test]
+    fn a_window_sent_to_a_hidden_workspace_on_another_display_hides_again_after_a_pause() {
+        let setup = workspaces_on_two_displays();
+        setup.desktop.lock().unwrap().focused = Some(3);
+        setup.settle();
+        run_desk(&setup, "workspace-send Media").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [3]);
+
+        setup.manager.pause(true);
+        setup.settle();
+        assert!(hidden_windows(&setup).is_empty());
+        assert!(frame_in(&setup.desktop, 3).x < 1000);
+
+        setup.manager.pause(false);
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [3]);
+        assert_eq!(setup.manager.state.lock().unwrap().isolation_reason, None);
+
+        run_desk(&setup, "workspace-switch Media").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert!(frame_in(&setup.desktop, 3).x >= 1000);
     }
 
     #[test]
@@ -12164,9 +12243,9 @@ mod tests {
 
     #[test]
     fn display_commands_go_to_the_other_display_s_workspace() {
-        let setup = EditorSetup::new(
-            "version = 1\n[workspaces]\nnamed = [\
-             { name = 'Code', display = 'HISENSE' }, { name = 'Chat', display = 'Retina' }]\n",
+        let setup = EditorSetup::with_settings(
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }, { name = 'Chat' }]\n",
+            "version = 1\n[deskDisplays]\nchat = 'Retina'\n",
             vec![
                 observed_win(1, "com.example.one", "One", 10, 40, 300, 300),
                 observed_win(2, "com.example.two", "Two", 400, 40, 300, 300),
