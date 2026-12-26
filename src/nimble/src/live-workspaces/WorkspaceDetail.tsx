@@ -19,7 +19,7 @@ import { displayPreference, displayState, hidesWhenAway, plateStyle, preferredNa
 import { isPortrait } from "./zones/geometry";
 import ZoneThumbnail from "./zones/ZoneThumbnail";
 import PreferredDisplays from "./PreferredDisplays";
-import WorkspaceActions from "./WorkspaceActions";
+import WorkspaceActions, { type SaveEdit } from "./WorkspaceActions";
 
 export function ColourPicker({ color, onChange, disabled, index }: {
   color: string | null;
@@ -242,7 +242,7 @@ export function WorkspaceCards({ row, rows, index, status, benches, disabled, tr
   keyDigit?: DigitChoice;
   away?: NotConnected;
   known: KnownDisplay[];
-  edit: (edit: WorkspaceEdit) => void;
+  edit: SaveEdit;
   onPreferHere: () => void;
   onForget?: (display: NotConnected) => void;
   onOpen: (page: Page) => void;

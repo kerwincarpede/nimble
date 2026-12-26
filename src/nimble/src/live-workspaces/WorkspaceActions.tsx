@@ -277,6 +277,7 @@ function ActionRow({ action, index, total, result, disabled, dropping, hint, onD
   );
 }
 
+export type SaveEdit = (edit: WorkspaceEdit) => Promise<boolean> | undefined;
 type RemoveAction = (edit: Extract<WorkspaceEdit, { kind: "removeAction" }>) => void;
 
 function ActionSection({ heading, workspace, trigger, actions, results, benches, disabled, edit, removeAction }: {
@@ -287,7 +288,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   results: (ActionResult | null)[];
   benches: string[];
   disabled: boolean;
-  edit: (edit: WorkspaceEdit) => void;
+  edit: SaveEdit;
   removeAction: RemoveAction;
 }) {
   const [adding, setAdding] = useState<ActionKind | null>(null);
@@ -319,7 +320,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
 
   const reorder = (from: number, to: number) => {
     if (!disabled && from !== to && from >= 0 && to >= 0 && from < actions.length && to < actions.length) {
-      edit({ kind: "reorderAction", name: workspace, trigger, from, to });
+      void edit({ kind: "reorderAction", name: workspace, trigger, from, to });
     }
   };
 
@@ -381,8 +382,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
           disabled={disabled}
           onClose={closeAdder}
           onAdd={(action) => {
-            edit({ kind: "addAction", name: workspace, trigger, action });
-            closeAdder();
+            void edit({ kind: "addAction", name: workspace, trigger, action })?.then((saved) => { if (saved) closeAdder(); });
           }}
         />
       )}
@@ -395,7 +395,7 @@ export default function WorkspaceActions({ row, status, benches, disabled, edit,
   status: ManagementStatus;
   benches: string[];
   disabled: boolean;
-  edit: (edit: WorkspaceEdit) => void;
+  edit: SaveEdit;
   removeAction: RemoveAction;
 }) {
   const results = status.actionResults?.[row.name];

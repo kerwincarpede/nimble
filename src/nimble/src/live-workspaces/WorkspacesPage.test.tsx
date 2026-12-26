@@ -881,3 +881,19 @@ describe("leaving the Label field with a click", () => {
     await waitFor(() => expect(edits.mock.calls.map(([edit]) => edit.kind)).toEqual(["label", "create"]));
   });
 });
+
+it("keeps a new action's text when it could not be saved", async () => {
+  const user = userEvent.setup();
+  const { reject } = backend([first]);
+  render(<WorkspacesPage />);
+  await openWorkspace(user, "Code");
+  const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
+  await user.click(enter.getByRole("button", { name: "Add action" }));
+  await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+  reject("disk is full");
+  await user.keyboard("echo a long command{Enter}");
+  expect(await screen.findByText(/disk is full/)).toBeVisible();
+  const command = enter.getByRole("textbox", { name: "Command" });
+  expect(command).toHaveValue("echo a long command");
+  expect(command).toHaveFocus();
+});

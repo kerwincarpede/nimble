@@ -519,7 +519,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
             { name: row.name, layout: row.layout ?? undefined },
             ...(own && display ? [{ name: `${row.name} on ${display.name}`, layout: own }] : []),
           ]}
-          away={row.displays.length === 1 ? away.find((entry) => entry.workspaces.includes(row.name)) : undefined} known={known} edit={(edit) => void save(edit)} removeAction={removeAction} onOpen={openFromPage}
+          away={row.displays.length === 1 ? away.find((entry) => entry.workspaces.includes(row.name)) : undefined} known={known} edit={save} removeAction={removeAction} onOpen={openFromPage}
           onPreferHere={() => display && savePreferred(row.name, (displays) => preferring(displays, display, status.displays), `${row.name} also prefers ${display.name}`)} onForget={forgetDisplay}
           openZones={(scope) => setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown: shown ?? undefined })}
           keyDigit={macos || status.capabilities?.automation ? {
