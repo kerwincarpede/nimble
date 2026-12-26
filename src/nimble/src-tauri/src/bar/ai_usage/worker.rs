@@ -555,12 +555,7 @@ mod tests {
                     .start(Trigger::Refresh, true, interval, at(599))
                     .is_empty()
             );
-            assert_eq!(
-                schedule
-                    .start(Trigger::Refresh, true, interval, at(600))
-                    .len(),
-                1
-            );
+            assert_eq!(schedule.next(interval, at(599)), Some(at(600)));
         };
 
         settings.accounts[0].paused = true;
