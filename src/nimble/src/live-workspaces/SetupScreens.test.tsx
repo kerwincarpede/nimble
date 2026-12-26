@@ -213,6 +213,16 @@ describe("changing key style on Keys", () => {
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
+  it("offers a key for every layout action", async () => {
+    const user = userEvent.setup();
+    backend();
+    page();
+    await open(user, /^Keys/);
+    for (const name of ["Split", "Main and stack", "Rotate split", "Make main", "More in main", "Fewer in main"]) {
+      expect(screen.getByLabelText(new RegExp(`^${name}:`), { selector: "button" })).toBeInTheDocument();
+    }
+  });
+
   it("changes the key style, keeps the user's own key on a clash, and undoes it", async () => {
     const user = userEvent.setup();
     const before: TilingSettings = { shortcuts: { direct: { "Alt+J": "toggle-float" } } };
@@ -845,6 +855,21 @@ describe("Events", () => {
     expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
   });
 
+  it("forgets a failure once its command is cleared", async () => {
+    const user = userEvent.setup();
+    backend({
+      tiling: { hooks: { focusChanged: "statusbr" } },
+      status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: false, code: 127, message: "sh: statusbr: command not found" } } },
+    });
+    page();
+    expect(await (await menu()).findByRole("button", { name: "Events, 1 failed" })).toBeVisible();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    await user.click(focus.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(focus.queryByText("sh: statusbr: command not found")).toBeNull());
+    expect((await menu()).queryByRole("button", { name: "Events, 1 failed" })).toBeNull();
+  });
+
   it("clears a half-typed command without saving it first", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { hooks: { focusChanged: "echo hi" } } });
@@ -1201,6 +1226,20 @@ describe("Layout", () => {
     await user.click(scrolling.getByRole("switch", { name: "Animate scrolling" }));
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].scrolling).toEqual({ animate: false });
+  });
+
+  it("keeps the zone editor open when the key to hold can't be saved", async () => {
+    const user = userEvent.setup();
+    backend({ saveError: "The disk is full", tiling: { desktopZoneDragModifier: "control" }, status: { ownership: "manager", displays: [hisense], capabilities: { management: true, drag: true } } });
+    page("linux");
+    await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
+    await choose(user, screen.getByRole("combobox", { name: "Hold while dragging" }), "Shift");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("couldn’t save the key to hold while dragging");
+    expect(dialog.getByRole("combobox", { name: "Hold while dragging" })).toHaveTextContent("Shift");
+    expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 
   it("keeps Alt as the zone key where a saved file already uses it", async () => {

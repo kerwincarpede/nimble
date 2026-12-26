@@ -97,6 +97,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
         case "load": return snapshot;
         case "status": return snapshot.status;
         case "edit":
+          if (fail) throw fail;
           edits.push(request.edit);
           if (request.edit.kind === "overlay") snapshot = { ...snapshot, overlay: request.edit.app };
           return snapshot;
@@ -705,6 +706,29 @@ describe("App rules", () => {
     await replaceText(user, screen.getByRole("textbox", { name: "Or enter its desktop ID" }), "org.whispr.Whispr");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "org.whispr.Whispr" }]));
+  });
+
+  it("keeps the overlay app and ID you typed when they can't be saved", async () => {
+    const user = userEvent.setup();
+    const fake = backend({ platform: "macos", float: [{ bundleId: "com.jetbrains.rider" }] });
+    await openRules(user);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fake.fail("The disk is full");
+    await user.click(await screen.findByRole("button", { name: "Change app" }));
+    const app = screen.getByRole("textbox", { name: "Or enter its name or bundle ID" });
+    await replaceText(user, app, "org.whispr.Whispr");
+    await user.click(screen.getByRole("button", { name: "Use this app" }));
+    expect(await screen.findByText(/The disk is full/)).toBeVisible();
+    expect(app).toHaveValue("org.whispr.Whispr");
+    expect(app).toBeVisible();
+
+    await user.click(ruleButton("Rider"));
+    const id = screen.getByRole("textbox", { name: "Add another ID to Rider, such as a helper app" });
+    await replaceText(user, id, "com.jetbrains.helper");
+    await user.click(screen.getByRole("button", { name: "Add ID" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add ID" })).toBeEnabled());
+    expect(id).toHaveValue("com.jetbrains.helper");
+    expect(fake.changes).toEqual([]);
   });
 
   it("queues rule saves with the other setup saves, so the next save builds on the new rules", async () => {

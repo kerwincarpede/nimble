@@ -173,14 +173,14 @@ describe("Workspaces", () => {
     await typeAndReload();
   });
 
-  it.each<{ name: string; overrides: Partial<WorkspaceSnapshot["status"]>; label: string }>([
+  it.each<{ name: string; overrides: Partial<WorkspaceSnapshot["status"]>; label: string; tiling?: WorkspaceSnapshot["tiling"] }>([
     { name: "keys another app holds", overrides: { shortcutError: "Cannot register alt+Digit7, alt+Digit8: taken" }, label: "Keys, 2 keys held by another app" },
     { name: "keys that are off", overrides: { shortcutError: "The shortcut service stopped." }, label: "Keys, Keys are off" },
     { name: "a window a rule hasn't released", overrides: { pendingExclusionReleases: [{ bundleId: "com.grabit.app", appName: "Grab-it", workspace: "Code", state: "blocked" }] }, label: "App rules, 1 window not released yet" },
-    { name: "a failed Event", overrides: { hooks: { focusChanged: { at: 1, ok: false, code: 127, message: "not found" } } }, label: "Events, 1 failed" },
+    { name: "a failed Event", tiling: { hooks: { focusChanged: "missing" } }, overrides: { hooks: { focusChanged: { at: 1, ok: false, code: 127, message: "not found" } } }, label: "Events, 1 failed" },
     { name: "failed Workspace actions", overrides: { actionResults: { Mail: { enter: [{ ok: false, message: "No app", atMs: 1 }], leave: [{ ok: false, message: "No app", atMs: 1 }] } } }, label: "Mail, Workspace 1 of 1, 2 actions failed" },
-  ])("marks the menu entry for $name", async ({ overrides, label }) => {
-    backend([{ ...second, displays: [] }], { status: { ...initial.status, ownership: "manager", enabled: true, ...overrides } });
+  ])("marks the menu entry for $name", async ({ overrides, label, tiling = null }) => {
+    backend([{ ...second, displays: [] }], { tiling, status: { ...initial.status, ownership: "manager", enabled: true, ...overrides } });
     render(<WorkspacesPage />);
     const marked = (await menu()).getByRole("button", { name: label });
     expect(within(marked).getByText(label.slice(label.lastIndexOf(", ") + 2))).toHaveClass("ws-warn");
@@ -564,6 +564,23 @@ describe("Workspaces", () => {
     await user.click(button("Remove Mail"));
     expect(await screen.findByRole("heading", { name: "Make your first Workspace" })).toBeVisible();
     expect(edits).toHaveBeenLastCalledWith({ kind: "remove", name: "Mail", target: null });
+  });
+
+  it("drops the error from a removal once the windows came back", async () => {
+    const user = userEvent.setup();
+    const { reject } = backend([first, second], { status: { ...initial.status, ownership: "manager", enabled: true } });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Code");
+    await user.click(await screen.findByRole("button", { name: "More actions for Code" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    reject("Some windows did not come back.");
+    await user.click(button("Remove Code"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Some windows did not come back.");
+    reject("");
+    await user.click(dialog.getByRole("button", { name: "Bring all windows back" }));
+    await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+    expect(dialog.getByRole("button", { name: "Remove Code" })).toBeEnabled();
   });
 
   it("folds the left panel into a remembered rail and puts focus on the replacement control", async () => {

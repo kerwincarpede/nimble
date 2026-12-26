@@ -80,7 +80,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
   row: RuleRow;
   platform: Platform;
   busy: boolean;
-  onSave: (change: RuleChange) => void;
+  onSave: (change: RuleChange) => Promise<boolean>;
   onClose: () => void;
 }) {
   const name = useId();
@@ -112,7 +112,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
       <div className="ar-editor-foot">
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Cancel</button>
         <button type="button" className="btn ink" disabled={busy || choice === row.kind}
-          onClick={() => onSave({ label: row.label, apps: bare(row), rule: PLACEMENT[choice] })}>
+          onClick={() => void onSave({ label: row.label, apps: bare(row), rule: PLACEMENT[choice] })}>
           {choice === "layout" ? "Remove rule" : "Save"}
         </button>
       </div>
@@ -123,7 +123,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
             <li key={ruleIdText(id)}>
               <code>{ruleIdText(id)}</code>
               {others && <button type="button" className="link-btn" disabled={busy} aria-label={`Remove ${ruleIdText(id)} from ${label}`}
-                onClick={() => onSave({ label: row.label, apps: bare(row).filter((other) => !sameRule(other, id)), rule: PLACEMENT[row.kind], remove: [id] })}>Remove</button>}
+                onClick={() => void onSave({ label: row.label, apps: bare(row).filter((other) => !sameRule(other, id)), rule: PLACEMENT[row.kind], remove: [id] })}>Remove</button>}
             </li>
           ))}
         </ul>
@@ -131,7 +131,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
           onAdd={(rule) => {
             const existing = row.ids.find((id) => sameRule(id, rule));
             setCovered(existing ? `${ruleIdText(existing)} is already in this rule.` : null);
-            if (!existing) onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
+            return existing ? undefined : onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
           }} />
         {covered && <p className="ws-muted" role="status">{covered}</p>}
       </div>
@@ -144,7 +144,7 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
   platform: Platform;
   apps: InstalledApp[] | null;
   disabled: boolean;
-  onChange: (app: string) => void;
+  onChange: (app: string) => Promise<boolean>;
 }) {
   const [choosing, setChoosing] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -155,9 +155,8 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
     setChoosing(false);
     toggle.current?.focus();
   };
-  const choose = (app: string) => {
-    close();
-    onChange(app);
+  const choose = async (app: string) => {
+    if (await onChange(app)) close();
   };
   return (
     <section className="ar-overlay" aria-label="Overlay app">
@@ -168,13 +167,13 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
       </div>
       <span className="ws-actions">
         <button ref={toggle} type="button" className="btn sm" disabled={disabled} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{overlay ? "Change app" : "Choose app"}</button>
-        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => choose("")}>Turn off</button>}
+        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => void choose("")}>Turn off</button>}
       </span>
       {choosing && !disabled && (
         <div className="ar-overlay-pick" data-unfinished>
           <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={close}
-            onPick={(_, app) => choose(app.kind === "exe" ? app.path : app.id)} />
-          <OverlayText platform={platform} onSet={choose} />
+            onPick={(_, app) => void choose(app.kind === "exe" ? app.path : app.id)} />
+          <OverlayText platform={platform} onSet={(app) => void choose(app)} />
         </div>
       )}
     </section>
@@ -240,7 +239,7 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
   saveStatus: ReactNode;
   editable: boolean;
   busy: boolean;
-  onOverlay: (app: string) => void;
+  onOverlay: (app: string) => Promise<boolean>;
   onRecover: () => void;
   onRetry: () => void;
   onCode: () => void;
@@ -394,7 +393,7 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
                     </div>
                     {pending.length > 0 && <Pending releases={pending} busy={busy} onRecover={onRecover} onRetry={onRetry} />}
                     {editing && <RuleEditor row={row} platform={platform} busy={saving}
-                      onSave={(rule) => void change(rule, describe(rule, label))}
+                      onSave={(rule) => change(rule, describe(rule, label))}
                       onClose={() => {
                         focusLabel.current = row.label;
                         setOpen(null);
