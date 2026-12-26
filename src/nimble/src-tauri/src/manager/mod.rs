@@ -3716,7 +3716,7 @@ impl Manager {
         originals.retain(|id| windows.iter().any(|window| window.id == id));
         let screen = crate::tiling::screen_for(&screens, from);
         let area = |screen: &Screen| crate::bar::available_area(&screen.id, screen.work_area);
-        let to = match snap {
+        let wanted = match snap {
             Snap::Restore => {
                 let original = originals.original(id).ok_or("This window isn’t snapped.")?;
                 if crate::tiling::display_of(&screens, original).is_some() {
@@ -3738,16 +3738,29 @@ impl Manager {
                 .frame(from, area(screen))
                 .expect("the display snaps are handled above"),
         };
+        let to = if matches!(snap, Snap::Shrink | Snap::Grow) {
+            originals.within_limits(id, from, wanted)
+        } else {
+            wanted
+        };
+        let mut settled = to;
         if to != from {
             tiler
                 .desktop()
                 .place(&[crate::tiling::Move { id, frame: to }])?;
+            settled = tiler.desktop().live_frame(id).unwrap_or(to);
+            let area = area(crate::tiling::screen_for(&screens, to));
+            if let Some(frame) = snap.corrected(from, to, settled, area) {
+                tiler
+                    .desktop()
+                    .place(&[crate::tiling::Move { id, frame }])?;
+                settled = tiler.desktop().live_frame(id).unwrap_or(frame);
+            }
         }
         if snap == Snap::Restore {
             originals.forget(id);
         } else if to != from {
-            let settled = tiler.desktop().live_frame(id).unwrap_or(to);
-            originals.snapped(id, from, to, settled);
+            originals.snapped(id, from, wanted, settled);
         }
         Ok(())
     }
@@ -11597,6 +11610,34 @@ mod tests {
         let (manager, desktop, start) = snap_manager_with(true, 450);
         for snap in ["left-third", "right-third", "left"] {
             manager.snap(Snap::parse(snap).unwrap()).unwrap();
+        }
+        manager.snap(Snap::Restore).unwrap();
+        assert_eq!(*desktop.0.lock().unwrap(), start);
+    }
+
+    #[test]
+    fn a_window_that_refuses_a_narrow_snap_stays_on_its_display() {
+        let (manager, desktop, _) = snap_manager_with(true, 600);
+        let across = |snap: &str| {
+            manager.snap(Snap::parse(snap).unwrap()).unwrap();
+            let frame = *desktop.0.lock().unwrap();
+            (frame.x, frame.width)
+        };
+        assert_eq!(across("right"), (400, 600));
+        assert_eq!(across("right-third"), (400, 600));
+        assert_eq!(across("middle-third"), (199, 600));
+        assert_eq!(across("left-third"), (0, 600));
+        assert_eq!(across("next-display"), (1000, 600));
+        assert_eq!(across("right"), (1200, 600));
+    }
+
+    #[test]
+    fn make_smaller_leaves_a_window_at_its_smallest_size_where_it_is() {
+        let (manager, desktop, start) = snap_manager_with(true, 450);
+        for _ in 0..6 {
+            manager.snap(Snap::Shrink).unwrap();
+            let frame = *desktop.0.lock().unwrap();
+            assert_eq!((frame.x, frame.width), (start.x, 450));
         }
         manager.snap(Snap::Restore).unwrap();
         assert_eq!(*desktop.0.lock().unwrap(), start);
