@@ -3035,6 +3035,15 @@ pub(crate) fn display_toward<'a>(
         Toward::Previous => return Ok(ordered[(index + count - 1) % count]),
         Toward::Left | Toward::Right | Toward::Up | Toward::Down => {}
     }
+    let beside = match toward {
+        Toward::Left => actions::Direction::Left,
+        Toward::Right => actions::Direction::Right,
+        Toward::Up => actions::Direction::Up,
+        _ => actions::Direction::Down,
+    };
+    if let Some(screen) = next_screen(screens, ordered[index], beside) {
+        return Ok(screen);
+    }
     let (x, y) = ordered[index].bounds().centre();
     let across = matches!(toward, Toward::Left | Toward::Right);
     // Above or below means past the middle of this display, so a shorter
@@ -6941,6 +6950,22 @@ mod tests {
         ];
         assert!(display_toward(&beside, "tall", Toward::Up).is_err());
         assert!(display_toward(&beside, "tall", Toward::Down).is_err());
+    }
+
+    #[test]
+    fn a_display_command_goes_to_the_display_beside_before_one_off_to_that_side() {
+        use actions::Toward;
+        let screens = [
+            screen("laptop", "Laptop", rect(0, 0, 1512, 982), true),
+            screen("above", "Above", rect(-100, -1440, 2560, 1440), false),
+            screen("side", "Side", rect(1512, 0, 1920, 1080), false),
+        ];
+        let toward = |here, toward| display_toward(&screens, here, toward).map(|s| s.id.as_str());
+        assert_eq!(toward("laptop", Toward::Right), Ok("side"));
+        assert_eq!(toward("side", Toward::Left), Ok("laptop"));
+        assert_eq!(toward("laptop", Toward::Up), Ok("above"));
+        assert_eq!(toward("above", Toward::Down), Ok("laptop"));
+        assert_eq!(toward("above", Toward::Right), Ok("side"));
     }
 
     #[derive(Default)]
