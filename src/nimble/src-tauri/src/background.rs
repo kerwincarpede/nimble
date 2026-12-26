@@ -416,18 +416,50 @@ pub fn set_start_at_login<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Resu
     #[cfg(target_os = "macos")]
     let _item_lock = LOGIN_ITEM_LOCK.lock().unwrap();
 
+    let runtime = app.try_state::<crate::runtime::RuntimeState>();
+    let saved = runtime
+        .as_ref()
+        .and_then(|runtime| runtime.setting(START_AT_LOGIN))
+        .and_then(|value| value.as_bool());
     let manager = app.autolaunch();
-    let result = if enabled {
-        manager.enable()
-    } else {
-        manager.disable()
-    };
-    result.map_err(|e| format!("Could not change Start at login: {e}"))?;
-    let now = start_at_login(app)?;
-    if let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() {
-        runtime.set_setting(START_AT_LOGIN, serde_json::Value::Bool(now))?;
+    change_start_at_login(
+        enabled,
+        saved,
+        |on| match &runtime {
+            Some(runtime) => runtime
+                .set_setting(START_AT_LOGIN, serde_json::Value::Bool(on))
+                .map(|_| ()),
+            None => Ok(()),
+        },
+        || start_at_login(app),
+        |on| {
+            let result = if on {
+                manager.enable()
+            } else {
+                manager.disable()
+            };
+            result.map_err(|e| format!("Could not change Start at login: {e}"))
+        },
+    )
+}
+
+fn change_start_at_login(
+    enabled: bool,
+    saved: Option<bool>,
+    save: impl Fn(bool) -> Result<(), String>,
+    read_entry: impl Fn() -> Result<bool, String>,
+    change_entry: impl FnOnce(bool) -> Result<(), String>,
+) -> Result<bool, String> {
+    let before = saved.or_else(|| read_entry().ok()).unwrap_or(!enabled);
+    save(enabled)?;
+    let changed = change_entry(enabled).and_then(|()| read_entry());
+    let keep = *changed.as_ref().unwrap_or(&before);
+    if keep != enabled
+        && let Err(error) = save(keep)
+    {
+        eprintln!("Nimble could not put Start at login back: {error}");
     }
-    Ok(now)
+    changed
 }
 
 pub const START_AT_LOGIN: &str = "startAtLogin";
@@ -570,6 +602,38 @@ mod tests {
         assert!(opens_leader(&args(&["nimble", "--leader"])));
         assert!(!opens_leader(&args(&["nimble"])));
         assert!(!opens_leader(&args(&["nimble", "--leaders"])));
+    }
+
+    #[test]
+    fn start_at_login_stays_as_it_was_when_the_setting_or_the_login_entry_cannot_change() {
+        use std::cell::Cell;
+        for wanted in [true, false] {
+            let entry = Cell::new(!wanted);
+            let saved = Cell::new(!wanted);
+            let save = |on| {
+                saved.set(on);
+                Ok(())
+            };
+            let change = |on| {
+                entry.set(on);
+                Ok(())
+            };
+            let read = || Ok(entry.get());
+            let broken = |_| Err("Fix settings.toml first.".to_owned());
+
+            let refused = change_start_at_login(wanted, Some(!wanted), broken, read, change);
+            assert_eq!(refused, Err("Fix settings.toml first.".into()));
+            assert_eq!(entry.get(), !wanted, "the login entry is left alone");
+
+            assert!(change_start_at_login(wanted, None, save, read, broken).is_err());
+            assert_eq!((entry.get(), saved.get()), (!wanted, !wanted));
+
+            assert_eq!(
+                change_start_at_login(wanted, Some(!wanted), save, read, change),
+                Ok(wanted)
+            );
+            assert_eq!((entry.get(), saved.get()), (wanted, wanted));
+        }
     }
 
     #[test]
