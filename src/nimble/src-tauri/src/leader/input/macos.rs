@@ -277,9 +277,17 @@ impl PointerCount {
         }
     }
 
-    fn used_by(&self, now: &Self) -> bool {
-        let coasting = self.scroll_age < SCROLL_COASTS;
-        self.clicks != now.clicks || (!coasting && self.scrolls != now.scrolls)
+    fn coasts_for(&self) -> Option<Duration> {
+        (self.scroll_age < SCROLL_COASTS)
+            .then(|| Duration::from_secs_f64((SCROLL_COASTS - self.scroll_age).max(0.001)))
+    }
+
+    fn used_by(&mut self, now: Self) -> bool {
+        if self.clicks == now.clicks && self.coasts_for().is_some() {
+            *self = now;
+            return false;
+        }
+        self.clicks != now.clicks || self.scrolls != now.scrolls
     }
 }
 
@@ -426,9 +434,11 @@ fn run(driver: &Driver) {
     let secure = SecureShortcuts::default();
     let pointer = Cell::new(None::<PointerCount>);
     let given_back = || {
-        let used = pointer
-            .get()
-            .is_some_and(|before| before.used_by(&PointerCount::read()));
+        let used = pointer.get().is_some_and(|mut count| {
+            let used = count.used_by(PointerCount::read());
+            pointer.set(Some(count));
+            used
+        });
         (used && gate.borrow_mut().pointer_used())
             .then(|| deferred.borrow_mut().take())
             .flatten()
@@ -597,8 +607,17 @@ fn run(driver: &Driver) {
                     }
                     next_secure = watch_secure.then(|| Instant::now() + SECURE_INPUT_POLL);
                 }
-                let hold_deadline = gate.borrow().next_deadline();
-                let wait = next_wait(Instant::now(), hold_deadline, next_secure);
+                let now = Instant::now();
+                let coasted = pointer
+                    .get()
+                    .filter(|_| gate.borrow().opening().is_some())
+                    .and_then(|count| count.coasts_for())
+                    .map(|left| now + left);
+                let hold_deadline = [gate.borrow().next_deadline(), coasted]
+                    .into_iter()
+                    .flatten()
+                    .min();
+                let wait = next_wait(now, hold_deadline, next_secure);
                 if !wait.is_zero() {
                     unsafe {
                         CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait.as_secs_f64(), 1);
@@ -749,9 +768,28 @@ mod tests {
             scrolls: 91,
             ..still
         };
-        assert!(!still.used_by(&still));
-        assert!(still.used_by(&clicked) && still.used_by(&scrolled));
-        assert!(coasting.used_by(&clicked) && !coasting.used_by(&scrolled));
+        let used = |before: PointerCount, now| {
+            let mut before = before;
+            before.used_by(now)
+        };
+        assert!(!used(still, still));
+        assert!(used(still, clicked) && used(still, scrolled));
+        assert!(used(coasting, clicked) && !used(coasting, scrolled));
+    }
+
+    #[test]
+    fn a_scroll_after_the_last_one_has_run_out_counts_again() {
+        let at = |scrolls, scroll_age| PointerCount {
+            clicks: 4,
+            scrolls,
+            scroll_age,
+        };
+        let mut count = at(90, 0.02);
+        assert!(!count.used_by(at(91, 0.01)));
+        assert!(count.coasts_for().unwrap() > Duration::from_millis(230));
+        assert!(!count.used_by(at(95, 0.26)));
+        assert_eq!(count.coasts_for(), None);
+        assert!(count.used_by(at(96, 0.0)));
     }
 
     #[test]
