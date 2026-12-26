@@ -56,6 +56,11 @@ function leader(id: string, key = "", items: MenuItem[] = [], mode: TriggerMode 
 }
 
 describe("recordedKey", () => {
+  it("records Insert by the name macOS gives it", () => {
+    const insert = { code: "Help", key: "Help", keyCode: 45, ctrlKey: true, altKey: true, shiftKey: false, metaKey: false };
+    expect(recordedKey(insert, "shortcut", "macos")).toBe("Control+Alt+Insert");
+  });
+
   it("records only bare native keys for tap and hold", () => {
     expect(recordedKey(press("Tab"), "tap", "windows")).toBe("Tab");
     expect(recordedKey(press("F12"), "hold", "windows")).toBe("F12");

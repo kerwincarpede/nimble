@@ -56,6 +56,7 @@ export function menuKeyOf(
   if (event.code && NUMPAD.has(event.code)) return event.code;
   const { key } = event;
   if (key === " ") return "Space";
+  if (key === "Help" && platform === "macos") return "Insert";
   if (NAMED.has(key) || key === "Escape" || key === "Backspace") return key;
   if ([...key].length !== 1 || !key.trim()) return null;
   if (platform !== "macos" && event.getModifierState?.("CapsLock")) {

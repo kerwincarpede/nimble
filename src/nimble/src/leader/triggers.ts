@@ -67,6 +67,7 @@ function linuxCode({ code, key }: Pick<KeyboardEvent, "code" | "key">): string |
 
 export function registeredCode(event: Pick<KeyboardEvent, "code" | "key" | "keyCode">, platform: Platform): string | null {
   if (platform === "linux") return linuxCode(event);
+  if (platform === "macos" && event.code === "Help") return "Insert";
   if (platform !== "windows" || event.code.startsWith("Numpad")) return event.code;
   if (event.keyCode === VK_OEM_8) return null;
   const typed = String.fromCharCode(event.keyCode);
