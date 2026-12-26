@@ -725,7 +725,8 @@ fn focus_switch_target<D: WindowAccess>(
                         crate::manager::desk_config::live_name(desk)
                     )),
                     _ => Some(format!(
-                        "Landing Workspace '{desk}' is not supported on this platform."
+                        "Landing Workspace '{}' is not supported on this platform.",
+                        crate::manager::desk_config::live_name(desk)
                     )),
                 };
             }
