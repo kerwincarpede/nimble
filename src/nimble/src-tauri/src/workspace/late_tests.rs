@@ -46,6 +46,9 @@ impl WindowAccess for Scripted {
             })
             .collect())
     }
+    fn unhide_app(&self, _: &AppId) {
+        self.log.borrow_mut().push("unhide".into());
+    }
     fn place(&self, window: &u32, _: &AppId, _: Rect) -> Result<(), String> {
         self.log.borrow_mut().push(format!("place {window}"));
         Ok(())
@@ -689,6 +692,9 @@ fn disabled_items_leave_every_run_and_keep_their_settings() {
 fn a_running_app_without_a_window_is_reopened_and_its_window_awaited() {
     let slots = [slot("code", Some("Dev"))];
     let code = item("code", None);
+    let app = AppId::BundleId {
+        id: "com.microsoft.VSCode".into(),
+    };
     let empty = plan(
         Scripted {
             arrives: RefCell::new(Some((3, 5, "nimble".into()))),
@@ -697,15 +703,15 @@ fn a_running_app_without_a_window_is_reopened_and_its_window_awaited() {
         },
         &slots,
     );
-    assert!(has_no_window(&empty, &code, Platform::Macos));
-    assert!(!has_no_window(&empty, &code, Platform::Linux));
+    assert!(may_have_no_window(&empty, &app, Platform::Macos));
+    assert!(!may_have_no_window(&empty, &app, Platform::Linux));
     let mut late = LatePlacements::new(&empty, Platform::Macos, POLL);
     late.place(&code, &ItemResult::Reused, Duration::ZERO, PATIENT, || {
         Ok(())
     });
     late.finish(|| Ok(()), |_, _| {});
     assert_eq!(log(&empty), ["send 5 Dev"]);
-    assert!(!has_no_window(&empty, &code, Platform::Macos));
+    assert!(!may_have_no_window(&empty, &app, Platform::Macos));
 }
 
 #[test]
@@ -734,4 +740,101 @@ fn a_missing_title_is_named_and_still_awaited() {
     );
     late.finish(|| Ok(()), |_, _| {});
     assert_eq!(log(&plan), ["place 2"]);
+}
+
+#[derive(Default)]
+struct Opened(RefCell<Vec<String>>);
+
+impl crate::runtime::executor::Launcher for Opened {
+    fn spawn_detached(&self, program: &str, args: &[String]) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .push(format!("{program} {}", args.join(" ")));
+        Ok(())
+    }
+}
+
+#[test]
+fn launch_shows_a_hidden_app_and_reopens_one_whose_windows_are_closed_or_unknown() {
+    let code = item("code", None);
+    let reopened = ["open -b com.microsoft.VSCode"];
+    let hidden = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "nimble".into())]),
+            ..Default::default()
+        },
+        &[],
+    );
+    let opened = Opened::default();
+    assert!(!bring_back(&hidden, &code, Platform::Macos, &opened));
+    assert_eq!(log(&hidden), ["unhide"]);
+    assert!(opened.0.borrow().is_empty());
+
+    let closed = plan(Scripted::default(), &[]);
+    assert!(bring_back(&closed, &code, Platform::Macos, &opened));
+    assert_eq!(opened.0.take(), reopened);
+
+    for unknown in [
+        LayoutPlan::<Scripted>::None,
+        LayoutPlan::Unavailable("Allow Nimble.".into()),
+    ] {
+        assert!(bring_back(&unknown, &code, Platform::Macos, &opened));
+        assert_eq!(opened.0.take(), reopened);
+        assert!(!bring_back(&unknown, &code, Platform::Linux, &opened));
+    }
+    assert!(opened.0.borrow().is_empty());
+}
+
+#[test]
+fn a_bench_without_saved_places_still_reads_its_apps_windows() {
+    let profile: Profile = serde_json::from_value(json!({
+        "id": "dev",
+        "name": "Dev",
+        "items": [item("code", None)]
+    }))
+    .unwrap();
+    let LayoutPlan::Selected { displays, .. } = plan(Scripted::default(), &[]) else {
+        unreachable!();
+    };
+    let planned = plan_layout(&profile, Platform::Macos, false, Default::default(), || {
+        Ok((
+            Scripted {
+                windows: RefCell::new(vec![(4, "main.rs — nimble".into())]),
+                ..Default::default()
+            },
+            displays,
+        ))
+    });
+    let app = AppId::BundleId {
+        id: "com.microsoft.VSCode".into(),
+    };
+    assert!(folder_is_open(&planned, &app, "/dev/nimble"));
+    assert!(!folder_is_open(&planned, &app, "/dev/other"));
+    let (placements, focus) = switch_item_placements(
+        &planned,
+        &profile.items[0],
+        Platform::Macos,
+        &ItemResult::Reused,
+        false,
+        || Ok(()),
+    );
+    assert!(placements.is_empty());
+    assert_eq!(focus.map(|(_, window)| window), Some(4));
+
+    let denied =
+        plan_layout::<Scripted>(&profile, Platform::Macos, false, Default::default(), || {
+            Err("Allow Nimble in System Settings.".into())
+        });
+    assert!(matches!(denied, LayoutPlan::None));
+    assert!(!folder_is_open(&denied, &app, "/dev/nimble"));
+
+    let mut links = profile;
+    links.items[0].targets.macos = Target::Url {
+        url: "https://example.com".into(),
+    };
+    let unread =
+        plan_layout::<Scripted>(&links, Platform::Macos, false, Default::default(), || {
+            panic!("a Bench without apps has no windows to read")
+        });
+    assert!(matches!(unread, LayoutPlan::None));
 }

@@ -675,9 +675,8 @@ fn begin_activate(
                 );
                 let mut late = late.borrow_mut();
                 let reopened = result == ItemResult::Reused
-                    && has_no_window(&plan, item, platform)
                     && check().is_ok()
-                    && crate::runtime::executor::run(item, platform, &SystemLauncher).is_ok();
+                    && bring_back(&plan, item, platform, &SystemLauncher);
                 late.after_item(opens_windows(target, &result), check, report);
                 let fresh = reopened || result != ItemResult::Reused;
                 let (wait, patience) = if fresh {
@@ -777,22 +776,39 @@ fn opens_windows(target: &Target, result: &ItemResult) -> bool {
         && matches!(result, ItemResult::Completed | ItemResult::HandedOff)
 }
 
-fn has_no_window<D: WindowAccess>(
+fn bring_back<D: WindowAccess>(
     plan: &LayoutPlan<'_, D>,
     item: &Action,
     platform: Platform,
+    launcher: &dyn crate::runtime::executor::Launcher,
+) -> bool {
+    let Target::App { app, .. } = item.targets.for_platform(platform) else {
+        return false;
+    };
+    if let LayoutPlan::Selected { desktop, .. } = plan {
+        desktop.unhide_app(app);
+    }
+    may_have_no_window(plan, app, platform)
+        && crate::runtime::executor::run(item, platform, launcher).is_ok()
+}
+
+fn may_have_no_window<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    app: &AppId,
+    platform: Platform,
 ) -> bool {
     platform == Platform::Macos
-        && matches!(
-            (plan, item.targets.for_platform(platform)),
-            (LayoutPlan::Selected { desktop, .. }, Target::App { app, .. })
-                if desktop.windows(app).is_ok_and(|windows| windows.is_empty())
-        )
+        && match plan {
+            LayoutPlan::Selected { desktop, .. } => {
+                desktop.windows(app).is_ok_and(|windows| windows.is_empty())
+            }
+            _ => true,
+        }
 }
 
 fn folder_is_open<D: WindowAccess>(plan: &LayoutPlan<'_, D>, app: &AppId, folder: &str) -> bool {
     let LayoutPlan::Selected { desktop, .. } = plan else {
-        return true;
+        return false;
     };
     desktop.windows(app).map_or(true, |windows| {
         windows

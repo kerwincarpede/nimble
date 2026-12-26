@@ -996,6 +996,7 @@ pub(super) trait WindowAccess {
     fn hidden_by_nimble(&self, _window: &Self::Handle) -> bool {
         false
     }
+    fn unhide_app(&self, _app: &AppId) {}
     fn app_identity(&self, _app: &AppId) -> WindowIdentity {
         WindowIdentity::default()
     }
@@ -1022,6 +1023,9 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
             return Ok(());
         }
         self.desktop.focus(window, app)
+    }
+    fn unhide_app(&self, app: &AppId) {
+        self.desktop.unhide_app(app);
     }
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         self.desktop.select_desk(desk)

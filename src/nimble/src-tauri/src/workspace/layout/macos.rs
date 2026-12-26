@@ -402,6 +402,12 @@ impl WindowAccess for Desktop {
         app_identity(app)
     }
 
+    fn unhide_app(&self, app: &AppId) {
+        if let AppId::BundleId { id } = app {
+            crate::tiling::macos::unhide_app(id);
+        }
+    }
+
     fn window_identity(&self, (_, pid, _): &Self::Handle, _app: &AppId) -> super::WindowIdentity {
         autoreleasepool(|_| {
             let Some(running) = NSRunningApplication::runningApplicationWithProcessIdentifier(*pid)
