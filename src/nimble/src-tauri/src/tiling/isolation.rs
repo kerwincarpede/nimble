@@ -492,6 +492,23 @@ fn accepts_frame(frame: Rect, actual: Rect, topology: &Topology) -> bool {
         })
 }
 
+fn reached(frame: Rect, actual: Rect, topology: &Topology) -> bool {
+    if accepts_frame(frame, actual, topology) {
+        return true;
+    }
+    if hidden(frame, topology) || hidden(actual, topology) {
+        return false;
+    }
+    if (actual.x, actual.y) == (frame.x, frame.y) {
+        return true;
+    }
+    let (x, y) = frame.centre();
+    let (actual_x, actual_y) = actual.centre();
+    topology
+        .iter()
+        .any(|(_, bounds)| bounds.contains(x, y) && bounds.contains(actual_x, actual_y))
+}
+
 /// Moves the app window with this identity to `frame` and checks it arrived.
 /// It compares only the app's identity, so callers without a live window ID
 /// pass the identity alone.
@@ -519,7 +536,7 @@ fn move_from(
     }
     let placement = desktop.place(&[Move { id, frame }]);
     match desktop.resolve_isolation(identity)? {
-        Some((resolved, actual)) if resolved == id && accepts_frame(frame, actual, topology) => {
+        Some((resolved, actual)) if resolved == id && reached(frame, actual, topology) => {
             placement?;
             Ok(actual)
         }
@@ -552,7 +569,7 @@ fn place_batch(
         }
         match desktop.resolve_isolation(&change.identity)? {
             Some((resolved, actual))
-                if resolved == change.id && accepts_frame(change.after, actual, topology) =>
+                if resolved == change.id && reached(change.after, actual, topology) =>
             {
                 change.after = actual;
             }

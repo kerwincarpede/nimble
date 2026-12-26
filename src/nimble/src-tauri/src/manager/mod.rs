@@ -7278,6 +7278,7 @@ mod tests {
     struct Motion {
         settles: bool,
         loses_permission_on_focus: bool,
+        narrowest: Option<(crate::tiling::WindowId, i32)>,
         resizes:
             std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
     }
@@ -7554,8 +7555,12 @@ mod tests {
                 }) {
                     continue;
                 }
+                let narrowest = state.motion.narrowest;
                 if let Some(window) = state.windows.iter_mut().find(|w| w.id == movement.id) {
                     window.frame = movement.frame;
+                    if let Some((_, width)) = narrowest.filter(|&(id, _)| id == movement.id) {
+                        window.frame.width = window.frame.width.max(width);
+                    }
                 }
             }
         }
@@ -7828,6 +7833,37 @@ mod tests {
         assert!(journey.parked(2));
         assert!(frame_in(&journey.desktop, 2).x >= 999);
         assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
+    }
+
+    #[test]
+    fn a_window_too_wide_for_a_smaller_display_goes_there_and_hidden_windows_stay_hidden() {
+        for hidden_first in [false, true] {
+            let journey = FocusJourney::start();
+            let command = |verb, desk| journey.manager.desk_command(verb, Some(desk), false);
+            {
+                let mut desktop = journey.desktop.lock().unwrap();
+                desktop.motion.narrowest = Some((3, 900));
+                desktop.windows.retain(|window| window.id != 1);
+                desktop.focused = Some(3);
+            }
+            journey.wait_and_tick();
+            assert_eq!(frame_in(&journey.desktop, 3).width, 1000);
+
+            if hidden_first {
+                command(DeskVerb::Send, "7").unwrap();
+                journey.wait_and_tick();
+                assert!(journey.parked(3));
+                command(DeskVerb::Switch, "7").unwrap();
+            } else {
+                command(DeskVerb::Send, "6").unwrap();
+            }
+            journey.wait_and_tick();
+            assert!(!journey.parked(3));
+            let landed = frame_in(&journey.desktop, 3);
+            assert_eq!((landed.x, landed.width), (1000, 900));
+            assert!(journey.parked(2));
+            assert!(frame_in(&journey.desktop, 2).x >= 999);
+        }
     }
 
     #[test]
