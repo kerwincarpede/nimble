@@ -490,10 +490,12 @@ fn describe(client: Window, facts: WindowFacts, atoms: &Atoms) -> Option<Focused
             height: f64::from(i32::from(height) + top + bottom),
         },
         app: wm_class(&facts.class),
+        app_name: String::new(),
         title: String::from_utf8_lossy(&name).into_owned(),
         full_screen: facts.state.contains(&atoms._NET_WM_STATE_FULLSCREEN),
         pid: facts.pid.first().copied().unwrap_or_default(),
         window: u64::from(client),
+        corner_radius: None,
     })
 }
 
@@ -1047,10 +1049,12 @@ mod tests {
             Some(Focused {
                 rect: rect(98.0, 20.0, 805.0, 634.0),
                 app: "Editor".into(),
+                app_name: String::new(),
                 title: "Notes \u{2014} Editor".into(),
                 full_screen: true,
                 pid: 4242,
                 window: 77,
+                corner_radius: None,
             })
         );
         let legacy = WindowFacts {

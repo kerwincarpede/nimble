@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
-import { reducedMotion } from "../app/motion";
+import { useReducedMotion } from "../app/motion";
 import { moveRadio } from "../app/radioGroup";
 import { useHost } from "../app/platform";
+import { useConfigReload, useLatestReply } from "../runtime/usePageEvent";
 import { leader as request } from "./api";
 import { DEFAULT_MENU_SETTINGS, MAX_ROUNDNESS, MAX_SEE_THROUGH, SPOTS, type MenuMotion, type MenuScreen, type MenuSettings } from "./menuSettings";
 import { useAutosave } from "./useAutosave";
@@ -17,6 +18,7 @@ const MOTIONS: { value: MenuMotion; label: string; text: string }[] = [
 
 export default function MenuSettingsSection() {
   const { platform, wayland, compositor } = useHost();
+  const still = useReducedMotion();
   const [autosave, setAutosave] = useAutosave();
   const [settings, setSettings] = useState<MenuSettings | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -24,18 +26,26 @@ export default function MenuSettingsSection() {
   const saving = useRef(false);
   const waiting = useRef<MenuSettings | null>(null);
 
-  useEffect(() => {
+  const replies = useLatestReply();
+
+  const load = useCallback(() => {
+    if (saving.current) return;
+    const current = replies.ask();
     request({ kind: "menuSettings" })
       .then((loaded) => {
-        if (stored.current) return;
+        if (!current()) return;
+        if (!stored.current) setMessage(null);
         stored.current = loaded;
         setSettings(loaded);
       })
-      .catch((e: unknown) => setMessage(String(e)));
-  }, []);
+      .catch((e: unknown) => { if (current() && !stored.current) setMessage(String(e)); });
+  }, [replies]);
+  useEffect(load, [load]);
+  useConfigReload(load, { focus: true });
 
   const save = (next: MenuSettings) => {
     saving.current = true;
+    replies.settle();
     request({ kind: "setMenuSettings", settings: next })
       .then((saved) => {
         stored.current = saved;
@@ -180,7 +190,7 @@ export default function MenuSettingsSection() {
           }} />
         </div>
       </section>
-      {settings && settings.motion !== "off" && reducedMotion() && <p className="msg warn">Your system asks for less motion, so the menu appears at once.</p>}
+      {settings && settings.motion !== "off" && still && <p className="msg warn">Your system asks for less motion, so the menu appears at once.</p>}
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
     </>
   );

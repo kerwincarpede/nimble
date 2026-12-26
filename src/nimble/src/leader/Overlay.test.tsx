@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import userEvent from "@testing-library/user-event";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unavailableTargets, type Platform } from "../runtime/types";
@@ -213,6 +213,21 @@ describe("Overlay", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
+  it.each([["Russian", "ы", "э"], ["Greek", "σ", "ψ"], ["Hebrew", "ד", "ב"]])("runs a cut on S with a %s keyboard layout, unless a cut has the typed letter", async (_layout, typed, other) => {
+    const { menu, requests } = open(leaderWith("always", { items: [{ ...slack, key: "s" }] }));
+    fireEvent.keyDown(menu, { key: other, code: "KeyC" });
+    expect(screen.getByRole("status")).toHaveTextContent(`No key for ${other.toUpperCase()}`);
+    fireEvent.keyDown(menu, { key: typed, code: "KeyS" });
+    await settle();
+    expect(requests()).toEqual([expect.objectContaining({ kind: "run", keys: ["s"] })]);
+    cleanup();
+
+    const own = open(leaderWith("always", { items: [{ ...slack, key: "s" }, { ...slack, key: typed }] }));
+    fireEvent.keyDown(own.menu, { key: typed, code: "KeyS" });
+    await settle();
+    expect(own.requests()).toEqual([expect.objectContaining({ kind: "run", keys: [typed] })]);
+  });
+
   it("stays centred when its window changes size while the next level opens", () => {
     const wide = 600;
     const narrow = 200;
@@ -289,6 +304,9 @@ describe("Overlay", () => {
     expect(pressed("@", "KeyL")).toEqual(["@"]);
     expect(pressed("≈", "KeyX")).toBe("No key for ≈");
     expect(pressed("ß", "KeyS", "windows")).toBe("No key for ß");
+    rememberCharacters({ S: ["ы", "Ы"], R: ["p", "P"] });
+    expect(pressed("ß", "KeyS")).toEqual(["s"]);
+    expect(pressed("π", "KeyR")).toBe("No key for Π");
   });
 
   it("runs items on named keys, telling numpad digits from the top row", async () => {

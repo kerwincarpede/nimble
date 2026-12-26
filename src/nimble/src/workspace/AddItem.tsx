@@ -12,7 +12,7 @@ function addChoices(platform: Platform) {
     app: "Opens it, then puts its window in place.",
     folder: `Opens it in ${manager} or the app you choose for folders.`,
     url: "Opens an address in your browser, or the app that owns it.",
-    command: platform === "windows" ? "Runs it with Command Prompt." : "Runs it in your login shell.",
+    command: platform === "windows" ? "Runs it with Command Prompt." : "Runs it with sh.",
   };
   return addKinds(manager).map(({ kind, label, icon }) => ({ kind, icon, label: `${kind === "app" ? "An" : "A"} ${label.toLowerCase()}`, text: text[kind] }));
 }
@@ -129,7 +129,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-path`}>Folder</label>
-            <input id={`${ids}-path`} type="text" className="mono" value={path} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+            <input id={`${ids}-path`} type="text" className="mono" value={path} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" spellCheck={false} onChange={(e) => {
               setPath(unquoted(e.target.value, platform));
               setProblem(null);
             }} />
@@ -164,7 +164,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-url`}>Address</label>
-            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!(issue ?? problem)} aria-describedby={issue ?? problem ? `${ids}-problem` : undefined} placeholder="https://linear.app/acme" autoComplete="off" autoFocus data-autofocus onChange={(e) => {
+            <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!(issue ?? problem)} aria-describedby={issue ?? problem ? `${ids}-problem` : undefined} placeholder="https://linear.app/acme" autoComplete="off" spellCheck={false} autoFocus data-autofocus onChange={(e) => {
               setUrl(e.target.value);
               setProblem(null);
             }} />
@@ -192,7 +192,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       {head("Add a command")}
       <div className="field">
         <label htmlFor={`${ids}-cmd`}>Command</label>
-        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder="docker compose up" autoFocus data-autofocus onChange={(e) => {
+        <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder="docker compose up" spellCheck={false} autoFocus data-autofocus onChange={(e) => {
           setCommand({ ...newShellCommand(e.target.value), cwd: command.cwd });
           setProblem(null);
         }} />

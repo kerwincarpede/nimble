@@ -70,7 +70,7 @@ fn unix_now() -> i64 {
         .map_or(0, |time| i64::try_from(time.as_secs()).unwrap_or(i64::MAX))
 }
 
-fn settings(app: &AppHandle) -> AiUsageSettings {
+pub(super) fn settings(app: &AppHandle) -> AiUsageSettings {
     app.state::<crate::runtime::RuntimeState>()
         .setting("aiUsage")
         .and_then(|value| serde_json::from_value(value).ok())
@@ -165,7 +165,7 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
                     let mut state = shared.state.lock().unwrap();
                     changes.include(state.checked(&job.account, result, unix));
                     changes.include(state.set_retry(&job.account, retry, unix));
-                    if succeeded {
+                    if succeeded || limited {
                         save(&saved_path(app), &state.saved());
                     }
                 }
@@ -211,21 +211,40 @@ fn apply_settings(
     let settings = settings(app);
     *accounts = settings.tracked();
     *interval = Duration::from_secs(u64::from(settings.interval_minutes) * 60);
+    configure(
+        schedule,
+        &mut shared.state.lock().unwrap(),
+        &settings,
+        (now, unix),
+    )
+}
+
+fn configure(
+    schedule: &mut Schedule,
+    state: &mut State,
+    settings: &AiUsageSettings,
+    (now, unix): (Instant, i64),
+) -> Changes {
+    let accounts = settings.tracked();
     schedule.configure(
         &accounts
             .iter()
             .map(|account| (account.id.clone(), account.provider))
             .collect::<Vec<_>>(),
     );
-    let mut state = shared.state.lock().unwrap();
-    let changes = state.configure(&settings, unix);
-    for account in accounts.iter() {
+    let changes = state.configure(settings, unix);
+    for account in &accounts {
         let id = account.id.as_str();
         if let Some(at) = state.checked_at(id)
             && let Ok(age) = u64::try_from(unix - at)
             && let Some(checked) = now.checked_sub(Duration::from_secs(age))
         {
             schedule.checked_before(id, checked);
+        }
+        if let Some(at) = state.retry_at(id)
+            && let Ok(left @ 1..) = u64::try_from(at - unix)
+        {
+            schedule.rest_before(id, now, left);
         }
     }
     changes
@@ -504,5 +523,136 @@ mod tests {
             "a 429 wait is kept"
         );
         assert!(reconnect_check(&mut schedule, &[tracked(None)], "gone", now).is_none());
+    }
+
+    #[test]
+    fn a_429_wait_outlasts_a_pause_a_removal_and_a_restart() {
+        use super::super::AiAccount;
+        let (now, unix) = (clock(), 10_000);
+        let at = |seconds: u64| now + Duration::from_secs(seconds);
+        let interval = Duration::from_secs(60);
+        let mut settings = AiUsageSettings {
+            accounts: vec![AiAccount {
+                id: "claude".into(),
+                provider: ProviderId::Claude,
+                name: None,
+                nickname: None,
+                paused: false,
+                profile: None,
+                identity: None,
+            }],
+            ..AiUsageSettings::default()
+        };
+        let (mut schedule, mut state) = (Schedule::default(), State::default());
+        configure(&mut schedule, &mut state, &settings, (now, unix));
+        let jobs = schedule.start(Trigger::Interval, true, interval, now);
+        assert!(schedule.finish(&jobs[0], true, now));
+        state.checked("claude", Err(Error::RateLimited), unix);
+        state.set_retry("claude", Some(unix + 600), unix);
+        let waits = |schedule: &mut Schedule| {
+            assert!(
+                schedule
+                    .start(Trigger::Refresh, true, interval, at(599))
+                    .is_empty()
+            );
+            assert_eq!(schedule.next(interval, at(599)), Some(at(600)));
+        };
+
+        settings.accounts[0].paused = true;
+        configure(&mut schedule, &mut state, &settings, (at(10), unix + 10));
+        let saved = state.saved();
+        settings.accounts[0].paused = false;
+        configure(&mut schedule, &mut state, &settings, (at(20), unix + 20));
+        waits(&mut schedule);
+
+        configure(
+            &mut schedule,
+            &mut state,
+            &AiUsageSettings::default(),
+            (at(30), unix + 30),
+        );
+        configure(&mut schedule, &mut state, &settings, (at(40), unix + 40));
+        waits(&mut schedule);
+
+        let (mut schedule, mut state) = (Schedule::default(), State::default());
+        state.restore(saved);
+        configure(&mut schedule, &mut state, &settings, (at(50), unix + 50));
+        waits(&mut schedule);
+    }
+
+    #[test]
+    fn a_wait_saved_by_a_clock_set_ahead_lasts_thirty_minutes_at_most() {
+        let now = clock();
+        let mut schedule = Schedule::default();
+        schedule.configure(&[("codex".to_owned(), ProviderId::Codex)]);
+        schedule.rest_before("codex", now, 86_400);
+        assert_eq!(
+            schedule.resting_until("codex"),
+            Some(now + Duration::from_secs(1800))
+        );
+    }
+
+    #[test]
+    fn a_check_that_ends_while_its_account_is_paused_still_counts() {
+        use super::super::AiAccount;
+        let (now, unix) = (clock(), 10_000);
+        let at = |seconds: u64| now + Duration::from_secs(seconds);
+        let interval = Duration::from_secs(60);
+        for (result, resumed_first, next) in [
+            (Err(Error::RateLimited), false, 610),
+            (Err(Error::RateLimited), true, 610),
+            (Err(Error::TimedOut), false, 610),
+            (Err(Error::TimedOut), true, 610),
+        ] {
+            let mut settings = AiUsageSettings {
+                accounts: vec![AiAccount {
+                    id: "claude".into(),
+                    provider: ProviderId::Claude,
+                    name: None,
+                    nickname: None,
+                    paused: false,
+                    profile: None,
+                    identity: None,
+                }],
+                ..AiUsageSettings::default()
+            };
+            let limited = matches!(result, Err(Error::RateLimited));
+            let (mut schedule, mut state) = (Schedule::default(), State::default());
+            configure(&mut schedule, &mut state, &settings, (now, unix));
+            let job = schedule
+                .start(Trigger::Interval, true, interval, now)
+                .remove(0);
+            settings.accounts[0].paused = true;
+            configure(&mut schedule, &mut state, &settings, (at(5), unix + 5));
+            assert!(!schedule.running());
+            settings.accounts[0].paused = false;
+            if resumed_first {
+                configure(&mut schedule, &mut state, &settings, (at(6), unix + 6));
+                assert!(
+                    schedule
+                        .start(Trigger::Interval, true, interval, at(6))
+                        .is_empty()
+                );
+            }
+            assert!(schedule.finish(&job, limited, at(10)));
+            state.checked("claude", result, unix + 10);
+            if limited {
+                state.set_retry("claude", Some(unix + 610), unix + 10);
+                assert!(state.saved()["claude"].retry_at.is_some());
+            }
+            configure(&mut schedule, &mut state, &settings, (at(20), unix + 20));
+            assert!(
+                schedule
+                    .start(Trigger::Interval, true, interval, at(next - 1))
+                    .is_empty()
+            );
+            assert_eq!(
+                schedule
+                    .start(Trigger::Interval, true, interval, at(next))
+                    .len(),
+                1
+            );
+            assert_eq!(state.retry_at("claude").is_some(), limited);
+        }
     }
 }

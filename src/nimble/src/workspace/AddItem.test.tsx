@@ -46,7 +46,7 @@ describe("AddMenu", () => {
       "An appOpens it, then puts its window in place.",
       "A folderOpens it in Finder or the app you choose for folders.",
       "A websiteOpens an address in your browser, or the app that owns it.",
-      "A commandRuns it in your login shell.",
+      "A commandRuns it with sh.",
     ]);
     await user.click(screen.getByRole("menuitem", { name: /website/ }));
     expect(onChoose).toHaveBeenCalledWith("url");
@@ -129,9 +129,9 @@ describe("Adder", () => {
     backend();
     const onAdd = vi.fn();
     render(<Adder kind="app" taken={[SLACK]} onAdd={onAdd} onClose={() => {}} />);
-    const list = screen.getByRole("list", { name: "Installed apps" });
-    expect(await within(list).findByRole("button", { name: /Slack/ })).toBeDisabled();
-    await user.click(within(list).getByRole("button", { name: /Figma/ }));
+    const list = screen.getByRole("listbox", { name: "Installed apps" });
+    expect(await within(list).findByRole("option", { name: /Slack/ })).toBeDisabled();
+    await user.click(within(list).getByRole("option", { name: /Figma/ }));
     expect(onAdd).toHaveBeenCalledWith({
       id: "1-2-3-4-5",
       label: "Figma",
@@ -307,6 +307,12 @@ describe("Adder", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Choose a folder.");
     await user.type(screen.getByLabelText("Folder"), "~/Code");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([["command", "Command"], ["command", "Run in folder (optional)"], ["folder", "Folder"], ["url", "Address"]] as const)("keeps macOS from correcting the %s form's %s", (kind, label) => {
+    backend();
+    render(<Adder kind={kind} taken={[]} onAdd={() => {}} onClose={() => {}} />, { wrapper: host("macos") });
+    expect(screen.getByLabelText(label)).toHaveAttribute("spellcheck", "false");
   });
 
   it("adds a shell command named after its first line", async () => {

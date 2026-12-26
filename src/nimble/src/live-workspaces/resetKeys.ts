@@ -1,8 +1,9 @@
 import type { MenuItem } from "../leader/types";
 import { labelOf } from "../leader/keymap";
-import { directKeys, reservedBy, workspaceLayer } from "./keyBindings";
+import { stable } from "../leader/useLeaders";
+import { chordId, directKeys, reservedBy, workspaceActionChords, workspaceLayer } from "./keyBindings";
 import { applyStyle, currentStyle, DEFAULT_STYLE, defaultModifier, placeId, planStyle, type StyleChoice, type StyleContext, type StylePlan } from "./keyStyles";
-import type { TilingSettings, WorkspaceLayer } from "./tiling";
+import type { ShortcutValue, TilingSettings, WorkspaceLayer } from "./tiling";
 
 export interface MovedAction {
   label: string;
@@ -54,7 +55,7 @@ export function resetKeys(settings: TilingSettings | null, context: StyleContext
   const current = currentStyle(settings, context);
   const choice = current ?? { style: settings?.layout === "scrolling" ? "scrolling" : DEFAULT_STYLE, modifier: defaultModifier(platform, layout) };
   const layer = workspaceLayer(settings);
-  const commands = Object.fromEntries(Object.entries(directKeys(settings, platform)).filter(([, value]) => typeof value !== "string"));
+  const commands = Object.fromEntries(Object.entries(directKeys(settings)).filter(([, value]) => typeof value !== "string"));
   const bare: TilingSettings = {
     ...settings,
     shortcuts: { ...settings?.shortcuts, direct: commands, service: {}, workspaceLayer: { ...layer, modifier: LAYER_MODIFIER, enabled: true, items: [] } },
@@ -62,7 +63,7 @@ export function resetKeys(settings: TilingSettings | null, context: StyleContext
   const wanted = planStyle(choice, context, bare);
   const actions = new Set(layer.items.map(({ key }) => placeId(itemChord(LAYER_MODIFIER, key), layout)));
   const plan = planStyle(choice, context, bare, null, new Set(wanted.clashes.map(({ id }) => id)), actions);
-  const styled = applyStyle(bare, plan, context);
+  const styled = applyStyle(bare, plan);
   const { items, moved } = moveItems(layer, plan, context);
   return {
     current, choice, plan,
@@ -71,9 +72,37 @@ export function resetKeys(settings: TilingSettings | null, context: StyleContext
   };
 }
 
-export function withShortcutsOf(settings: TilingSettings, before: TilingSettings | null): TilingSettings {
+export interface ShortcutChange {
+  before: TilingSettings | null;
+  after: TilingSettings | null;
+}
+
+const equal = (a: unknown, b: unknown) => stable(a) === stable(b);
+
+function undoKeys<T extends ShortcutValue>(now: Record<string, T> = {}, before: Record<string, T> = {}, after: Record<string, T> = {}): { kept: Record<string, T>; restored: Record<string, T> } {
+  const byId = (keys: Record<string, T>) => new Map(Object.entries(keys).map(([chord, value]) => [chordId(chord), value]));
+  const [was, became, current] = [before, after, now].map(byId);
+  const untouched = (id: string) => equal(current.get(id) ?? null, became.get(id) ?? null);
+  const only = (keys: Record<string, T>, wanted: (id: string) => boolean) => Object.fromEntries(Object.entries(keys).filter(([chord]) => wanted(chordId(chord))));
+  return { kept: only(now, (id) => !untouched(id) || (!was.has(id) && !became.has(id))), restored: only(before, untouched) };
+}
+
+function without<T extends ShortcutValue>(keys: Record<string, T>, taken: Set<string>): Record<string, T> {
+  return Object.fromEntries(Object.entries(keys).filter(([chord]) => !taken.has(chordId(chord))));
+}
+
+export function undoShortcuts(settings: TilingSettings, { before, after }: ShortcutChange): TilingSettings {
+  const direct = undoKeys(settings.shortcuts?.direct, before?.shortcuts?.direct, after?.shortcuts?.direct);
+  const service = undoKeys(settings.shortcuts?.service, before?.shortcuts?.service, after?.shortcuts?.service);
+  const actionsBefore = workspaceActionChords(before);
+  const putBack = equal(workspaceLayer(settings), workspaceLayer(after)) && !Object.keys(direct.kept).some((chord) => actionsBefore.has(chordId(chord)));
+  const shortcuts = { ...settings.shortcuts, workspaceLayer: putBack ? before?.shortcuts?.workspaceLayer : settings.shortcuts?.workspaceLayer };
   return {
     ...settings,
-    shortcuts: { ...settings.shortcuts, direct: before?.shortcuts?.direct ?? {}, service: before?.shortcuts?.service ?? {}, workspaceLayer: before?.shortcuts?.workspaceLayer },
+    shortcuts: {
+      ...shortcuts,
+      direct: { ...without(direct.restored, workspaceActionChords({ shortcuts })), ...direct.kept },
+      service: { ...service.restored, ...service.kept },
+    },
   };
 }

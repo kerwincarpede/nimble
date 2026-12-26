@@ -24,11 +24,8 @@ use crate::runtime::action::Platform;
 
 use super::{
     WindowHandle,
-    drag::{Host, Reading, Session},
-    gestures::{
-        Gestures, Lookup, PanelWay, Run, SwipeSteps, Trigger, WheelSteps, wheel_event,
-        wheel_trigger,
-    },
+    drag::{self, Host, Reading, Session},
+    gestures::{Gestures, Lookup, PanelWay, Run, SwipeSteps, Trigger, WheelSteps, wheel_event},
     tree::Rect,
     zones::Modifiers,
 };
@@ -316,10 +313,14 @@ impl<E: Coalesced> Events<E> {
         }
     }
 
-    pub(crate) fn next(&mut self) -> Option<E> {
-        let mut event = match self.pending.take() {
-            Some(event) => event,
-            None => self.receiver.recv().ok()?,
+    pub(crate) fn next(&mut self, wait: Option<Duration>) -> Result<E, mpsc::RecvTimeoutError> {
+        let mut event = match (self.pending.take(), wait) {
+            (Some(event), _) => event,
+            (None, Some(wait)) => self.receiver.recv_timeout(wait)?,
+            (None, None) => self
+                .receiver
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected)?,
         };
         while event.motion() {
             let Ok(later) = self.receiver.try_recv() else {
@@ -332,7 +333,7 @@ impl<E: Coalesced> Events<E> {
                 break;
             }
         }
-        Some(event)
+        Ok(event)
     }
 }
 
@@ -517,6 +518,21 @@ impl ModifierDrag {
             }
         }
         if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(true), held);
+        }
+    }
+
+    pub(crate) fn key_check(&self) -> Option<Duration> {
+        self.held
+            .as_ref()
+            .is_some_and(|held| held.gesture == Gesture::Move && held.moved && !held.cancelled)
+            .then_some(drag::POLL)
+    }
+
+    pub(crate) fn check_keys(&mut self, host: &impl Host, held: impl Fn() -> Modifiers) {
+        if self.key_check().is_some()
+            && let Some(state) = &self.held
+        {
             self.session.step(host, &state.reading(true), held);
         }
     }
@@ -775,6 +791,7 @@ pub(crate) struct Bindings {
     vertical: WheelSteps,
     horizontal: WheelSteps,
     pressed: Vec<Trigger>,
+    took_scroll: bool,
     /// The last bindings read. While the manager is busy running the last
     /// step's command, the next notch still runs with these.
     last: Option<Gestures>,
@@ -790,25 +807,28 @@ fn refresh<'a>(last: &'a mut Option<Gestures>, runner: &impl Runner) -> Option<&
 }
 
 impl Bindings {
-    /// A wheel event in the momentum that follows a trackpad swipe once
-    /// the fingers lift. It takes no step, but a bound one is swallowed so
-    /// the app under the pointer doesn't scroll on instead.
     #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-    pub(crate) fn momentum(
+    pub(crate) fn scroll(
         &mut self,
         runner: &impl Runner,
         held: Modifiers,
-        vertical: bool,
-        by: f64,
+        (down, right): (f64, f64),
+        phase: ScrollPhase,
+        smooth: bool,
+        now: Instant,
     ) -> bool {
-        if held == Modifiers::default() || by == 0.0 {
-            return false;
+        match phase {
+            ScrollPhase::Momentum => return self.took_scroll,
+            ScrollPhase::Began => self.took_scroll = false,
+            _ => {}
         }
-        refresh(&mut self.last, runner).is_some_and(|gestures| {
-            gestures
-                .command(held, wheel_trigger(vertical, by > 0.0))
-                .is_some()
-        })
+        let up_down = self.wheel(runner, held, true, down, smooth, now);
+        let sideways = self.wheel(runner, held, false, right, smooth, now);
+        let swallowed = up_down || sideways;
+        if phase != ScrollPhase::Wheel && (down != 0.0 || right != 0.0) {
+            self.took_scroll = swallowed;
+        }
+        swallowed
     }
 
     /// A wheel event: `by` is in notches, positive down or right. Returns
@@ -1064,6 +1084,26 @@ mod tests {
                 Call::Settled,
             ]
         );
+    }
+
+    #[test]
+    fn the_zone_key_is_followed_while_the_pointer_is_still() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (10, 10));
+        assert_eq!(drag.key_check(), None);
+        drag.motion(&desk, &desk, (300, 200), keys_for(CONTROL_OPTION));
+        assert!(drag.key_check().is_some());
+        desk.calls();
+        drag.check_keys(&desk, keys_for(CONTROL_OPTION_COMMAND));
+        assert_eq!(desk.calls(), [Call::Preview(Some(COMMAND))]);
+        drag.check_keys(&desk, keys_for(CONTROL_OPTION));
+        assert_eq!(desk.calls(), [Call::Preview(None)]);
+        drag.release(&desk, &desk, keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.calls(),
+            [Call::Drop(NONE, true), Call::Preview(None), Call::Settled]
+        );
+        assert_eq!(drag.key_check(), None);
     }
 
     #[test]
@@ -1429,11 +1469,13 @@ mod tests {
         ] {
             sender.send(event).unwrap();
         }
-        assert_eq!(events.next(), Some(Seen::Motion(2)));
-        assert_eq!(events.next(), Some(Seen::Release));
-        assert_eq!(events.next(), Some(Seen::Motion(3)));
+        let soon = Some(Duration::from_millis(1));
+        assert_eq!(events.next(None), Ok(Seen::Motion(2)));
+        assert_eq!(events.next(soon), Ok(Seen::Release));
+        assert_eq!(events.next(None), Ok(Seen::Motion(3)));
+        assert_eq!(events.next(soon), Err(mpsc::RecvTimeoutError::Timeout));
         drop(sender);
-        assert_eq!(events.next(), None);
+        assert_eq!(events.next(None), Err(mpsc::RecvTimeoutError::Disconnected));
     }
 
     #[derive(Default)]
@@ -1610,13 +1652,29 @@ mod tests {
     }
 
     #[test]
-    fn momentum_after_the_fingers_lift_takes_no_step_but_stays_away_from_the_app() {
+    fn coasting_goes_where_the_scroll_it_follows_went_whatever_is_held_by_then() {
+        use ScrollPhase::{Began, Ended, Momentum, Moved, Wheel};
         let bound = Bound::new(&[("Alt+WheelDown", "next")]);
         let mut bindings = Bindings::default();
-        assert!(bindings.momentum(&bound, ALT, true, 3.0));
-        assert!(!bindings.momentum(&bound, ALT, true, -3.0));
-        assert!(!bindings.momentum(&bound, NONE, true, 3.0));
-        assert!(bound.ran().is_empty());
+        let now = Instant::now();
+        let mut scroll = |held, down, phase| {
+            let smooth = phase != Wheel;
+            bindings.scroll(&bound, held, (down, 0.0), phase, smooth, now)
+        };
+
+        scroll(ALT, 0.0, Began);
+        assert!(scroll(ALT, 0.4, Moved));
+        scroll(NONE, 0.0, Ended);
+        assert!(scroll(NONE, 3.0, Momentum), "the page must not coast on");
+        assert!(scroll(ALT, 3.0, Momentum));
+        assert!(!scroll(NONE, 1.0, Wheel), "a mouse wheel still scrolls");
+
+        scroll(NONE, 0.0, Began);
+        assert!(!scroll(NONE, 0.4, Moved));
+        scroll(NONE, 0.0, Ended);
+        assert!(!scroll(ALT, 3.0, Momentum), "the page must not stop dead");
+        assert!(!scroll(NONE, 3.0, Momentum));
+        assert!(bound.ran().is_empty(), "coasting takes no step");
     }
 
     #[test]

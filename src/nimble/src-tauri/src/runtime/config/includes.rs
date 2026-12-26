@@ -5,13 +5,16 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::*;
+use crate::bar::bar_presets;
 
 pub(super) const ROOT: &str = "settings.toml";
 pub(super) const VERSION: i64 = 2;
 const LAST_GOOD: &str = "configuration";
+const LAST_GOOD_ASIDE: &str = "configuration-before-upgrade";
 const LIMIT: usize = 8 * 1024 * 1024;
 const MAX_FILES: usize = 128;
 const MAX_DEPTH: usize = 32;
+const MAX_LINKS: usize = 128;
 
 type Parts = BTreeMap<String, Value>;
 
@@ -309,6 +312,12 @@ fn set(table: &mut toml::Table, at: &[String], value: Option<toml::Value>) {
     }
 }
 
+fn holds_nothing(value: &toml::Value) -> bool {
+    value
+        .as_table()
+        .is_some_and(|table| table.values().all(holds_nothing))
+}
+
 fn merge(
     merged: &mut toml::Table,
     incoming: &toml::Table,
@@ -338,6 +347,118 @@ impl Source {
             self.mount.starts_with(path)
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Step {
+    Key(String),
+    Index(usize),
+}
+
+fn steps_in(value: &toml::Value) -> Vec<Step> {
+    match value {
+        toml::Value::Table(fields) => fields.keys().rev().cloned().map(Step::Key).collect(),
+        toml::Value::Array(values) => (0..values.len()).rev().map(Step::Index).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn step_into<'a>(value: &'a mut toml::Value, step: &Step) -> Option<&'a mut toml::Value> {
+    match step {
+        Step::Key(key) => value.get_mut(key.as_str()),
+        Step::Index(index) => value.get_mut(*index),
+    }
+}
+
+fn without(value: &toml::Value, place: &[Step]) -> Option<toml::Value> {
+    let mut rest = value.clone();
+    let (last, parents) = place.split_last()?;
+    let parent = parents
+        .iter()
+        .try_fold(&mut rest, |value, step| step_into(value, step))?;
+    match (parent, last) {
+        (toml::Value::Table(fields), Step::Key(key)) => drop(fields.remove(key)),
+        (toml::Value::Array(values), Step::Index(index)) => drop(values.remove(*index)),
+        _ => return None,
+    }
+    Some(rest)
+}
+
+fn place_of_mistake(
+    section: &str,
+    name: &str,
+    value: &toml::Value,
+    namespace: &str,
+    error: &str,
+) -> Vec<Step> {
+    let whole = toml::Value::Table([(section.to_owned(), value.clone())].into_iter().collect());
+    let blame = |rest: toml::Value| {
+        let fields = match rest {
+            toml::Value::Table(fields) if section == "leaders" => fields,
+            rest => match rest.get(section) {
+                Some(toml::Value::Table(fields)) => fields.clone(),
+                _ => return Some(0),
+            },
+        };
+        let left = match split(name, fields) {
+            Ok(parts) => parts
+                .get(namespace)
+                .and_then(|value| check_value(namespace, value).err()),
+            Err(error) => Some(error.to_string()),
+        };
+        match left {
+            None => Some(0),
+            Some(left) if left == error => None,
+            Some(left) => Some(1 + u8::from(left.contains("missing field"))),
+        }
+    };
+    let mut place = vec![Step::Key(section.to_owned())];
+    let mut held = value.clone();
+    loop {
+        let found = steps_in(&held)
+            .into_iter()
+            .filter_map(|step| {
+                let inner = [place.as_slice(), std::slice::from_ref(&step)].concat();
+                Some((blame(without(&whole, &inner)?)?, step))
+            })
+            .min_by_key(|(blame, _)| *blame);
+        let Some((_, step)) = found else {
+            return place;
+        };
+        let Some(inner) = step_into(&mut held, &step).cloned() else {
+            return place;
+        };
+        held = inner;
+        place.push(step);
+    }
+}
+
+fn start_of(table: &Table, place: &[Step]) -> Option<usize> {
+    let (Step::Key(name), rest) = place.split_first()? else {
+        return None;
+    };
+    let (key, item) = table.get_key_value(name)?;
+    let named = || key.span().map(|span| span.start);
+    match (item, rest) {
+        (Item::Table(inner), [_, ..]) => start_of(inner, rest).or_else(named),
+        (Item::ArrayOfTables(tables), [Step::Index(index), rest @ ..]) => {
+            let inner = tables.get(*index)?;
+            start_of(inner, rest).or_else(|| inner.span().map(|span| span.start))
+        }
+        (Item::Value(value), _) => start_of_value(value, rest),
+        _ => named(),
+    }
+}
+
+fn start_of_value(value: &toml_edit::Value, place: &[Step]) -> Option<usize> {
+    let inner = match place.first() {
+        Some(Step::Key(key)) => value.as_inline_table().and_then(|table| table.get(key)),
+        Some(Step::Index(index)) => value.as_array().and_then(|array| array.get(*index)),
+        None => None,
+    };
+    inner
+        .and_then(|inner| start_of_value(inner, &place[1..]))
+        .or_else(|| value.span().map(|span| span.start))
 }
 
 impl Graph {
@@ -497,7 +618,20 @@ impl Graph {
                 ));
             }
         }
+        self.drop_emptied_leaders();
         self.parts()
+    }
+
+    fn drop_emptied_leaders(&mut self) {
+        for source in &self.sources {
+            if source.mount.len() < 2 || source.mount[0] != "leaders" {
+                continue;
+            }
+            let leader = &source.mount[..2];
+            if get(&self.merged, leader).is_some_and(holds_nothing) {
+                set(Arc::make_mut(&mut self.merged), leader, None);
+            }
+        }
     }
 
     fn visit(
@@ -606,23 +740,43 @@ impl Graph {
                     .cloned()
                     .ok_or_else(|| invalid(location, format!("{section} must be a table.")))?
             };
-            for (namespace, value) in split(name, fields).map_err(|e| invalid(location, e))? {
-                if let Err(error) = check_value(&namespace, &value) {
-                    let source = quoted(&error)
-                        .and_then(|key| {
-                            self.sources.iter().find(|source| {
-                                source.owns(&keys)
-                                    && std::str::from_utf8(&source.bytes)
-                                        .is_ok_and(|text| text.contains(key))
-                            })
-                        })
-                        .map_or(location, |source| &source.path);
-                    return Err(invalid(source, error));
+            for (namespace, found) in split(name, fields).map_err(|e| invalid(location, e))? {
+                if let Err(error) = check_value(&namespace, &found) {
+                    let place = place_of_mistake(section, name, value, &namespace, &error);
+                    return Err(self.mistake_at(&place, location, &error));
                 }
-                result.insert(namespace, value);
+                result.insert(namespace, found);
             }
         }
         Ok(result)
+    }
+
+    fn mistake_at(&self, place: &[Step], location: &Path, error: &str) -> ConfigError {
+        let keys = place
+            .iter()
+            .map_while(|step| match step {
+                Step::Key(key) => Some(key.clone()),
+                Step::Index(_) => None,
+            })
+            .collect::<Vec<_>>();
+        let Some(source) = self.sources.iter().find(|source| source.owns(&keys)) else {
+            return invalid(location, error);
+        };
+        let start = place
+            .get(source.mount.len()..)
+            .filter(|place| !place.is_empty())
+            .and_then(|place| {
+                let text = std::str::from_utf8(&source.bytes).ok()?;
+                let document = toml_edit::Document::parse(text).ok()?;
+                Some(line_column(text, start_of(document.as_table(), place)?))
+            });
+        match start {
+            Some((line, column)) => invalid(
+                &source.path,
+                format!("line {line}, column {column}: {error}"),
+            ),
+            None => invalid(&source.path, error),
+        }
     }
 
     fn revision(&self, result: &Result<Parts, ConfigError>) -> String {
@@ -662,11 +816,9 @@ impl Graph {
     fn owner(&self, path: &[String], exists: bool) -> usize {
         let start = if exists { path.len() } else { path.len() - 1 };
         for len in (1..=start).rev() {
-            let mut owners = self
-                .sources
-                .iter()
-                .enumerate()
-                .filter(|(_, source)| source.owns(&path[..len]));
+            let mut owners = self.sources.iter().enumerate().filter(|(_, source)| {
+                path[..len].starts_with(&source.mount) && source.owns(&path[..len])
+            });
             if let Some((owner, _)) = owners.next() {
                 return if owners.next().is_none() { owner } else { 0 };
             }
@@ -718,11 +870,12 @@ impl Graph {
             .map(|entry| (*entry.table).clone())
             .collect::<Vec<_>>();
         self.distribute(&self.merged, &desired, &mut Vec::new(), &mut tables);
+        let moved = crate::runtime::leaders_file::moved_keys(&self.merged, &desired);
         let writes = self
             .sources
             .iter()
             .zip(tables)
-            .filter(|(entry, fields)| *entry.table != *fields)
+            .filter(|(entry, fields)| !moved.is_empty() || *entry.table != *fields)
             .map(|(entry, mut fields)| {
                 let text =
                     std::str::from_utf8(&entry.bytes).map_err(|e| invalid(&entry.path, e))?;
@@ -736,12 +889,22 @@ impl Graph {
                     }
                 }
                 merge_table(doc.as_table_mut(), &fields, 1);
+                for (path, order) in &moved {
+                    if let Some(within) = path.strip_prefix(entry.mount.as_slice()) {
+                        crate::runtime::leaders_file::order_keys(&mut doc, within, order);
+                    }
+                }
                 Ok(WorkspaceWrite {
                     name: entry.path.display().to_string(),
                     path: Some(entry.path.clone()),
                     before: Some(entry.bytes.clone()),
                     after: doc.to_string().into_bytes(),
                 })
+            })
+            .filter(|write: &Result<WorkspaceWrite, ConfigError>| {
+                !write
+                    .as_ref()
+                    .is_ok_and(|write| write.before.as_ref() == Some(&write.after))
             })
             .collect::<Result<Vec<_>, ConfigError>>()?;
         self.verify_writes(&writes, root, desired)?;
@@ -938,19 +1101,7 @@ impl ConfigStore {
     pub(crate) fn include_watch_state(&self) -> (BTreeSet<PathBuf>, String, bool) {
         let (graph, result) = self.included_shared();
         let revision = graph.revision(&result);
-        let mut paths = graph.dependencies;
-        let resolved = paths
-            .iter()
-            .filter_map(|path| {
-                path.ancestors().skip(1).find_map(|parent| {
-                    let directory = fs::canonicalize(parent).ok()?;
-                    let suffix = path.strip_prefix(parent).ok()?;
-                    Some(directory.join(suffix))
-                })
-            })
-            .collect::<Vec<_>>();
-        paths.extend(resolved);
-        (paths, revision, result.is_ok())
+        (watched_paths(graph.dependencies), revision, result.is_ok())
     }
 
     pub(super) fn include_edit(
@@ -993,8 +1144,8 @@ impl ConfigStore {
         if latest != on_disk {
             return Err(ConfigError::Conflict { on_disk: latest });
         }
+        self.check_writable(data.unwrap_or(&self.folder), &writes)?;
         if let Some(data) = data {
-            self.check_writable(data, &writes)?;
             let intent = WorkspaceIntent {
                 folder: self.folder.clone(),
                 writes,
@@ -1018,7 +1169,7 @@ impl Graph {
         root: &Path,
         mut expected: toml::Table,
     ) -> Result<(), ConfigError> {
-        if writes.is_empty() {
+        if writes.is_empty() && *self.merged == expected {
             return Ok(());
         }
         let mut candidate = Graph::default();
@@ -1055,6 +1206,39 @@ impl Graph {
         }
         Ok(())
     }
+}
+
+pub(crate) fn watched_paths(mut paths: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let mut waiting = paths.iter().cloned().collect::<Vec<_>>();
+    let mut links = BTreeSet::new();
+    while let Some(path) = waiting.pop() {
+        for step in path.ancestors() {
+            let Some(folder) = step
+                .parent()
+                .filter(|folder| folder.parent().is_some() && links.len() < MAX_LINKS)
+            else {
+                break;
+            };
+            if let Ok(target) = fs::read_link(step)
+                && links.insert(step.to_path_buf())
+            {
+                waiting.push(folder.join(target));
+            }
+        }
+    }
+    paths.extend(links);
+    let resolved = paths
+        .iter()
+        .filter_map(|path| {
+            path.ancestors().skip(1).find_map(|parent| {
+                let directory = fs::canonicalize(parent).ok()?;
+                let suffix = path.strip_prefix(parent).ok()?;
+                Some(directory.join(suffix))
+            })
+        })
+        .collect::<Vec<_>>();
+    paths.extend(resolved);
+    paths
 }
 
 type Bundle = BTreeMap<PathBuf, Vec<u8>>;
@@ -1231,6 +1415,14 @@ impl ConfigStore {
         let legacy = Self::active_files(Some(self.bench_file()?));
         let mut paths = Vec::new();
         let mut expected = Parts::new();
+        let carried = if original.is_none() {
+            self.settings_set_aside()
+        } else {
+            None
+        };
+        if let Some(settings) = &carried {
+            expected.extend(parse("settings", settings)?);
+        }
         for (name, _) in legacy {
             if let Some(bytes) = self.read(name)? {
                 expected.extend(parse(name, &bytes).map_err(|error| match error {
@@ -1244,7 +1436,12 @@ impl ConfigStore {
                 }
             }
         }
-        let contents = legacy_root(&root, original.as_deref(), paths, &self.include_schema())?;
+        let contents = legacy_root(
+            &root,
+            original.as_deref().or(carried.as_deref()),
+            paths,
+            &self.include_schema(),
+        )?;
         upgrade_moment(UpgradeMoment::BeforeReading)?;
         let mut graph = Graph::default();
         let actual = graph.read(&root, &mut |path| {
@@ -1262,6 +1459,7 @@ impl ConfigStore {
         if let Some(original) = &original {
             write_atomic(&self.last_good("settings-before-includes"), original)?;
         }
+        check_link_writable(&root)?;
         upgrade_moment(UpgradeMoment::BeforeWriting)?;
         if read_optional(&root)? != original {
             return Err(ConfigError::Conflict {
@@ -1277,6 +1475,117 @@ impl ConfigStore {
             return Err(error);
         }
         Ok(())
+    }
+
+    pub(crate) fn deleted(&self) -> bool {
+        self.last_good(LAST_GOOD).exists() && matches!(self.present("settings"), Ok(false))
+    }
+
+    fn holds_other_files(&self) -> bool {
+        let known = |name: &str| {
+            FILES.iter().any(|(file, _)| name == file_name(file))
+                || name.ends_with(".schema.json")
+                || name.ends_with(".last-good.toml")
+                || [
+                    bar_presets::FOLDER,
+                    "computers.toml",
+                    ".DS_Store",
+                    "desktop.ini",
+                    "Thumbs.db",
+                ]
+                .contains(&name)
+        };
+        match fs::read_dir(&self.folder) {
+            Ok(entries) => entries
+                .into_iter()
+                .any(|entry| entry.is_ok_and(|entry| !known(&entry.file_name().to_string_lossy()))),
+            Err(_) => fs::symlink_metadata(&self.folder).is_ok(),
+        }
+    }
+
+    pub(crate) fn nothing_left(&self) -> bool {
+        self.has_no_files() && !self.holds_other_files()
+    }
+
+    pub(crate) fn missing_reason(&self) -> String {
+        let folder = shown(&self.folder);
+        let (problem, fix) = if self.nothing_left() {
+            (
+                "is empty or missing",
+                "Connect its drive or put the folder back",
+            )
+        } else {
+            ("has no settings.toml", "Put the file back")
+        };
+        format!(
+            "{folder} {problem}, so Nimble is using your last working configuration and saves nothing. {fix}, or choose another folder in Settings → Configuration."
+        )
+    }
+
+    pub(crate) fn holds_earlier_version(&self) -> bool {
+        if !self.last_good(LAST_GOOD).exists() {
+            return false;
+        }
+        if matches!(self.present("settings"), Ok(false)) {
+            return !self.has_no_files() && !self.holds_other_files();
+        }
+        let root = self.folder.join(ROOT);
+        read_disk(&root)
+            .and_then(|(_, bytes)| parsed(&root, &bytes))
+            .is_ok_and(|parsed| {
+                parsed.include.is_none()
+                    && match &parsed.version {
+                        Some(version) => version.as_integer().is_some_and(|v| v < VERSION),
+                        None => {
+                            !parsed.table.is_empty()
+                                && !["settings", "tiling", "benches", "leaders"]
+                                    .iter()
+                                    .any(|section| parsed.table.contains_key(*section))
+                        }
+                    }
+            })
+    }
+
+    pub(super) fn forget_last_good(&self) {
+        let _ = fs::remove_file(self.last_good(LAST_GOOD));
+    }
+
+    pub(crate) fn set_last_good_aside(&self) -> Result<(), ConfigError> {
+        fs::rename(self.last_good(LAST_GOOD), self.last_good(LAST_GOOD_ASIDE)).map_err(io)
+    }
+
+    pub(crate) fn forget_last_good_aside(&self) {
+        let _ = fs::remove_file(self.last_good(LAST_GOOD_ASIDE));
+    }
+
+    fn settings_set_aside(&self) -> Option<Vec<u8>> {
+        let (path, bytes) = read_disk(&self.last_good(LAST_GOOD_ASIDE)).ok()?;
+        let parsed = parsed(&path, &bytes).ok()?;
+        let settings = toml::to_string(parsed.table.get("settings")?).ok()?;
+        Some(settings.into_bytes())
+    }
+
+    pub(crate) fn put_last_good_back(&self) {
+        let _ = fs::rename(self.last_good(LAST_GOOD_ASIDE), self.last_good(LAST_GOOD));
+    }
+
+    pub(crate) fn restore_last_good(&self) -> Result<(), ConfigError> {
+        let _guard = write_guard();
+        self.write_last_good_into(self)?;
+        self.include_snapshot(true).map(drop)
+    }
+
+    pub(super) fn write_last_good_into(&self, target: &Self) -> Result<(), ConfigError> {
+        let (backup, bytes) = read_disk(&self.last_good(LAST_GOOD))?;
+        Graph::default().read(&backup, &mut |_| Ok((backup.clone(), bytes.clone())))?;
+        let mut contents = format!("#:schema {}\n", self.include_schema()).into_bytes();
+        contents.extend(bytes);
+        let root = target.folder.join(ROOT);
+        if target.present("settings")? {
+            return Ok(());
+        }
+        note_seen(&root, &revision(Some(&contents)));
+        write_atomic(&root, &contents)
     }
 
     fn restore_root(&self, root: &Path, written: &[u8], original: Option<&[u8]>) {
@@ -1411,8 +1720,22 @@ impl ConfigStore {
         Ok(self.include_snapshot(true)?.revision)
     }
 
-    fn write_bundle(&self, graph: &Graph) -> Result<(), ConfigError> {
+    fn point_at_own_schema(&self, bytes: &mut Vec<u8>) {
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return;
+        };
+        let (line, rest) = text.split_at(text.find(['\r', '\n']).unwrap_or(text.len()));
+        let name = line
+            .strip_prefix("#:schema ")
+            .and_then(|reference| super::super::schemas::referenced(reference.trim()));
+        if let Some(name) = name {
+            *bytes = format!("#:schema {}{rest}", self.schema(name)).into_bytes();
+        }
+    }
+
+    fn write_bundle(&self, graph: &Graph) -> Result<PathBuf, ConfigError> {
         let root = self.folder.join(ROOT);
+        check_link_writable(&root)?;
         let parent = resolve_link(&root)?
             .parent()
             .unwrap_or(&self.folder)
@@ -1432,6 +1755,9 @@ impl ConfigStore {
         };
         let result = (|| {
             let mut files = graph.bundle(&prefix)?;
+            for bytes in files.values_mut() {
+                self.point_at_own_schema(bytes);
+            }
             let bytes = files
                 .remove(Path::new(ROOT))
                 .expect("the bundle has a root");
@@ -1441,18 +1767,18 @@ impl ConfigStore {
             write_atomic(&root, &bytes)
         })();
         if result.is_err() && graph.sources.len() > 1 {
-            let _ = fs::remove_dir_all(parent.join(prefix));
+            let _ = fs::remove_dir_all(parent.join(&prefix));
         }
-        result
+        result.map(|()| parent.join(prefix))
     }
 
-    pub(super) fn relocate_included(&self, target: &Self) -> Result<(), ConfigError> {
-        if target.uses_includes() || !target.is_new() {
-            return Ok(());
+    pub(super) fn relocate_included(&self, target: &Self) -> Result<Option<PathBuf>, ConfigError> {
+        if !target.has_no_files() {
+            return Ok(None);
         }
         let (graph, parts) = self.included();
         parts?;
-        target.write_bundle(&graph)
+        target.write_bundle(&graph).map(Some)
     }
 }
 
@@ -1933,6 +2259,105 @@ wmClass = "Gimp"
         assert!(!error.contains(r"\\?\"), "{error}");
     }
 
+    fn message(store: &ConfigStore) -> String {
+        store.load().unwrap_err().to_string()
+    }
+
+    fn names(message: &str, store: &ConfigStore, file: &str, place: &str) {
+        let path = shown(&fs::canonicalize(store.folder.join(file)).unwrap());
+        assert!(message.contains(&format!("{path}: {place}: ")), "{message}");
+    }
+
+    #[test]
+    fn a_wrong_value_names_the_included_file_and_line_that_hold_it() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [\"parts/keys.toml\", \"parts/rules.toml\"]\n",
+        );
+        write(
+            &store,
+            "parts/keys.toml",
+            "[tiling.shortcuts.direct]\n\"Alt+1\" = \"focus left\" # not focus-left\n",
+        );
+        write(
+            &store,
+            "parts/rules.toml",
+            "[tiling]\n# left\nlayout = \"left\"\n",
+        );
+        names(
+            &message(&store),
+            &store,
+            "parts/rules.toml",
+            "line 3, column 10",
+        );
+        write(
+            &store,
+            "parts/rules.toml",
+            "[[tiling.workspaces.named]]\nid = \"focus-left\"\nname = \"A\"\n\n[[tiling.workspaces.named]]\nid = \"focus-left\"\nname = \"B\"\n",
+        );
+        names(
+            &message(&store),
+            &store,
+            "parts/rules.toml",
+            "line 6, column 6",
+        );
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/rules.toml\", into = \"settings.bar\" }]\n[settings]\ntextScale = 100\n",
+        );
+        write(
+            &store,
+            "parts/rules.toml",
+            "displays = { x = { name = 3 } }\n",
+        );
+        names(
+            &message(&store),
+            &store,
+            "parts/rules.toml",
+            "line 1, column 27",
+        );
+    }
+
+    #[test]
+    fn a_wrong_value_in_settings_names_its_line_and_the_setting() {
+        let (_dir, store) = fixture();
+        for (text, place, says) in [
+            (
+                "[settings]\ntextScale = 100\ntheme = \"drk\"\n",
+                "line 4, column 9",
+                "`drk`",
+            ),
+            (
+                "[tiling]\nouter = 4\ninner = 4.0\n",
+                "line 4, column 9",
+                "`inner` must be",
+            ),
+            (
+                "[tiling]\ninner = 4\n[[tiling.displays]]\nid = \"a\"\n[[tiling.displays]]\nid = \"b\"\ninner = \"x\"\n",
+                "line 8, column 9",
+                "`inner` must be",
+            ),
+            (
+                "[tiling]\nouter = \"x\"\n",
+                "line 3, column 9",
+                "`outer` must be",
+            ),
+            (
+                "[leaders.main]\nname = \"Main\"\ntrigger = { mode = \"press\", key = \"f1\" }\n",
+                "line 4, column 20",
+                "`press`",
+            ),
+        ] {
+            write(&store, ROOT, &format!("version = 2\n{text}"));
+            let message = message(&store);
+            names(&message, &store, ROOT, place);
+            assert!(message.contains(says), "{message}");
+        }
+    }
+
     #[test]
     fn include_cycles_and_duplicate_values_identify_the_files() {
         let (_dir, store) = fixture();
@@ -2016,6 +2441,33 @@ wmClass = "Gimp"
             .unwrap();
         assert_eq!(other.load().unwrap().document, before);
         assert!(archive_name(Path::new("parts/../../personal.toml")).is_err());
+    }
+
+    #[test]
+    fn an_imported_setup_points_at_the_schema_on_this_computer() {
+        let (_from, source) = fixture();
+        let schema = |store: &ConfigStore| format!("#:schema {}\n", store.include_schema());
+        let body = "version = 2\ninclude = [\"parts/mine.toml\"]\n[settings]\ntheme = \"dark\"\n";
+        write(&source, ROOT, &format!("{}{body}", schema(&source)));
+        let own = "#:schema https://example.com/schemas/mine.json\n[tiling]\ninner = 4\n";
+        write(&source, "parts/mine.toml", own);
+        let archive = source.folder.join("setup.zip");
+        source.export(&archive).unwrap();
+        for folder in [false, true] {
+            let (_to, target) = fixture();
+            write(&target, ROOT, "version = 2\n");
+            let revision = target.current_revision().unwrap();
+            if folder {
+                target.import_folder(&source.folder, &revision).unwrap();
+            } else {
+                target.import(&archive, &revision).unwrap();
+            }
+            let written = fs::read_to_string(target.folder.join(ROOT)).unwrap();
+            assert!(written.starts_with(&schema(&target)), "{written}");
+            assert_ne!(schema(&target), schema(&source));
+            let (graph, _) = target.included();
+            assert_eq!(graph.sources[1].bytes, own.as_bytes());
+        }
     }
 
     #[test]
@@ -2137,5 +2589,176 @@ wmClass = "Gimp"
             changed_sections(&expected, &actual),
             "The upgrade would change the sections [leader], [tiling], so Nimble left the files as they are."
         );
+    }
+
+    #[test]
+    fn a_new_value_beside_a_deeper_include_is_saved_in_the_root_file() {
+        for (into, part, namespace, key) in [
+            (
+                "tiling.workspaces",
+                "[[named]]\nid = \"mail\"\nname = \"Mail\"\n",
+                "tiling",
+                "inner",
+            ),
+            (
+                "settings.bar",
+                "[theme]\nid = \"ember\"\n",
+                "settings",
+                "textScale",
+            ),
+        ] {
+            let (_dir, store) = fixture();
+            let root = format!(
+                "version = 2 # Keep\ninclude = [{{ path = \"parts/part.toml\", into = \"{into}\" }}]\n"
+            );
+            write(&store, ROOT, &root);
+            write(&store, "parts/part.toml", part);
+            store
+                .modify_namespace(namespace, |value| {
+                    value.get_or_insert_with(|| json!({}))[key] = json!(110);
+                })
+                .unwrap();
+            assert_eq!(
+                store.peek_namespace(namespace).unwrap().unwrap()[key],
+                110,
+                "{into}"
+            );
+            assert_eq!(
+                fs::read_to_string(store.folder.join(ROOT)).unwrap(),
+                format!("{root}\n[{namespace}]\n{key} = 110\n")
+            );
+            assert_eq!(
+                fs::read_to_string(store.folder.join("parts/part.toml")).unwrap(),
+                part
+            );
+        }
+    }
+
+    #[test]
+    fn one_save_can_change_a_deeper_include_and_the_section_around_it() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/spaces.toml\", into = \"tiling.workspaces\" }]\n",
+        );
+        write(
+            &store,
+            "parts/spaces.toml",
+            "[[named]]\nid = \"mail\"\nname = \"Mail\" # Keep\n",
+        );
+        let revision = store.current_revision().unwrap();
+        store
+            .edit_workspaces(
+                &revision,
+                &["tiling", "desks"],
+                store.local.as_deref().unwrap(),
+                |parts| {
+                    parts.insert("tiling".into(), json!({"inner": 6}));
+                    parts.get_mut("desks").unwrap()["named"][0]["name"] = json!("Post");
+                    Ok(())
+                },
+                || Ok(None),
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(store.folder.join("parts/spaces.toml")).unwrap(),
+            "[[named]]\nid = \"mail\"\nname = \"Post\" # Keep\n"
+        );
+        assert_eq!(store.peek_namespace("tiling").unwrap().unwrap()["inner"], 6);
+    }
+
+    #[test]
+    fn a_leader_with_its_own_included_file_can_be_removed() {
+        let (_dir, store) = fixture();
+        let leader = |name: &str, key: &str| {
+            format!(
+                "name = \"{name}\"\ntrigger = {{ key = \"{key}\", mode = \"tap\" }}\n[KEYS]\nc = {{ type = \"action\", action = {{ targets = {{ macos = {{ type = \"unavailable\" }}, windows = {{ type = \"unavailable\" }}, linux = {{ type = \"unavailable\" }} }} }} }}\n"
+            )
+        };
+        write(
+            &store,
+            ROOT,
+            &format!(
+                "version = 2\ninclude = [{{ path = \"parts/main.toml\", into = \"leaders.main\" }}]\n[leaders.apps]\n{}",
+                leader("Apps", "F10").replace("[KEYS]", "[leaders.apps.keys]")
+            ),
+        );
+        write(
+            &store,
+            "parts/main.toml",
+            &format!(
+                "# My leader\n{}",
+                leader("Main", "F9").replace("[KEYS]", "[keys]")
+            ),
+        );
+        let before = store.load().unwrap();
+        let mut leaders = before.document.namespaces["leader"].clone();
+        let rows = leaders["leaders"].as_array_mut().unwrap();
+        assert_eq!(rows.len(), 2);
+        rows.retain(|row| row["id"] != "main");
+        store
+            .save_namespace("leader", leaders.clone(), &before.revision)
+            .unwrap();
+
+        let after = store.load().unwrap();
+        assert_eq!(after.recovered_from, None);
+        assert_eq!(after.document.namespaces["leader"], leaders);
+        write(&store, ROOT, "version = [");
+        assert_eq!(store.load().unwrap().document, after.document);
+    }
+
+    #[test]
+    fn a_workspace_put_first_is_saved_when_its_section_is_split_around_the_list() {
+        for (above, below) in [
+            (
+                "[tiling.shortcuts.direct]\n\"Alt+1\" = \"workspace-switch mail\"\n",
+                "[tiling.shortcuts.service]\nf = \"float\"\n",
+            ),
+            (
+                "[settings]\ntheme = \"dark\"\n",
+                "[settings.menu]\nkeyboard = \"iso\"\n",
+            ),
+        ] {
+            let (_dir, store) = fixture();
+            let rows = "# Post\n[[tiling.workspaces.named]]\nid = \"mail\"\nname = \"Mail\"\n\n# Music\n[[tiling.workspaces.named]]\nid = \"play\"\nname = \"Play\"\n";
+            write(
+                &store,
+                ROOT,
+                &format!("version = 2\n\n{above}\n{rows}\n{below}"),
+            );
+            let mut desks = store.peek_namespace("desks").unwrap().unwrap();
+            desks["named"].as_array_mut().unwrap().insert(
+                0,
+                json!({"id": "code", "name": "Code", "enter": [{"url": "https://example.com"}]}),
+            );
+            store
+                .modify_namespace("desks", |value| *value = Some(desks.clone()))
+                .unwrap();
+            assert_eq!(store.peek_namespace("desks").unwrap(), Some(desks));
+            let saved = fs::read_to_string(store.folder.join(ROOT)).unwrap();
+            assert!(saved.ends_with(&format!("{rows}\n{below}")), "{saved}");
+        }
+    }
+
+    #[test]
+    fn a_change_no_file_can_hold_is_refused_instead_of_lost() {
+        let (_dir, store) = fixture();
+        let root =
+            "version = 2\ninclude = [{ path = \"parts/outer.toml\", into = \"tiling.outer\" }]\n";
+        write(&store, ROOT, root);
+        write(&store, "parts/outer.toml", "# Nothing yet\n");
+        let error = store
+            .modify_namespace("tiling", |value| {
+                value.as_mut().unwrap()["outer"] = json!(8);
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Could not save the changes to their source files"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(store.folder.join(ROOT)).unwrap(), root);
     }
 }

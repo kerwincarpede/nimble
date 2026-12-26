@@ -5,8 +5,8 @@ use super::scrolling::{self, Edit, MainZones, Peek, Strip};
 use super::tree::{Container, InnerGaps, Mode, Orientation, Rect, WindowId};
 use super::zones::LeftZone;
 use super::{
-    Engine, FloatSlot, Move, Observed, Screen, Tiler, TilingConfig, fit_frame, main_stack,
-    rename_key, rename_values,
+    Engine, FloatSlot, Move, Observed, Screen, Tiler, TilingConfig, fit_frame, least_size,
+    main_stack, rename_key, rename_values,
 };
 
 #[derive(Debug, Default)]
@@ -150,6 +150,9 @@ impl Engine {
         config: &'a TilingConfig,
     ) -> Strip<'a> {
         let own = screen.bounds();
+        let settings = self
+            .rule_column_peek(key)
+            .unwrap_or_else(|| config.peek_for(&screen.id, &screen.name));
         Strip {
             axis: Orientation::automatic(screen.work_area),
             work: crate::bar::available_area(&screen.id, screen.work_area),
@@ -163,13 +166,8 @@ impl Engine {
                 .copied()
                 .filter(|bounds| *bounds != own)
                 .collect(),
-            peek: self
-                .strips
-                .peeks
-                .get(key)
-                .copied()
-                .or_else(|| self.rule_column_peek(key))
-                .unwrap_or_else(|| config.peek_for(&screen.id, &screen.name)),
+            peek: self.strips.peeks.get(key).copied().unwrap_or(settings),
+            settings,
             full: self.fullscreen.get(key).copied(),
             config: &config.scrolling,
         }
@@ -361,11 +359,12 @@ impl Engine {
         };
         let area = strip.area;
         let minimums = &self.minimums;
+        let rule_minimums = &self.rule_minimums;
         let least = |id: WindowId| {
-            let (width, height) = minimums.get(&id).copied().unwrap_or_default();
+            let (width, height) = least_size(minimums, Some(rule_minimums), id);
             (width.min(area.width), height.min(area.height))
         };
-        if !minimums.is_empty()
+        if (!minimums.is_empty() || !rule_minimums.is_empty())
             && let Some(tree) = self.trees.get_mut(key)
         {
             strip.make_room(tree, &least);
@@ -380,7 +379,7 @@ impl Engine {
             .filter(|id| tree.holds(*id));
         let windows = &self.windows;
         let reach = |id: WindowId| {
-            let (width, height) = minimums.get(&id).copied().unwrap_or_default();
+            let (width, height) = least_size(minimums, Some(rule_minimums), id);
             let smallest = windows.get(&id).map_or((0, 0), |tracked| tracked.smallest);
             (
                 if width > 0 { width } else { smallest.0 },
@@ -411,10 +410,7 @@ impl Engine {
             if tracked.target == Some(frame) {
                 continue;
             }
-            tracked.target = Some(frame);
-            tracked.settled = false;
-            tracked.retries = 0;
-            tracked.learned = false;
+            tracked.send_to(frame);
             if !self.covering.contains(&place.id) {
                 self.placed.insert(place.id);
                 self.strips.moved.insert(place.id);
@@ -544,7 +540,7 @@ impl Engine {
             return;
         };
         let centre = self.tree_focus.get(key).copied();
-        let minimums = &self.minimums;
+        let (minimums, rule_minimums) = (&self.minimums, &self.rule_minimums);
         let Some(tree) = self.trees.get_mut(key) else {
             return;
         };
@@ -555,7 +551,7 @@ impl Engine {
             return;
         }
         let peek = strip.resize(tree, id, from, to, &|window| {
-            minimums.get(&window).copied().unwrap_or_default()
+            least_size(minimums, Some(rule_minimums), window)
         });
         if let Some(peek) = peek {
             self.strips.peeks.insert(key.to_owned(), peek);
@@ -570,6 +566,8 @@ impl Engine {
         let Minimised { slots, before } = &mut self.minimised;
         slots.retain(|id, _| self.alive.contains(id));
         before.retain(|tree, _| slots.values().any(|(key, _)| key == tree));
+        self.filled_before
+            .retain(|id, key| self.alive.contains(id) || self.away.contains_key(key));
         self.left_zones
             .retain(|id, _| self.alive.contains(id) || self.windows.contains_key(id));
     }
@@ -579,11 +577,14 @@ impl Engine {
             return;
         };
         let current = self.in_order(key, tree);
-        let followed = self
-            .minimised
-            .before
-            .get(key)
-            .is_some_and(|before| self.only(key, before, &current).windows() == current);
+        let followed = self.minimised.before.get(key).is_some_and(|before| {
+            let before = self.only(key, before, &current);
+            if tree.mode == Mode::MainAndStack {
+                before.windows() == current
+            } else {
+                before.same_groups(tree, self.root_orientation(key))
+            }
+        });
         let share = self
             .float_slot(key, id)
             .and_then(|slot| slot.tiles)
@@ -593,9 +594,26 @@ impl Engine {
             if before.mode == Mode::MainAndStack {
                 before.arrange_again(&current);
             }
+            self.keep_minimised(key, &mut before);
             self.minimised.before.insert(key.to_owned(), before);
         }
         self.minimised.slots.insert(id, (key.to_owned(), share));
+    }
+
+    fn keep_minimised(&self, key: &str, tree: &mut Container) {
+        let Some(before) = self.minimised.before.get(key) else {
+            return;
+        };
+        for (&id, (home, _)) in &self.minimised.slots {
+            if home != key || tree.holds(id) {
+                continue;
+            }
+            let mut shown = tree.windows();
+            shown.push(id);
+            if let Some(slot) = self.slot_in(&self.only(key, before, &shown), key, id) {
+                slot.put_back(tree, id, None);
+            }
+        }
     }
 
     pub(super) fn minimised_slot(&mut self, key: &str, id: WindowId) -> Option<FloatSlot> {
@@ -651,7 +669,12 @@ impl Engine {
         let root = self.root_orientation(key);
         let mut tree = tree.clone();
         for id in tree.windows() {
-            if !ids.contains(&id) {
+            if ids.contains(&id) {
+                continue;
+            }
+            if tree.mode == Mode::Split {
+                tree.remove_keeping_groups(id, root);
+            } else {
                 tree.remove(id, root);
             }
         }
@@ -839,7 +862,7 @@ mod tests {
     use proptest::prelude::*;
     use serde_json::json;
 
-    use super::super::actions::{Direction, LEAVES_SCROLLING};
+    use super::super::actions::{Column, Direction, LEAVES_SCROLLING};
     use super::super::isolation::{Identity, IdentityError};
     use super::super::restart::Restart;
     use super::super::tests::{desks, rect, screen, window};
@@ -1481,6 +1504,30 @@ mod tests {
     }
 
     #[test]
+    fn cycle_widths_steps_through_half_two_thirds_and_any_width_in_the_settings() {
+        for (peek, widths) in [
+            (12, vec![744, 484, 650, 744, 484]),
+            (17, vec![644, 484, 644, 484]),
+            (18, vec![624, 484, 650, 624, 484]),
+            (20, vec![584, 484, 650, 584, 484]),
+            (25, vec![484, 650, 484, 650]),
+            (30, vec![384, 484, 650, 384, 484]),
+        ] {
+            let mut stage = Stage::new(
+                vec![screen("A", "Main", rect(0, 0, 1000, 600), true)],
+                3,
+                json!({"peek": peek}),
+            );
+            let mut seen = vec![stage.frame(1).width];
+            while seen.len() < widths.len() {
+                stage.act(Action::Column(Column::CycleWidth)).unwrap();
+                seen.push(stage.frame(1).width);
+            }
+            assert_eq!(seen, widths, "{peek}%");
+        }
+    }
+
+    #[test]
     fn every_grow_and_shrink_changes_what_you_see_until_it_cannot() {
         let mut stage = Stage::one(3);
         stage.config = serde_json::from_value(json!({
@@ -1520,6 +1567,59 @@ mod tests {
         stage.display.lock().unwrap().focused = 1;
         stage.settle();
         assert_eq!(stage.across(1), (128, 872));
+    }
+
+    #[test]
+    fn a_rule_minimum_holds_beside_another_display_and_in_a_column() {
+        let mut stage = Stage::new(
+            vec![
+                screen("A", "Main", rect(0, 0, 1000, 600), true),
+                screen("B", "Right", rect(1000, 0, 1000, 600), false),
+            ],
+            1,
+            json!({}),
+        );
+        stage.config = TilingConfig::from_namespace(Some(&json!({
+            "layout": "scrolling", "inner": 8, "outer": 10,
+            "rules": [{
+                "appName": "Browser", "manage": "tile", "minWidth": 400, "minHeight": 400,
+            }],
+        })))
+        .unwrap();
+        stage
+            .display
+            .lock()
+            .unwrap()
+            .windows
+            .push(window(2, "Browser", rect(200, 100, 300, 200)));
+        stage.settle();
+        let side = stage.frame(2);
+        assert!(side.width >= 400, "{side:?}");
+        assert!(side.x + side.width <= 1000, "{side:?}");
+
+        stage.act(Action::Column(Column::TakeIn)).unwrap();
+        assert!(stage.frame(2).height >= 400, "{:?}", stage.frame(2));
+        assert_eq!(stage.frame(1).height + stage.frame(2).height + 8, 580);
+
+        let from = stage.frame(1);
+        let taller = Rect {
+            height: from.height + 100,
+            ..from
+        };
+        let (screens, config) = (stage.screens.clone(), stage.config.clone());
+        stage
+            .tiler
+            .engine
+            .resize_in_strip("A", 1, from, taller, &screens, &config);
+        let height = |tree: &Container| {
+            tree.frames(rect(0, 0, 744, 580), InnerGaps::all(8), 0, None)
+                .into_iter()
+                .find(|(id, _)| *id == 2)
+                .unwrap()
+                .1
+                .height
+        };
+        assert!(height(&stage.tiler.engine.trees["A"]) >= 399);
     }
 
     #[test]

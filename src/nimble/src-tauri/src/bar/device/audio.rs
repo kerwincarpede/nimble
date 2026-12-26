@@ -291,6 +291,10 @@ impl Listener {
         Self::new(SYSTEM_OBJECT, DEFAULT_OUTPUT, callback)
     }
 
+    pub(super) fn outputs(callback: impl Fn() + 'static) -> Option<Self> {
+        Self::new(SYSTEM_OBJECT, DEVICES, callback)
+    }
+
     fn new(object: u32, address: Address, callback: impl Fn() + 'static) -> Option<Self> {
         let callback: RcBlock<ListenerBlock> = RcBlock::new(move |_, _| callback());
         let status = unsafe {

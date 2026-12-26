@@ -509,6 +509,7 @@ fn describe(hwnd: HWND) -> Option<Focused> {
                 && leaves_its_tile(&class, captioned),
             rect: to_logical(window, 1.0),
             app,
+            app_name: String::new(),
             title: if pid == std::process::id() {
                 title(hwnd)
             } else {
@@ -516,6 +517,7 @@ fn describe(hwnd: HWND) -> Option<Focused> {
             },
             pid,
             window: hwnd.0 as usize as u64,
+            corner_radius: None,
         })
     }
 }

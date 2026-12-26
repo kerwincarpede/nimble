@@ -9,7 +9,7 @@ import { mockCommands } from "../../test/mockCommands";
 import { BAR_FOCUS_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState } from "../api";
 import BarWindow from "../BarWindow";
 import * as workspaceButtons from "../WorkspaceButtons";
-import { deviceReadingEvent, type DeviceAudio, type DeviceReading } from "./api";
+import { audioOutputsEvent, deviceReadingEvent, type DeviceAudio, type DeviceReading } from "./api";
 import { batteryStatus, clockDate, clockShortDate, currentWeek, isoWeek, monthCalendar, stackedTime } from "./format";
 
 const minuteMs = Date.UTC(2026, 11, 3, 10, 42);
@@ -672,6 +672,25 @@ it("lists an output that connects while the Volume panel is open", async () => {
   outputs = [...outputs, { id: 25, name: "AirPods Pro" }];
   await act(() => emit(deviceReadingEvent("bar-local"), audioSample(2, { outputId: 25, name: "AirPods Pro", volume: 30 })));
   expect(await within(list).findByRole("button", { name: /AirPods Pro/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("follows outputs that connect and disconnect without becoming the current one", async () => {
+  const speakers = { id: 12, name: "MacBook Pro Speakers" };
+  const hdmi = { id: 13, name: "HDMI" };
+  let outputs = [speakers, hdmi];
+  mockCommands({
+    bar_state: () => ({ ...state("full"), panel }),
+    device_reading: () => reading,
+    audio_outputs: () => outputs,
+  });
+  render(<BarWindow />);
+  const list = await screen.findByRole("region", { name: "Output devices" });
+  outputs = [speakers, hdmi, { id: 25, name: "AirPods Pro" }];
+  await act(() => emit(audioOutputsEvent("bar-local")));
+  expect(await within(list).findByRole("button", { name: "AirPods Pro", pressed: false })).toBeVisible();
+  outputs = [speakers, { id: 25, name: "AirPods Pro" }];
+  await act(() => emit(audioOutputsEvent("bar-local")));
+  await waitFor(() => expect(within(list).queryByRole("button", { name: "HDMI" })).not.toBeInTheDocument());
 });
 
 it("hides the output picker with a single output", async () => {

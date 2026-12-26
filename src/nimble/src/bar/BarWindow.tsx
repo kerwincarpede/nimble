@@ -4,7 +4,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
 import { BarFace, type BarFaceActions } from "./BarFace";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarFrontApp, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WHEEL_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarFrontApp, type BarPanelId, type BarState } from "./api";
 import { isTerminal } from "./bench/benchProgress";
 import { useBenchNotch } from "./bench/useBenchNotch";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
@@ -26,6 +26,7 @@ import { useGlass } from "./glass";
 import { closeIntoCapsule, LEAVING, useWorkspaceSwitch } from "./barMotion";
 import { growsIsland, islandOf } from "./island";
 import { partsKey, useDrawnParts } from "./parts";
+import { useNativeTooltips } from "./tooltips";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, markPointed, panelTriggerFor } from "./hover";
 import "./bar.css";
 import "./themes/styles";
@@ -179,16 +180,18 @@ function Bar() {
   const active = presetValues(state?.display.preset);
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   const runningBench = state?.bench && !isTerminal(state.bench) ? state.bench.id : null;
-  const failure = failed?.workspace === currentName && failed.bench === runningBench ? failed.message : null;
+  if (failed && (failed.workspace !== currentName || failed.bench !== runningBench)) setFailed(null);
+  const failure = failed?.message ?? null;
   const capsuleMotion = Boolean(state);
-  const paired = state?.display.layout === "notch-tab" || (state?.platform === "macos" && state.display.notchHeight > 0
-    && (state.display.layout === "rail-left" || state.display.layout === "rail-right"));
+  const paired = state?.display.layout === "notch-tab" || state?.display.moreBars
+    || (state?.platform === "macos" && state.display.notchHeight > 0 && ["bottom", "rail-left", "rail-right"].includes(state.display.layout));
   const panelSession = panel?.session ?? null;
   const [pointerSession, setPointerSession] = useState<number | null | undefined | "reported">(undefined);
   const hovering = pointerSession === "reported" || pointerSession === panelSession;
   const pointed = useRef<Element[]>([]);
   const pointerIs = useRef<[number, number] | null>(null);
   const systemReports = useRef(false);
+  const [wheelClicks, setWheelClicks] = useState(false);
   const point = (target: EventTarget | null) => { pointed.current = markPointed(pointed.current, bar.current, target); };
   const changingPanel = useRef(false);
   const pointAgain = () => {
@@ -406,7 +409,7 @@ function Bar() {
     if (panel) {
       const island = islandOf(bar.current);
       const side = bar.current?.dataset.side ?? "top";
-      const across = !island || side === "top" || side === "bottom";
+      const across = side === "top" || side === "bottom";
       const [back, forward] = across ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
       const inward = { top: "ArrowDown", bottom: "ArrowUp", left: "ArrowRight", right: "ArrowLeft" }[side];
       if ((event.key === back || event.key === forward) && arrowsFree(active)) {
@@ -525,10 +528,12 @@ function Bar() {
   useEffect(() => {
     const left = getCurrentWindow().listen(BAR_POINTER_LEFT_EVENT, () => leaveForHoverRef.current());
     const at = getCurrentWindow().listen<[number, number]>(BAR_POINTER_EVENT, ({ payload: [x, y] }) => pointerAtRef.current(x, y));
+    const wheel = getCurrentWindow().listen<boolean>(BAR_WHEEL_EVENT, ({ payload }) => setWheelClicks(payload));
     return () => {
       cancelHoverRef.current();
       void left.then((unlisten) => unlisten()).catch(() => {});
       void at.then((unlisten) => unlisten()).catch(() => {});
+      void wheel.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
 
@@ -562,7 +567,7 @@ function Bar() {
       setKeyboard(true);
       if (payload === "layout") {
         const trigger = bar.current?.querySelector<HTMLButtonElement>(`.bar-workspace[aria-current]:not(.${LEAVING})`);
-        if (!trigger) return;
+        if (!trigger) return leave();
         if (openPanel.current?.id !== "overview") trigger.click();
         setFocusLayout(true);
         bar.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']")?.focus();
@@ -618,6 +623,7 @@ function Bar() {
   });
   const partsShape = state && !parked ? partsKey(state.display.shape) : null;
   useDrawnParts(bar, partsShape && failure ? `${partsShape}:failed` : partsShape);
+  useNativeTooltips(bar, state?.platform === "macos" && !parked);
 
   const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
   const activeState = state && !parked ? state : null;
@@ -691,7 +697,7 @@ function Bar() {
     <DrawnFace value={activeState && (
       <SteadyBarFace state={activeState} actions={steady} barRef={bar} failure={failure}
         bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
-        keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
+        keyboard={keyboard} hovering={hovering} wheelClicks={wheelClicks} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
     )}>
       <BarReadings platform={state?.platform ?? "macos"} device={needsDevice} system={needsSystem} ai={needsAi} network={needsNetwork}
         bluetooth={needsBluetooth} teams={needsTeams} github={needsGithub} />

@@ -239,15 +239,8 @@ export function workspaceActionChords(settings: TilingSettings | null): Set<stri
   return new Set(layer.items.map((item) => chordId(`${layer.modifier}+${item.key}`)));
 }
 
-export function directKeys(settings: TilingSettings | null, platform: Platform = "macos"): Record<string, ShortcutValue> {
-  const direct = settings?.shortcuts?.direct ?? {};
-  if (platform !== "macos") return direct;
-  const cycle = chordId(DEFAULT_CYCLE_LAYOUT);
-  const names = (value: unknown) => typeof value === "string" && value.trim() === "cycle-layout";
-  if (Object.values(direct).some(names) || Object.values(settings?.shortcuts?.service ?? {}).some(names)) return direct;
-  const legacy = Object.entries(direct).find(([key, value]) => chordId(key) === cycle
-    && typeof value === "string" && ["toggle-layout", "choose-layout"].includes(value.trim()));
-  return legacy ? { ...direct, [legacy[0]]: "cycle-layout" } : direct;
+export function directKeys(settings: TilingSettings | null): Record<string, ShortcutValue> {
+  return settings?.shortcuts?.direct ?? {};
 }
 
 function fits(cell: Exclude<KeyCell, { kind: "window" }>, binding: DeskBinding): boolean {
@@ -274,14 +267,14 @@ function holds(cell: KeyCell, value: ShortcutValue): boolean {
   return !!binding && fits(cell, binding);
 }
 
-export function chordsFor(settings: TilingSettings | null, cell: KeyCell, platform: Platform = "macos"): string[] {
-  return Object.entries(directKeys(settings, platform))
+export function chordsFor(settings: TilingSettings | null, cell: KeyCell): string[] {
+  return Object.entries(directKeys(settings))
     .filter(([, value]) => holds(cell, value))
     .map(([chord]) => chord);
 }
 
-export function commandPrefix(settings: TilingSettings | null, platform: Platform = "macos"): DeskBinding["prefix"] {
-  const bindings = [...Object.values(directKeys(settings, platform)), ...Object.values(settings?.shortcuts?.service ?? {})]
+export function commandPrefix(settings: TilingSettings | null): DeskBinding["prefix"] {
+  const bindings = [...Object.values(directKeys(settings)), ...Object.values(settings?.shortcuts?.service ?? {})]
     .filter((value): value is string => typeof value === "string")
     .map(parseDesk);
   const legacy = bindings.some((binding) => binding?.prefix === "desk-");
@@ -289,8 +282,8 @@ export function commandPrefix(settings: TilingSettings | null, platform: Platfor
   return legacy && !current ? "desk-" : "workspace-";
 }
 
-export function wrapState(settings: TilingSettings | null, platform: Platform = "macos"): "stop" | "wrap" | "mixed" | null {
-  const steps = Object.values(directKeys(settings, platform))
+export function wrapState(settings: TilingSettings | null): "stop" | "wrap" | "mixed" | null {
+  const steps = Object.values(directKeys(settings))
     .map((value) => (typeof value === "string" ? parseDesk(value) : null))
     .filter((binding): binding is DeskBinding => !!binding && STEPS.has(binding.verb));
   if (!steps.length) return null;
@@ -299,8 +292,8 @@ export function wrapState(settings: TilingSettings | null, platform: Platform = 
 }
 
 /** Whether named Workspace keys stay or go back on a second press. */
-export function toggleState(settings: TilingSettings | null, platform: Platform = "macos"): "stay" | "back" | "mixed" | null {
-  const switches = Object.values(directKeys(settings, platform))
+export function toggleState(settings: TilingSettings | null): "stay" | "back" | "mixed" | null {
+  const switches = Object.values(directKeys(settings))
     .map((value) => (typeof value === "string" ? parseDesk(value) : null))
     .filter((binding): binding is DeskBinding => binding?.verb === "switch");
   if (!switches.length) return null;
@@ -308,8 +301,8 @@ export function toggleState(settings: TilingSettings | null, platform: Platform 
   return switches.some((binding) => binding.toggle) ? "mixed" : "stay";
 }
 
-export function setToggle(settings: TilingSettings | null, back: boolean, platform: Platform = "macos"): TilingSettings {
-  return withDirect(settings, Object.fromEntries(Object.entries(directKeys(settings, platform)).map(([chord, value]) => {
+export function setToggle(settings: TilingSettings | null, back: boolean): TilingSettings {
+  return withDirect(settings, Object.fromEntries(Object.entries(directKeys(settings)).map(([chord, value]) => {
     const binding = typeof value === "string" ? parseDesk(value) : null;
     if (binding?.verb !== "switch" || !binding.workspace) return [chord, value];
     return [chord, `${binding.prefix}switch ${back ? "--toggle " : ""}${workspaceRef(binding.workspace)}`];
@@ -444,7 +437,7 @@ export function assess(
   if (workspaceActionChords(settings).has(id)) {
     return { kind: "refused", message: "Workspace shortcuts in Leader Cuts already use this key. Pick another." };
   }
-  const held = Object.entries(directKeys(settings, platform)).find(([existing]) => chordId(existing) === id);
+  const held = Object.entries(directKeys(settings)).find(([existing]) => chordId(existing) === id);
   if (!held) {
     const toggle = cell.kind === "window" && cell.command === "toggle-nimble";
     if (!toggle && id === chordId(DEFAULT_TOGGLE_NIMBLE) && defaultToggleActive(settings, platform)) {
@@ -465,14 +458,14 @@ function withDirect(settings: TilingSettings | null, direct: Record<string, Shor
   return { ...base, shortcuts: { ...base.shortcuts, direct } };
 }
 
-export function bind(settings: TilingSettings | null, cell: KeyCell, chord: string, stop = true, platform: Platform = "macos"): TilingSettings {
-  const prefix = commandPrefix(settings, platform);
-  const back = toggleState(settings, platform) === "back";
-  const own = new Set(chordsFor(settings, cell, platform));
+export function bind(settings: TilingSettings | null, cell: KeyCell, chord: string, stop = true): TilingSettings {
+  const prefix = commandPrefix(settings);
+  const back = toggleState(settings) === "back";
+  const own = new Set(chordsFor(settings, cell));
   const id = chordId(chord);
   const direct: Record<string, ShortcutValue> = {};
   let placed = false;
-  for (const [existing, value] of Object.entries(directKeys(settings, platform))) {
+  for (const [existing, value] of Object.entries(directKeys(settings))) {
     if (chordId(existing) === id) {
       if (!placed) direct[existing] = commandFor(cell, prefix, keepStop(value, stop), back);
       placed = true;
@@ -489,13 +482,13 @@ function keepStop(value: ShortcutValue, stop: boolean): boolean {
   return binding && STEPS.has(binding.verb) ? binding.noWrap : stop;
 }
 
-export function unbind(settings: TilingSettings | null, cell: KeyCell, platform: Platform = "macos"): TilingSettings {
-  const own = new Set(chordsFor(settings, cell, platform));
-  return withDirect(settings, Object.fromEntries(Object.entries(directKeys(settings, platform)).filter(([chord]) => !own.has(chord))));
+export function unbind(settings: TilingSettings | null, cell: KeyCell): TilingSettings {
+  const own = new Set(chordsFor(settings, cell));
+  return withDirect(settings, Object.fromEntries(Object.entries(directKeys(settings)).filter(([chord]) => !own.has(chord))));
 }
 
-export function setWrap(settings: TilingSettings | null, stop: boolean, platform: Platform = "macos"): TilingSettings {
-  return withDirect(settings, Object.fromEntries(Object.entries(directKeys(settings, platform)).map(([chord, value]) => {
+export function setWrap(settings: TilingSettings | null, stop: boolean): TilingSettings {
+  return withDirect(settings, Object.fromEntries(Object.entries(directKeys(settings)).map(([chord, value]) => {
     const binding = typeof value === "string" ? parseDesk(value) : null;
     if (!binding || !STEPS.has(binding.verb)) return [chord, value];
     return [chord, `${binding.prefix}${binding.verb}${stop ? " --no-wrap" : ""}`];
@@ -504,7 +497,7 @@ export function setWrap(settings: TilingSettings | null, stop: boolean, platform
 
 export function cells(workspaces: string[]): KeyCell[] {
   return [
-    ...workspaces.flatMap((workspace): KeyCell[] => [{ kind: "switch", workspace }, { kind: "send", workspace }]),
+    ...workspaces.flatMap((workspace): KeyCell[] => [{ kind: "switch", workspace }, { kind: "send", workspace }, { kind: "bring", workspace }]),
     { kind: "previous" }, { kind: "next" }, { kind: "back" }, { kind: "sendPrevious" }, { kind: "sendNext" },
   ];
 }
@@ -513,8 +506,12 @@ export function windowCells(): KeyCell[] {
   return WINDOW_COMMANDS.map((command) => ({ kind: "window", command }));
 }
 
-export function clearAll(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos"): TilingSettings {
-  return cells(workspaces).reduce<TilingSettings | null>((next, cell) => unbind(next, cell, platform), settings) ?? {};
+export function workspaceKeyCount(settings: TilingSettings | null, workspaces: string[]): number {
+  return cells(workspaces).reduce((count, cell) => count + chordsFor(settings, cell).length, 0);
+}
+
+export function clearAll(settings: TilingSettings | null, workspaces: string[]): TilingSettings {
+  return cells(workspaces).reduce<TilingSettings | null>((next, cell) => unbind(next, cell), settings) ?? {};
 }
 
 export interface Planned {
@@ -554,7 +551,7 @@ export function suggestions(
     const label = labels[index];
     if (!differsFromPlace(label, index)) return index < 9 ? label : null;
     if (isKey(label) && !keyBlocker(settings, leaderKeys, platform, workspace, label)) return label;
-    const set = (["switch", "send"] as const).some((kind) => chordsFor(settings, { kind, workspace }, platform).length);
+    const set = (["switch", "send"] as const).some((kind) => chordsFor(settings, { kind, workspace }).length);
     return set ? null : spare.shift() ?? null;
   };
   const wanted: [KeyCell, string][] = group === "window"
@@ -569,7 +566,7 @@ export function suggestions(
       [{ kind: "back" }, `Alt+${BACK_KEYS[platform]}`],
     ];
   return wanted
-    .filter(([cell]) => !chordsFor(settings, cell, platform).length)
+    .filter(([cell]) => !chordsFor(settings, cell).length)
     .map(([cell, chord]) => {
       const verdict = assessWorkspaceKey(settings, cell, chord, leaderKeys, platform);
       if (verdict.kind === "refused") return { cell, chord, skipped: verdict.message };
@@ -585,14 +582,14 @@ function yieldsToWorkspace(value: ShortcutValue): boolean {
 function assessWorkspaceKey(settings: TilingSettings | null, cell: KeyCell, chord: string, leaderKeys: { name: string; key: string }[], platform: Platform): Assessment {
   const verdict = assess(settings, cell, chord, leaderKeys, platform);
   if (verdict.kind !== "clash" || (cell.kind !== "switch" && cell.kind !== "send")) return verdict;
-  const held = directKeys(settings, platform)[verdict.chord];
+  const held = directKeys(settings)[verdict.chord];
   return held !== undefined && yieldsToWorkspace(held) ? { kind: "ok" } : verdict;
 }
 
 export function applyPlan(settings: TilingSettings | null, plan: Planned[], stop: boolean, leaderKeys: { name: string; key: string }[], platform: Platform): TilingSettings {
   return plan.reduce((next, { cell, chord, skipped }) => {
-    if (skipped || chordsFor(next, cell, platform).length || assessWorkspaceKey(next, cell, chord, leaderKeys, platform).kind !== "ok") return next;
-    return bind(next, cell, chord, stop, platform);
+    if (skipped || chordsFor(next, cell).length || assessWorkspaceKey(next, cell, chord, leaderKeys, platform).kind !== "ok") return next;
+    return bind(next, cell, chord, stop);
   }, settings ?? {});
 }
 
@@ -616,10 +613,10 @@ function placeLabels(workspaces: string[]): string[] {
   return workspaces.map((_, index) => String(index + 1));
 }
 
-function digitKeys(settings: TilingSettings | null, workspace: string, digits: RegExp, platform: Platform) {
+function digitKeys(settings: TilingSettings | null, workspace: string, digits: RegExp) {
   return (["switch", "send"] as const).flatMap((kind) => {
     const cell: KeyCell = { kind, workspace };
-    return chordsFor(settings, cell, platform).flatMap((chord) => {
+    return chordsFor(settings, cell).flatMap((chord) => {
       const parts = chord.split("+");
       const main = parts.pop() ?? "";
       const digit = digits.exec(main)?.[1];
@@ -630,9 +627,9 @@ function digitKeys(settings: TilingSettings | null, workspace: string, digits: R
 
 function renumberMoves(settings: TilingSettings | null, workspaces: string[], platform: Platform, labels: string[], leaderKeys: { name: string; key: string }[]) {
   const held = workspaces.map((workspace, index) =>
-    digitKeys(settings, workspace, differsFromPlace(labels[index], index) ? /^(?:Digit)?([0-9])$/i : /^(?:Digit)?([1-9])$/i, platform));
+    digitKeys(settings, workspace, differsFromPlace(labels[index], index) ? /^(?:Digit)?([0-9])$/i : /^(?:Digit)?([1-9])$/i));
   const movable = new Set(held.flat().map(({ chord }) => chordId(chord)));
-  const fixed = new Map(Object.entries(directKeys(settings, platform)).map(([chord, value]) => [chordId(chord), value]).filter(([id]) => !movable.has(id as string)) as [string, ShortcutValue][]);
+  const fixed = new Map(Object.entries(directKeys(settings)).map(([chord, value]) => [chordId(chord), value]).filter(([id]) => !movable.has(id as string)) as [string, ShortcutValue][]);
   const actions = workspaceActionChords(settings);
   const leaders = new Set(leaderKeys.map(({ key }) => chordId(key)));
   const open = (keys: (typeof held)[number], key: string) => keys.every(({ cell, to }) => {
@@ -662,9 +659,9 @@ function renumberMoves(settings: TilingSettings | null, workspaces: string[], pl
 }
 
 export function renumber(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos", labels = placeLabels(workspaces), leaderKeys: { name: string; key: string }[] = []): { settings: TilingSettings; skipped: Planned[] } {
-  const prefix = commandPrefix(settings, platform);
-  const back = toggleState(settings, platform) === "back";
-  const original = Object.entries(directKeys(settings, platform));
+  const prefix = commandPrefix(settings);
+  const back = toggleState(settings) === "back";
+  const original = Object.entries(directKeys(settings));
   const layerChords = workspaceActionChords(settings);
   const skipped: Planned[] = [];
   let proposed = renumberMoves(settings, workspaces, platform, labels, leaderKeys);
@@ -715,8 +712,8 @@ export function keyBlocker(
   return null;
 }
 
-export function hasKeys(settings: TilingSettings | null, workspace: string, key: string, platform: Platform, modifiers = PLAIN_MODIFIERS): boolean {
-  return keyCells(workspace, key, modifiers).every(([cell, chord]) => chordsFor(settings, cell, platform).some((held) => chordId(held) === chordId(chord)));
+export function hasKeys(settings: TilingSettings | null, workspace: string, key: string, modifiers = PLAIN_MODIFIERS): boolean {
+  return keyCells(workspace, key, modifiers).every(([cell, chord]) => chordsFor(settings, cell).some((held) => chordId(held) === chordId(chord)));
 }
 
 export function freeDigits(settings: TilingSettings | null, leaderKeys: { name: string; key: string }[], platform: Platform, workspace = "\u0000new", modifiers = PLAIN_MODIFIERS): string[] {
@@ -724,20 +721,22 @@ export function freeDigits(settings: TilingSettings | null, leaderKeys: { name: 
 }
 
 /** Binds a Workspace's switch and send keys to one letter or digit. */
-export function bindKey(settings: TilingSettings | null, workspace: string, key: string, platform: Platform, modifiers = PLAIN_MODIFIERS): TilingSettings {
-  return keyCells(workspace, key, modifiers).reduce<TilingSettings>((next, [cell, chord]) => bind(next, cell, chord, true, platform), settings ?? {});
+export function bindKey(settings: TilingSettings | null, workspace: string, key: string, modifiers = PLAIN_MODIFIERS): TilingSettings {
+  return keyCells(workspace, key, modifiers).reduce<TilingSettings>((next, [cell, chord]) => bind(next, cell, chord, true), settings ?? {});
 }
 
-export function workspaceKey(settings: TilingSettings | null, workspace: string, platform: Platform, { go }: KeyModifiers = PLAIN_MODIFIERS): string | null {
-  for (const chord of chordsFor(settings, { kind: "switch", workspace }, platform)) {
+export function workspaceKey(settings: TilingSettings | null, workspace: string, { go }: KeyModifiers = PLAIN_MODIFIERS): string | null {
+  for (const chord of chordsFor(settings, { kind: "switch", workspace })) {
     const key = chordId(chord).split("+").pop()?.toUpperCase() ?? "";
     if (isKey(key) && chordId(`${go}+${key}`) === chordId(chord)) return key;
   }
   return null;
 }
 
+const BINDING_SCOPES = ["direct", "service", "gestures"] as const;
+
 interface WorkspaceBinding {
-  scope: "direct" | "service";
+  scope: typeof BINDING_SCOPES[number];
   chord: string;
   command: string;
 }
@@ -745,7 +744,7 @@ interface WorkspaceBinding {
 const NAMED_COMMAND = /^(\S+(?: --toggle| here)?) (.+)$/;
 
 export function workspaceBindings(settings: TilingSettings | null, { id, name }: { id?: string; name: string }): WorkspaceBinding[] {
-  return (["direct", "service"] as const).flatMap((scope) => Object.entries(settings?.shortcuts?.[scope] ?? {}).flatMap(([chord, value]) => {
+  return BINDING_SCOPES.flatMap((scope) => Object.entries((scope === "gestures" ? settings?.gestures : settings?.shortcuts?.[scope]) ?? {}).flatMap(([chord, value]) => {
     const [, command, target] = (typeof value === "string" && NAMED_COMMAND.exec(value.trim())) || [];
     return command && (target === name || target === id) ? [{ scope, chord, command: `${command} ${name}` }] : [];
   }));
@@ -753,8 +752,9 @@ export function workspaceBindings(settings: TilingSettings | null, { id, name }:
 
 export function restoreBindings(settings: TilingSettings, bindings: WorkspaceBinding[]): TilingSettings {
   return bindings.reduce((next, { scope, chord, command }) => {
-    const keys = next.shortcuts?.[scope] ?? {};
+    const keys = (scope === "gestures" ? next.gestures : next.shortcuts?.[scope]) ?? {};
     if (Object.keys(keys).some((taken) => chordId(taken) === chordId(chord))) return next;
+    if (scope === "gestures") return { ...next, gestures: { ...keys, [chord]: command } };
     return { ...next, shortcuts: { ...next.shortcuts, [scope]: { ...keys, [chord]: command } } };
   }, settings);
 }
@@ -765,8 +765,8 @@ export function bindingAt(settings: TilingSettings | null, chord: string): Short
   return found ? found[1] : null;
 }
 
-export function unbindKey(settings: TilingSettings | null, workspace: string, platform: Platform): TilingSettings {
-  return unbind(unbind(settings, { kind: "switch", workspace }, platform), { kind: "send", workspace }, platform);
+export function unbindKey(settings: TilingSettings | null, workspace: string): TilingSettings {
+  return unbind(unbind(settings, { kind: "switch", workspace }), { kind: "send", workspace });
 }
 
 export function switchDigit(tiling: TilingSettings | null, workspace: string): string | null {

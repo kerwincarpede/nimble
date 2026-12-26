@@ -274,6 +274,7 @@ describe("when window focus shows", () => {
     const user = userEvent.setup();
     const { saved, lastSaved } = start();
     const field = screen.getByRole("textbox", { name: "Skip these apps" });
+    expect(field).toHaveAttribute("spellcheck", "false");
     await user.type(field, "Slack{Enter}zoom");
     expect(field).toHaveFocus();
     await waitFor(() => expect(lastSaved()?.ignore).toEqual(["Slack", "zoom"]));
@@ -290,7 +291,7 @@ describe("when window focus shows", () => {
   });
 
   it.each<{ backend: HighlightSupport["backend"]; text: RegExp }>([
-    { backend: "macos", text: /a bundle ID, program name or window class/ },
+    { backend: "macos", text: /an app name, such as Safari, or a bundle ID/ },
     { backend: "windows", text: /such as Code\.exe/ },
     { backend: "x11", text: /One per line: a window class/ },
   ])("says how to name a skipped app on $backend", async ({ backend, text }) => {

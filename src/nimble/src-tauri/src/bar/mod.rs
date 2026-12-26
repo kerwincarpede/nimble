@@ -4,6 +4,7 @@ mod appbar;
 pub(crate) mod bar_presets;
 pub(crate) mod bench;
 pub(crate) mod bluetooth;
+mod colour;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
@@ -97,7 +98,11 @@ mod platform {
         None
     }
 
-    pub(super) fn focus(_app: &AppHandle, _start: Option<&'static str>) -> Result<(), String> {
+    pub(super) fn focus(
+        _app: &AppHandle,
+        _display: Option<String>,
+        _start: Option<&'static str>,
+    ) -> Result<(), String> {
         Err(super::no_keyboard(window::support().shows_bar).into())
     }
 
@@ -237,6 +242,8 @@ pub(crate) struct Display {
     /// The bar draws a notch at the top of this display, which has none.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     drawn_notch: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    more_bars: bool,
     /// The number widgets whose % numbers are hidden; left out while every
     /// one shows them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -453,8 +460,12 @@ const FOCUS_EVENT: &str = "bar://focus";
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const RESIGNED_EVENT: &str = "bar://resigned";
 
-pub(crate) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
-    platform::focus(app, start)
+pub(crate) fn focus(
+    app: &AppHandle,
+    display: Option<String>,
+    start: Option<&'static str>,
+) -> Result<(), String> {
+    platform::focus(app, display, start)
 }
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -537,6 +548,8 @@ pub(crate) fn bar_focus_pass(window: WebviewWindow, forward: bool) -> Result<boo
 
 #[tauri::command]
 pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
+    #[cfg(target_os = "macos")]
+    platform::page_asked(window.app_handle(), window.label());
     registry::snapshot(window.app_handle(), window.label()).ok_or_else(no_bar)
 }
 

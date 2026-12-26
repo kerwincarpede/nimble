@@ -67,6 +67,8 @@ interface Props {
   onShowLeader: (focus: LeaderFocus) => void;
 }
 
+const OPEN_LAYER = '[aria-modal="true"], [role="menu"], .dropdown-list';
+const USES_ARROWS = 'input, textarea, select, [contenteditable], [role="combobox"]';
 const RUN_NAMES = { onLaunch: "Launch", onSwitch: "Switch", onRearrange: "Rearrange" } as const;
 
 export default function Inspector(props: Props) {
@@ -103,6 +105,7 @@ export default function Inspector(props: Props) {
   const excluded = useExcludedApps(platform, profile.items);
   const [adding, setAdding] = useState<AddKind | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const launchButton = useRef<HTMLButtonElement>(null);
@@ -251,11 +254,26 @@ export default function Inspector(props: Props) {
     if (event.key !== "Escape" || event.defaultPrevented || renaming || (props.compact ? !sheetVisible : !selectedItem)) return;
     const focused = document.activeElement;
     if (focused && focused !== document.body) return;
-    if (document.querySelector('[aria-modal="true"], [role="menu"], .dropdown-list')) return;
+    if (document.querySelector(OPEN_LAYER)) return;
     closeDetails();
   });
+  const reorderSelected = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+    if (!step || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || !selectedItem || query.trim()) return;
+    if (document.activeElement?.closest(USES_ARROWS) || document.querySelector(OPEN_LAYER)) return;
+    event.preventDefault();
+    const from = profile.items.indexOf(selectedItem);
+    const to = from + step;
+    if (to < 0 || to >= profile.items.length) return;
+    props.onEdit((current) => ({ ...current, items: moveItem(current.items, current.items.findIndex(({ id }) => id === selectedItem.id), to) }));
+    setAnnouncement(`${selectedItem.label} moved to position ${to + 1} of ${profile.items.length}.`);
+    requestAnimationFrame(() => orderButtons.current.get(selectedItem.id)?.scrollIntoView?.({ block: "nearest" }));
+  });
   useEffect(() => {
-    const listen = (event: globalThis.KeyboardEvent) => escapeBack(event);
+    const listen = (event: globalThis.KeyboardEvent) => {
+      escapeBack(event);
+      reorderSelected(event);
+    };
     document.addEventListener("keydown", listen);
     return () => document.removeEventListener("keydown", listen);
   }, []);
@@ -279,7 +297,6 @@ export default function Inspector(props: Props) {
     const existing = profile.layouts ?? [];
     props.onChange({ ...profile, layouts: layout ? existing.map((other) => other === layout ? next : other) : [...existing, next] }, { quiet });
   };
-  const [announcement, setAnnouncement] = useState("");
   const dragSource = (item: Action) => ({
     itemId: item.id, label: item.label, places: !wayland && item.targets[platform].type === "app" && !isExcludedItem(excluded, platform, item),
   });

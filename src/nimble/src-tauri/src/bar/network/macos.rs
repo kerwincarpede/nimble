@@ -168,6 +168,7 @@ fn counters(interface: &str) -> Option<Counters> {
         interface: interface.to_owned(),
         received: data.ifi_ibytes,
         sent: data.ifi_obytes,
+        wraps_at: Some(1 << 32),
     })
 }
 

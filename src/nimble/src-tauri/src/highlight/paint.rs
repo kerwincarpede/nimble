@@ -122,6 +122,14 @@ pub(crate) fn radius(settings: &HighlightSettings) -> f64 {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn mark_radius(state: &HighlightState) -> f64 {
+    match (state.settings.roundness, state.corner_radius) {
+        (Roundness::Auto(_), Some(radius)) => radius,
+        _ => radius(&state.settings),
+    }
+}
+
 pub(crate) fn framed(rect: Rect, out: f64, within: Option<(f64, f64)>) -> Rect {
     let right = rect.x + rect.width;
     let bottom = rect.y + rect.height;
@@ -245,6 +253,7 @@ pub(crate) fn same_look(before: &HighlightState, after: &HighlightState) -> bool
             fill: _,
             label: _,
             serial: _,
+            corner_radius: _,
         } = state;
         (settings, desk_color.as_deref(), *signal, *solid, *mark)
     }
@@ -863,6 +872,7 @@ mod tests {
             fill: None,
             label: String::new(),
             serial: 1,
+            corner_radius: None,
         }
     }
 

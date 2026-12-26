@@ -106,7 +106,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   if (phase === "start") {
     const count = open?.windows.length ?? 0;
     return (
-      <Dialog title="How do you want to start?" eyebrow="New Bench" onClose={onClose} footer={
+      <Dialog title="How do you want to start?" eyebrow="New Bench" unfinished={started} onClose={onClose} footer={
         <>
           <span className="why"><Icon name="info" />You can change everything afterwards.</span>
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
@@ -139,7 +139,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
     const preview = open?.available && open.displays.length ? captureItems(open, chosen, platform, assignments) : null;
     const apps = new Set(shown.filter((window) => !window.excluded && chosen.has(window.id)).map((window) => JSON.stringify(window.app))).size;
     return (
-      <Dialog title="Keep what you have open" eyebrow="From what's open now" onClose={onClose} scrimCloses={!started} onKeyDown={keepStarted} footer={
+      <Dialog title="Keep what you have open" eyebrow="From what's open now" onClose={onClose} scrimCloses={!started} unfinished={started} onKeyDown={keepStarted} footer={
         <>
           <span className="why">{keptNote}</span>
           <button type="button" className="btn" onClick={back}><Icon name="back" />Back</button>
@@ -187,6 +187,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
       eyebrow="New Bench"
       onClose={onClose}
       scrimCloses={!started}
+      unfinished={started}
       onKeyDown={keepStarted}
       below={
         <nav className="steptabs" aria-label="Steps">

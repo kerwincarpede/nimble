@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type TextareaHTMLAttributes } from "react";
 import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { fileManager, hereName, useHost } from "../app/platform";
 import type { InstalledApp } from "../workspace/api";
-import { APP_ID_HELP, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
+import { APP_ID_HELP, appMatches, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
 import { appIdText } from "../workspace/profile";
 import Dropdown from "../app/Dropdown";
@@ -64,8 +64,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
   useEffect(() => {
     root.current?.scrollIntoView?.({ block: "nearest" });
   }, [apps]);
-  const q = query.trim().toLowerCase();
-  const shown = (apps ?? []).filter((app) => app.name.toLowerCase().includes(q));
+  const shown = (apps ?? []).filter((app) => appMatches(app, query));
   const isTaken = (app: InstalledApp) => taken.some((other) => sameAppIdentity(other, app.app));
   const highlighted = cursor >= 0 && cursor < shown.length ? cursor : -1;
   const isPicked = (app: InstalledApp) => picked.some((other) => sameAppIdentity(other.app, app.app));
@@ -127,25 +126,25 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
       </div>}
       <div className="search">
         <Icon name="search" />
-        <input type="search" aria-label={searchLabel} placeholder={`Search apps on ${hereName(platform)}`} value={query} autoFocus data-autofocus
+        <input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label={searchLabel} placeholder={`Search apps on ${hereName(platform)}`} value={query} autoFocus data-autofocus
           aria-controls={`${ids}-apps`} aria-activedescendant={highlighted >= 0 ? `${ids}-app-${highlighted}` : undefined}
           onKeyDown={onSearchKey} onChange={(e) => {
             setQuery(e.target.value);
             setCursor(-1);
           }} />
       </div>
-      <ul className="app-grid" id={`${ids}-apps`} aria-label="Installed apps">
-        {apps === null && <li className="faint">Looking for apps…</li>}
+      <ul className="app-grid" id={`${ids}-apps`} role="listbox" aria-label="Installed apps" aria-multiselectable={onPickMany ? true : undefined}>
+        {apps === null && <li role="presentation" className="faint">Looking for apps…</li>}
         {apps !== null && !shown.length && (
-          <li className="faint">{apps.length ? `No installed app matches “${query}”. Check the spelling, or enter its ID by hand.` : "Nimble couldn't list the apps here. Enter an app ID by hand."}</li>
+          <li role="presentation" className="faint">{apps.length ? `No installed app matches “${query}”. Check the spelling, or enter its ID by hand.` : "Nimble couldn't list the apps here. Enter an app ID by hand."}</li>
         )}
         {shown.map((app, index) => {
           const added = isTaken(app);
           const word = added ? "Added" : note?.(app);
           return (
-            <li key={`${app.name}-${appIdText(app.app)}`}>
-              <button type="button" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
-                aria-pressed={onPickMany && !added ? isPicked(app) : undefined} onClick={() => choose(app)}>
+            <li key={`${app.name}-${appIdText(app.app)}`} role="presentation">
+              <button type="button" role="option" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
+                aria-selected={onPickMany ? isPicked(app) : index === highlighted} onClick={() => choose(app)}>
                 <AppTile name={app.name} app={app.app} size={24} />
                 <span>{app.name}</span>
                 {word && <small>{word}</small>}
@@ -161,7 +160,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-id`}>{APP_ID_HELP[platform]}</label>
-            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" onKeyDown={onManualKey} onChange={(e) => {
+            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" spellCheck={false} onKeyDown={onManualKey} onChange={(e) => {
               setId(e.target.value);
               setProblem(null);
             }} />
@@ -224,6 +223,25 @@ interface FieldsProps {
   typeLabel?: boolean;
 }
 
+function useFolderPick(onPick: (path: string) => void) {
+  const latest = useRef<typeof onPick | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    latest.current = onPick;
+    return () => {
+      latest.current = null;
+    };
+  });
+  const forget = () => setProblem(null);
+  const pick = () => {
+    runtime({ kind: "pickFolder" }).then((path) => {
+      forget();
+      if (path) latest.current?.(path);
+    }).catch((reason: unknown) => setProblem(String(reason)));
+  };
+  return { pick, problem, forget };
+}
+
 export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, chooseFolder = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
@@ -233,7 +251,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
     if (!picking && picked.current) chooser.current?.focus();
     picked.current = picking;
   }, [picking]);
-  const [pickProblem, setPickProblem] = useState<string | null>(null);
+  const { pick, problem: pickProblem, forget: forgetPickProblem } = useFolderPick((path) => onChange({ type: "folder", path }));
   const problem = targetProblem(target, platform);
   const problemId = problem ? `${ids}-problem` : undefined;
   const label = platformLabel;
@@ -272,6 +290,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               aria-invalid={!!problem}
               aria-describedby={problemId}
               autoComplete="off"
+              spellCheck={false}
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: unquoted(e.target.value, platform) } : { ...target.app, id: e.target.value } as AppId })}
             />
           </div>
@@ -290,14 +309,11 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
         <div className="field">
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
-            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
-              setPickProblem(null);
+            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" spellCheck={false} onChange={(e) => {
+              forgetPickProblem();
               onChange({ type: "folder", path: unquoted(e.target.value, platform) });
             }} />
-            {browseHere && <button type="button" className="btn sm" onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
-              setPickProblem(null);
-              if (path) onChange({ type: "folder", path });
-            }).catch((reason: unknown) => setPickProblem(String(reason)))}>
+            {browseHere && <button type="button" className="btn sm" onClick={pick}>
               Choose folder…
             </button>}
           </div>
@@ -363,6 +379,7 @@ function LinksField({ links, invalid, describedBy, suffix, onChange }: { links: 
               aria-describedby={invalid && !validUrl(link) ? describedBy : undefined}
               placeholder="https://example.com or raycast://…"
               autoComplete="off"
+              spellCheck={false}
               onChange={(e) => set(index, e.target.value)}
               onPaste={(e) => {
                 const lines = e.clipboardData.getData("text").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -400,36 +417,66 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   onClear?: () => void;
 }) {
   const { platform } = useHost();
-  const [problem, setProblem] = useState<string | null>(null);
+  const { pick, problem, forget } = useFolderPick(onChange);
   return (
     <>
       <div className="row nowrap folder-input">
-        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off"
+        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" spellCheck={false}
           aria-describedby={problem ? `${id}-pick-problem` : undefined} onChange={(event) => {
-          setProblem(null);
+          forget();
           onChange(unquoted(event.target.value, platform));
         }} />
         {onClear && value && <button type="button" className="icon-btn" aria-label={`Clear ${label}`} onClick={onClear}><Icon name="x" /></button>}
-        <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={() => runtime({ kind: "pickFolder" }).then((path) => {
-          setProblem(null);
-          if (path) onChange(path);
-        }).catch((reason: unknown) => setProblem(String(reason)))}>Choose…</button>
+        <button type="button" className="btn sm" aria-label={`Choose ${label}`} onClick={pick}>Choose…</button>
       </div>
       {problem && <p className="msg bad" role="alert" id={`${id}-pick-problem`}>{problem}</p>}
     </>
   );
 }
 
-export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { id: string; min: number; max: number; value: number; disabled?: boolean; onChange: (value: number) => void }) {
+interface NumberInputProps {
+  id: string;
+  min: number;
+  max: number;
+  value: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}
+
+function NumberInput({ value, onChange, ...input }: NumberInputProps & { step?: "any" }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <input id={id} type="number" min={min} max={max} value={draft ?? value} disabled={disabled} onBlur={() => setDraft(null)} onChange={(event) => {
+    <input {...input} type="number" value={draft ?? value} onBlur={() => setDraft(null)} onChange={(event) => {
       const text = event.target.value;
       setDraft(text);
       const number = Number(text);
-      if (text.trim() && Number.isFinite(number)) onChange(Math.max(min, Math.round(number)));
+      if (text.trim() && Number.isFinite(number)) onChange(number);
     }} />
   );
+}
+
+export function WholeNumberInput({ onChange, ...input }: NumberInputProps) {
+  return <NumberInput {...input} onChange={(number) => onChange(Math.max(input.min, Math.round(number)))} />;
+}
+
+function toThousandths(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+function argumentsOf(text: string): string[] {
+  const lines = text.split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines;
+}
+
+export function ArgumentsInput({ value, onChange, ...input }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & { value: string[]; onChange: (args: string[]) => void }) {
+  const saved = value.join("\n");
+  const [draft, setDraft] = useState(saved);
+  const shown = JSON.stringify(argumentsOf(draft)) === JSON.stringify(value) ? draft : saved;
+  return <textarea spellCheck={false} {...input} value={shown} onChange={(event) => {
+    setDraft(event.target.value);
+    onChange(argumentsOf(event.target.value));
+  }} />;
 }
 
 function envOf(text: string): CommandSpec["env"] {
@@ -449,38 +496,38 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
       {command.mode === "shell" ? (
         <div className="field wide">
           <label htmlFor={`${ids}-script`}>Command</label>
-          <textarea id={`${ids}-script`} value={command.script} placeholder="docker compose up" onChange={(e) => onChange({ ...command, script: e.target.value })} />
+          <textarea id={`${ids}-script`} value={command.script} placeholder="docker compose up" spellCheck={false} onChange={(e) => onChange({ ...command, script: e.target.value })} />
         </div>
       ) : (
         <>
           <div className="field">
             <label htmlFor={`${ids}-program`}>Program</label>
-            <input id={`${ids}-program`} type="text" className="mono" value={command.program} autoComplete="off" onChange={(e) => onChange({ ...command, program: e.target.value })} />
+            <input id={`${ids}-program`} type="text" className="mono" value={command.program} autoComplete="off" spellCheck={false} onChange={(e) => onChange({ ...command, program: e.target.value })} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-args`}>Arguments, one per line</label>
-            <textarea id={`${ids}-args`} value={command.args.join("\n")} onChange={(e) => onChange({ ...command, args: e.target.value ? e.target.value.split("\n") : [] })} />
+            <ArgumentsInput id={`${ids}-args`} value={command.args} onChange={(args) => onChange({ ...command, args })} />
           </div>
         </>
       )}
       <div className="field">
         <label htmlFor={`${ids}-cwd`}>Run in folder (optional)</label>
         {chooseFolder ? <FolderInput id={`${ids}-cwd`} label="the folder to run in" value={command.cwd ?? ""} onChange={(cwd) => onChange({ ...command, cwd: cwd || null })} />
-        : <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} autoComplete="off" onChange={(e) => onChange({ ...command, cwd: e.target.value || null })} />}
+        : <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} autoComplete="off" spellCheck={false} onChange={(e) => onChange({ ...command, cwd: e.target.value || null })} />}
       </div>
       <Disclosure className="wide advanced" title="Advanced">
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-timeout`}>Stop it after (seconds)</label>
-            <WholeNumberInput id={`${ids}-timeout`} min={1} max={3600} value={Math.round(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds * 1000 })} />
+            <NumberInput id={`${ids}-timeout`} min={0.001} max={3600} step="any" value={toThousandths(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds > 0 ? Math.max(1, Math.round(seconds * 1000)) : 1000 })} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-output`}>Output kept (KB)</label>
-            <WholeNumberInput id={`${ids}-output`} min={0} max={1024} value={Math.round(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: kilobytes * 1024 })} />
+            <NumberInput id={`${ids}-output`} min={0} max={1024} step="any" value={toThousandths(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: Math.max(0, Math.round(kilobytes * 1024)) })} />
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>
-            <textarea id={`${ids}-env`} value={envShown} onChange={(e) => {
+            <textarea id={`${ids}-env`} value={envShown} spellCheck={false} onChange={(e) => {
               setEnvDraft(e.target.value);
               onChange({ ...command, env: envOf(e.target.value) });
             }} />

@@ -159,6 +159,7 @@ struct AppRulesSnapshot {
     exclude: Vec<crate::tiling::AppRule>,
     built_in_exclusions: Vec<crate::tiling::built_in::BuiltInGroup>,
     return_reopened_apps: bool,
+    unlisted: usize,
     pending_releases: Vec<crate::tiling::PendingExclusionRelease>,
     problems: Vec<String>,
 }
@@ -210,6 +211,7 @@ fn app_rules(
         problems,
         built_in_exclusions: tiling.built_in_exclusions.listed_for(Platform::current()),
         return_reopened_apps: tiling.return_reopened_apps,
+        unlisted: tiling.unlisted_rules(),
         float: tiling.app_rules(crate::tiling::Manage::Float),
         exclude: tiling.app_rules(crate::tiling::Manage::Exclude),
         pending_releases: pending,
@@ -246,11 +248,16 @@ fn last_app() -> Option<apps::InstalledApp> {
     {
         layout::last_app().map(|(name, id)| apps::InstalledApp {
             name,
+            file_name: None,
             app: AppId::BundleId { id },
         })
     }
     #[cfg(not(target_os = "macos"))]
-    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp { name, app })
+    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp {
+        name,
+        file_name: None,
+        app,
+    })
 }
 
 #[tauri::command]
@@ -566,11 +573,12 @@ fn announce_blocking(app: &AppHandle) {
 
 fn finish_run(
     app: &AppHandle,
+    run_id: u32,
     profile_id: &str,
     ended: Option<activation::Activation>,
     finished: Box<dyn FnOnce(Option<String>) + Send>,
 ) {
-    crate::manager::bench_finished();
+    crate::manager::bench_finished(run_id);
     let Some(ended) = ended else {
         finished(None);
         return;
@@ -636,7 +644,7 @@ fn begin_activate(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
-    crate::manager::bench_started(&profile.name);
+    crate::manager::bench_started(&profile.name, run_id);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -675,9 +683,15 @@ fn begin_activate(
                 );
                 let mut late = late.borrow_mut();
                 let reopened = result == ItemResult::Reused
-                    && has_no_window(&plan, item, platform)
                     && check().is_ok()
-                    && crate::runtime::executor::run(item, platform, &SystemLauncher).is_ok();
+                    && bring_back(
+                        &plan,
+                        item,
+                        platform,
+                        &SystemLauncher,
+                        apps::presence,
+                        &mut requested_apps,
+                    );
                 late.after_item(opens_windows(target, &result), check, report);
                 let fresh = reopened || result != ItemResult::Reused;
                 let (wait, patience) = if fresh {
@@ -685,19 +699,16 @@ fn begin_activate(
                 } else {
                     (Duration::ZERO, Duration::ZERO)
                 };
-                let placements = late.place(item, &result, wait, patience, check);
+                let placements =
+                    late.place_before_stopping(item, &result, (wait, patience), folder_ok, || {
+                        check().is_err()
+                    });
                 (result, placements)
             },
-            |cancelled, _| {
-                let mut late = late.borrow_mut();
-                if !cancelled {
-                    late.finish(check, report);
-                }
-                Settled::placed(late.results())
-            },
+            |_, _| Settled::placed(late.borrow_mut().settle(check, report)),
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
 }
@@ -756,38 +767,66 @@ fn keep_focus_visible<D: WindowAccess>(
     }
 }
 
-fn check_switch_placement(
-    activations: &Activations,
-    run_id: u32,
-    generation: u64,
-    check_folder: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    check_folder()?;
-    if activations.is_current_run(run_id, generation)
-        && activations.cancelling_run(run_id, generation)
-    {
-        Err(CANCELLED.into())
-    } else {
-        Ok(())
-    }
-}
-
 fn opens_windows(target: &Target, result: &ItemResult) -> bool {
     !matches!(target, Target::App { .. } | Target::Unavailable)
         && matches!(result, ItemResult::Completed | ItemResult::HandedOff)
 }
 
-fn has_no_window<D: WindowAccess>(
+fn bring_back<D: WindowAccess>(
     plan: &LayoutPlan<'_, D>,
     item: &Action,
     platform: Platform,
+    launcher: &dyn crate::runtime::executor::Launcher,
+    presence: impl FnOnce(&AppId) -> apps::Presence,
+    requested_apps: &mut Vec<AppId>,
 ) -> bool {
-    platform == Platform::Macos
-        && matches!(
-            (plan, item.targets.for_platform(platform)),
-            (LayoutPlan::Selected { desktop, .. }, Target::App { app, .. })
-                if desktop.windows(app).is_ok_and(|windows| windows.is_empty())
-        )
+    let Target::App { app, .. } = item.targets.for_platform(platform) else {
+        return false;
+    };
+    if let LayoutPlan::Selected { desktop, .. } = plan {
+        desktop.unhide_app(app);
+    }
+    let reopened = platform == Platform::Macos
+        && lacks_a_window(plan, app, presence(app))
+        && crate::runtime::executor::run(item, platform, launcher).is_ok();
+    if reopened {
+        requested_apps.push(app.clone());
+    }
+    reopened
+}
+
+fn lacks_a_window<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    app: &AppId,
+    presence: apps::Presence,
+) -> bool {
+    presence.in_dock
+        && match plan {
+            LayoutPlan::Selected { desktop, .. } => {
+                desktop.windows(app).is_ok_and(|windows| windows.is_empty())
+            }
+            _ => !presence.on_screen,
+        }
+}
+
+fn prefer_in_view<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    held: &mut Option<(AppId, D::Handle)>,
+    found: Option<(AppId, D::Handle)>,
+) {
+    let LayoutPlan::Selected { desktop, .. } = plan else {
+        return;
+    };
+    let Some(found) = found else {
+        return;
+    };
+    let shown = |target: &(AppId, D::Handle)| layout::in_view(desktop, &target.1);
+    if held
+        .as_ref()
+        .is_none_or(|held| !shown(held) && shown(&found))
+    {
+        *held = Some(found);
+    }
 }
 
 fn folder_is_open<D: WindowAccess>(plan: &LayoutPlan<'_, D>, app: &AppId, folder: &str) -> bool {
@@ -813,7 +852,7 @@ fn begin_switch(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
-    crate::manager::bench_started(&profile.name);
+    crate::manager::bench_started(&profile.name, run_id);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -830,8 +869,6 @@ fn begin_switch(
         let focus_target = RefCell::new(None);
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
         let check = || run.check(folder_ok);
-        let placement_check =
-            || check_switch_placement(&ACTIVATIONS, run_id, generation, folder_ok);
         let report = |item: &str, placements: &[layout::PlacementResult]| {
             ACTIVATIONS.report_placements(run_id, generation, item, placements);
             announce_blocking(&app);
@@ -862,38 +899,32 @@ fn begin_switch(
                 let mut late = late.borrow_mut();
                 late.after_item(opens_windows(target, &result), check, report);
                 if matches!(result, ItemResult::HandedOff | ItemResult::AlreadyRequested) {
-                    let placements = late.place(
+                    let placements = late.place_before_stopping(
                         item,
                         &result,
-                        late::FIRST_WAIT,
-                        late::FINAL_WAIT,
-                        placement_check,
+                        (late::FIRST_WAIT, late::FINAL_WAIT),
+                        folder_ok,
+                        || check().is_err(),
                     );
                     return (result, placements);
                 }
                 let (placements, candidate) =
-                    switch_item_placements(&plan, item, platform, &result, false, placement_check);
+                    switch_item_placements(&plan, item, platform, &result, false, folder_ok);
                 kept.borrow_mut().extend(placements.iter().cloned());
-                if focus_target.borrow().is_none() {
-                    *focus_target.borrow_mut() = candidate;
-                }
+                prefer_in_view(&plan, &mut focus_target.borrow_mut(), candidate);
                 (result, placements)
             },
-            |cancelled, _| {
+            |_, _| {
                 let mut late = late.borrow_mut();
-                if !cancelled {
-                    late.finish(check, report);
-                }
                 let mut placements = kept.take();
-                placements.extend(late.results());
-                Settled {
-                    placements,
-                    focus: focus_target.take().or_else(|| late.focus.take()),
-                }
+                placements.extend(late.settle(check, report));
+                let mut focus = focus_target.take();
+                prefer_in_view(&plan, &mut focus, late.focus.take());
+                Settled { placements, focus }
             },
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
 }
@@ -994,6 +1025,7 @@ fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, 
             displays,
             placements,
             ambiguous,
+            lone,
             exact_topology,
             tiling,
         } => LayoutPlan::Selected {
@@ -1004,6 +1036,7 @@ fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, 
             displays,
             placements,
             ambiguous,
+            lone,
             exact_topology,
             tiling,
         },
@@ -1056,7 +1089,7 @@ async fn begin_restore(
         let reserved = hold_recipe(&plan, routing);
         announce_blocking(&app);
         (hooks.started)();
-        crate::manager::bench_started(&profile.name);
+        crate::manager::bench_started(&profile.name, run.id);
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
         let check = || run.check(folder_ok);
         let done = run.execute(
@@ -1068,7 +1101,7 @@ async fn begin_restore(
             |_, collected| Settled::placed(collected.to_vec()),
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     started
         .recv()
@@ -1804,6 +1837,7 @@ mod tests {
             displays: Vec::new(),
             placements: &[],
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         };
@@ -1953,6 +1987,7 @@ mod tests {
             displays: Vec::new(),
             placements: &[],
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         };

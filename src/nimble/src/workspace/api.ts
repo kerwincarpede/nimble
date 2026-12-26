@@ -83,6 +83,7 @@ export interface Profile {
 
 export interface InstalledApp {
   name: string;
+  fileName?: string;
   app: AppId;
 }
 
@@ -167,6 +168,7 @@ export interface AppRulesSnapshot {
   exclude: AppRule[];
   builtInExclusions: BuiltInGroup[];
   returnReopenedApps: boolean;
+  unlisted: number;
   pendingReleases: PendingExclusionRelease[];
   problems: string[];
 }
@@ -234,6 +236,7 @@ export interface Activation {
   state: ActivationState;
   items: ItemProgress[];
   layout?: LayoutOutcome | null;
+  earlierFailures?: Record<string, Record<string, string>>;
   inBar?: boolean;
 }
 

@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId } from "react";
 import { Icon } from "../app/icons";
-import { barTooltip } from "./api";
 import { WorkspaceFace, type SlotFace } from "./WorkspaceFace";
 import type { WorkspaceSlot } from "./workspaces";
 
@@ -64,32 +63,7 @@ export function WorkspaceButton({ still = false, ...props }: WorkspaceButtonProp
 }
 
 const MANAGEMENT_OFF = "Window management is off. Turn it on from Workspaces in Nimble.";
-const TOOLTIP_SETTLE_MS = 1000;
 
 export function ManagementOff() {
-  const icon = useRef<HTMLSpanElement>(null);
-  const [title, setTitle] = useState<string>();
-
-  useEffect(() => {
-    let timer = 0;
-    const place = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const box = icon.current?.getBoundingClientRect();
-        if (!box) return;
-        const { x, y, width, height } = box;
-        void barTooltip({ x, y, width, height, text: MANAGEMENT_OFF }).catch(() => setTitle(MANAGEMENT_OFF));
-      }, TOOLTIP_SETTLE_MS);
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("resize", place);
-    };
-  });
-
-  useEffect(() => () => { void barTooltip(null).catch(() => {}); }, []);
-
-  return <span ref={icon} className="bar-status" role="img" aria-label={MANAGEMENT_OFF} title={title}><Icon name="tilesOff" /></span>;
+  return <span className="bar-status" role="img" aria-label={MANAGEMENT_OFF} title={MANAGEMENT_OFF}><Icon name="tilesOff" /></span>;
 }

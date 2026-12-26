@@ -633,9 +633,12 @@ impl Desktop for Win32Desktop {
         let over_nimble = under.is_some_and(|window| window_pid(window) == std::process::id());
         super::pointer::Holds {
             surface: menu_open() || over_nimble,
-            covered: !under.is_some_and(|window| self.managed(id_of(window)).is_some()),
             ..Default::default()
         }
+    }
+
+    fn covered(&self, at: (i32, i32), _: WindowId) -> bool {
+        !window_under(at).is_some_and(|window| self.managed(id_of(window)).is_some())
     }
 
     fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {

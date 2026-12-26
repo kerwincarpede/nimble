@@ -389,7 +389,17 @@ fn follow(mut events: Events<Event>) {
     let mut drag = ModifierDrag::default();
     let surface = Win32::default();
     let mut config = TilingConfig::default();
-    while let Some(event) = events.next() {
+    loop {
+        let event = match events.next(drag.key_check()) {
+            Ok(event) => event,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                drag.check_keys(&Windows, || {
+                    config.modifier_drag_keys(Platform::Windows, held())
+                });
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        };
         let keys = held();
         match event {
             Event::Press(gesture, at, settings) => {

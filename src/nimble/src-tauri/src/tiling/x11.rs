@@ -263,6 +263,17 @@ pub(crate) fn front(stacking: &[u32], candidates: &[u64]) -> Option<u64> {
         .find(|window| candidates.contains(window))
 }
 
+pub(crate) fn covered(
+    front_to_back: impl IntoIterator<Item = (u32, Rect)>,
+    (x, y): (i32, i32),
+    managed: impl Fn(u32) -> bool,
+) -> bool {
+    front_to_back
+        .into_iter()
+        .find(|(_, frame)| frame.contains(x, y))
+        .is_some_and(|(window, _)| !managed(window))
+}
+
 /// Window managers that tile on their own; Nimble reports them instead of
 /// fighting them. Each pair is a process name and the name shown.
 const MANAGERS: &[(&str, &str)] = &[
@@ -458,6 +469,7 @@ impl AskedFocus {
 mod tests {
     use super::*;
     use crate::tiling::rules::{AppRef, AppRule};
+    use crate::tiling::tests::rect;
 
     #[test]
     fn the_smallest_frame_is_the_apps_smallest_size_with_its_decorations() {
@@ -903,6 +915,17 @@ mod tests {
         assert_eq!(rounded_up(full, Some((590, 400)), (20, 20)), full);
         let smaller = Rect { width: 590, ..full };
         assert_eq!(rounded_up(smaller, Some((600, 400)), (9, 18)), smaller);
+    }
+
+    #[test]
+    fn a_dialog_in_front_of_a_tile_covers_it_only_where_it_is() {
+        let tile = (1, rect(0, 0, 500, 500));
+        let dialog = (2, rect(100, 100, 200, 200));
+        let managed = |window| window == 1;
+        assert!(covered([dialog, tile], (150, 150), managed));
+        assert!(!covered([dialog, tile], (400, 400), managed));
+        assert!(!covered([tile, dialog], (150, 150), managed));
+        assert!(!covered([dialog, tile], (900, 900), managed));
     }
 
     #[test]

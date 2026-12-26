@@ -50,7 +50,7 @@ Nimble checks only the accounts you add to the [AI usage widget](/nimble/bar-ai-
 - when you choose **Refresh**
 - once right after you reconnect it and its new sign-in is saved, unless it's still waiting after a limit
 
-On its own, Nimble checks Claude at most every 10 minutes, and **Refresh** can check it again after two. If a provider replies that you've hit its limit (HTTP 429), Nimble waits 10 to 30 minutes before checking that account again. The last good readings are saved on your computer, so restarting Nimble doesn't check again until a check is due.
+On its own, Nimble checks Claude at most every 10 minutes, and **Refresh** can check it again after two. If a provider replies that you've hit its limit (HTTP 429), Nimble waits 10 to 30 minutes before checking that account again, even if you pause it or restart Nimble. The last good readings are saved on your computer, so restarting Nimble doesn't check again until a check is due.
 
 | Provider | What's contacted | By |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ On its own, Nimble checks Claude at most every 10 minutes, and **Refresh** can c
 | Codex | `chatgpt.com/backend-api/wham/usage`, and `auth.openai.com/oauth/token` to refresh your sign-in | Codex's app-server on your computer |
 | Antigravity | `cloudcode-pa.googleapis.com`, and `oauth2.googleapis.com/token` to refresh your sign-in | The Antigravity CLI's `/usage` on your computer |
 
-Each check uses a sign-in already on your computer. For Claude, that's Claude Code's, from `~/.claude/.credentials.json` or the macOS keychain. For Copilot, it's the GitHub CLI's, from `gh auth token`. Codex uses the profile folder you chose, and Antigravity its own CLI's.
+Each check uses a sign-in already on your computer. For Claude, that's Claude Code's, from the macOS keychain, or `~/.claude/.credentials.json` when it isn't there. For Copilot, it's the GitHub CLI's, from `gh auth token`. Codex uses the profile folder you chose, and Antigravity its own CLI's.
 
 When you choose **Sign in with browser** for a Codex account, Nimble opens ChatGPT's sign-in page at `auth.openai.com` in your browser. Codex on your computer then exchanges the sign-in with `auth.openai.com`, and keeps it in that account's own profile folder. Nimble only does this when you choose it.
 

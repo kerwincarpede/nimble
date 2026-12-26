@@ -1,8 +1,9 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { HostContext, useHost } from "../app/platform";
 import type { ManagementStatus, WorkspaceSnapshot } from "../live-workspaces/api";
 import { NO_LAYOUT } from "../live-workspaces/keyStyles";
@@ -15,6 +16,8 @@ import { ToastProvider } from "../app/toasts";
 import { resetSettings } from "../runtime/settingStore";
 import { useKeyClipboard } from "./clipboard";
 import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspaceLayerEditor";
+import { itemsAt } from "./navigation";
+import type { MenuItem } from "./types";
 import { SHIFT_HOLD_MS } from "./useHeldShift";
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
@@ -114,6 +117,18 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({
       "Alt+2": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back",
     }));
+  });
+
+  it("records a shortcut after a mouse click where the web view leaves the button unfocused", async () => {
+    onTestFinished(leaveClickedButtonsUnfocused());
+    const user = userEvent.setup();
+    const { recording } = backend();
+    await open();
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: /^Change shortcut/ }));
+    await waitFor(() => expect(recording).toEqual(["workspace:true", "leader:true"]));
+    await user.keyboard("{Alt>}[Digit2]{/Alt}");
+    expect(key(/^2, Switch to Mail/)).toBeVisible();
   });
 
   it("records the letter a German keyboard types on Linux, and says when a key can't be used", async () => {
@@ -343,6 +358,27 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(key(/^T, free/)).toHaveFocus();
   });
 
+  it("follows the open menu when it moves into another menu, and adds the next action there", async () => {
+    const menu = (key: string, items: MenuItem[] = []): MenuItem => ({ type: "submenu", key, label: `Menu ${key}`, items });
+    backend(undefined, undefined, false, { tiling: { shortcuts: { workspaceLayer: { items: [menu("a", [menu("f")]), menu("b")] } } } });
+    const { result } = renderHook(() => useWorkspaceLayerEditor(useWorkspaceSnapshot(), useState<WorkspaceLayerDraft | null>(null)), {
+      wrapper: ({ children }) => <HostContext.Provider value={{ platform: "macos", wayland: false }}>{children}</HostContext.Provider>,
+    });
+    await waitFor(() => expect(result.current.snapshot).not.toBeNull());
+    act(() => result.current.goTo(["a"]));
+    act(() => result.current.moveItem(["a"], { menu: ["b"], index: 0 }));
+    expect(result.current.path).toEqual(["b", "a"]);
+    act(() => result.current.addItem("n", "folder"));
+    expect(itemsAt(result.current.layer.items, ["b", "a"])?.map(({ key }) => key)).toEqual(["f", "n"]);
+    act(() => result.current.moveItem(["b", "a"], { menu: [], index: 0 }));
+    expect(result.current.path).toEqual(["a"]);
+    expect(result.current.itemPath).toEqual(["a", "n"]);
+    act(() => result.current.discard());
+    act(() => result.current.goTo(["a", "f"]));
+    act(() => result.current.removeItem(["a", "f"]));
+    expect(result.current.path).toEqual(["a"]);
+  });
+
   it("drags a Workspace key to another key and refuses a leader's key", async () => {
     backend();
     await open();
@@ -382,8 +418,17 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.click(key(/^4, free/));
     expect(screen.queryByRole("menuitem", { name: "Workspace or window action" })).not.toBeInTheDocument();
     await menuItem(user, "Reapply Bench");
+    await user.pointer({ keys: "[MouseRight]", target: key(/^4, .*Reapply Bench/) });
+    await user.keyboard("{Backspace}");
+    expect(key(/^4, .*Reapply Bench/)).toBeVisible();
+    await user.keyboard("{Escape}");
     await user.keyboard("{Backspace}");
     expect(key(/^4, Switch to Mail/)).toBeVisible();
+    await user.click(key(/^M, Menu/));
+    await does(user, "Open or run", "Open website");
+    expect(inspector().getByRole("alert")).toHaveTextContent("Changing what this menu does deletes everything in it.");
+    await user.click(inspector().getByRole("button", { name: "Keep" }));
+    expect(key(/^M, Menu/)).toBeVisible();
     await save(user);
     await waitFor(() => expect(saves[0]?.shortcuts?.workspaceLayer?.items).toMatchObject([
       { key: "t", type: "bench", label: "Last Bench", run: "back" }, { key: "m", type: "submenu", items: [{ key: "4", run: "reapply" }] },

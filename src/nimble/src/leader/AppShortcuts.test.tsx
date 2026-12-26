@@ -19,7 +19,7 @@ const TERMINAL = app("Terminal");
 const leader = (id: string, name: string, items: MenuItem[], mode: "shortcut" | "hyper" = "shortcut"): Leader =>
   ({ ...newLeader(name), id, trigger: { key: mode === "hyper" ? "Hyper" : "Control+Alt+Space", mode, holdMs: 300 }, items });
 
-function show(start: Leader[], hyper = true) {
+function show(start: Leader[], hyper = true, outside: (leaders: Leader[]) => Leader[] = (leaders) => leaders) {
   mockCommands({
     workspace_request: ({ request }) => {
       if (request.kind === "apps") return [TERMINAL, FIREFOX, FILES] as never;
@@ -29,10 +29,14 @@ function show(start: Leader[], hyper = true) {
   let leaders = start;
   function Harness() {
     const [own, setOwn] = useState(start);
-    return <AppShortcuts leaders={own} hyper={hyper} onLeaders={(next) => {
+    const change = (next: Leader[]) => {
       leaders = next;
       setOwn(next);
-    }} onClose={() => {}} />;
+    };
+    return <>
+      <AppShortcuts leaders={own} hyper={hyper} onLeaders={change} onClose={() => {}} />
+      <button type="button" onClick={() => change(outside(own))}>Change the file</button>
+    </>;
   }
   render(<HostContext.Provider value={{ platform: "linux", wayland: false }}><Harness /></HostContext.Provider>);
   const keysOf = (which: Leader | undefined) => Object.fromEntries((which?.items ?? []).map((item) => [item.key, item.type === "action" ? item.action.label : item.label]));
@@ -69,6 +73,28 @@ describe("AppShortcuts", () => {
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(keys("Main")).toEqual({});
     expect(message()).toBe("Undone.");
+  });
+
+  const inMain = (change: (items: MenuItem[]) => MenuItem[]) => (leaders: Leader[]) => leaders.map((each) => (each.name === "Main" ? { ...each, items: change(each.items) } : each));
+
+  it("undoes only its own key after the file changed", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", [])], true, inMain((items) => [...items, appItem("x", TERMINAL, "linux")]));
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Main:/ }));
+    await user.keyboard("w");
+    await user.click(screen.getByRole("button", { name: "Change the file" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(keys("Main")).toEqual({ x: "Terminal" });
+  });
+
+  it("stops offering Undo once its key was changed in the file", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", [])], true, inMain(() => [appItem("w", TERMINAL, "linux")]));
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Main:/ }));
+    await user.keyboard("w");
+    await user.click(screen.getByRole("button", { name: "Change the file" }));
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    expect(keys("Main")).toEqual({ w: "Terminal" });
   });
 
   it("takes a fresh press on Linux that WebKit marks as a repeat", async () => {

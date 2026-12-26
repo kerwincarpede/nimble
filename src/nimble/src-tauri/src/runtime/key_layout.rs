@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+pub type CutPlaces = BTreeMap<&'static str, &'static str>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyLayout {
@@ -10,7 +12,7 @@ pub struct KeyLayout {
     pub places: BTreeMap<&'static str, u16>,
     pub recorded: BTreeMap<&'static str, Option<&'static str>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub cut_places: BTreeMap<&'static str, &'static str>,
+    pub cut_places: CutPlaces,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub characters: BTreeMap<&'static str, [String; 2]>,
     #[cfg(target_os = "linux")]
@@ -66,6 +68,30 @@ fn needs_modifier(plain: &str, modified: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+fn one_cut_to_a_key(mut places: CutPlaces) -> CutPlaces {
+    while let Some(name) = places
+        .iter()
+        .find(|(_, place)| LETTERS_AND_DIGITS.contains(place) && !places.contains_key(*place))
+        .map(|(name, _)| *name)
+    {
+        places.remove(name);
+    }
+    let pushed_off: Vec<_> = places
+        .values()
+        .copied()
+        .filter(|place| !places.contains_key(place))
+        .collect();
+    for name in pushed_off {
+        let mut free = name;
+        while let Some((from, _)) = places.iter().find(|(_, place)| **place == free) {
+            free = from;
+        }
+        places.insert(name, free);
+    }
+    places
+}
+
+#[cfg(target_os = "macos")]
 pub fn current() -> KeyLayout {
     macos::current().unwrap_or_default()
 }
@@ -114,7 +140,8 @@ pub(crate) mod macos {
     use core_foundation::string::CFStringRef;
 
     use super::{
-        KeyLayout, LETTERS_AND_DIGITS, PUNCTUATION, named_keys, needs_modifier, printable,
+        CutPlaces, KeyLayout, LETTERS_AND_DIGITS, PUNCTUATION, named_keys, needs_modifier,
+        one_cut_to_a_key, printable,
     };
 
     type Observed =
@@ -384,9 +411,7 @@ pub(crate) mod macos {
                 .find(|name| code(name).is_some_and(|key| typed(layout, key, SHIFT) == "?")),
             gnome: false,
             recorded: Default::default(),
-            cut_places: named_keys()
-                .filter_map(|name| Some((name, moved(layout, name)?)))
-                .collect(),
+            cut_places: cut_places_on(layout),
             characters: named_keys()
                 .filter_map(|name| {
                     let key = code(name)?;
@@ -416,30 +441,43 @@ pub(crate) mod macos {
         })
     }
 
-    fn moved(layout: &[u8], name: &str) -> Option<&'static str> {
-        let wanted = us_character(name)?;
-        let types = |place: &str, modifiers| {
-            code(place).is_some_and(|key| typed(layout, key, modifiers) == wanted.to_string())
-        };
-        let taken = |place: &str| {
-            code(place).is_some_and(|key| {
-                let plain = typed(layout, key, 0);
-                named_keys()
-                    .any(|other| us_character(other).map(String::from).as_ref() == Some(&plain))
+    fn cut_places_on(layout: &[u8]) -> CutPlaces {
+        let keys: Vec<_> = named_keys()
+            .filter_map(|name| {
+                let key = code(name)?;
+                Some((name, typed(layout, key, 0), typed(layout, key, SHIFT)))
             })
+            .collect();
+        let is_cut = |text: &str| {
+            named_keys().any(|name| us_character(name).is_some_and(|key| text == key.to_string()))
         };
-        named_keys()
-            .find(|place| types(place, 0))
-            .or_else(|| named_keys().find(|place| types(place, SHIFT) && !taken(place)))
-            .filter(|place| *place != name)
+        let place = |wanted: &str, name: &str| {
+            let plain = || keys.iter().filter(|(_, plain, _)| plain == wanted);
+            let shifted = || {
+                keys.iter()
+                    .filter(|(_, plain, shifted)| shifted == wanted && !is_cut(plain))
+            };
+            let nearest = |mut found: Vec<&'static str>| {
+                found.sort_by_key(|place| *place != name);
+                found.first().copied()
+            };
+            nearest(plain().map(|key| key.0).collect())
+                .or_else(|| nearest(shifted().map(|key| key.0).collect()))
+        };
+        one_cut_to_a_key(
+            named_keys()
+                .filter_map(|name| Some((name, place(&us_character(name)?.to_string(), name)?)))
+                .filter(|(name, place)| name != place)
+                .collect(),
+        )
     }
 
-    pub(crate) fn cut_place(name: &str) -> Option<&'static str> {
+    pub(crate) fn cut_places() -> CutPlaces {
         let layout = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
         if layout.is_empty() {
-            return None;
+            return CutPlaces::new();
         }
-        moved(&layout, name)
+        cut_places_on(&layout)
     }
 }
 
@@ -656,6 +694,62 @@ mod tests {
         let russian = read(&named_layout("Russian"));
         assert!(!russian.labels.contains_key("A"));
         assert!(!russian.cut_places.contains_key("A"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn no_two_cuts_share_a_key_on_any_macos_layout() {
+        use super::macos::{named_layout, read};
+        for name in [
+            "ABC",
+            "German",
+            "Austrian",
+            "SwissGerman",
+            "SwissFrench",
+            "French",
+            "ABC-AZERTY",
+            "ABC-QWERTZ",
+            "Belgian",
+            "Turkish",
+            "Turkish-QWERTY-PC",
+            "Greek",
+            "Russian",
+            "RussianWin",
+            "Spanish-ISO",
+            "Italian-Pro",
+            "Portuguese",
+            "Brazilian-Pro",
+            "Swedish-Pro",
+            "Norwegian",
+            "Danish",
+            "Finnish",
+            "Polish",
+            "PolishPro",
+            "Czech",
+            "Czech-QWERTY",
+            "Slovak",
+            "Hungarian",
+            "Dvorak",
+            "Colemak",
+            "British",
+            "Ukrainian",
+            "Hebrew",
+        ] {
+            let places = read(&named_layout(name)).cut_places;
+            let used: std::collections::BTreeSet<_> = named_keys()
+                .map(|key| places.get(key).copied().unwrap_or(key))
+                .collect();
+            assert_eq!(used.len(), named_keys().count(), "{name}: {places:?}");
+        }
+        let places = |name| read(&named_layout(name)).cut_places;
+        let german = places("German");
+        assert_eq!(german["Minus"], "Slash");
+        assert_eq!(german["Y"], "Z");
+        let turkish = places("Turkish-QWERTY-PC");
+        assert_eq!(turkish["I"], "Quote");
+        assert!(!places("Greek").contains_key("Semicolon"));
+        assert!(!places("Greek").contains_key("Q"));
+        assert!(!places("French").contains_key("4"));
     }
 
     #[cfg(target_os = "macos")]

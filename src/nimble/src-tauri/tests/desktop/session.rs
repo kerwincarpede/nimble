@@ -561,9 +561,6 @@ pub fn close_everything() -> (Result<(), String>, Vec<String>) {
 
 pub struct TestWindows {
     pid: u32,
-    #[cfg(target_os = "macos")]
-    _output: ChildStdout,
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     output: Receiver<String>,
 }
 
@@ -592,7 +589,6 @@ impl TestWindows {
         tell(self.pid, command)
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn field(&mut self, number: usize) -> Result<Value, String> {
         self.tell(&format!("field {number}"))?;
         let deadline = Instant::now() + STEP_WAIT;
@@ -1227,9 +1223,6 @@ impl Nimble {
         }
         Ok(TestWindows {
             pid,
-            #[cfg(target_os = "macos")]
-            _output: output,
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
             output: lines(output),
         })
     }
@@ -1552,7 +1545,7 @@ impl Nimble {
         }
         Ok(TestWindows {
             pid,
-            _output: output,
+            output: lines(output),
         })
     }
 

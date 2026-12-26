@@ -22,7 +22,7 @@ test("Workspaces page status check", async ({ bench }) => {
       return structuredClone(status);
     },
     workspace_request: ({ request }) => request.kind === "appRules"
-      ? { folder: "/bench/nimble", revision: "r1", problem: null, float: [], exclude: [], builtInExclusions: [], returnReopenedApps: true, pendingReleases: [], problems: [] }
+      ? { folder: "/bench/nimble", revision: "r1", problem: null, float: [], exclude: [], builtInExclusions: [], returnReopenedApps: true, unlisted: 0, pendingReleases: [], problems: [] }
       : [],
     runtime_request: () => null as never,
   });

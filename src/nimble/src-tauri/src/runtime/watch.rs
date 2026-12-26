@@ -10,6 +10,25 @@ use super::config::{self, ConfigStore, FILES};
 use crate::bar::bar_presets;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
+const RETURN_CHECK: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+fn next_batch(
+    store: &ConfigStore,
+    receiver: &mpsc::Receiver<Option<DebounceEventResult>>,
+    missing: bool,
+) -> Option<Option<DebounceEventResult>> {
+    if !missing {
+        return receiver.recv().ok()?.map(Some);
+    }
+    loop {
+        match receiver.recv_timeout(RETURN_CHECK) {
+            Ok(batch) => return batch.map(Some),
+            Err(mpsc::RecvTimeoutError::Timeout) if store.deleted() => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => return Some(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
 
 pub struct ConfigWatch {
     _debouncer: Option<Debouncer<RecommendedWatcher>>,
@@ -99,7 +118,9 @@ pub fn start(
     store: ConfigStore,
     changed: impl Fn(Option<&str>, String) + Send + 'static,
 ) -> Result<ConfigWatch, String> {
-    let _ = std::fs::create_dir_all(bar_presets::folder(store.folder()));
+    if !store.deleted() {
+        let _ = std::fs::create_dir_all(bar_presets::folder(store.folder()));
+    }
     bar_presets::reload(store.folder());
     if store.uses_includes() {
         return start_includes(store, changed);
@@ -130,12 +151,8 @@ pub fn start(
     })
 }
 
-fn watch_parents(
-    debouncer: &mut Debouncer<RecommendedWatcher>,
-    watched: &mut BTreeSet<PathBuf>,
-    paths: &BTreeSet<PathBuf>,
-) {
-    let wanted = paths
+fn parents(paths: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    paths
         .iter()
         .filter_map(|file| {
             file.ancestors()
@@ -145,7 +162,14 @@ fn watch_parents(
                     std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf())
                 })
         })
-        .collect::<BTreeSet<_>>();
+        .collect()
+}
+
+fn watch_folders(
+    debouncer: &mut Debouncer<RecommendedWatcher>,
+    watched: &mut BTreeSet<PathBuf>,
+    wanted: &BTreeSet<PathBuf>,
+) {
     for path in wanted.difference(watched).cloned().collect::<Vec<_>>() {
         if debouncer
             .watcher()
@@ -155,9 +179,45 @@ fn watch_parents(
             watched.insert(path);
         }
     }
-    for path in watched.difference(&wanted).cloned().collect::<Vec<_>>() {
+    for path in watched.difference(wanted).cloned().collect::<Vec<_>>() {
         let _ = debouncer.watcher().unwatch(&path);
         watched.remove(&path);
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct ThemeFiles {
+    folder: Option<PathBuf>,
+    paths: BTreeSet<PathBuf>,
+}
+
+impl ThemeFiles {
+    fn find(folder: &Path) -> Self {
+        let presets = bar_presets::folder(folder);
+        let mut paths = BTreeSet::from([presets.clone()]);
+        for file in bar_presets::files(folder) {
+            paths.extend(std::fs::canonicalize(&file));
+            paths.insert(file);
+        }
+        Self {
+            folder: std::fs::canonicalize(presets).ok(),
+            paths: config::watched_paths(paths),
+        }
+    }
+
+    fn folders(&self) -> BTreeSet<PathBuf> {
+        let mut folders = parents(&self.paths);
+        folders.extend(self.folder.clone());
+        folders
+    }
+
+    fn touched(&self, batch: &DebouncedEventBatch, folder: &Path) -> bool {
+        touches_presets(batch, folder)
+            || event_paths(batch).is_some_and(|paths| {
+                paths
+                    .iter()
+                    .any(|path| self.paths.contains(path) && !path.is_dir())
+            })
     }
 }
 
@@ -172,22 +232,37 @@ fn start_includes(
     })
     .map_err(|e| e.to_string())?;
     let (mut paths, mut last, _) = store.include_watch_state();
-    let mut parents = BTreeSet::new();
-    watch_parents(&mut debouncer, &mut parents, &paths);
     let folder = store.folder().to_path_buf();
-    watch_presets(&mut debouncer, &folder);
+    let mut themes = ThemeFiles::find(&folder);
+    let mut watched = BTreeSet::new();
+    let wanted = |paths: &BTreeSet<PathBuf>, themes: &ThemeFiles| {
+        let mut folders = parents(paths);
+        folders.extend(themes.folders());
+        folders
+    };
+    watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes));
+    let mut missing = store.deleted() || config::held_upgrade(&folder).is_some();
     std::thread::Builder::new()
         .name("nimble-config-watch".into())
         .spawn(move || {
-            while let Ok(Some(result)) = receiver.recv() {
-                if result
-                    .as_ref()
-                    .is_ok_and(|batch| touches_presets(batch, &folder))
+            while let Some(result) = next_batch(&store, &receiver, missing) {
+                missing = store.deleted();
+                let returned = result.is_none();
+                let earlier = std::mem::replace(&mut themes, ThemeFiles::find(&folder));
+                let themes_moved = earlier != themes;
+                if themes_moved {
+                    watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes));
+                }
+                if themes_moved
+                    || result
+                        .as_ref()
+                        .and_then(|result| result.as_ref().ok())
+                        .is_some_and(|batch| themes.touched(batch, &folder))
                 {
                     reload_presets(&store, &changed);
                 }
                 let affected = match result {
-                    Ok(DebouncedEventBatch::Events(events)) => events
+                    Some(Ok(DebouncedEventBatch::Events(events))) => events
                         .iter()
                         .any(|event| paths.iter().any(|path| path.starts_with(&event.path))),
                     _ => true,
@@ -201,10 +276,11 @@ fn start_includes(
                 } else {
                     paths.extend(next);
                 }
-                watch_parents(&mut debouncer, &mut parents, &paths);
-                if last != revision {
+                watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes));
+                if last != revision || returned {
                     let settings_changed = config::revision_part(&last, "settings")
-                        != config::revision_part(&revision, "settings");
+                        != config::revision_part(&revision, "settings")
+                        || returned;
                     last = revision.clone();
                     changed(
                         Some(if settings_changed {
@@ -404,6 +480,95 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    fn announced(events: &mpsc::Receiver<Option<String>>, file: &str) {
+        loop {
+            let heard = events
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("{file} was not announced"));
+            if heard.as_deref() == Some(file) {
+                return;
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    fn watched_folder(folder: &Path) -> (ConfigWatch, mpsc::Receiver<Option<String>>) {
+        let store = ConfigStore::new(folder).upgraded();
+        let (events, recorded) = mpsc::channel();
+        let watch = start(store, move |file, _| {
+            let _ = events.send(file.map(str::to_owned));
+        })
+        .unwrap();
+        (watch, recorded)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pointing_a_folder_link_at_another_theme_reloads_the_included_file() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        let current = root.path().join("state").join("current");
+        for folder in ["config", "state", "themes/a", "themes/b"] {
+            std::fs::create_dir_all(root.path().join(folder)).unwrap();
+        }
+        for (theme, look) in [("a", "light"), ("b", "dark")] {
+            std::fs::write(
+                root.path().join("themes").join(theme).join("nimble.toml"),
+                format!("[settings]\ntheme = \"{look}\"\n"),
+            )
+            .unwrap();
+        }
+        std::os::unix::fs::symlink("../themes/a", &current).unwrap();
+        std::fs::write(
+            config.join("settings.toml"),
+            "version = 2\ninclude = [\"../state/current/nimble.toml\"]\n",
+        )
+        .unwrap();
+        let (_watch, events) = watched_folder(&config);
+        std::fs::remove_file(&current).unwrap();
+        std::os::unix::fs::symlink("../themes/b", &current).unwrap();
+        announced(&events, "settings");
+        let theme = ConfigStore::new(&config)
+            .peek_namespace("settings")
+            .unwrap()
+            .unwrap();
+        assert_eq!(theme["theme"], "dark");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn editing_the_file_a_theme_links_to_reloads_the_themes() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        let dotfiles = root.path().join("dotfiles");
+        std::fs::create_dir_all(config.join("presets")).unwrap();
+        std::fs::create_dir(&dotfiles).unwrap();
+        let studio = dotfiles.join("studio.toml");
+        std::fs::write(&studio, "type = \"bar\"\n").unwrap();
+        std::os::unix::fs::symlink(&studio, config.join("presets/studio.toml")).unwrap();
+        let (_watch, events) = watched_folder(&config);
+        std::fs::write(&studio, "type = \"bar\"\nname = \"Studio\"\n").unwrap();
+        announced(&events, "presets");
+        std::fs::write(&studio, "type = \"bar\"\nname = \"Again\"\n").unwrap();
+        announced(&events, "presets");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn themes_still_reload_after_the_configuration_folder_becomes_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        let moved = root.path().join("dotfiles");
+        std::fs::create_dir_all(config.join("presets")).unwrap();
+        let (_watch, events) = watched_folder(&config);
+        std::fs::rename(&config, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &config).unwrap();
+        announced(&events, "presets");
+        std::fs::write(moved.join("presets/new.toml"), "type = \"bar\"\n").unwrap();
+        announced(&events, "presets");
+    }
+
     #[test]
     fn nimble_s_own_saves_are_not_announced() {
         assert_eq!(outside_revision("abc".into(), Some("abc")), None);
@@ -412,5 +577,28 @@ mod tests {
             Some("abc".into())
         );
         assert_eq!(outside_revision("abc".into(), None), Some("abc".into()));
+    }
+
+    #[test]
+    fn a_missing_folder_that_returns_without_a_file_event_is_noticed() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("drive");
+        std::fs::create_dir(&folder).unwrap();
+        let root = folder.join("settings.toml");
+        let settings = "version = 2\n[settings]\ntheme = \"dark\"\n";
+        std::fs::write(&root, settings).unwrap();
+        let store = ConfigStore::new(&folder).with_local(home.path().join("local"));
+        store.load().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(store.deleted());
+        let (_events, receiver) = mpsc::channel();
+        let (done, noticed) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ =
+                done.send(next_batch(&store, &receiver, true).is_some_and(|batch| batch.is_none()));
+        });
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&root, settings).unwrap();
+        assert!(noticed.recv_timeout(Duration::from_secs(10)).unwrap());
     }
 }

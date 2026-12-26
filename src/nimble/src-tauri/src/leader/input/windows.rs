@@ -57,6 +57,7 @@ struct Hook {
     gate: InputGate,
     hyper: Hyper,
     generation: u64,
+    menu_changes: u64,
     deferred: Option<KBDLLHOOKSTRUCT>,
     altgr_control_swallowed: bool,
     frontless: Frontless,
@@ -481,6 +482,10 @@ fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) 
     typed_char(&buffer, count)
 }
 
+fn latin_letter(vk: u32) -> Option<char> {
+    char::from_u32(vk).filter(char::is_ascii_uppercase)
+}
+
 fn menu_key(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<String> {
     let extended = event.flags.contains(LLKHF_EXTENDED);
     let key = match event.vkCode {
@@ -656,6 +661,10 @@ impl Hyper {
         if let Some(source) = self.source.take() {
             self.swallowed.insert(source);
         }
+        self.let_go_of_chords()
+    }
+
+    fn let_go_of_chords(&mut self) -> Vec<KBDLLHOOKSTRUCT> {
         let releases: Vec<_> = self.chords.drain(..).rev().collect();
         self.swallowed.extend(releases.iter().copied().map(encoded));
         releases
@@ -738,6 +747,7 @@ impl Hook {
             gate: InputGate::default(),
             hyper: Hyper::default(),
             generation: 0,
+            menu_changes: 0,
             deferred: None,
             altgr_control_swallowed: false,
             frontless: Frontless::default(),
@@ -749,16 +759,19 @@ impl Hook {
     }
 
     fn sync(&mut self) -> (u64, Vec<KBDLLHOOKSTRUCT>) {
-        let (version, generation) = {
+        let (version, generation, menu_changes) = {
             let rules = super::lock(&self.driver.input.rules);
-            (rules.version, rules.cancelled)
+            (rules.version, rules.hyper_generation(), rules.menu_changes)
         };
-        let releases = if generation == self.generation {
-            Vec::new()
-        } else {
+        let menu_changed = std::mem::replace(&mut self.menu_changes, menu_changes) != menu_changes;
+        let releases = if generation != self.generation {
             self.generation = generation;
             self.hyper.gate.sync_cancel(generation);
             self.hyper.cancel()
+        } else if menu_changed {
+            self.hyper.let_go_of_chords()
+        } else {
+            Vec::new()
         };
         (version, releases)
     }
@@ -923,7 +936,7 @@ impl Hook {
             return Some(Output::Consume(Vec::new()));
         }
         let menu = self.active_menu()?;
-        if self.gate.swallowed.contains(&key) {
+        if self.gate.swallowed.contains(&key) || self.hyper.source == Some(key) {
             return None;
         }
         if !down {
@@ -967,7 +980,13 @@ impl Hook {
         if event.vkCode == u32::from(VK_ESCAPE.0) {
             self.driver.close_menu(menu.id);
         } else if let Some(key) = menu_key(event, is_down) {
-            (self.driver.menu_input)(menu.id, MenuInput::Key { key });
+            (self.driver.menu_input)(
+                menu.id,
+                MenuInput::Key {
+                    key,
+                    latin: latin_letter(event.vkCode),
+                },
+            );
         }
         self.menu_keys.insert(key, event);
         Some(Output::Consume(Vec::new()))
@@ -1413,6 +1432,43 @@ mod tests {
     }
 
     #[test]
+    fn hyper_held_through_a_menu_adds_its_modifiers_again_once_the_menu_closes() {
+        let (mut hook, _) = test_hook(hyper_config(HyperKey::CapsLock, QuickPress::Escape), &[]);
+        let caps = key_press(VK_CAPITAL, 0x3a);
+        let opens = key_press(VIRTUAL_KEY(0x47), 0x22);
+        let cut = key_press(VIRTUAL_KEY(0x4e), 0x31);
+        assert_swallowed(hook.event(caps, |_| false));
+        assert!(matches!(hook.event(opens, |_| false), Output::Chord { .. }));
+        hook.hyper.track_chord(opens);
+
+        hook.driver.input.menu(true);
+        open_menu(&hook);
+        let (_, releases) = hook.sync();
+        assert_eq!(
+            releases.into_iter().map(encoded).collect::<Vec<_>>(),
+            [encoded(opens)]
+        );
+        assert_swallowed(hook.event(opens, |_| false));
+        assert_swallowed(hook.event(key_release(opens), |_| false));
+        assert_swallowed(hook.event(caps, |_| false));
+        assert_swallowed(hook.event(cut, |_| false));
+        assert_swallowed(hook.event(key_release(cut), |_| false));
+
+        hook.driver.input.menu(false);
+        hook.sync();
+        assert!(matches!(hook.event(cut, |_| false), Output::Chord { .. }));
+        let Output::Consume(replay) = hook.event(key_release(caps), |_| false) else {
+            panic!("the Hyper release should not reach the app");
+        };
+        assert!(replay.is_empty());
+        assert_eq!(hook.hyper.source, None);
+        assert!(matches!(
+            hook.event(cut, |_| false),
+            Output::Native(Decision::Pass, None)
+        ));
+    }
+
+    #[test]
     fn an_injected_key_released_after_its_menu_closes_works_in_the_next_menu() {
         let (mut hook, _) = test_hook(None, &[]);
         let mut escape = key_press(VK_ESCAPE, 0x01);
@@ -1434,7 +1490,7 @@ mod tests {
         let (mut hook, _) = test_hook(None, &[]);
         let (send, chosen) = mpsc::channel();
         hook.driver.menu_input = Arc::new(move |_, input| {
-            if let MenuInput::Key { key } = input {
+            if let MenuInput::Key { key, .. } = input {
                 let _ = send.send(key);
             }
         });
@@ -1580,6 +1636,13 @@ mod tests {
         }
         assert_eq!(state[usize::from(VK_CAPITAL.0)], 0);
         assert_eq!(state[usize::from(VK_NUMLOCK.0)], 1);
+    }
+
+    #[test]
+    fn a_letter_key_names_its_latin_letter_in_every_layout() {
+        assert_eq!(latin_letter(0x53), Some('S'));
+        assert_eq!(latin_letter(0x31), None);
+        assert_eq!(latin_letter(0x70), None);
     }
 
     #[test]

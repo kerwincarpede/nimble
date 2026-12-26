@@ -160,8 +160,16 @@ impl WindowAccess for Desktop {
         managed::capture(&managed_handle(*window))
     }
 
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.displays().ok()
+    }
+
     fn hidden_by_nimble(&self, (window, _): &Self::Handle) -> bool {
         hidden_by_nimble(*window)
+    }
+
+    fn kind(&self, window: &Self::Handle) -> super::WindowKind {
+        each!(self, d => d.kind(window))
     }
 
     fn send_to_desk(&self, (window, _): &Self::Handle, desk: &str) -> Result<(), String> {

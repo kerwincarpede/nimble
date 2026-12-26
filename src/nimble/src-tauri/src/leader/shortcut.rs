@@ -4,6 +4,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use super::model::{LeaderTrigger, TriggerMode, native_code};
+use crate::runtime::key_layout::CutPlaces;
 
 pub fn suggestions() -> Vec<&'static str> {
     if cfg!(target_os = "macos") {
@@ -36,18 +37,14 @@ pub fn expand_hyper(text: &str) -> String {
         .join("+")
 }
 
-fn shortcut_of(trigger: &LeaderTrigger) -> Result<Shortcut, String> {
+pub(super) fn cut_places() -> CutPlaces {
     #[cfg(target_os = "macos")]
-    let place = crate::runtime::key_layout::macos::cut_place;
+    return crate::runtime::key_layout::macos::cut_places();
     #[cfg(not(target_os = "macos"))]
-    let place = |_: &str| None;
-    shortcut_at(trigger, place)
+    CutPlaces::new()
 }
 
-fn shortcut_at(
-    trigger: &LeaderTrigger,
-    place: impl Fn(&str) -> Option<&'static str>,
-) -> Result<Shortcut, String> {
+pub(super) fn shortcut_at(trigger: &LeaderTrigger, places: &CutPlaces) -> Result<Shortcut, String> {
     let shortcut = parse(&trigger.key)?;
     if trigger.path.len() < 2 {
         return Ok(shortcut);
@@ -57,7 +54,7 @@ fn shortcut_at(
         .strip_prefix("Key")
         .or_else(|| code.strip_prefix("Digit"))
         .unwrap_or(&code);
-    let moved = place(name).and_then(|place| {
+    let moved = places.get(name).and_then(|place| {
         ["Key", "Digit", ""]
             .into_iter()
             .find_map(|kind| format!("{kind}{place}").parse::<Code>().ok())
@@ -68,10 +65,11 @@ fn shortcut_at(
 pub(super) fn bindings(
     triggers: &[LeaderTrigger],
 ) -> Result<Vec<(Shortcut, &LeaderTrigger)>, String> {
+    let places = cut_places();
     triggers
         .iter()
         .filter(|trigger| trigger.mode == TriggerMode::Shortcut)
-        .map(|trigger| Ok((shortcut_of(trigger)?, trigger)))
+        .map(|trigger| Ok((shortcut_at(trigger, &places)?, trigger)))
         .collect()
 }
 
@@ -177,7 +175,7 @@ pub(super) fn add_each(
 
 fn trigger_key(trigger: &LeaderTrigger) -> Option<Shortcut> {
     if trigger.mode == TriggerMode::Shortcut {
-        shortcut_of(trigger).ok()
+        shortcut_at(trigger, &cut_places()).ok()
     } else {
         native_code(&trigger.key).map(|code| Shortcut::new(None, code))
     }
@@ -300,11 +298,12 @@ pub fn secure_hyper_bindings(
     triggers: &[LeaderTrigger],
     include_shift: bool,
 ) -> Vec<SecureHyperBinding> {
+    let places = cut_places();
     triggers
         .iter()
         .filter(|trigger| trigger.mode == TriggerMode::Shortcut)
         .filter_map(|trigger| {
-            let parsed = shortcut_of(trigger).ok()?;
+            let parsed = shortcut_at(trigger, &places).ok()?;
             Some(SecureHyperBinding {
                 key: parsed.key,
                 extra_shift: secure_extra_shift(parsed.mods, include_shift)?,
@@ -986,11 +985,7 @@ mod tests {
 
     #[test]
     fn a_hyper_cut_uses_the_key_that_types_it_and_a_recorded_shortcut_stays_put() {
-        let french = |name: &str| match name {
-            "A" => Some("Q"),
-            "M" => Some("Semicolon"),
-            _ => None,
-        };
+        let french = &CutPlaces::from([("A", "Q"), ("M", "Semicolon")]);
         let cut = |key: &str| LeaderTrigger {
             path: vec!["hyper".into(), "a".into()],
             ..trigger(key, TriggerMode::Shortcut)

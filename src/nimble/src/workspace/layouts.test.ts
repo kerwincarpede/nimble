@@ -605,6 +605,13 @@ describe("named display preferences", () => {
 });
 
 describe("placeFromWindows", () => {
+  it("finds a window saved with a space at the end of its title", () => {
+    const title = "Notes ";
+    const existing: SavedLayout = { ...connectedSetup("linux", liveDisplays), placements: [{ id: "p", itemId: "editor", title, displayId: "DP-1", rect }] };
+    const open = [openWindow("w1", { title: "Other" }), openWindow("w2", { title })];
+    expect(placeFromWindows({ ...profileWithApp(), layouts: [existing] }, "linux", liveDisplays, open, false).placed).toBe(1);
+  });
+
   it("adds a setup for these displays and a placement for each app item with a window", () => {
     const profile = { ...profileWithApp(), layouts: undefined };
     const { layouts, placed } = placeFromWindows(profile, "linux", liveDisplays, [openWindow("w1", { rect: { x: -5, y: 0, width: 120, height: 50 } })]);
@@ -732,8 +739,17 @@ describe("captureItems", () => {
     const chosen = new Set(["w1", "w2", "w3"]);
     expect(captureItems(managed, chosen, "linux").layouts[0].placements.map((p) => p.desk)).toEqual([undefined, undefined, undefined]);
     const captured = captureItems(managed, chosen, "linux", true);
-    expect(captured.layouts[0].placements.map((p) => [p.title, p.desk])).toEqual([["General", "Code"], ["Notes", "Code"], ["Docs", "Code"]]);
+    expect(captured.layouts[0].placements.map((p) => [p.title, p.desk])).toEqual([["", "Code"], ["Notes", "Code"], ["Docs", "Code"]]);
     expect(captured.items).toHaveLength(2);
+  });
+
+  it("keeps an app's only window untitled when its Workspace is captured, now and on a later update", () => {
+    const only: OpenWindows = { ...open, windows: [{ ...open.windows[2], assignment: { state: "managed", desk: "Code", order: 0 } }] };
+    const saved = mergeCapturedWindows({ id: "work", name: "Work", items: [] }, only, new Set(["w3"]), "linux", true);
+    expect(saved.layouts![0].placements.map((p) => [p.title, p.desk])).toEqual([["", "Code"]]);
+    const later: OpenWindows = { ...only, windows: [{ ...only.windows[0], title: "Another page", assignment: { state: "managed", desk: "Mail", order: 0 } }] };
+    const updated = mergeCapturedWindows(saved, later, new Set(["w3"]), "linux", true);
+    expect(updated.layouts![0].placements.map((p) => [p.id, p.title, p.desk])).toEqual([[saved.layouts![0].placements[0].id, "", "Mail"]]);
   });
 
   it("saves a captured Workspace by ID", () => {
@@ -820,7 +836,21 @@ describe("captureItems", () => {
     expect(ambiguousPlacements(next, next.layouts![0]).size).toBe(0);
     const closedPeer = { ...open, windows: [open.windows[0]] };
     const afterClose = mergeCapturedWindows(profile, closedPeer, new Set(["w1"]), "linux", false);
-    expect(afterClose.layouts![0].placements.map((p) => p.title)).toEqual(["Notes", "Docs"]);
+    expect(afterClose.layouts![0].placements).toMatchObject([{ id: untouched.id, title: "", rect: open.windows[0].rect }]);
+    const bothSaved = mergeCapturedWindows(next, { ...open, windows: [{ ...open.windows[0], title: "Renamed" }] }, new Set(["w1"]), "linux", false);
+    expect(bothSaved.layouts![0].placements.map((p) => p.title)).toEqual(["Notes", "Docs", "Renamed"]);
+  });
+
+  it("moves an app's only place to its only window after the title changes", () => {
+    const profile: Profile = { id: "work", name: "Work", ...captureItems(open, new Set(["w2"]), "linux") };
+    const [saved] = profile.layouts![0].placements;
+    const update = (windows: OpenWindow[]) => placeFromWindows(profile, "linux", open.displays, windows);
+    const moved = { ...open.windows[0], title: "Renamed", rect: { x: 10, y: 10, width: 40, height: 40 } };
+    const alone = update([moved]);
+    expect(alone.placed).toBe(1);
+    expect(alone.layouts[0].placements).toMatchObject([{ id: saved.id, title: saved.title, rect: moved.rect }]);
+    expect(update([moved, { ...moved, id: "w9", title: "Other" }]).placed).toBe(0);
+    expect(update([{ ...moved, excluded: true }]).placed).toBe(0);
   });
 
   it("adds chosen apps and setups, reuses a unique wildcard and handles absent displays", () => {
@@ -846,6 +876,7 @@ describe("folder windows", () => {
 
   it("match editor titles, clash only when they can't be told apart, and update by folder", () => {
     for (const title of ["mod.rs — nimble", "nimble", "● mod.rs — nimble"]) expect(namesFolder(title, "/dev/nimble")).toBe(true);
+    expect(namesFolder("main.rs — Caf\u00e9", "/Users/me/Cafe\u0301")).toBe(true);
     expect(namesFolder("mod.rs — nimble-docs", "/dev/nimble")).toBe(false);
     const layout = { platform: "macos" as const, displays: ["d1"], displayWorkAreas: { d1: { x: 0, y: 0, width: 100, height: 100 } },
       placements: [place("one"), place("two")] };

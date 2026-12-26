@@ -116,6 +116,7 @@ pub(super) fn counters(interface: &str) -> Option<Counters> {
         interface: interface.to_owned(),
         received: read("rx_bytes")?,
         sent: read("tx_bytes")?,
+        wraps_at: None,
     })
 }
 

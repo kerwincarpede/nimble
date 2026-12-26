@@ -42,6 +42,10 @@ export function deviceReadingEvent(label: string): string {
   return `bar://device-reading/${label}`;
 }
 
+export function audioOutputsEvent(label: string): string {
+  return `bar://audio-outputs/${label}`;
+}
+
 export function deviceReading(): Promise<DeviceReading> {
   return invoke("device_reading");
 }

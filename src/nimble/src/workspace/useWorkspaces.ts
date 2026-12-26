@@ -88,8 +88,9 @@ export function useWorkspaceStore(): Workspaces {
       setSave({ state: "saved" });
       return;
     }
+    const unchanged = new Set(base.config.profiles.map((profile) => JSON.stringify(profile)));
     for (const profile of next) {
-      const problem = base.config.profiles.includes(profile) ? null : profileProblem(profile);
+      const problem = unchanged.has(JSON.stringify(profile)) ? null : profileProblem(profile);
       if (!problem) continue;
       const name = profile.name.trim() || base.config.profiles.find(({ id }) => id === profile.id)?.name || "Another Bench";
       setSave({ state: "waiting", problem, bench: { id: profile.id, name } });

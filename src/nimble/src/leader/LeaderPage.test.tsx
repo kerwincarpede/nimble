@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
 import { replaceText } from "../test/replaceText";
 import { resetSettings } from "../runtime/settingStore";
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { unavailableTargets } from "../runtime/types";
@@ -52,10 +53,11 @@ interface Options {
   outside?: LeaderConfig;
   recoveredFrom?: string | null;
   unsaved?: boolean;
+  error?: string | null;
   live?: WorkspaceSnapshot;
 }
 
-function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live }: Options = {}) {
+function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live, error = null }: Options = {}) {
   const calls = mockCommands({
     leader_request: () => null,
     ...(live && { live_workspace_request: ({ request }) => request.kind === "status" ? live.status : live }),
@@ -66,6 +68,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
     },
   });
   const edits = vi.fn<(next: LeaderConfig) => void>();
+  const reload = vi.fn();
   const workspaces: Workspaces = { snapshot: null, profiles, error: null, save: { state: "saved" }, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {}, hiddenRun: null, hideRun: () => {} };
 
   function Harness() {
@@ -78,7 +81,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
       dirty: !!draft && draft !== base,
       saving: false,
       changedOutside: false,
-      error: null,
+      error,
       recoveredFrom,
       edit: (next) => {
         setDraft(next);
@@ -86,7 +89,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
       },
       save: async () => true,
       discard: () => setDraft(base),
-      reload: () => {},
+      reload,
     };
     return (
       <HostContext.Provider value={host}>
@@ -111,8 +114,16 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
 
   render(<Harness />);
   const latest = () => edits.mock.lastCall?.[0].leaders ?? [];
-  return { calls, edits, latest };
+  return { calls, edits, latest, reload };
 }
+
+it("says why the leaders could not be opened and tries again", async () => {
+  const user = userEvent.setup();
+  const { reload } = show({ config: null, error: "settings.toml: line 4, column 9: unknown variant `press`" });
+  expect(screen.getByText(/unknown variant `press`/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(reload).toHaveBeenCalledOnce();
+});
 
 it("explains a refused shortcut on the leader that uses it", () => {
   const other: Leader = { ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyK" } };
@@ -455,8 +466,9 @@ describe("LeaderPage", () => {
     const add = () => within(tree()).getByRole("button", { name: /^Add( to .*)?$/ });
     await user.click(add());
     expect(add()).toHaveAttribute("aria-expanded", "true");
-    await user.tab();
     expect(screen.getByRole("menuitem", { name: /^Action/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: /^Bench/ })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menuitem", { name: /^Action/ })).not.toBeInTheDocument();
     expect(add()).toHaveFocus();
@@ -466,9 +478,6 @@ describe("LeaderPage", () => {
     expect(add()).toHaveAttribute("aria-expanded", "false");
     expect(add()).toHaveFocus();
     await user.keyboard("{Enter}");
-    await user.tab();
-    await user.tab();
-    await user.tab();
     await user.tab();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
@@ -488,6 +497,17 @@ describe("LeaderPage", () => {
     expect(latest()[0].items[3]).toMatchObject({ key: "b", items: [{ type: "workspace", key: "a", profileId: "", mode: "activate" }] });
     expect(here()).toHaveTextContent("New menu");
     expect(within(inspector()).getByRole("combobox", { name: "Bench" })).toHaveTextContent("Choose a Bench…");
+  });
+
+  it("closes the Add menu with Esc after a mouse click on macOS", async () => {
+    onTestFinished(leaveClickedButtonsUnfocused());
+    const user = userEvent.setup();
+    show();
+    await user.click(within(tree()).getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("menuitem", { name: /^Action/ })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(tree()).getByRole("button", { name: "Add" })).toHaveFocus();
   });
 
   it("says when a menu has no free key", async () => {
@@ -1040,6 +1060,17 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   expect(await screen.findByText(/^Deleted Empty/)).toBeInTheDocument();
   tools = latest()[0].items.find((item) => item.key === "m");
   expect(tools?.type === "submenu" && tools.items.map((item) => item.key)).toEqual(["t", "b"]);
+});
+
+it("keeps a key's menu on the cut it was opened for when ⌫ is pressed", async () => {
+  const user = userEvent.setup();
+  const deep: Leader = { ...main, items: [slack, { type: "submenu", key: "m", label: "Tools", items: [{ ...desk, key: "a" }] }] };
+  const { latest } = show({ config: { leaders: [deep] } });
+  await user.dblClick(within(map()).getByLabelText(/^M, Menu, Tools/));
+  await user.pointer({ keys: "[MouseRight]", target: within(map()).getByLabelText(/^A, Launch, Launch Desk/) });
+  await user.keyboard("{Backspace}");
+  await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
+  expect(latest()[0].items).toEqual([slack, { type: "submenu", key: "m", label: "Tools", items: [] }]);
 });
 
 it("says so when a paste has no free key left in the menu", async () => {

@@ -548,8 +548,22 @@ impl WindowAccess for Desktop {
         managed::capture(&managed_handle(*window))
     }
 
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.displays().ok()
+    }
+
     fn hidden_by_nimble(&self, (window, _, _): &Self::Handle) -> bool {
         hidden_by_nimble(*window)
+    }
+
+    fn kind(&self, (window, _, _): &Self::Handle) -> super::WindowKind {
+        if unsafe { IsIconic(*window) }.as_bool() && !hidden_by_nimble(*window) {
+            super::WindowKind::Minimised
+        } else if normal_window(*window) {
+            super::WindowKind::Main
+        } else {
+            super::WindowKind::Other
+        }
     }
 
     fn send_to_desk(&self, (window, pid, _): &Self::Handle, desk: &str) -> Result<(), String> {
@@ -626,17 +640,18 @@ impl WindowAccess for Desktop {
                 );
             }
         }
+        let frame = || visible_frame(*window).or_else(|| outer_frame(*window));
         for _ in 0..2 {
             set_frame(*window, rect)?;
             for _ in 0..8 {
-                if visible_frame(*window)
-                    .or_else(|| outer_frame(*window))
-                    .is_some_and(|frame| frame.near(rect, 2))
-                {
+                if frame().is_some_and(|frame| frame.near(rect, 2)) {
                     return Ok(());
                 }
                 thread::sleep(Duration::from_millis(60));
             }
+        }
+        if frame().is_some_and(|frame| super::settled_near(frame, rect)) {
+            return Ok(());
         }
         Err("The window did not accept the requested position or size. Check its minimum size and display scaling.".into())
     }

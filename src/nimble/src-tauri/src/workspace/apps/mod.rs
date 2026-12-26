@@ -20,6 +20,8 @@ pub(super) const MAX_CHECKS: usize = 1000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(in crate::workspace) struct InstalledApp {
     pub(in crate::workspace) name: String,
+    #[serde(rename = "fileName", skip_serializing_if = "Option::is_none")]
+    pub(in crate::workspace) file_name: Option<String>,
     pub(in crate::workspace) app: AppId,
 }
 
@@ -98,7 +100,7 @@ pub(super) fn identity_key(app: &AppId) -> String {
     }
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(super) fn is_helper(name: &str) -> bool {
     let name = name.to_lowercase();
     [
@@ -110,6 +112,22 @@ pub(super) fn is_helper(name: &str) -> bool {
     ]
     .iter()
     .any(|word| name.contains(word))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Presence {
+    pub(super) in_dock: bool,
+    pub(super) on_screen: bool,
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn presence(app: &AppId) -> Presence {
+    macos::presence(app)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn presence(_app: &AppId) -> Presence {
+    Presence::default()
 }
 
 pub(super) fn is_running(app: &AppId) -> bool {
@@ -190,6 +208,7 @@ mod tests {
     fn app(name: &str, app: AppId) -> InstalledApp {
         InstalledApp {
             name: name.into(),
+            file_name: None,
             app,
         }
     }

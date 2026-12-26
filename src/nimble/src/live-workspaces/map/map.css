@@ -23,7 +23,7 @@
 .ws-gap-between.across { grid-area: across; align-self: center; }
 .ws-gap-between.down { grid-area: down; justify-self: center; }
 .ws-gap-diagram .ws-number { display: grid; grid-template-columns: max-content; justify-items: center; gap: 3px; }
-.ws-gap-diagram .ws-number > label { font-size: 11px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+.ws-gap-diagram .ws-number > label { font-size: 11px; font-weight: 500; white-space: nowrap; }
 .ws-gap-diagram .ws-number input { width: 58px; text-align: center; }
 .ws-gap-diagram .ws-number-error { max-width: 14ch; text-align: center; }
 

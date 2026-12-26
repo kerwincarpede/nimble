@@ -57,7 +57,11 @@ export function saveMainAndStack(tiling: TilingSettings, change: Partial<MainAnd
 
 export function ownMainAndStack(tiling: TilingSettings | null, display: DisplayInfo, displays: DisplayInfo[]): OwnMainAndStack {
   const rules = tiling?.displays ?? [];
-  const own = rules[ruleFor(rules, display, displays)]?.mainAndStack as OwnMainAndStack | undefined;
+  return ownFields(rules[ruleFor(rules, display, displays)]);
+}
+
+export function ownFields(rule: DisplayRule | undefined): OwnMainAndStack {
+  const own = rule?.mainAndStack as OwnMainAndStack | undefined;
   return { ...(own?.side !== undefined && { side: own.side }), ...(own?.size !== undefined && { size: own.size }) };
 }
 
@@ -87,6 +91,15 @@ export function setDisplayMainAndStack<K extends keyof OwnMainAndStack>(
   const others = { ...tiling };
   delete others.displays;
   return others;
+}
+
+export function clearDisplayMainAndStack(tiling: TilingSettings, display: DisplayInfo, displays: DisplayInfo[]): TilingSettings {
+  return setDisplayMainAndStack(setDisplayMainAndStack(tiling, display, displays, "side", null), display, displays, "size", null);
+}
+
+export function ownMainAndStackText({ side, size }: OwnMainAndStack): string {
+  const label = MAIN_SIDES.find(({ value }) => value === side)?.label;
+  return ["In Main and stack", label && `side ${label}`, size !== undefined && `size ${boundedSize(size)}%`].filter(Boolean).join(", ");
 }
 
 /** The side a display of this shape uses: Auto is centre on a display at least twice as wide as tall, left on other landscape ones and top on portrait ones. */

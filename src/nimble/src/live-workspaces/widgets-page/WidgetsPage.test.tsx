@@ -97,6 +97,36 @@ describe("arranging a display's widgets", () => {
     await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({}));
   });
 
+  it("puts a widget back on only the displays that showed it when where it shows is undone", async () => {
+    const user = userEvent.setup();
+    const bar = barBackend(ownerSetup());
+    openWorkspaces({ kind: "widgets", display: HISENSE.id });
+    const panel = await board(HISENSE.name);
+    const shown = () => bar.status().displays.map(({ whatShows }) => whatShows.find(({ id }) => id === "network")?.enabled);
+    const choose = async (option: string) => {
+      await user.click(within(panel).getByRole("button", { name: "Move Network" }));
+      await user.click(within(panel).getByRole("menuitemradio", { name: option }));
+    };
+    const undo = () => user.click(within(panel).getByRole("button", { name: `Undo change on ${HISENSE.name}` }));
+    await user.click(within(panel).getByRole("button", { name: "Show Network" }));
+    await waitFor(() => expect(shown()).toEqual([false, true]));
+    const lists = bar.status().widgetLists;
+    await choose(`Show only on ${MACBOOK.name}`);
+    await waitFor(() => expect(shown()).toEqual([true, false]));
+    await undo();
+    await waitFor(() => expect(shown()).toEqual([false, true]));
+    await choose(`Show only on ${HISENSE.name}`);
+    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({ network: HISENSE.name }));
+    await choose("Show on every display");
+    await waitFor(() => expect(shown()).toEqual([true, true]));
+    await undo();
+    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({ network: HISENSE.name }));
+    await undo();
+    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({}));
+    expect(shown()).toEqual([false, true]);
+    expect(bar.status().widgetLists).toEqual(lists);
+  });
+
   it("keeps a widget to its one display again when hiding it there is undone", async () => {
     const user = userEvent.setup();
     const bar = barBackend({ ...ownerSetup(), widgetDisplays: { cpu: HISENSE.name } });

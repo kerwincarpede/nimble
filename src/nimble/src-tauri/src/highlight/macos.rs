@@ -447,13 +447,18 @@ fn frontmost_pid() -> Option<i32> {
     })
 }
 
-fn running_app(pid: i32) -> (bool, String) {
+fn running_app(pid: i32) -> (bool, String, String) {
     autoreleasepool(|_| {
         NSRunningApplication::runningApplicationWithProcessIdentifier(pid).map_or_else(
-            || (false, String::new()),
+            || (false, String::new(), String::new()),
             |app| {
                 let id = app.bundleIdentifier().map(|id| id.to_string());
-                (app.isHidden(), id.unwrap_or_default())
+                let name = app.localizedName().map(|name| name.to_string());
+                (
+                    app.isHidden(),
+                    id.unwrap_or_default(),
+                    name.unwrap_or_default(),
+                )
             },
         )
     })
@@ -573,7 +578,7 @@ fn read_facts(window: &CFType) -> WindowFacts {
 }
 
 fn focused_window(pid: i32) -> Option<(Focused, CFType)> {
-    let (hidden, app) = running_app(pid);
+    let (hidden, app, app_name) = running_app(pid);
     if hidden {
         return None;
     }
@@ -595,10 +600,12 @@ fn focused_window(pid: i32) -> Option<(Focused, CFType)> {
         Focused {
             rect: facts.rect?,
             app,
+            app_name,
             title: facts.title,
             full_screen: facts.full_screen,
             pid: pid as u32,
             window: number.map_or(0, u64::from),
+            corner_radius: number.and_then(skylight::corner_radius),
         },
         window,
     ))

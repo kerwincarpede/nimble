@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import FileText from "../app/FileText";
 import { seconds } from "../app/format";
-import { InlineConfirm, NameField } from "../app/forms";
+import { ConfirmBlock, InlineConfirm, NameField } from "../app/forms";
 import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { readyToRecord } from "../app/keyLayout";
@@ -277,7 +277,8 @@ interface ItemProps {
   onDelete: () => void;
   onOpen: () => void;
   physicalKey?: (code: string) => string | null;
-  renderDoes?: (id: string) => ReactNode;
+  renderDoes?: (id: string, onChoose: (value: string) => void) => ReactNode;
+  onDoes?: (value: string) => void;
   /** The Workspaces an Open app item can open on. Left out where Nimble can't manage windows. */
   workspaces?: { id?: string; name: string }[];
 }
@@ -312,7 +313,7 @@ function OpensOn({ id, value, workspaces, onChange }: { id: string; value: strin
   );
 }
 
-export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, workspaces }: ItemProps) {
+export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, onDoes, workspaces }: ItemProps) {
   const host = useHost();
   const { platform } = host;
   const ids = useId();
@@ -326,6 +327,17 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const bench = item.type === "workspace" ? profiles.find(({ id }) => id === item.profileId) : undefined;
   const benchRunsCommand = runsCompositorCommand(host, bench ?? {});
   const held = item.type === "submenu" ? countItems(item.items) : 0;
+  const [asking, setAsking] = useState<string | null>(null);
+  const convert = (value: string) => {
+    const next = KINDS.find((entry) => entry.kind === value)?.kind;
+    if (next) onChange(convertItem(item, next, platform, item.type === "workspace" ? profiles.find((p) => p.id === item.profileId)?.name : undefined));
+  };
+  const changeDoes = (value: string) => {
+    setAsking(null);
+    (onDoes ?? convert)(value);
+  };
+  const chooseDoes = (value: string) => (held ? setAsking(value) : changeDoes(value));
+  const backToDoes = () => document.getElementById(`${ids}-does`)?.focus({ preventScroll: true });
 
   const listen = () => {
     setMessage(null);
@@ -364,7 +376,10 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   return (
     <>
       <div className="insp-key">
-        <button type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={listen} onKeyDown={recordKey} onBlur={() => setListening(false)}>
+        <button type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={(event) => {
+          event.currentTarget.focus();
+          listen();
+        }} onKeyDown={recordKey} onBlur={() => setListening(false)}>
           {listening ? "…" : item.key ? keyText(item.key, platform) : "?"}
         </button>
         <div>
@@ -381,10 +396,14 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       </div>
       <div className="field">
         <label htmlFor={`${ids}-does`}>Does</label>
-        {renderDoes ? renderDoes(`${ids}-does`) : <Dropdown id={`${ids}-does`} value={kind} options={KIND_OPTIONS} onChange={(value) => {
-          const next = KINDS.find((entry) => entry.kind === value)?.kind;
-          if (next) onChange(convertItem(item, next, platform, item.type === "workspace" ? profiles.find((p) => p.id === item.profileId)?.name : undefined));
-        }} />}
+        {renderDoes ? renderDoes(`${ids}-does`, chooseDoes) : <Dropdown id={`${ids}-does`} value={kind} options={KIND_OPTIONS} onChange={(value) => { if (value !== kind) chooseDoes(value); }} />}
+        {asking !== null && held > 0 && <ConfirmBlock confirmLabel={`Change and delete ${held} item${held === 1 ? "" : "s"}`} onConfirm={() => {
+          backToDoes();
+          changeDoes(asking);
+        }} onKeep={() => {
+          backToDoes();
+          setAsking(null);
+        }}>Changing what this menu does deletes everything in it.</ConfirmBlock>}
       </div>
       {item.type === "action" && (
         <>

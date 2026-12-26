@@ -145,6 +145,13 @@ fn stack_mode(count: usize, length: i32, gap: i32, style: StackStyle, least: i32
     }
 }
 
+fn across_stack(side: Side, area: Rect, gap: InnerGaps) -> (i32, i32, i32) {
+    match side {
+        Side::Top | Side::Bottom => (area.width, gap.horizontal, LEAST_WIDTH),
+        _ => (area.height, gap.vertical, LEAST_HEIGHT),
+    }
+}
+
 /// Arranges `ids`, main windows first, with `count` of them in the main area.
 pub fn arrange(ids: &[WindowId], how: &Arrangement, area: Rect, gap: InnerGaps) -> Container {
     let side = how.side.resolve(area);
@@ -165,10 +172,7 @@ pub fn arrange(ids: &[WindowId], how: &Arrangement, area: Rect, gap: InnerGaps) 
     let count = how.count.clamp(1, ids.len() - 1);
     let (main, stack) = ids.split_at(count);
     let size = how.size.clamp(f64::from(LEAST_SIZE), f64::from(MOST_SIZE)) / 100.0;
-    let (length, gap_across, least) = match across {
-        Orientation::Vertical => (area.height, gap.vertical, LEAST_HEIGHT),
-        Orientation::Horizontal => (area.width, gap.horizontal, LEAST_WIDTH),
-    };
+    let (length, gap_across, least) = across_stack(side, area, gap);
     let main_node = group(main, across, Mode::Tiles);
     if side == Side::Centre && stack.len() > 1 {
         let left: Vec<_> = stack.iter().copied().step_by(2).collect();
@@ -208,6 +212,8 @@ pub struct Shape {
     pub side: Side,
     pub stack: StackStyle,
     pub share: f64,
+    pub branches: usize,
+    pub room: Vec<Room>,
     pub main: Vec<WindowId>,
     pub windows: Vec<WindowId>,
 }
@@ -233,7 +239,10 @@ fn main_slot(side: Side, children: usize) -> Option<usize> {
 /// window that joined, left or moved without a swap changes the shape.
 pub fn main_area(tree: &Container, shape: &Shape) -> Option<(usize, Vec<WindowId>)> {
     tree.orientation?;
-    let index = main_slot(shape.side, tree.children.len())?;
+    if tree.children.len() != shape.branches {
+        return None;
+    }
+    let index = main_slot(shape.side, shape.branches)?;
     let main = branch(&tree.children[index].node);
     let same = sorted(main.clone()) == sorted(shape.main.clone());
     let swapped =
@@ -247,16 +256,88 @@ pub fn main_index(tree: &Container, shape: &Shape) -> Option<usize> {
     main_area(tree, shape).map(|(index, _)| index)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Room {
+    Enough,
+    Short { made_accordion: bool },
+}
+
+fn crowded(count: usize, side: Side, area: Rect, gap: InnerGaps) -> bool {
+    let (length, gap, least) = across_stack(side, area, gap);
+    stack_mode(count, length, gap, StackStyle::Tiles, least) == Mode::Accordion
+}
+
+pub fn fit_stacks(
+    tree: &mut Container,
+    main: usize,
+    shape: &Shape,
+    area: Rect,
+    gap: InnerGaps,
+) -> Vec<Room> {
+    let stacks = tree.children.iter_mut().zip(&shape.room).enumerate();
+    stacks
+        .map(|(index, (child, before))| {
+            let Node::Container(stack) = &mut child.node else {
+                return Room::Enough;
+            };
+            if index == main {
+                return Room::Enough;
+            }
+            let short = crowded(stack.children.len(), shape.side, area, gap);
+            match (*before, short) {
+                (Room::Enough, true) => {
+                    let made_accordion = stack.mode != Mode::Accordion;
+                    stack.mode = Mode::Accordion;
+                    Room::Short { made_accordion }
+                }
+                (Room::Short { made_accordion }, true) => Room::Short {
+                    made_accordion: made_accordion && stack.mode == Mode::Accordion,
+                },
+                (Room::Short { made_accordion }, false) => {
+                    if made_accordion {
+                        stack.mode = Mode::Tiles;
+                    }
+                    Room::Enough
+                }
+                (Room::Enough, false) => Room::Enough,
+            }
+        })
+        .collect()
+}
+
 /// The shape a tree arranged with `side` (already resolved) and `stack`
 /// shows, also for a tree restored after a restart.
-pub fn infer(tree: &Container, side: Side, stack: StackStyle, area: Rect) -> Option<Shape> {
+pub fn infer(
+    tree: &Container,
+    side: Side,
+    stack: StackStyle,
+    area: Rect,
+    gap: InnerGaps,
+) -> Option<Shape> {
     tree.orientation?;
     let index = main_slot(side, tree.children.len())?;
+    let room = tree
+        .children
+        .iter()
+        .enumerate()
+        .map(|(at, child)| match &child.node {
+            Node::Container(group)
+                if at != index && crowded(group.children.len(), side, area, gap) =>
+            {
+                Room::Short {
+                    made_accordion: stack == StackStyle::Tiles && group.mode == Mode::Accordion,
+                }
+            }
+            _ => Room::Enough,
+        })
+        .collect();
     Some(Shape {
         area,
         side,
         stack,
         share: share(tree, index),
+        branches: tree.children.len(),
+        room,
         main: branch(&tree.children[index].node),
         windows: tree.windows(),
     })
@@ -444,7 +525,7 @@ mod tests {
         assert_eq!(frames[1].1.x, 0);
         assert_eq!(frames[2].1.x, 2400);
         assert_eq!(frames[3].1.x, 0);
-        let shape = infer(&tree, Side::Centre, StackStyle::Tiles, area).unwrap();
+        let shape = infer(&tree, Side::Centre, StackStyle::Tiles, area, NO_GAPS).unwrap();
         assert_eq!(shape.main, [1]);
         assert_eq!(order(&tree, Some(&shape)), [1, 2, 3, 4]);
     }
@@ -453,7 +534,7 @@ mod tests {
     fn a_centre_tree_that_lost_a_stack_or_its_main_window_reads_back_in_order() {
         let area = rect(0, 0, 3000, 1000);
         let mut tree = arrange(&[1, 2, 3], &how(Side::Centre, 1), area, NO_GAPS);
-        let shape = infer(&tree, Side::Centre, StackStyle::Tiles, area).unwrap();
+        let shape = infer(&tree, Side::Centre, StackStyle::Tiles, area, NO_GAPS).unwrap();
         let mut closed = tree.clone();
         closed.remove(3, Orientation::Horizontal);
         assert_eq!(main_index(&closed, &shape), None);
@@ -466,7 +547,7 @@ mod tests {
     fn a_share_is_read_and_set_on_the_main_area_only() {
         let ids: Vec<_> = (1..=3).collect();
         let mut tree = arrange(&ids, &how(Side::Right, 1), LAPTOP, NO_GAPS);
-        let shape = infer(&tree, Side::Right, StackStyle::Tiles, LAPTOP).unwrap();
+        let shape = infer(&tree, Side::Right, StackStyle::Tiles, LAPTOP, NO_GAPS).unwrap();
         let index = main_index(&tree, &shape).unwrap();
         assert_eq!(index, 1);
         if let Node::Container(stack) = &mut tree.children[0].node {
@@ -512,7 +593,7 @@ mod tests {
         );
         let tree = arrange(&[1, 2, 3], &how(Side::Left, 9), LAPTOP, NO_GAPS);
         assert_eq!(
-            infer(&tree, Side::Left, StackStyle::Tiles, LAPTOP)
+            infer(&tree, Side::Left, StackStyle::Tiles, LAPTOP, NO_GAPS)
                 .unwrap()
                 .main,
             [1, 2]
@@ -522,7 +603,7 @@ mod tests {
     #[test]
     fn a_right_side_tree_reads_back_main_first() {
         let tree = arrange(&[1, 2, 3], &how(Side::Right, 1), LAPTOP, NO_GAPS);
-        let shape = infer(&tree, Side::Right, StackStyle::Tiles, LAPTOP).unwrap();
+        let shape = infer(&tree, Side::Right, StackStyle::Tiles, LAPTOP, NO_GAPS).unwrap();
         assert_eq!(order(&tree, Some(&shape)), [1, 2, 3]);
         assert!((shape.share - 60.0).abs() < 1e-9);
     }

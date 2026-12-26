@@ -1,3 +1,4 @@
+import { number } from "../../app/format";
 import { project, zoneFrame, type ZoneGeometry } from "./geometry";
 import { MIN_ZONE, ZONE_SCALE, type Zone } from "./presets";
 
@@ -71,7 +72,7 @@ export function dividers(zones: Zone[]): Divider[] {
 }
 
 export function dividerLabel(at: number): string {
-  return SNAPS.find((snap) => snap.at === at)?.label ?? `${(at / 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+  return SNAPS.find((snap) => snap.at === at)?.label ?? `${number(at / 100, { maximumFractionDigits: 1 })}%`;
 }
 
 export function shortenMove(line: Divider, at: number): number {

@@ -218,6 +218,24 @@ impl Config {
             .or_else(|| self.named.iter().find(|desk| desk.name == reference))
     }
 
+    /// The old and new names of the Workspaces that kept their ID in `next`
+    /// under another name. IDs made from names that share a slug follow the
+    /// order of the Workspaces, so they count only when neither name was in
+    /// both configurations.
+    pub(super) fn renames(&self, next: &Self) -> Vec<(String, String)> {
+        let has = |config: &Self, name: &str| config.named.iter().any(|desk| desk.name == name);
+        next.named
+            .iter()
+            .filter(|desk| !desk.id.is_empty())
+            .filter_map(|desk| {
+                let old = self.named.iter().find(|old| old.id == desk.id)?;
+                let reordered = workspace_slug(&old.name) == workspace_slug(&desk.name)
+                    && (has(next, &old.name) || has(self, &desk.name));
+                (old.name != desk.name && !reordered).then(|| (old.name.clone(), desk.name.clone()))
+            })
+            .collect()
+    }
+
     /// The name of the Workspace an ID or name refers to.
     pub(crate) fn resolve_name(&self, reference: &str) -> Option<&str> {
         self.find(reference).map(|desk| desk.name.as_str())

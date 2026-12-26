@@ -29,6 +29,7 @@ interface Backend {
   resumeAtLogin?: boolean;
   setStartAtLogin?: (enabled: boolean) => boolean;
   tray?: boolean;
+  loginItemBlocked?: () => boolean;
   quit?: () => null;
   chooseFolder?: () => ConfigSnapshot | null;
   importConfig?: () => ConfigSnapshot | null;
@@ -65,7 +66,9 @@ function backend(options: Backend = {}): CommandCall[] {
         case "setResumeWindowManagementAtLogin":
           return request.enabled;
         case "background":
-          return { tray: options.tray ?? true };
+          return { tray: options.tray ?? true, loginItemBlocked: options.loginItemBlocked?.() ?? false };
+        case "openLoginItems":
+          return null;
         case "quit":
           return options.quit ? options.quit() : null;
         case "openPermission":
@@ -255,6 +258,31 @@ describe("Settings", () => {
       settings({ platform: "linux" });
       expect(await screen.findByText("Nimble opens its window when you log in, because this desktop has no tray.")).toBeInTheDocument();
       expect(screen.queryByText(/starts quietly/)).not.toBeInTheDocument();
+    });
+
+    it("says when macOS blocks Start at login and opens Login Items", async () => {
+      const user = userEvent.setup();
+      let blocked = true;
+      const calls = backend({ startAtLogin: true, loginItemBlocked: () => blocked });
+      settings({ platform: "macos" });
+      const reason = "Nimble is turned off under Login Items in System Settings, so macOS won’t start it when you log in.";
+      expect(await screen.findByText(reason)).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAccessibleDescription(reason);
+      await user.click(screen.getByRole("button", { name: "Open Login Items" }));
+      expect(requests(calls, "openLoginItems")).toEqual([{ kind: "openLoginItems" }]);
+
+      blocked = false;
+      fireEvent.focus(window);
+      await waitFor(() => expect(screen.queryByText(reason)).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "Open Login Items" })).not.toBeInTheDocument();
+    });
+
+    it("doesn't mention Login Items while Start at login is off", async () => {
+      const calls = backend({ startAtLogin: false, loginItemBlocked: () => true });
+      settings({ platform: "macos" });
+      await waitFor(() => expect(requests(calls, "background")).toHaveLength(1));
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Start at login" })).toBeEnabled());
+      expect(screen.queryByRole("button", { name: "Open Login Items" })).not.toBeInTheDocument();
     });
 
     it("says that Nimble starts quietly at login on Linux with a tray", async () => {
@@ -1011,11 +1039,22 @@ describe("Settings › Appearance", () => {
       expect(slider).toHaveAttribute("max", "130");
       expect(slider).toHaveAttribute("step", "5");
       expect(screen.getByText(/⌘ \+, ⌘ - and ⌘ 0 change it too/)).toBeInTheDocument();
+      fireEvent.pointerDown(slider);
       fireEvent.change(slider, { target: { value: "125" } });
       expect(slider).toHaveAttribute("aria-valuetext", "125%");
       expect(textSize.set).not.toHaveBeenCalled();
       fireEvent.pointerUp(slider);
       expect(textSize.set).toHaveBeenCalledWith(125);
+    });
+
+    it("saves a size set without the pointer or a key, as VoiceOver does", () => {
+      themed();
+      const { textSize } = settings({ section: "appearance", platform: "macos" });
+      const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.change(slider, { target: { value: "115" } });
+      expect(textSize.set).toHaveBeenCalledExactlyOnceWith(115);
+      fireEvent.blur(slider);
+      expect(textSize.set).toHaveBeenCalledOnce();
     });
 
     it("follows a size changed elsewhere after the slider saved one, without saving the old one again", async () => {
@@ -1028,6 +1067,7 @@ describe("Settings › Appearance", () => {
       }
       render(<Panel />);
       const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "120" } });
       fireEvent.keyUp(slider);
       await waitFor(() => expect(set).toHaveBeenCalledOnce());
@@ -1044,9 +1084,11 @@ describe("Settings › Appearance", () => {
       const set = vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce("Could not save the text size: disk full");
       settings({ section: "appearance", textSize: { set } });
       const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "90" } });
       fireEvent.keyUp(slider);
       expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "95" } });
       fireEvent.keyUp(slider);
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
@@ -1056,6 +1098,7 @@ describe("Settings › Appearance", () => {
       themed();
       const { textSize } = settings({ section: "appearance", textSize: { set: vi.fn(async () => "Could not save the text size: disk full") } });
       const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "90" } });
       fireEvent.keyUp(slider);
       expect(textSize.set).toHaveBeenCalledWith(90);

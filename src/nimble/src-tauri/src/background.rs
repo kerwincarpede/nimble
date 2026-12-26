@@ -54,6 +54,7 @@ pub struct BackgroundState {
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundStatus {
     pub tray: bool,
+    pub login_item_blocked: bool,
 }
 
 pub const MENU_BAR_ICON: &[u8] = include_bytes!("../icons/tray-icon.png");
@@ -252,7 +253,10 @@ fn second_launch_opens_window(args: &[String]) -> bool {
 
 pub fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    crate::main_window::watch_app_hiding(app);
+    {
+        crate::main_window::watch_app_hiding(app);
+        crate::main_window::watch_full_screen();
+    }
     #[cfg(not(target_os = "macos"))]
     {
         apply_start_at_login(app);
@@ -313,7 +317,42 @@ pub async fn status<R: Runtime>(app: &AppHandle<R>) -> BackgroundStatus {
     let created = app.state::<BackgroundState>().tray.load(Ordering::Relaxed);
     BackgroundStatus {
         tray: tray_shown(created, tray_host().await),
+        login_item_blocked: login_item_blocked(app).await,
     }
+}
+
+#[cfg(target_os = "macos")]
+fn login_item_path<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let label = &app.package_info().name;
+    Ok(home
+        .join("Library/LaunchAgents")
+        .join(format!("{label}.plist")))
+}
+
+#[cfg(target_os = "macos")]
+async fn login_item_blocked<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Ok(path) = login_item_path(app) else {
+        return false;
+    };
+    tauri::async_runtime::spawn_blocking(move || login_item::is_blocked(&path))
+        .await
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn login_item_blocked<R: Runtime>(_: &AppHandle<R>) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+pub fn open_login_items() -> Result<(), String> {
+    login_item::open_settings()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn open_login_items() -> Result<(), String> {
+    Err("Only macOS has Login Items.".into())
 }
 
 pub fn tray_shown(created: bool, host: Option<bool>) -> bool {
@@ -380,18 +419,50 @@ pub fn set_start_at_login<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Resu
     #[cfg(target_os = "macos")]
     let _item_lock = LOGIN_ITEM_LOCK.lock().unwrap();
 
+    let runtime = app.try_state::<crate::runtime::RuntimeState>();
+    let saved = runtime
+        .as_ref()
+        .and_then(|runtime| runtime.setting(START_AT_LOGIN))
+        .and_then(|value| value.as_bool());
     let manager = app.autolaunch();
-    let result = if enabled {
-        manager.enable()
-    } else {
-        manager.disable()
-    };
-    result.map_err(|e| format!("Could not change Start at login: {e}"))?;
-    let now = start_at_login(app)?;
-    if let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>() {
-        runtime.set_setting(START_AT_LOGIN, serde_json::Value::Bool(now))?;
+    change_start_at_login(
+        enabled,
+        saved,
+        |on| match &runtime {
+            Some(runtime) => runtime
+                .set_setting(START_AT_LOGIN, serde_json::Value::Bool(on))
+                .map(|_| ()),
+            None => Ok(()),
+        },
+        || start_at_login(app),
+        |on| {
+            let result = if on {
+                manager.enable()
+            } else {
+                manager.disable()
+            };
+            result.map_err(|e| format!("Could not change Start at login: {e}"))
+        },
+    )
+}
+
+fn change_start_at_login(
+    enabled: bool,
+    saved: Option<bool>,
+    save: impl Fn(bool) -> Result<(), String>,
+    read_entry: impl Fn() -> Result<bool, String>,
+    change_entry: impl FnOnce(bool) -> Result<(), String>,
+) -> Result<bool, String> {
+    let before = saved.or_else(|| read_entry().ok()).unwrap_or(!enabled);
+    save(enabled)?;
+    let changed = change_entry(enabled).and_then(|()| read_entry());
+    let keep = *changed.as_ref().unwrap_or(&before);
+    if keep != enabled
+        && let Err(error) = save(keep)
+    {
+        eprintln!("Nimble could not put Start at login back: {error}");
     }
-    Ok(now)
+    changed
 }
 
 pub const START_AT_LOGIN: &str = "startAtLogin";
@@ -484,13 +555,11 @@ pub(crate) fn prepare_login_item<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
     let enabled = start_at_login(app)?;
     if enabled {
         let label = &app.package_info().name;
-        let path = app
-            .path()
-            .home_dir()
-            .map_err(|e| e.to_string())?
-            .join("Library/LaunchAgents")
-            .join(format!("{label}.plist"));
-        login_item::mark_existing(&path, label)?;
+        let path = login_item_path(app)?;
+        let running = std::env::current_exe()
+            .and_then(|path| path.canonicalize())
+            .ok();
+        login_item::update_existing(&path, label, running.as_deref())?;
     }
     Ok(enabled)
 }
@@ -536,6 +605,38 @@ mod tests {
         assert!(opens_leader(&args(&["nimble", "--leader"])));
         assert!(!opens_leader(&args(&["nimble"])));
         assert!(!opens_leader(&args(&["nimble", "--leaders"])));
+    }
+
+    #[test]
+    fn start_at_login_stays_as_it_was_when_the_setting_or_the_login_entry_cannot_change() {
+        use std::cell::Cell;
+        for wanted in [true, false] {
+            let entry = Cell::new(!wanted);
+            let saved = Cell::new(!wanted);
+            let save = |on| {
+                saved.set(on);
+                Ok(())
+            };
+            let change = |on| {
+                entry.set(on);
+                Ok(())
+            };
+            let read = || Ok(entry.get());
+            let broken = |_| Err("Fix settings.toml first.".to_owned());
+
+            let refused = change_start_at_login(wanted, Some(!wanted), broken, read, change);
+            assert_eq!(refused, Err("Fix settings.toml first.".into()));
+            assert_eq!(entry.get(), !wanted, "the login entry is left alone");
+
+            assert!(change_start_at_login(wanted, None, save, read, broken).is_err());
+            assert_eq!((entry.get(), saved.get()), (!wanted, !wanted));
+
+            assert_eq!(
+                change_start_at_login(wanted, Some(!wanted), save, read, change),
+                Ok(wanted)
+            );
+            assert_eq!((entry.get(), saved.get()), (wanted, wanted));
+        }
     }
 
     #[test]

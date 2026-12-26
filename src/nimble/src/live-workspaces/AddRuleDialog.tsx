@@ -68,7 +68,7 @@ function previewPattern(text: string): RegExp | null {
 /** The open windows of the picked app whose titles match what's typed, or
  *  why the pattern can't be checked. */
 function matchingWindows(windows: OpenWindow[], apps: AppRule[], platform: Platform, title: string, pattern: boolean): OpenWindow[] | string {
-  const named = ({ appName: name, app }: OpenWindow) => apps.some((rule) => rule.appName === undefined && ruleNamesApp(rule, platform, { name, app }));
+  const named = ({ appName: name, app }: OpenWindow) => apps.some((rule) => ruleNamesApp(rule, platform, { name, app }));
   const text = title.trim();
   let test: (title: string) => boolean = () => true;
   if (text && pattern) {
@@ -94,28 +94,70 @@ export interface RuleWorkspace {
   name: string;
 }
 
-interface Placement {
+type SizeKey = "width" | "height" | "minWidth" | "minHeight";
+
+interface Placement extends Record<SizeKey, string> {
   workspace: string;
   first: boolean;
-  width: string;
-  height: string;
-  minWidth: string;
-  minHeight: string;
+  unreadable: SizeKey[];
 }
 
-const NO_PLACEMENT: Placement = { workspace: "", first: false, width: "", height: "", minWidth: "", minHeight: "" };
+const NO_PLACEMENT: Placement = { workspace: "", first: false, width: "", height: "", minWidth: "", minHeight: "", unreadable: [] };
+
+const SIZE_LIMITS: Record<SizeKey, { min: number; max: number }> = {
+  width: { min: 10, max: 100 },
+  height: { min: 10, max: 100 },
+  minWidth: { min: 1, max: 10000 },
+  minHeight: { min: 1, max: 10000 },
+};
+
+const SIZE_KEYS = Object.keys(SIZE_LIMITS) as SizeKey[];
+
+function invalidSize(placement: Placement, key: SizeKey): boolean {
+  if (placement.unreadable.includes(key)) return true;
+  if (!placement[key]) return false;
+  const value = Number(placement[key]);
+  const { min, max } = SIZE_LIMITS[key];
+  return !Number.isInteger(value) || value < min || value > max;
+}
 
 /** The placement keys a rule saves: only those filled in. */
 function placementChange(placement: Placement): Pick<RuleChange, "workspace" | "windows" | "width" | "height" | "minWidth" | "minHeight"> {
-  const number = (text: string) => {
-    const value = Number.parseInt(text, 10);
-    return Number.isFinite(value) ? value : undefined;
-  };
-  const sized = { width: number(placement.width), height: number(placement.height), minWidth: number(placement.minWidth), minHeight: number(placement.minHeight) };
   return {
     ...(placement.workspace ? { workspace: placement.workspace, ...(placement.first ? { windows: "first" as const } : {}) } : {}),
-    ...Object.fromEntries(Object.entries(sized).filter(([, value]) => value !== undefined)),
+    ...Object.fromEntries(SIZE_KEYS.filter((key) => placement[key]).map((key) => [key, Number(placement[key])])),
   };
+}
+
+function SizeFields({ keys, name, labels, placeholders, value, onChange }: {
+  keys: [SizeKey, SizeKey];
+  name: string;
+  labels: [string, string];
+  placeholders: [string, string];
+  value: Placement;
+  onChange: (next: Placement) => void;
+}) {
+  const errorId = useId();
+  const [left, setLeft] = useState<SizeKey[]>([]);
+  const shownInvalid = (key: SizeKey) => left.includes(key) && invalidSize(value, key);
+  const { min, max } = SIZE_LIMITS[keys[0]];
+  return (
+    <span className="ar-pair" role="group" aria-label={name}>
+      <span>{name}</span>
+      {keys.map((key, index) => (
+        <input key={key} type="number" className="input" min={min} max={max} step={1} inputMode="numeric" aria-label={labels[index]}
+          placeholder={placeholders[index]} value={value[key]}
+          aria-invalid={shownInvalid(key) || undefined} aria-describedby={shownInvalid(key) ? errorId : undefined}
+          onBlur={() => setLeft((before) => before.includes(key) ? before : [...before, key])}
+          onChange={(event) => {
+            const { value: text, validity } = event.target;
+            const unreadable = value.unreadable.filter((other) => other !== key);
+            onChange({ ...value, [key]: text, unreadable: validity.badInput ? [...unreadable, key] : unreadable });
+          }} />
+      ))}
+      {keys.some(shownInvalid) && <small className="msg bad" id={errorId} role="alert">Enter a whole number from {min} to {max}.</small>}
+    </span>
+  );
 }
 
 function PlacementFields({ ids, platform, workspaces, value, disabled, onChange }: {
@@ -126,14 +168,13 @@ function PlacementFields({ ids, platform, workspaces, value, disabled, onChange 
   value: Placement;
   onChange: (next: Placement) => void;
 }) {
-  const set = (key: keyof Placement) => (event: { target: { value: string } }) => onChange({ ...value, [key]: event.target.value });
   const unit = platform === "macos" ? "points" : "pixels";
   return (
     <fieldset className="ar-match ar-place" disabled={disabled}>
       <legend>Where and how big?</legend>
       {disabled && <small className="ws-muted">Nimble never moves or sizes an excluded window.</small>}
       <label htmlFor={`${ids}-workspace`}>Workspace</label>
-      <select id={`${ids}-workspace`} className="input" value={value.workspace} onChange={set("workspace")}>
+      <select id={`${ids}-workspace`} className="input" value={value.workspace} onChange={(event) => onChange({ ...value, workspace: event.target.value })}>
         <option value="">The one you are on</option>
         {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
       </select>
@@ -142,25 +183,15 @@ function PlacementFields({ ids, platform, workspaces, value, disabled, onChange 
           onChange={(event) => onChange({ ...value, first: event.target.checked })} />
         Only the first window
       </label>
-      <span className="ar-pair" role="group" aria-label="Size">
-        <span>Size</span>
-        <input type="number" className="input" min={10} max={100} inputMode="numeric" aria-label="Width, percent of the display"
-          placeholder="Width %" value={value.width} onChange={set("width")} />
-        <input type="number" className="input" min={10} max={100} inputMode="numeric" aria-label="Height, percent of the display"
-          placeholder="Height %" value={value.height} onChange={set("height")} />
-      </span>
+      <SizeFields keys={["width", "height"]} name="Size" labels={["Width, percent of the display", "Height, percent of the display"]}
+        placeholders={["Width %", "Height %"]} value={value} onChange={onChange} />
       <small className="ws-muted">A floating window opens centred at this share of the display.</small>
       <span className="ar-pair" role="group" aria-label="Column width">
         <span>Column width</span>
-        <span className="ws-muted">{value.width ? `${value.width}% in Scrolling` : "Set by the width above, in Scrolling"}</span>
+        <span className="ws-muted">{value.width && !invalidSize(value, "width") ? `${value.width}% in Scrolling` : "Set by the width above, in Scrolling"}</span>
       </span>
-      <span className="ar-pair" role="group" aria-label="Minimum size">
-        <span>Minimum size</span>
-        <input type="number" className="input" min={1} inputMode="numeric" aria-label={`Minimum width, ${unit}`}
-          placeholder="Width" value={value.minWidth} onChange={set("minWidth")} />
-        <input type="number" className="input" min={1} inputMode="numeric" aria-label={`Minimum height, ${unit}`}
-          placeholder="Height" value={value.minHeight} onChange={set("minHeight")} />
-      </span>
+      <SizeFields keys={["minWidth", "minHeight"]} name="Minimum size" labels={[`Minimum width, ${unit}`, `Minimum height, ${unit}`]}
+        placeholders={["Width", "Height"]} value={value} onChange={onChange} />
       <small className="ws-muted">In {unit}. Tiled neighbours give way down to their own minimum; Zones ignore it.</small>
     </fieldset>
   );
@@ -325,7 +356,9 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
     });
   };
   // Tiling needs no rule of its own, so a tiled rule must send or size its windows.
-  const tileNeedsPlacement = choice === "layout" && Object.keys(placementChange(placement)).length === 0;
+  const tileNeedsPlacement = choice === "layout" && placement.unreadable.length === 0 && Object.keys(placementChange(placement)).length === 0;
+  const invalidSizes = choice !== "exclude" && SIZE_KEYS.some((key) => invalidSize(placement, key));
+  const cannotTile = choice === "layout" && platform === "macos" && kind === "fixed-size";
   const matches = matchingWindows(open, picked.ids, platform, title, pattern);
   // The open windows come front first, so the first of the app's is the one used last.
   const lastWindow = (matchingWindows(open, picked.ids, platform, "", false) as OpenWindow[]).find((window) => window.title.trim() !== "");
@@ -336,7 +369,7 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
         <span className="ws-muted ar-applies">Applies within a second.{managing ? "" : " No window moves until management is on."}</span>
         <button type="button" className="btn" disabled={saving} onClick={back}>Back</button>
         <button type="button" className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || tileNeedsPlacement} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
+        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || tileNeedsPlacement || cannotTile || invalidSizes} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
       </>}>
       <div className="dlg-body ar-add">
         <p className="ws-muted mono">{picked.ids.map(ruleIdText).join(" · ")}</p>
@@ -384,7 +417,8 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
             </label>
           ))}
         </fieldset>
-        {tileNeedsPlacement && <p className="ws-muted" role="status">Choose a Workspace or a size above, so the rule has something to do.</p>}
+        {cannotTile && <p className="ws-muted" role="status">On macOS, Nimble can’t tile a window that can’t be resized. Choose {ADD_NAMES.float} instead.</p>}
+        {tileNeedsPlacement && !cannotTile && <p className="ws-muted" role="status">Choose a Workspace or a size above, so the rule has something to do.</p>}
         {choice === "exclude" && isolated && (
           <p className="ar-note"><Icon name="info" />If {picked.label} has windows parked on a hidden Workspace, Nimble brings them back into view first. The rule shows Releasing until they’re back.</p>
         )}

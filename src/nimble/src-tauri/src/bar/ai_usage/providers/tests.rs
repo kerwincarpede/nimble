@@ -70,6 +70,7 @@ impl Fake {
             home: Some(folder.path().to_owned()),
             path: folder.path().into(),
             fetch: answer,
+            claude_keychain: |_| Err(Error::SignIn),
             longest_wait: Duration::MAX,
             codex_home: None,
         };
@@ -90,10 +91,14 @@ impl Fake {
     }
 
     fn with_claude_login(self, token: &str) -> Self {
+        self.with_claude_credentials(json!({"accessToken": token, "subscriptionType": "max"}))
+    }
+
+    fn with_claude_credentials(self, login: Value) -> Self {
         let claude = self.folder.path().join(".claude");
         fs::create_dir(&claude).unwrap();
-        let login = json!({"claudeAiOauth": {"accessToken": token, "subscriptionType": "max"}});
-        fs::write(claude.join(".credentials.json"), login.to_string()).unwrap();
+        let credentials = json!({"claudeAiOauth": login});
+        fs::write(claude.join(".credentials.json"), credentials.to_string()).unwrap();
         self
     }
 
@@ -199,12 +204,27 @@ fn a_missing_tool_is_reported() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 #[test]
 fn claude_asks_for_sign_in_without_a_saved_login() {
     assert_eq!(Fake::new().error(Claude), Some(Error::SignIn));
     let blank = Fake::new().with_claude_login(" ");
     assert_eq!(blank.error(Claude), Some(Error::SignIn));
+}
+
+#[test]
+fn the_keychain_login_comes_before_an_old_file() {
+    let mut fake = Fake::new().with_claude_login("expired-token");
+    fake.machine.claude_keychain =
+        |_| Ok(json!({"claudeAiOauth": {"accessToken": "fixture-token"}}));
+    assert_eq!(fake.remaining(Claude), 75.0);
+
+    let mut file_only = Fake::new().with_claude_login("fixture-token");
+    file_only.machine.claude_keychain = |_| Err(Error::TimedOut);
+    assert_eq!(file_only.remaining(Claude), 75.0);
+
+    let mut neither = Fake::new();
+    neither.machine.claude_keychain = |_| Err(Error::TimedOut);
+    assert_eq!(neither.error(Claude), Some(Error::TimedOut));
 }
 
 #[test]
@@ -215,6 +235,21 @@ fn an_expired_login_asks_for_sign_in() {
         let fake = Fake::with_tool(tool, "expired");
         assert_eq!(fake.error(provider), Some(Error::SignIn));
     }
+}
+
+#[test]
+fn a_claude_login_that_claude_code_renews_is_not_a_lost_sign_in() {
+    let login = |expires_at: i64, refresh: &str| {
+        Fake::new().with_claude_credentials(json!({
+            "accessToken": "expired-token", "refreshToken": refresh, "expiresAt": expires_at
+        }))
+    };
+    assert_eq!(login(1_000, "refresh").error(Claude), Some(Error::Renew));
+    assert_eq!(login(1_000, "").error(Claude), Some(Error::SignIn));
+    assert_eq!(
+        login(i64::MAX, "refresh").error(Claude),
+        Some(Error::SignIn)
+    );
 }
 
 #[test]
@@ -255,6 +290,10 @@ fn setup_and_sign_in_messages_name_each_system() {
     assert_eq!(
         message(Error::SignIn, Platform::Macos),
         "Sign in with the Codex CLI to check limits."
+    );
+    assert_eq!(
+        Error::Renew.message(Claude, Platform::Linux),
+        "Open Claude Code on this computer to renew its sign-in."
     );
     assert_eq!(
         message(Error::Missing, Platform::Windows),
@@ -331,4 +370,59 @@ fn browser_sign_in_keeps_the_login_in_its_own_profile_and_can_be_cancelled() {
         ),
         Err(Error::Cancelled)
     );
+}
+
+#[test]
+fn a_refused_sign_in_leaves_the_account_signed_in_as_before() {
+    let mut fake = Fake::with_tool("codex", "login");
+    let profiles = fake.folder.path().join("profiles");
+    let profile = profiles.join("codex-1");
+    fs::create_dir_all(&profile).unwrap();
+    let before = json!({"tokens": {"account_id": "ws-personal"}}).to_string();
+    fs::write(profile.join("auth.json"), &before).unwrap();
+    fs::write(profile.join("config.toml"), "# Mine\n").unwrap();
+    let (_keep, cancel) = std::sync::mpsc::channel();
+    let mut sign_in = |tracked: Option<&str>| {
+        super::super::accounts::sign_in_at(
+            &mut fake.machine,
+            &profile,
+            &|_| Ok(()),
+            &cancel,
+            Duration::from_secs(20),
+            &|identity| {
+                assert_eq!(identity, "codex:ws-team");
+                tracked.map(str::to_owned)
+            },
+        )
+    };
+    assert_eq!(
+        sign_in(Some("Work")).unwrap_err(),
+        "This subscription is already tracked as Work."
+    );
+    assert_eq!(
+        fs::read_to_string(profile.join("auth.json")).unwrap(),
+        before
+    );
+    sign_in(None).unwrap();
+    assert_eq!(
+        codex::identity(&profile).unwrap().account.as_deref(),
+        Some("ws-team")
+    );
+    assert!(profile.join("config.toml").exists());
+    assert_eq!(fs::read_dir(&profiles).unwrap().count(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_provider_command_never_forks_nimble() {
+    let machine = Machine::current();
+    let forks = crate::runtime::executor::tests::forks_during(|| {
+        let status = machine.command("true").unwrap().status().unwrap();
+        assert!(status.success());
+    });
+    assert_eq!(forks, 0);
+    assert!(matches!(
+        machine.command("nimble-no-such-program"),
+        Err(Error::Missing)
+    ));
 }

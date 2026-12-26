@@ -8,6 +8,7 @@ pub(super) type Pid = i32;
 #[cfg(any(test, target_os = "macos"))]
 pub(super) struct Process {
     pub parent: Pid,
+    pub responsible: Option<Pid>,
     pub started: (u64, u64),
     pub cpu_time: u64,
     pub memory_bytes: u64,
@@ -153,10 +154,11 @@ impl ProcessSample {
             let Some(process) = self.processes.get(&pid) else {
                 break None;
             };
-            if process.parent <= 0 {
+            let next = process.responsible.unwrap_or(process.parent);
+            if next <= 0 {
                 break None;
             }
-            pid = process.parent;
+            pid = next;
         };
         for &seen in path.iter() {
             cache.insert(seen, resolved);
@@ -249,6 +251,7 @@ mod tests {
     fn process(parent: Pid, cpu_time: u64) -> Process {
         Process {
             parent,
+            responsible: None,
             started: (1, 0),
             cpu_time,
             memory_bytes: 0,
@@ -308,6 +311,56 @@ mod tests {
         );
         assert!(result.len() <= TOP_APPS);
         assert!(after.busiest(&before, 0).is_none());
+    }
+
+    #[test]
+    fn counts_helpers_the_system_started_with_the_app_they_work_for() {
+        let helper = |responsible, memory_bytes| Process {
+            responsible: Some(responsible),
+            memory_bytes,
+            ..process(1, 0)
+        };
+        let sample = |time, tab_time| ProcessSample {
+            time,
+            processes: [
+                (
+                    20,
+                    Process {
+                        memory_bytes: 200,
+                        ..process(1, 0)
+                    },
+                ),
+                (
+                    21,
+                    Process {
+                        cpu_time: tab_time,
+                        ..helper(20, 4000)
+                    },
+                ),
+                (22, helper(22, 900)),
+                (23, helper(24, 900)),
+                (24, helper(23, 900)),
+            ]
+            .into(),
+            apps: [(20, "Safari".into())].into(),
+        };
+        let after = sample(1100, 500);
+        assert_eq!(
+            after.largest(),
+            [MemoryApp {
+                pid: 20,
+                name: "Safari".into(),
+                bytes: 4200
+            }]
+        );
+        assert_eq!(
+            after.busiest(&sample(100, 0), 1),
+            Some(vec![BusyApp {
+                pid: 20,
+                name: "Safari".into(),
+                cpu_tenths: 500
+            }])
+        );
     }
 
     #[test]

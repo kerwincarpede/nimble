@@ -828,6 +828,9 @@ pub struct Status {
     layout_notice: LayoutNoticeSettings,
     /// Whether each number widget shows its % number, for every display.
     widget_percentages: BTreeMap<&'static str, bool>,
+    /// Whether each display's own widget list has each widget on. Undo sends
+    /// this back.
+    widget_lists: BTreeMap<String, BTreeMap<String, bool>>,
     /// The preset files Nimble skipped, with why.
     preset_problems: Vec<PresetProblem>,
 }
@@ -866,6 +869,9 @@ pub struct DisplayChange {
 pub struct WidgetDisplay {
     widget: String,
     display: Option<String>,
+    /// For Undo: whether each display's own list had the widget on, from
+    /// `widget_lists`. A display left out had no list of its own.
+    lists: Option<BTreeMap<String, BTreeMap<String, bool>>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -953,9 +959,16 @@ impl BarSettings {
             let everywhere = display
                 .widget_display
                 .as_ref()
-                .filter(|choice| choice.display.is_none())
+                .filter(|choice| choice.display.is_none() && choice.lists.is_none())
                 .map(|choice| choice.widget.clone());
+            let before = display.widget_display.as_ref().and_then(|choice| {
+                let lists = choice.lists.clone()?;
+                Some((choice.widget.clone(), lists))
+            });
             self.change_connected(display, connected, change.main.as_deref())?;
+            if let Some((widget, lists)) = before {
+                self.restore_lists(&widget, &lists, connected, catalogue);
+            }
             if let Some(widget) = everywhere {
                 self.show_where_the_theme_hides_it(&widget, connected, catalogue);
             }
@@ -964,6 +977,89 @@ impl BarSettings {
             self.forget(id, connected, change.main.as_deref());
         }
         Ok(())
+    }
+
+    /// Whether each display's own widget list has each widget on, by the
+    /// display's ID while it is connected.
+    fn widget_lists(
+        &self,
+        connected: &[(String, String, bool)],
+    ) -> BTreeMap<String, BTreeMap<String, bool>> {
+        self.displays
+            .iter()
+            .filter(|(_, choice)| !choice.widgets.is_empty())
+            .map(|(key, choice)| {
+                let listed = choice
+                    .widgets
+                    .iter()
+                    .map(|widget| (widget.id.clone(), widget.enabled))
+                    .collect();
+                (self.connected_id(key, connected).to_owned(), listed)
+            })
+            .collect()
+    }
+
+    fn connected_id<'a>(&self, key: &'a str, connected: &'a [(String, String, bool)]) -> &'a str {
+        connected
+            .iter()
+            .find(|(id, _, _)| self.saved_key(id, connected) == Some(key))
+            .map_or(key, |(id, _, _)| id)
+    }
+
+    /// Puts one widget back as every display's own list had it, and drops a
+    /// list that is left with only what the theme shows anyway.
+    fn restore_lists(
+        &mut self,
+        widget: &str,
+        before: &BTreeMap<String, BTreeMap<String, bool>>,
+        connected: &[(String, String, bool)],
+        catalogue: &Catalogue,
+    ) {
+        let theme: Option<Vec<WidgetSetting>> = match self.theme.source(catalogue) {
+            Source::Shipped(style) => Some(
+                what_shows(&[], style, false)
+                    .into_iter()
+                    .filter(|shown| shown.enabled)
+                    .collect(),
+            ),
+            _ => None,
+        };
+        let earlier: Vec<_> = self
+            .displays
+            .iter()
+            .filter(|(_, choice)| !choice.widgets.is_empty())
+            .map(|(key, _)| {
+                let list = before.get(self.connected_id(key, connected));
+                (key.clone(), list)
+            })
+            .collect();
+        for (key, list) in earlier {
+            let Some(choice) = self.displays.get_mut(&key) else {
+                continue;
+            };
+            match list.and_then(|list| list.get(widget)) {
+                Some(on) => {
+                    for shown in &mut choice.widgets {
+                        if shown.id == widget {
+                            shown.enabled = *on;
+                        }
+                    }
+                }
+                None => choice.widgets.retain(|shown| shown.id != widget),
+            }
+            if list.is_none()
+                && theme.as_ref().is_some_and(|theme| {
+                    let others = theme.iter().filter(|shown| shown.id != widget);
+                    choice
+                        .widgets
+                        .iter()
+                        .filter(|shown| shown.id != widget)
+                        .eq(others)
+                })
+            {
+                choice.widgets.clear();
+            }
+        }
     }
 
     fn show_where_the_theme_hides_it(
@@ -1095,6 +1191,9 @@ impl BarSettings {
                     widget_displays::value_for(&display, connected),
                 );
             }
+            None if change.lists.is_some() => {
+                kept.remove(&change.widget);
+            }
             None => {
                 kept.remove(&change.widget);
                 for choice in self
@@ -1185,12 +1284,15 @@ impl BarSettings {
             self.change(change);
             return Ok(());
         };
-        let previous = self.saved_key(&change.id, connected).map(str::to_owned);
-        let mut choice = previous
-            .and_then(|id| self.displays.remove(&id))
-            .unwrap_or_default();
-        choice.name = Some(name.clone());
-        self.displays.insert(change.id.clone(), choice);
+        let named = self
+            .saved_key(&change.id, connected)
+            .filter(|key| *key != change.id)
+            .map(str::to_owned);
+        if let Some(key) = named {
+            change.id = key;
+        } else {
+            self.displays.entry(change.id.clone()).or_default().name = Some(name.clone());
+        }
         self.change(change);
         Ok(())
     }
@@ -1527,6 +1629,7 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
         presets: preset_summaries(catalogue, top_only),
         capsules: drawn_capsules(),
         layout_notice: saved.layout_notice.clone(),
+        widget_lists: saved.widget_lists(connected),
         widget_percentages: PERCENTAGE_WIDGETS
             .into_iter()
             .map(|id| (id, saved.shows_percentages(id)))
@@ -2187,6 +2290,49 @@ mod tests {
         });
         send(&mut bar, undo).unwrap();
         assert_eq!(bar.widget_displays, Some(kept));
+    }
+
+    #[test]
+    fn undoing_where_a_hidden_widget_shows_hides_it_on_every_display_again() {
+        let ask = |bar: &mut BarSettings, choice: serde_json::Value| {
+            let display = json!({ "id": MACBOOK, "widgetDisplay": choice });
+            let change = Change {
+                display: Some(serde_json::from_value(display).unwrap()),
+                ..Change::default()
+            };
+            bar.accept(change, &connected(), &Catalogue::default())
+                .unwrap();
+        };
+        let saved = |bar: &BarSettings| {
+            (
+                bar.widget_lists(&connected()),
+                bar.widget_displays.clone().unwrap_or_default(),
+            )
+        };
+        let own_lists = readings_on_the_hisense();
+        let mut theme_lists = readings_on_the_hisense();
+        for choice in theme_lists.displays.values_mut() {
+            choice.widgets.clear();
+        }
+        for start in [own_lists, theme_lists] {
+            for widget in ["cpu", "network"] {
+                let mut bar = start.clone();
+                let hidden = saved(&bar);
+                ask(&mut bar, json!({ "widget": widget, "display": HISENSE }));
+                let kept = saved(&bar);
+                ask(&mut bar, json!({ "widget": widget, "display": null }));
+                ask(
+                    &mut bar,
+                    json!({ "widget": widget, "display": HISENSE, "lists": kept.0 }),
+                );
+                assert_eq!(saved(&bar), kept, "{widget}");
+                ask(
+                    &mut bar,
+                    json!({ "widget": widget, "display": null, "lists": hidden.0 }),
+                );
+                assert_eq!(saved(&bar), hidden, "{widget}");
+            }
+        }
     }
 
     #[test]
@@ -2861,15 +3007,40 @@ mod tests {
         );
         bar.change_connected(change("new", "right"), &screens[..1], None)
             .unwrap();
-        assert!(!bar.displays.contains_key("old"));
+        assert!(!bar.displays.contains_key("new"));
         assert_eq!(
-            bar.choice("new", &screens).position.as_deref(),
+            bar.choice("new", &screens[..1]).position.as_deref(),
             Some("right")
         );
-        assert!(
-            bar.change_connected(change("old", "left"), &screens, None)
-                .is_err()
-        );
+    }
+
+    #[test]
+    fn changing_a_display_matched_by_name_keeps_its_section_and_comments() {
+        let folder = tempfile::tempdir().unwrap();
+        let text = "version = 2\n\n# The big one\n[settings.bar.displays.studio]\nname = \"Dell U2723QE\" # On the desk\nposition = \"top\" # For now\n";
+        std::fs::write(folder.path().join("settings.toml"), text).unwrap();
+        let store = ConfigStore::new(folder.path());
+        let mut bar: BarSettings =
+            serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap();
+        bar.change_connected(
+            DisplayChange {
+                id: "DELL.1".into(),
+                position: Some("bottom".into()),
+                ..DisplayChange::default()
+            },
+            &[("DELL.1".into(), "DELL U2723QE".into(), false)],
+            None,
+        )
+        .unwrap();
+        settings::save(&store, "bar", serde_json::to_value(&bar).unwrap()).unwrap();
+        let written = std::fs::read_to_string(folder.path().join("settings.toml")).unwrap();
+        for kept in [
+            "# The big one\n[settings.bar.displays.studio]\nname = \"Dell U2723QE\" # On the desk\n",
+            "position = \"bottom\" # For now\n",
+        ] {
+            assert!(written.contains(kept), "{written}");
+        }
+        assert!(!written.contains("DELL.1"), "{written}");
     }
 
     #[test]

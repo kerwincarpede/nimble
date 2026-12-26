@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "../app/icons";
+import Menu from "../app/Menu";
 import HyperMark from "../app/HyperMark";
 import { keycapLabel } from "../app/keys";
 import { useHost, waylandKeys } from "../app/platform";
@@ -49,7 +50,7 @@ const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launc
 export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: LeaderFocus | null; workspaceLayerDraft?: WorkspaceLayerDraftState }) {
   const host = useHost();
   const { platform } = host;
-  const { config, saved, status, edit, recoveredFrom } = useLeaders();
+  const { config, saved, status, edit, error, recoveredFrom, reload } = useLeaders();
   // With the keyboard helper running, Wayland captures keys like X11 does.
   const wayland = waylandKeys(host) && !status?.nativeInput;
   const { profiles } = useWorkspaces();
@@ -70,7 +71,6 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [wantedLevel, setLevel] = useState<string[]>(focus?.keys?.slice(0, -1) ?? []);
   const [direction, setDirection] = useState(0);
   const [adding, setAdding] = useState<string | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ mode: "add" | "edit"; leader: Leader; focus: "name" | "key" } | null>(null);
   const [hyperOpen, setHyperOpen] = useState(false);
@@ -78,23 +78,12 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [workspaceKeyOpen, setWorkspaceKeyOpen] = useState(false);
   const [clipboard, setClipboard] = useKeyClipboard();
-  const addRoot = useRef<HTMLDivElement>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
   const centre = useRef<HTMLElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
   const level = openMenu(leader?.items ?? [], wantedLevel);
   const clashing = conflicts(leaders);
   const hyperLeader = leaders.find((other) => other.trigger.mode === "hyper");
   const isHyper = leader?.trigger.mode === "hyper";
-
-  useEffect(() => {
-    if (!addOpen) return;
-    const close = (event: MouseEvent) => {
-      if (!addRoot.current?.contains(event.target as Node)) setAddOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [addOpen]);
 
   const shownLevel = useRef(level);
   useEffect(() => {
@@ -103,7 +92,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (event.key !== "Backspace" || !shownLevel.current.length || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg")) return;
+      if (event.key !== "Backspace" || !shownLevel.current.length || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg, [role='menu']")) return;
       event.preventDefault();
       setDirection(-1);
       setAdding(null);
@@ -114,7 +103,18 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  if (!config) return <p className="loading" role="status">Loading Leader Cuts…</p>;
+  if (!config) {
+    return (
+      <div className="loading" role="status">
+        {error ? (
+          <>
+            <p><FileText text={error} /></p>
+            <button type="button" className="btn" onClick={reload}>Try again</button>
+          </>
+        ) : "Loading Leader Cuts…"}
+      </div>
+    );
+  }
 
   const setLeader = (next: Leader) => edit({ leaders: leaders.map((l) => (l.id === next.id ? next : l)) });
   const setItems = (items: MenuItem[]) => leader && setLeader({ ...leader, items });
@@ -229,7 +229,6 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     setLevel(menu);
     setSelected([...menu, free]);
     setAdding(null);
-    setAddOpen(false);
   };
   const move = (from: string[], drop: Drop) => {
     if (!leader) return;
@@ -470,34 +469,11 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <section className="lc-tree" aria-label="Menu tree">
             <div className="tree-head">
               <p className="engrave">{leaderName(leader)}{isHyper ? "" : " menu"}{leader.items.length > 0 && <span className="count">{countItems(leader.items)}</span>}</p>
-              <div className="add-menu" ref={addRoot} onKeyDown={(e) => {
-                if (e.key !== "Escape" || !addOpen) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setAddOpen(false);
-                addButton.current?.focus();
-              }} onBlur={(e) => {
-                if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setAddOpen(false);
-              }}>
-                <button ref={addButton} type="button" className="btn sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>
-                  <Icon name="plus" />
-                  Add{target ? ` to ${target}` : ""}
-                </button>
-                {addOpen && (
-                  <div className="add-pop" role="menu">
-                    {ADD_KINDS.map(({ kind, title, text, icon }) => (
-                      <button key={kind} type="button" role="menuitem" onClick={() => {
-                        addButton.current?.focus();
-                        addItem(kind);
-                      }}>
-                        <Icon name={icon} />
-                        <b>{title}</b>
-                        <small>{text}</small>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <Menu label={`Add${target ? ` to ${target}` : ""}`} className="btn sm" align="end" popClassName="add-pop"
+                items={ADD_KINDS.map(({ kind, title, text, icon }) => ({ label: title, detail: text, icon, onSelect: () => addItem(kind) }))}>
+                <Icon name="plus" />
+                Add{target ? ` to ${target}` : ""}
+              </Menu>
             </div>
             <MenuTree
               leader={leader}

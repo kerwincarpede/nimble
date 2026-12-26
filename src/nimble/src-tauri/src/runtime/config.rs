@@ -10,8 +10,11 @@ use serde_json::Value;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 use super::action::fnv1a;
+use crate::bar::bar_presets;
 
 mod includes;
+
+pub(super) use includes::watched_paths;
 
 #[cfg(test)]
 pub(crate) use includes::{UpgradeMoment, during_upgrade};
@@ -93,6 +96,7 @@ pub struct ConfigSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
     Io(String),
+    ReadOnly(String),
     Invalid(String),
     Conflict { on_disk: String },
     UnknownNamespace(String),
@@ -124,7 +128,7 @@ impl std::fmt::Display for ConfigError {
                 f,
                 "{problem} Fix it in your editor; Nimble saves nothing to it until then."
             ),
-            Self::NotUpgraded(reason) => f.write_str(reason),
+            Self::ReadOnly(reason) | Self::NotUpgraded(reason) => f.write_str(reason),
         }
     }
 }
@@ -529,12 +533,8 @@ fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
                 table.insert(key, new_value(field));
             }
         }
-    } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value)
-        && array.len() == values.len()
-    {
-        for (entry, value) in array.iter_mut().zip(values) {
-            merge_value(entry, value);
-        }
+    } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value) {
+        merge_array(array, values);
     } else if plain_value(old).as_ref() != Some(value) {
         let mut replacement = new_value(value);
         *replacement.decor_mut() = old.decor().clone();
@@ -542,20 +542,163 @@ fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
     }
 }
 
+struct ArrayEntry {
+    lead: String,
+    value: toml_edit::Value,
+    beside: String,
+}
+
+fn raw_text(raw: Option<&toml_edit::RawString>) -> &str {
+    raw.and_then(toml_edit::RawString::as_str)
+        .unwrap_or_default()
+}
+
+fn rest_of_line(text: &str) -> (&str, &str) {
+    match text.find('\n') {
+        Some(end) => text.split_at(end),
+        None => ("", text),
+    }
+}
+
+fn row_name(value: &toml::Value) -> Option<(&str, &toml::Value)> {
+    let row = value.as_table()?;
+    ["id", "name"]
+        .into_iter()
+        .find_map(|key| Some((key, row.get(key)?)))
+}
+
+fn match_entries(old: &[Option<toml::Value>], values: &[toml::Value]) -> Vec<Option<usize>> {
+    let mut used = vec![false; old.len()];
+    let mut found = vec![None; values.len()];
+    let mut pair = |same: &dyn Fn(usize, usize) -> bool| {
+        for (new, found) in found.iter_mut().enumerate() {
+            if found.is_none()
+                && let Some(entry) = (0..old.len()).find(|&entry| !used[entry] && same(entry, new))
+            {
+                used[entry] = true;
+                *found = Some(entry);
+            }
+        }
+    };
+    let equal = |entry: usize, new: usize| old[entry].as_ref() == Some(&values[new]);
+    pair(&|entry, new| entry == new && equal(entry, new));
+    pair(&equal);
+    pair(&|entry, new| {
+        row_name(&values[new])
+            .is_some_and(|name| old[entry].as_ref().and_then(row_name) == Some(name))
+    });
+    if old.len() == values.len() {
+        pair(&|entry, new| entry == new);
+    }
+    found
+}
+
+fn merge_array(array: &mut toml_edit::Array, values: &[toml::Value]) {
+    let plain: Vec<_> = array.iter().map(plain_value).collect();
+    let found = match_entries(&plain, values);
+    if array.len() == values.len() && found.iter().enumerate().all(|(i, at)| *at == Some(i)) {
+        for (entry, value) in array.iter_mut().zip(values) {
+            merge_value(entry, value);
+        }
+        return;
+    }
+    let mut opening = String::new();
+    let mut old: Vec<ArrayEntry> = Vec::new();
+    for value in array.iter() {
+        let prefix = raw_text(value.decor().prefix());
+        let (beside, lead) = rest_of_line(prefix);
+        old.last_mut()
+            .map_or(&mut opening, |entry| &mut entry.beside)
+            .push_str(beside);
+        old.push(ArrayEntry {
+            lead: lead.to_owned(),
+            value: value.clone(),
+            beside: String::new(),
+        });
+    }
+    let mut ending = String::new();
+    if let Some(last) = old.last_mut().filter(|_| !array.trailing_comma()) {
+        ending.push_str(raw_text(last.value.decor().suffix()));
+        last.value.decor_mut().set_suffix("");
+    }
+    ending.push_str(raw_text(Some(array.trailing())));
+    let (beside, closing) = rest_of_line(&ending);
+    old.last_mut()
+        .map_or(&mut opening, |entry| &mut entry.beside)
+        .push_str(beside);
+    let first_lead = old.first().map(|entry| entry.lead.clone());
+    let line = old
+        .iter()
+        .map(|entry| entry.lead.as_str())
+        .chain([closing])
+        .find(|lead| lead.contains('\n'))
+        .map(|lead| {
+            let indent = lead.rsplit('\n').next().unwrap_or_default();
+            let indent = if old.is_empty() { "  " } else { indent };
+            format!("\n{indent}")
+        });
+    let mut old: Vec<_> = old.into_iter().map(Some).collect();
+    let mut entries: Vec<ArrayEntry> = Vec::new();
+    for (value, at) in values.iter().zip(found) {
+        let mut entry = match at.and_then(|at| old[at].take()) {
+            Some(mut entry) => {
+                merge_value(&mut entry.value, value);
+                entry
+            }
+            None => ArrayEntry {
+                lead: line.clone().unwrap_or_else(|| " ".to_owned()),
+                value: new_value(value),
+                beside: String::new(),
+            },
+        };
+        if !entry.lead.contains('\n') {
+            entry.lead = match (&line, entries.last()) {
+                (Some(line), Some(last)) if last.beside.contains('#') => line.clone(),
+                (_, None) => first_lead.clone().unwrap_or_default(),
+                (_, Some(_)) if entry.lead.is_empty() => " ".to_owned(),
+                _ => entry.lead,
+            };
+        }
+        entries.push(entry);
+    }
+    let comma = array.trailing_comma() && !entries.is_empty();
+    array.clear();
+    let mut beside = opening;
+    for mut entry in entries {
+        entry
+            .value
+            .decor_mut()
+            .set_prefix(format!("{beside}{}", entry.lead));
+        beside = entry.beside;
+        array.push_formatted(entry.value);
+    }
+    let line_end = if beside.contains('#') && !closing.contains('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    array.set_trailing(format!("{beside}{line_end}{closing}"));
+    array.set_trailing_comma(comma);
+}
+
 fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize) {
     let mut old: Vec<Option<Table>> = tables.iter().cloned().map(Some).collect();
     let mut merged = ArrayOfTables::new();
+    let mut added = Vec::new();
     let mut previous = None;
     let mut reordered = false;
     let names: Vec<&toml::Value> = values
         .iter()
         .filter_map(|value| value.as_table()?.get("name"))
         .collect();
+    let unchanged = unchanged_rows(tables, values);
     for (index, value) in values.iter().enumerate() {
         let Some(fields) = value.as_table() else {
             continue;
         };
-        let found = if let Some(id) = fields.get("id") {
+        let found = if unchanged[index].is_some() {
+            unchanged[index]
+        } else if let Some(id) = fields.get("id") {
             old.iter()
                 .position(|table| {
                     table
@@ -621,6 +764,7 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
                     t.get("id").is_none() && name_of(t).is_none_or(|name| !names.contains(&&name))
                 })
                 .then_some(index)
+                .filter(|index| !unchanged.contains(&Some(*index)))
         };
         let mut table = match found.and_then(|i| old[i].take()) {
             Some(table) => {
@@ -630,6 +774,7 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
             }
             None => new_table_entry(),
         };
+        added.push(found.is_none());
         merge_table(&mut table, fields, depth);
         merged.push(table);
     }
@@ -637,8 +782,39 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
         for table in merged.iter_mut() {
             clear_positions(table);
         }
+    } else {
+        let mut next = None;
+        let rows = merged.iter_mut().zip(added).collect::<Vec<_>>();
+        for (table, added) in rows.into_iter().rev() {
+            if added {
+                table.set_position(next);
+            } else {
+                next = table.position();
+            }
+        }
     }
     *tables = merged;
+}
+
+fn unchanged_rows(tables: &ArrayOfTables, values: &[toml::Value]) -> Vec<Option<usize>> {
+    let unnamed = |row: &toml::Table| {
+        !["id", "name", "platform"]
+            .iter()
+            .any(|key| row.contains_key(*key))
+    };
+    if !values.iter().filter_map(toml::Value::as_table).any(unnamed) {
+        return vec![None; values.len()];
+    }
+    let mut old: Vec<Option<toml::Table>> = tables.iter().map(table_value).collect();
+    values
+        .iter()
+        .map(|value| {
+            let row = value.as_table().filter(|row| unnamed(row))?;
+            let found = old.iter().position(|table| table.as_ref() == Some(row))?;
+            old[found] = None;
+            Some(found)
+        })
+        .collect()
 }
 
 fn new_table_entry() -> Table {
@@ -654,11 +830,15 @@ fn name_of(table: &Table) -> Option<toml::Value> {
 fn clear_positions(table: &mut Table) {
     table.set_position(None);
     for (_, item) in table.iter_mut() {
-        match item {
-            Item::Table(table) => clear_positions(table),
-            Item::ArrayOfTables(tables) => tables.iter_mut().for_each(clear_positions),
-            _ => {}
-        }
+        clear_item_positions(item);
+    }
+}
+
+pub(super) fn clear_item_positions(item: &mut Item) {
+    match item {
+        Item::Table(table) => clear_positions(table),
+        Item::ArrayOfTables(tables) => tables.iter_mut().for_each(clear_positions),
+        _ => {}
     }
 }
 
@@ -713,14 +893,22 @@ fn item_value(item: &Item) -> Option<toml::Value> {
 }
 
 fn table_item_value(item: &Item) -> Option<toml::Value> {
-    let Some(table) = item.as_table_like() else {
-        return item_value(item);
-    };
+    match item {
+        Item::Table(table) => table_value(table).map(toml::Value::Table),
+        Item::ArrayOfTables(tables) => tables
+            .iter()
+            .map(|table| table_value(table).map(toml::Value::Table))
+            .collect::<Option<Vec<_>>>()
+            .map(toml::Value::Array),
+        item => item_value(item),
+    }
+}
+
+fn table_value(table: &Table) -> Option<toml::Table> {
     table
         .iter()
         .map(|(key, value)| Some((key.to_owned(), table_item_value(value)?)))
-        .collect::<Option<toml::Table>>()
-        .map(toml::Value::Table)
+        .collect()
 }
 
 fn plain_value(value: &toml_edit::Value) -> Option<toml::Value> {
@@ -1007,6 +1195,52 @@ pub(super) fn note_disk_change() {
     WRITE_GENERATION.fetch_add(1, Ordering::Release);
 }
 
+#[cfg(target_os = "macos")]
+fn locked_in_finder(path: &Path) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    fs::metadata(path)
+        .is_ok_and(|metadata| metadata.st_flags() & (libc::UF_IMMUTABLE | libc::SF_IMMUTABLE) != 0)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn locked_in_finder(_path: &Path) -> bool {
+    false
+}
+
+fn read_only(target: &Path, label: &str) -> ConfigError {
+    if locked_in_finder(target) {
+        return ConfigError::ReadOnly(format!(
+            "{label} is locked. Unlock it in Finder, then try again."
+        ));
+    }
+    if let Some(folder) = target.parent().filter(|folder| locked_in_finder(folder)) {
+        return ConfigError::ReadOnly(format!(
+            "The folder {} is locked. Unlock it in Finder, then try again.",
+            shown(folder)
+        ));
+    }
+    ConfigError::ReadOnly(format!(
+        "{label} can't be written. Check that it and its folder aren't read-only."
+    ))
+}
+
+fn check_file_writable(target: &Path, label: &str) -> Result<(), ConfigError> {
+    let Ok(metadata) = fs::metadata(target) else {
+        return Ok(());
+    };
+    let refused = metadata.permissions().readonly()
+        || (cfg!(unix) && fs::OpenOptions::new().write(true).open(target).is_err());
+    if refused {
+        Err(read_only(target, label))
+    } else {
+        Ok(())
+    }
+}
+
+fn check_link_writable(path: &Path) -> Result<(), ConfigError> {
+    check_file_writable(&resolve_link(path)?, &shown(path))
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
     let resolved = resolve_link(path)?;
     let path = resolved.as_path();
@@ -1021,12 +1255,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
         std::process::id()
     ));
     let written = fs::File::create(&temporary).and_then(|mut file| {
+        #[cfg(unix)]
+        if let Ok(replaced) = fs::metadata(path) {
+            file.set_permissions(replaced.permissions())?;
+        }
         file.write_all(bytes)?;
         file.sync_all()
     });
     let result = written
         .and_then(|()| fs::rename(&temporary, path))
-        .map_err(io);
+        .map_err(|error| ConfigError::Io(format!("{}: {error}", shown(path))));
     if result.is_ok() {
         note_disk_change();
     } else {
@@ -1146,10 +1384,14 @@ impl ConfigStore {
         }
     }
 
+    pub(crate) fn has_no_files(&self) -> bool {
+        FILES
+            .iter()
+            .all(|(name, _)| matches!(self.present(name), Ok(false)))
+    }
+
     pub fn is_new(&self) -> bool {
-        FILES.iter().all(|(name, _)| {
-            matches!(self.present(name), Ok(false)) && !self.last_good(name).exists()
-        })
+        self.has_no_files() && FILES.iter().all(|(name, _)| !self.last_good(name).exists())
     }
 
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, ConfigError> {
@@ -1547,6 +1789,20 @@ impl ConfigStore {
         fs::symlink_metadata(self.file(name)).is_ok_and(|m| m.file_type().is_symlink())
     }
 
+    fn copy_themes(&self, target: &Self) -> Result<(), ConfigError> {
+        let to = bar_presets::folder(&target.folder);
+        for file in bar_presets::files(&self.folder) {
+            let Some(name) = file.file_name() else {
+                continue;
+            };
+            let copy = to.join(name);
+            if fs::symlink_metadata(&copy).is_err() {
+                write_atomic(&copy, &fs::read(&file).map_err(io)?)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn relocate(&self, to: &Path) -> Result<ConfigStore, ConfigError> {
         let target = ConfigStore {
             folder: to.to_path_buf(),
@@ -1554,16 +1810,44 @@ impl ConfigStore {
         };
         let _guard = write_guard();
         self.check_workspace_edit()?;
-        if self.uses_includes() || target.uses_includes() {
-            if self.uses_includes() {
-                self.relocate_included(&target)?;
+        let copied = target.has_no_files();
+        let finish = |target: Self, included: Option<PathBuf>| {
+            if copied && let Err(error) = self.copy_themes(&target) {
+                for (name, _) in FILES {
+                    let _ = fs::remove_file(target.file(name));
+                }
+                if let Some(folder) = included {
+                    let _ = fs::remove_dir_all(folder);
+                }
+                note_disk_change();
+                return Err(error);
             }
+            Ok(target)
+        };
+        if self.deleted() && target.has_no_files() {
+            self.write_last_good_into(&target)?;
+            let target = finish(target, None)?;
+            note_restored(&target.folder);
+            drop(_guard);
+            target.load()?;
+            return Ok(target);
+        }
+        if self.uses_includes() || (target.uses_includes() && !target.has_no_files()) {
+            let included = if self.uses_includes() {
+                self.relocate_included(&target)?
+            } else {
+                None
+            };
+            let target = finish(target, included)?;
             drop(_guard);
             target.load()?;
             return Ok(target);
         }
         let from = Self::active_files(Some(self.bench_file()?));
         let target_benches = target.bench_file()?;
+        if target.has_no_files() {
+            target.forget_last_good();
+        }
         for (name, _) in from {
             if (bench_file(name) && target.present(target_benches)?) || target.present(name)? {
                 continue;
@@ -1572,6 +1856,7 @@ impl ConfigStore {
                 write_atomic(&target.file(name), &bytes)?;
             }
         }
+        let target = finish(target, None)?;
         drop(_guard);
         target.load()?;
         Ok(target)
@@ -1603,6 +1888,27 @@ pub(crate) fn workspace_edit_notice() -> Option<String> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone()
+}
+
+static RESTORED: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn note_restored(folder: &Path) {
+    let notice = format!(
+        "Your configuration files were gone, so Nimble wrote your last working configuration to {}. It is one file, without your comments.",
+        shown(&folder.join(file_name("settings")))
+    );
+    RESTORED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(folder.to_path_buf(), notice);
+}
+
+pub(crate) fn restored_notice(folder: &Path) -> Option<String> {
+    RESTORED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(folder)
+        .cloned()
 }
 
 fn set_edit_notice(notice: Option<String>) {
@@ -1786,17 +2092,10 @@ impl ConfigStore {
 
     fn check_writable(&self, data: &Path, writes: &[WorkspaceWrite]) -> Result<(), ConfigError> {
         for write in writes {
-            let refused = || {
-                ConfigError::Io(format!(
-                    "{} can't be written. Check that it and its folder aren't read-only.",
-                    write.label()
-                ))
-            };
             let target = resolve_link(&self.workspace_path(write, data)?)?;
-            #[cfg(windows)]
-            if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
-                return Err(refused());
-            }
+            let label = write.label();
+            let refused = || read_only(&target, &label);
+            check_file_writable(&target, &label)?;
             let folder = target.parent().unwrap_or(Path::new("."));
             fs::create_dir_all(folder).map_err(|_| refused())?;
             let probe = folder.join(format!(
@@ -1833,7 +2132,12 @@ impl ConfigStore {
             .iter()
             .filter_map(|namespace| file_of(namespace))
             .collect::<Vec<_>>();
-        self.include_edit(Some(based_on), &files, Some(data), edit, prepare)
+        let revision = self.include_edit(Some(based_on), &files, Some(data), edit, prepare)?;
+        RESTORED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.folder);
+        Ok(revision)
     }
 
     pub(crate) fn seed_earlier_workspaces(
@@ -2118,6 +2422,81 @@ pub fn write_location(app_config: &Path, folder: &Path) -> Result<(), ConfigErro
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn list_after(text: &str, values: Value) -> String {
+        let mut document = text.parse::<DocumentMut>().unwrap();
+        let fields = to_toml(&json!({ "list": values })).unwrap();
+        merge_table(document.as_table_mut(), fields.as_table().unwrap(), 1);
+        let written = document.to_string();
+        assert_eq!(
+            toml::from_str::<toml::Table>(&written).unwrap(),
+            *fields.as_table().unwrap(),
+            "{written}"
+        );
+        written
+    }
+
+    #[test]
+    fn changing_a_list_keeps_the_layout_and_comments_of_its_other_entries() {
+        let list =
+            "list = [ # Work\n  # the API\n  \"o/api\",\n  \"o/web\", # the site\n\n  # last\n]\n";
+        assert_eq!(
+            list_after(list, json!(["o/api", "o/web", "o/new"])),
+            "list = [ # Work\n  # the API\n  \"o/api\",\n  \"o/web\", # the site\n  \"o/new\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/web"])),
+            "list = [ # Work\n  \"o/web\", # the site\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/api"])),
+            "list = [ # Work\n  # the API\n  \"o/api\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/web", "o/api"])),
+            "list = [ # Work\n  \"o/web\", # the site\n  # the API\n  \"o/api\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!([])),
+            "list = [ # Work\n\n  # last\n]\n"
+        );
+    }
+
+    #[test]
+    fn changing_a_list_leaves_every_way_of_writing_it_valid() {
+        for (before, values, after) in [
+            ("[]", json!(["a"]), "[\"a\"]"),
+            ("[\"a\"]", json!(["a", "b"]), "[\"a\", \"b\"]"),
+            ("[\"a\", \"b\"]", json!(["b", "c"]), "[\"b\", \"c\"]"),
+            ("[ \"a\", \"b\" ]", json!(["b"]), "[ \"b\" ]"),
+            (
+                "[\n  \"a\", # one\n  \"b\" # two\n]",
+                json!(["a", "b", "c"]),
+                "[\n  \"a\", # one\n  \"b\", # two\n  \"c\"\n]",
+            ),
+            (
+                "[\n  \"a\", # one\n  \"b\"]",
+                json!(["a"]),
+                "[\n  \"a\" # one\n]",
+            ),
+            ("[ # none\n  \"a\"]", json!([]), "[ # none\n]"),
+            (
+                "[\n  # \"o/example\",\n]",
+                json!(["a"]),
+                "[\n  \"a\"\n  # \"o/example\",\n]",
+            ),
+            (
+                "[\n  { id = \"x\", n = 1 }, # x\n  { id = \"y\", n = 1 }, # y\n]",
+                json!([{ "id": "y", "n": 2 }]),
+                "[\n  { id = \"y\", n = 2 }, # y\n]",
+            ),
+        ] {
+            assert_eq!(
+                list_after(&format!("list = {before}\n"), values),
+                format!("list = {after}\n")
+            );
+        }
+    }
 
     fn store() -> (tempfile::TempDir, ConfigStore) {
         let dir = tempfile::tempdir().unwrap();
@@ -2437,6 +2816,67 @@ mod tests {
         assert!(error.contains("tiling.toml can't be written"), "{error}");
         assert!(!store.has_workspace_edit());
         assert_eq!(holds(&store, local.path(), &intent), [Holds::Before; 4]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_a_private_file_private_and_refuses_a_read_only_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, store) = store();
+        write_text(
+            &store,
+            "settings",
+            "version = 2\n[settings]\ntextScale = 100\n",
+        );
+        let local = tempfile::tempdir().unwrap();
+        for store in [store, ConfigStore::new(dir.path()).with_local(local.path())] {
+            let file = store.file("settings");
+            let mode = |mode| {
+                fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+            };
+            let held = || fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            let save = |theme: &str| super::super::settings::save(&store, "theme", json!(theme));
+            mode(0o600);
+            save("dark").unwrap();
+            assert_eq!(held(), 0o600);
+            let before = fs::read(&file).unwrap();
+            mode(0o444);
+            let error = save("light").unwrap_err().to_string();
+            assert!(error.contains("settings.toml can't be written"), "{error}");
+            assert_eq!(held(), 0o444);
+            assert_eq!(fs::read(&file).unwrap(), before);
+            mode(0o644);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_locked_in_finder_is_named_with_how_to_unlock_it() {
+        let (_dir, store) = store();
+        write_text(
+            &store,
+            "settings",
+            "version = 2\n[settings]\ntextScale = 100\n",
+        );
+        let file = store.file("settings");
+        let flags = |flags: &str| {
+            assert!(
+                std::process::Command::new("/usr/bin/chflags")
+                    .arg(flags)
+                    .arg(&file)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        flags("uchg");
+        let saved = super::super::settings::save(&store, "theme", json!("dark"));
+        flags("nouchg");
+        let error = saved.unwrap_err().to_string();
+        assert!(
+            error.ends_with("settings.toml is locked. Unlock it in Finder, then try again."),
+            "{error}"
+        );
     }
 
     #[test]
@@ -3172,6 +3612,101 @@ vertical = 12 # rows
         assert_eq!(store.peek().unwrap().namespaces["leader"], renamed);
     }
 
+    fn leader_items(store: &ConfigStore) -> Vec<String> {
+        fn list(items: &Value, prefix: &str, out: &mut Vec<String>) {
+            for item in items.as_array().unwrap() {
+                let path = format!("{prefix}{}", item["key"].as_str().unwrap());
+                if item["type"] == "submenu" {
+                    list(&item["items"], &format!("{path} "), out);
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let leaders = store.peek_namespace("leader").unwrap().unwrap();
+        list(&leaders["leaders"][0]["items"], "", &mut out);
+        out
+    }
+
+    fn reorder_leader(
+        leaders: &str,
+        change: impl FnOnce(&mut Vec<Value>),
+    ) -> (Vec<String>, String) {
+        let (dir, store) = store();
+        let path = dir.path().join("leaders.toml");
+        fs::write(&path, format!("version = 1\n\n{leaders}")).unwrap();
+        store.upgrade_configuration().unwrap();
+        store
+            .modify_namespace("leader", |value| {
+                let value = value.as_mut().unwrap();
+                change(value["leaders"][0]["items"].as_array_mut().unwrap());
+            })
+            .unwrap();
+        (leader_items(&store), fs::read_to_string(path).unwrap())
+    }
+
+    #[test]
+    fn a_new_order_of_leader_cuts_is_saved_with_its_comments() {
+        let text = "[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# First\na = { url = \"https://a.example\" }\nb = { url = \"https://b.example\" } # Second\nc = { url = \"https://c.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| items.swap(0, 2));
+        assert_eq!(items, ["c", "b", "a"], "{saved}");
+        assert!(
+            saved.contains("# First\na = { url = \"https://a.example\" }"),
+            "{saved}"
+        );
+        assert!(
+            saved.contains("b = { url = \"https://b.example\" } # Second"),
+            "{saved}"
+        );
+
+        let (items, saved) = reorder_leader(text, |items| {
+            items.swap(0, 2);
+            items[1]["action"]["label"] = json!("Renamed");
+        });
+        assert_eq!(items, ["c", "b", "a"], "{saved}");
+        assert!(saved.contains("Renamed"), "{saved}");
+    }
+
+    #[test]
+    fn a_leader_cut_moved_in_or_out_of_a_menu_keeps_its_place() {
+        let text = "[leaders.main]\nname = \"Main\"\n[leaders.main.menus]\nm = \"More\"\n[leaders.main.keys]\na = { url = \"https://a.example\" }\n\"m x\" = { url = \"https://x.example\" }\n\"m y\" = { url = \"https://y.example\" }\nz = { url = \"https://z.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| {
+            let cut = items.remove(0);
+            items[0]["items"].as_array_mut().unwrap().insert(1, cut);
+        });
+        assert_eq!(items, ["m x", "m a", "m y", "z"], "{saved}");
+        let (items, saved) = reorder_leader(text, |items| items.swap(1, 2));
+        assert_eq!(items, ["a", "z", "m x", "m y"], "{saved}");
+    }
+
+    #[test]
+    fn a_new_order_is_saved_for_cuts_with_their_own_tables() {
+        let own = "[leaders.main]\nname = \"Main\"\n\n# First\n[leaders.main.keys.a]\nurl = \"https://a.example\"\n\n# Second\n[leaders.main.keys.b]\nurl = \"https://b.example\"\n";
+        let (items, saved) = reorder_leader(own, |items| items.swap(0, 1));
+        assert_eq!(items, ["b", "a"], "{saved}");
+        assert!(saved.contains("# First\n[leaders.main.keys.a]"), "{saved}");
+
+        let mixed = "[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# First\na = { url = \"https://a.example\" } # Beside\nc.url = \"https://c.example\"\n\n# Second\n[leaders.main.keys.b]\nurl = \"https://b.example\"\n";
+        let (items, saved) = reorder_leader(mixed, |items| items.reverse());
+        assert_eq!(items, ["b", "c", "a"], "{saved}");
+        for comment in ["# First", "# Beside", "# Second"] {
+            assert!(saved.contains(comment), "{saved}");
+        }
+    }
+
+    #[test]
+    fn saving_a_leader_keeps_the_file_order_when_the_menu_order_is_the_same() {
+        let text = "[leaders.main]\nname = \"Main\"\n[leaders.main.menus]\nm = \"More\"\n[leaders.main.keys]\n\"m x\" = { url = \"https://x.example\" }\na = { url = \"https://a.example\" }\n\"m y\" = { url = \"https://y.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| items[1]["action"]["label"] = json!("A"));
+        assert_eq!(items, ["m x", "m y", "a"]);
+        let at = |key: &str| saved.find(key).unwrap();
+        assert!(
+            at("\"m x\" =") < at("\na =") && at("\na =") < at("\"m y\" ="),
+            "{saved}"
+        );
+    }
+
     #[test]
     fn array_of_tables_entries_match_by_id() {
         let (dir, store) = store();
@@ -3793,5 +4328,56 @@ vertical = 12 # rows
         let before_err = PARSE_UNCACHED_CALLS.get();
         assert!(parse("tiling", broken).is_err());
         assert_eq!(PARSE_UNCACHED_CALLS.get(), before_err);
+    }
+
+    #[test]
+    fn removing_or_adding_an_app_rule_keeps_every_other_rule_s_comments() {
+        let (_dir, store) = store();
+        let first = "# Calculator is tiny
+[[rules]]
+bundleId = \"com.apple.calculator\"
+manage = \"float\" # calc
+
+";
+        let rest = "# Slack goes to chat
+[[rules]]
+bundleId = \"com.slack\"
+manage = \"tile\" # slack
+
+# OBS stays out
+[[rules]]
+bundleId = \"com.obs\"
+manage = \"exclude\" # obs
+";
+        let revision = write_text(&store, "tiling", &format!("version = 1\n\n{first}{rest}"));
+        let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
+        let removed = namespace["rules"].as_array_mut().unwrap().remove(0);
+        let revision = store
+            .save_namespace("tiling", namespace.clone(), &revision)
+            .unwrap();
+        assert_eq!(
+            file_text(&store, "tiling"),
+            format!("version = 1\n\n{rest}")
+        );
+
+        namespace["rules"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, removed);
+        let revision = store
+            .save_namespace("tiling", namespace.clone(), &revision)
+            .unwrap();
+        let saved = file_text(&store, "tiling");
+        assert!(saved.ends_with(rest), "{saved}");
+        assert_eq!(
+            store.peek_namespace("tiling").unwrap(),
+            Some(namespace.clone())
+        );
+
+        namespace["rules"][1]["manage"] = json!("float");
+        store
+            .save_namespace("tiling", namespace, &revision)
+            .unwrap();
+        assert!(file_text(&store, "tiling").ends_with(&rest.replace("\"tile\"", "\"float\"")));
     }
 }

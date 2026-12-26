@@ -58,6 +58,7 @@ struct Session {
     app: AppHandle,
     generation: u64,
     _default_output: Option<Listener>,
+    _outputs: Option<Listener>,
     output: Option<Output>,
     output_listeners: Vec<Listener>,
     power: Option<CFRunLoopSource>,
@@ -88,6 +89,7 @@ impl Session {
             app,
             generation,
             _default_output: Listener::default_output(move || audio_changed(generation)),
+            _outputs: Listener::outputs(move || outputs_changed(generation)),
             output: None,
             output_listeners: Vec::new(),
             power,
@@ -308,6 +310,18 @@ extern "C" fn power_changed(_: *mut c_void) {
 
 fn audio_changed(generation: u64) {
     refresh(Refresh::Audio, Some(generation));
+}
+
+fn outputs_changed(generation: u64) {
+    let app = SESSION.with_borrow(|session| {
+        session
+            .as_ref()
+            .filter(|session| session.generation == generation)
+            .map(|session| session.app.clone())
+    });
+    if let Some(app) = app {
+        super::announce_outputs(&app);
+    }
 }
 
 extern "C" fn minute_changed(timer: CFRunLoopTimerRef, _: *mut c_void) {

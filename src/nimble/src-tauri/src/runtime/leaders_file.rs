@@ -1,5 +1,8 @@
+use std::collections::HashMap;
+
 use serde_json::{Map, Value as Json, json};
 use toml::{Table, Value};
+use toml_edit::{DocumentMut, Item, Key};
 
 pub fn to_file(namespace: &Json, existing: Option<&Table>) -> Table {
     let Some(leaders) = namespace.get("leaders").and_then(Json::as_array) else {
@@ -356,6 +359,128 @@ pub fn from_file(root: Table) -> Json {
     let mut namespace = Map::new();
     namespace.insert("leaders".into(), Json::Array(list));
     Json::Object(namespace)
+}
+
+fn menu_order<'a>(chords: impl Iterator<Item = &'a String>) -> Vec<&'a String> {
+    let mut first = HashMap::new();
+    let mut placed = Vec::new();
+    for (index, chord) in chords.enumerate() {
+        let mut path = String::new();
+        let mut place = Vec::new();
+        for key in chord.split_whitespace() {
+            path.push(' ');
+            path.push_str(key);
+            place.push(*first.entry(path.clone()).or_insert(index));
+        }
+        placed.push((place, chord));
+    }
+    placed.sort_by(|a, b| a.0.cmp(&b.0));
+    placed.into_iter().map(|(_, chord)| chord).collect()
+}
+
+pub fn moved_keys(before: &Table, after: &Table) -> Vec<(Vec<String>, Vec<String>)> {
+    let keys_of = |root: &Table, id: &str| {
+        root.get("leaders")?
+            .get(id)?
+            .get("keys")?
+            .as_table()
+            .cloned()
+    };
+    let leaders = after.get("leaders").and_then(Value::as_table);
+    leaders
+        .into_iter()
+        .flat_map(Table::keys)
+        .filter_map(|id| {
+            let old = keys_of(before, id)?;
+            let new = keys_of(after, id)?;
+            let kept = old.keys().filter(|chord| new.contains_key(*chord));
+            let added = new.keys().filter(|chord| !old.contains_key(*chord));
+            let wanted = menu_order(new.keys());
+            (menu_order(kept.chain(added)) != wanted).then(|| {
+                (
+                    vec!["leaders".into(), id.clone(), "keys".into()],
+                    wanted.into_iter().cloned().collect(),
+                )
+            })
+        })
+        .collect()
+}
+
+fn in_order(doc: &DocumentMut, path: &[String], order: &[String]) -> bool {
+    let Ok(root) = toml::from_str::<Table>(&doc.to_string()) else {
+        return true;
+    };
+    let mut keys = &root;
+    for name in path {
+        match keys.get(name).and_then(Value::as_table) {
+            Some(table) => keys = table,
+            None => return true,
+        }
+    }
+    let listed = keys.keys().filter(|chord| order.contains(chord));
+    menu_order(listed)
+        .into_iter()
+        .eq(order.iter().filter(|chord| keys.contains_key(*chord)))
+}
+
+pub fn order_keys(doc: &mut DocumentMut, path: &[String], order: &[String]) {
+    if in_order(doc, path, order) {
+        return;
+    }
+    sort_keys(doc, path, order, false);
+    if !in_order(doc, path, order) {
+        sort_keys(doc, path, order, true);
+    }
+}
+
+fn sort_keys(doc: &mut DocumentMut, path: &[String], order: &[String], as_tables: bool) {
+    let mut item = doc.as_item_mut();
+    for name in path {
+        match item.get_mut(name) {
+            Some(next) => item = next,
+            None => return,
+        }
+    }
+    let place = |key: &Key| order.iter().position(|chord| chord == key.get());
+    if let Some(keys) = item.as_inline_table_mut() {
+        keys.sort_values_by(|a, _, b, _| place(a).cmp(&place(b)));
+    } else if let Some(keys) = item.as_table_mut() {
+        if as_tables {
+            for chord in order {
+                give_own_table(keys, chord);
+            }
+        }
+        keys.sort_values_by(|a, _, b, _| place(a).cmp(&place(b)));
+        for (_, entry) in keys.iter_mut() {
+            super::config::clear_item_positions(entry);
+        }
+    }
+}
+
+fn give_own_table(keys: &mut toml_edit::Table, chord: &str) {
+    let Some((key, item)) = keys.get_key_value(chord) else {
+        return;
+    };
+    let above = key.leaf_decor().prefix().and_then(|above| above.as_str());
+    let above = format!("\n{}", above.unwrap_or_default().trim_start_matches('\n'));
+    let mut table = match item.clone() {
+        Item::Value(toml_edit::Value::InlineTable(inline)) => {
+            let beside = inline.decor().suffix().and_then(|beside| beside.as_str());
+            let beside = beside.unwrap_or_default().to_owned();
+            let mut table = inline.into_table();
+            table.decor_mut().set_suffix(beside);
+            table
+        }
+        Item::Table(table) if table.is_dotted() => table,
+        _ => return,
+    };
+    table.set_dotted(false);
+    table.decor_mut().set_prefix(above);
+    keys.insert(chord, Item::Table(table));
+    if let Some(mut key) = keys.key_mut(chord) {
+        *key.leaf_decor_mut() = toml_edit::Decor::default();
+        *key.dotted_decor_mut() = toml_edit::Decor::default();
+    }
 }
 
 #[cfg(test)]

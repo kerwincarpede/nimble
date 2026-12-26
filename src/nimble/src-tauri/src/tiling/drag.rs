@@ -28,7 +28,6 @@ use std::time::Duration;
 use super::{WindowHandle, zones::Modifiers};
 
 /// How often a backend reads the pointer while the button is down.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) const POLL: Duration = Duration::from_millis(25);
 
 /// What the backend saw since the last step.

@@ -32,6 +32,7 @@ pub(super) enum Trigger {
 
 #[derive(Default)]
 struct Entry {
+    tracked: bool,
     checked: Option<Instant>,
     running: Option<u64>,
     refresh_queued: bool,
@@ -39,8 +40,8 @@ struct Entry {
     resting_until: Option<Instant>,
 }
 
-/// One check of one account. The serial tells a result apart from one that
-/// belonged to an account removed, or re-added, while it ran.
+/// One check of one account. It counts even if the account is paused or
+/// removed while it runs, so the account is not checked again too soon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Job {
     pub account: String,
@@ -56,15 +57,21 @@ pub(super) struct Schedule {
 
 impl Schedule {
     pub fn configure(&mut self, accounts: &[(String, ProviderId)]) {
-        self.entries.retain(|id, (provider, _)| {
-            accounts
-                .iter()
-                .any(|(account, kind)| account == id && kind == provider)
-        });
+        for (_, entry) in self.entries.values_mut() {
+            entry.tracked = false;
+        }
         for (id, provider) in accounts {
-            self.entries
+            let kept = self
+                .entries
                 .entry(id.clone())
                 .or_insert_with(|| (*provider, Entry::default()));
+            if kept.0 != *provider {
+                *kept = (*provider, Entry::default());
+            }
+            kept.1.tracked = true;
+        }
+        for (_, entry) in self.entries.values_mut() {
+            entry.refresh_queued &= entry.tracked;
         }
     }
 
@@ -73,6 +80,14 @@ impl Schedule {
             && entry.checked.is_none()
         {
             entry.checked = Some(at);
+        }
+    }
+
+    pub fn rest_before(&mut self, id: &str, now: Instant, seconds: u64) {
+        if let Some((_, entry)) = self.entries.get_mut(id)
+            && entry.resting_until.is_none()
+        {
+            entry.resting_until = Some(now + Duration::from_secs(seconds).min(backoff(3)));
         }
     }
 
@@ -86,6 +101,9 @@ impl Schedule {
         let mut jobs = Vec::new();
         for (account, (provider, entry)) in &mut self.entries {
             let id = *provider;
+            if !entry.tracked {
+                continue;
+            }
             if entry.running.is_some() {
                 entry.refresh_queued |= matches!(trigger, Trigger::Refresh);
                 continue;
@@ -146,7 +164,10 @@ impl Schedule {
     /// still waiting after a 429. Other accounts are left alone.
     pub fn start_one(&mut self, id: &str, now: Instant) -> Option<Job> {
         let (provider, entry) = self.entries.get_mut(id)?;
-        if entry.running.is_some() || entry.resting_until.is_some_and(|until| now < until) {
+        if !entry.tracked
+            || entry.running.is_some()
+            || entry.resting_until.is_some_and(|until| now < until)
+        {
             return None;
         }
         self.serial += 1;
@@ -166,13 +187,13 @@ impl Schedule {
     pub fn running(&self) -> bool {
         self.entries
             .values()
-            .any(|(_, entry)| entry.running.is_some())
+            .any(|(_, entry)| entry.tracked && entry.running.is_some())
     }
 
     pub fn next(&self, interval: Duration, now: Instant) -> Option<Instant> {
         self.entries
             .values()
-            .filter(|(_, entry)| entry.running.is_none())
+            .filter(|(_, entry)| entry.tracked && entry.running.is_none())
             .map(|&(id, ref entry)| {
                 let due = entry.checked.map_or(now, |at| at + interval.max(floor(id)));
                 entry.resting_until.map_or(due, |until| due.max(until))
@@ -328,7 +349,7 @@ mod tests {
     }
 
     #[test]
-    fn queues_refresh_during_a_check_without_restoring_a_removed_accounts_result() {
+    fn queues_refresh_during_a_check_and_uses_the_check_of_an_account_added_back() {
         let now = Instant::now();
         let mut schedule = Schedule::default();
         schedule.configure(&accounts(&[Claude, Codex]));
@@ -337,7 +358,8 @@ mod tests {
         schedule.configure(&accounts(&[Claude]));
         schedule.configure(&accounts(&[Claude, Codex]));
         assert!(schedule.finish(&jobs[0], false, now));
-        assert!(!schedule.finish(&jobs[1], false, now));
+        assert!(schedule.start(Panel, true, FIVE_MINUTES, now).is_empty());
+        assert!(schedule.finish(&jobs[1], false, now));
         assert!(
             schedule
                 .start(Interval, false, FIVE_MINUTES, now)
@@ -366,11 +388,12 @@ mod tests {
         assert_eq!(schedule.resting_until("codex"), Some(at(now, 600)));
         assert_eq!(schedule.resting_until("codex-2"), None);
         schedule.configure(&both[..1]);
-        assert!(
-            !schedule.finish(&jobs[1], false, now),
-            "a removed account's result is dropped"
-        );
         assert!(!schedule.running());
+        assert!(
+            schedule.finish(&jobs[1], false, now),
+            "a removed account's check still counts"
+        );
+        assert_eq!(schedule.next(FIVE_MINUTES, now), Some(at(now, 600)));
         schedule.configure(&both);
         let again = schedule.start(Interval, true, FIVE_MINUTES, at(now, 300));
         assert_eq!(

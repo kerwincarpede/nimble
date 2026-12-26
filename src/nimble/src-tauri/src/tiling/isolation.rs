@@ -23,6 +23,7 @@ pub enum IdentityError {
         number: Option<u32>,
         reason: &'static str,
     },
+    Unanswered,
     Read(String),
 }
 
@@ -36,6 +37,7 @@ impl From<IdentityError> for String {
     fn from(error: IdentityError) -> Self {
         match error {
             IdentityError::Window { reason, .. } => reason.into(),
+            IdentityError::Unanswered => APP_NOT_ANSWERING.into(),
             IdentityError::Read(reason) => reason,
         }
     }
@@ -147,10 +149,12 @@ pub(crate) struct Isolation {
     load_error: Option<String>,
     parked: BTreeMap<WindowId, Entry>,
     revealed: Option<WindowId>,
+    held_back: BTreeSet<WindowId>,
     topology: Option<Topology>,
     pending: bool,
     declined: Option<String>,
     skipped: BTreeMap<WindowId, String>,
+    unanswered: BTreeSet<WindowId>,
     used: bool,
 }
 
@@ -488,6 +492,23 @@ fn accepts_frame(frame: Rect, actual: Rect, topology: &Topology) -> bool {
         })
 }
 
+fn reached(frame: Rect, actual: Rect, topology: &Topology) -> bool {
+    if accepts_frame(frame, actual, topology) {
+        return true;
+    }
+    if hidden(frame, topology) || hidden(actual, topology) {
+        return false;
+    }
+    if (actual.x, actual.y) == (frame.x, frame.y) {
+        return true;
+    }
+    let (x, y) = frame.centre();
+    let (actual_x, actual_y) = actual.centre();
+    topology
+        .iter()
+        .any(|(_, bounds)| bounds.contains(x, y) && bounds.contains(actual_x, actual_y))
+}
+
 /// Moves the app window with this identity to `frame` and checks it arrived.
 /// It compares only the app's identity, so callers without a live window ID
 /// pass the identity alone.
@@ -515,7 +536,7 @@ fn move_from(
     }
     let placement = desktop.place(&[Move { id, frame }]);
     match desktop.resolve_isolation(identity)? {
-        Some((resolved, actual)) if resolved == id && accepts_frame(frame, actual, topology) => {
+        Some((resolved, actual)) if resolved == id && reached(frame, actual, topology) => {
             placement?;
             Ok(actual)
         }
@@ -548,7 +569,7 @@ fn place_batch(
         }
         match desktop.resolve_isolation(&change.identity)? {
             Some((resolved, actual))
-                if resolved == change.id && accepts_frame(change.after, actual, topology) =>
+                if resolved == change.id && reached(change.after, actual, topology) =>
             {
                 change.after = actual;
             }
@@ -599,6 +620,12 @@ fn set_minimised(
 const MOVED_IN_PREFLIGHT: &str =
     "A Workspace window changed before the Workspace switch could start.";
 const MOVED_BEFORE_CHANGE: &str = "A Workspace window changed before it could be moved.";
+
+const APP_NOT_ANSWERING: &str = "The window's app isn't responding. Try again when it does.";
+
+pub(crate) fn app_not_answering(error: &str) -> bool {
+    error == APP_NOT_ANSWERING
+}
 
 pub(crate) fn window_moved(error: &str) -> bool {
     [MOVED_IN_PREFLIGHT, MOVED_BEFORE_CHANGE].contains(&error)
@@ -918,6 +945,32 @@ impl Isolation {
             .map(|entry| (entry.activation, entry.parked))
     }
 
+    pub(crate) fn take_unanswered(&mut self) -> BTreeSet<WindowId> {
+        std::mem::take(&mut self.unanswered)
+    }
+
+    pub(crate) fn holds_windows_back(&self) -> bool {
+        !self.held_back.is_empty()
+    }
+
+    pub(crate) fn displays_with_returned_windows(
+        &mut self,
+        view: &DeskView,
+        available: impl Fn(WindowId) -> bool,
+    ) -> BTreeSet<String> {
+        let parked = &self.parked;
+        self.held_back.retain(|id| parked.contains_key(id));
+        self.held_back
+            .iter()
+            .filter(|&&id| available(id))
+            .filter_map(|id| {
+                let desk = view.members.get(id)?;
+                let display = view.displays.get(desk)?;
+                (view.selected.get(display) == Some(desk)).then(|| display.clone())
+            })
+            .collect()
+    }
+
     pub(crate) fn skipped_reason(&mut self, view: &DeskView) -> Option<String> {
         self.skipped.retain(|id, _| {
             !self.parked.contains_key(id)
@@ -996,15 +1049,16 @@ impl Isolation {
         self.pending |= self.has_entries();
     }
 
-    pub(crate) fn check_topology(&mut self, actual: Option<&Topology>) {
-        if self
+    pub(crate) fn check_topology(&mut self, actual: Option<&Topology>) -> bool {
+        let changed = self
             .topology
             .as_ref()
-            .is_some_and(|topology| Some(topology) != actual)
-        {
+            .is_some_and(|topology| Some(topology) != actual);
+        if changed {
             self.reset_gate();
             self.topology = None;
         }
+        changed
     }
 
     pub(crate) fn switch(
@@ -1039,6 +1093,8 @@ impl Isolation {
         let parks = hiding == Hiding::Park;
         let mut next = self.parked.clone();
         let mut reveals = Vec::new();
+        let mut held_back = BTreeSet::new();
+        let stale = desktop.stale();
         for (&id, entry) in &self.parked {
             let Some(desk) = view.members.get(&id) else {
                 continue;
@@ -1049,7 +1105,18 @@ impl Isolation {
             if destination != display || view.selected.get(destination) != Some(desk) {
                 continue;
             }
-            if let Some((resolved_id, before)) = desktop.resolve_isolation(&entry.identity)? {
+            if stale.contains(&id) {
+                held_back.insert(id);
+                continue;
+            }
+            let resolved = match desktop.resolve_isolation(&entry.identity) {
+                Err(IdentityError::Window { .. } | IdentityError::Unanswered) => {
+                    held_back.insert(id);
+                    continue;
+                }
+                resolved => resolved?,
+            };
+            if let Some((resolved_id, before)) = resolved {
                 if !parks || hidden(before, &topology) {
                     reveals.push(Transition {
                         identity: entry.identity.clone(),
@@ -1071,12 +1138,9 @@ impl Isolation {
                 reassigned = true;
             }
         }
-        if !desktop.fresh_isolation_snapshot() {
-            return Err("The Workspace’s Accessibility sample is incomplete.".into());
-        }
-        let stale = desktop.stale();
         let mut new_entries = Vec::new();
         let mut skipped = BTreeMap::new();
+        let mut unanswered = BTreeSet::new();
         let mut hides = Vec::new();
         for (window, unparked) in windows
             .iter()
@@ -1094,18 +1158,37 @@ impl Isolation {
             };
             let screen = screen_for(screens, window.frame);
             let transfer = transfers.iter().find(|movement| movement.id == window.id);
-            if transfer.is_none() && (destination != display || screen.id != display) {
+            if transfer.is_none() && destination != display {
                 continue;
             }
             let visible = unparked || view.selected.get(destination) == Some(desk);
             if visible && transfer.is_none() {
                 continue;
             }
-            if stale.contains(&window.id) {
-                return Err("A Workspace window did not provide fresh Accessibility data.".into());
-            }
-            let (identity, before) = match preflight_window(desktop, window.id) {
+            let homecoming = screens
+                .iter()
+                .find(|home| home.id == *destination && home.id != screen.id)
+                .and_then(|home| crate::manager::move_to(window, home, screens));
+            let read = if stale.contains(&window.id) {
+                Err(IdentityError::Unanswered)
+            } else {
+                preflight_window(desktop, window.id)
+            };
+            let (identity, before) = match read {
                 Ok(pair) => pair,
+                Err(IdentityError::Unanswered) if !visible && transfer.is_none() => {
+                    let app = if window.app_name.is_empty() {
+                        window.bundle_id.as_deref().unwrap_or("Unknown app")
+                    } else {
+                        &window.app_name
+                    };
+                    skipped.insert(
+                        window.id,
+                        format!("Skipped {app}: it isn't responding, so its window stays in view until it does."),
+                    );
+                    unanswered.insert(window.id);
+                    continue;
+                }
                 Err(IdentityError::Window { number, reason })
                     if selection_only && !visible && transfer.is_none() =>
                 {
@@ -1160,7 +1243,10 @@ impl Isolation {
                 display: screen.id.clone(),
                 original: before,
                 original_area: screen.work_area,
-                activation: transfer.map_or(before, |movement| movement.frame),
+                activation: transfer
+                    .copied()
+                    .or(homecoming)
+                    .map_or(before, |movement| movement.frame),
                 parked: after,
             };
             new_entries.push(entry.clone());
@@ -1199,6 +1285,8 @@ impl Isolation {
         }
         if changes.is_empty() && next.len() == self.parked.len() && !reassigned {
             self.skipped.extend(skipped);
+            self.held_back.extend(held_back);
+            self.unanswered.extend(unanswered);
             self.topology = Some(topology);
             return Ok(());
         }
@@ -1325,6 +1413,8 @@ impl Isolation {
         self.parked = next;
         self.revealed = None;
         self.skipped.extend(skipped);
+        self.held_back.extend(held_back);
+        self.unanswered.extend(unanswered);
         self.topology = Some(topology);
         Ok(())
     }
@@ -1620,14 +1710,16 @@ impl Isolation {
             if desktop.recovery_topology()? != topology {
                 return Err(changed());
             }
-            let returned = match desktop.resolve_isolation(&entry.identity) {
+            let returned = match desktop.resolve_for_recovery(&entry.identity) {
                 Ok(None) => true,
-                Ok(Some(_)) => restore_frame(entry, &screens).is_ok_and(|after| {
+                Ok(Some((id, current))) => restore_frame(entry, &screens).is_ok_and(|after| {
                     if parks && hidden(after, &topology) {
                         return false;
                     }
                     let shown = parks || set_minimised(desktop, &entry.identity, false).is_ok();
-                    let _ = move_verified(desktop, &entry.identity, after, &topology);
+                    if !accepts_frame(after, current, &topology) {
+                        let _ = desktop.place(&[Move { id, frame: after }]);
+                    }
                     if shown {
                         restored.push((entry, after));
                         true
@@ -1642,7 +1734,7 @@ impl Isolation {
             }
         }
         for (entry, after) in restored {
-            match desktop.resolve_isolation(&entry.identity) {
+            match desktop.resolve_for_recovery(&entry.identity) {
                 Ok(None) => {}
                 Ok(Some((_, frame)))
                     if parks
@@ -1746,6 +1838,7 @@ mod tests {
         topology: Topology,
         written: Vec<Move>,
         unavailable: BTreeSet<WindowId>,
+        silent: BTreeSet<WindowId>,
         stale: BTreeSet<WindowId>,
         clamp: Option<WindowId>,
         minimum_restore_width: Option<i32>,
@@ -1915,6 +2008,9 @@ mod tests {
                 return Err(IdentityError::Read(
                     "Accessibility permission required.".into(),
                 ));
+            }
+            if self.silent.contains(&id) {
+                return Err(IdentityError::Unanswered);
             }
             if self.unavailable.contains(&id) {
                 return Err(key.refusal("Protected or ambiguous identity."));
@@ -2302,14 +2398,17 @@ mod tests {
         let mut isolation = Isolation::open(Ok(path.clone()));
         let (mut fake, windows, screens) = window_setup();
         fake.stale.insert(2);
-        let error = switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap_err();
-        assert_eq!(
-            error,
-            "A Workspace window did not provide fresh Accessibility data."
-        );
+        fake.stale.insert(1);
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        assert_eq!(isolation.take_unanswered(), [1, 2].into());
         assert!(fake.written.is_empty());
         assert!(!path.exists());
         fake.stale.clear();
+        fake.silent.insert(2);
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        assert_eq!(isolation.parked_ids(), [1].into());
+        assert_eq!(isolation.take_unanswered(), [2].into());
+        fake.silent.clear();
         fake.unavailable.insert(2);
         let mut view = view();
         switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
@@ -2331,7 +2430,8 @@ mod tests {
 
         fake.unavailable.insert(1);
         view.selected.insert("A".into(), "1".into());
-        assert!(switch(&mut isolation, &mut fake, &windows, &screens, &view).is_err());
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert_eq!(isolation.parked_ids(), [1].into());
         assert_eq!(read(&path).unwrap().entries.len(), 1);
         fake.unavailable.remove(&1);
         let topology = fake.topology.clone();

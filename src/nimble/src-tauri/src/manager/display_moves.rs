@@ -48,6 +48,22 @@ impl Manager {
         screens.iter().find(|screen| screen.id == id).cloned()
     }
 
+    pub(super) fn key_display(&self) -> Option<String> {
+        let state = self.state.lock().unwrap();
+        let screens = state.screens();
+        let mut tiler = self.tiler.lock().unwrap();
+        if let Some(stepped) = tiler.key_display() {
+            return Some(stepped.to_owned());
+        }
+        if tiler.focused().is_some() || tiler.desktop().focused_window_app().is_some() {
+            return None;
+        }
+        state
+            .desks
+            .display_of(state.desks.focus().0, screens)
+            .map(|screen| screen.id.clone())
+    }
+
     fn preferred_displays(&self, name: &str) -> PreferredDisplays {
         self.state.lock().unwrap().desks.preferred_displays(name)
     }
@@ -55,7 +71,7 @@ impl Manager {
     fn plan_display_move(&self, verb: DeskVerb, request: DisplayMove) -> Result<Plan, String> {
         let state = self.state.lock().unwrap();
         if !state.tiling() {
-            return Err("Turn on and resume window management first.".into());
+            return Err(state.tiling_refusal());
         }
         let screens = state.screens().to_vec();
         let here = self
@@ -121,6 +137,11 @@ impl Manager {
             .edit_workspace
             .as_ref()
             .ok_or("Workspaces can't be saved yet.")?;
+        let (current, previous) = {
+            let state = self.state.lock().unwrap();
+            let desks = &state.desks;
+            (desks.focus().0.to_owned(), desks.previous().to_owned())
+        };
         // A swap saves two edits; when the second fails, the first is put
         // back, so the two Workspaces never end up on one display.
         let mut done: Vec<(String, PreferredDisplays)> = Vec::new();
@@ -143,9 +164,13 @@ impl Manager {
             }
             done.push((name, before));
         }
-        for name in plan.show {
-            self.desk_command(DeskVerb::Switch, Some(&name), false)?;
-        }
-        Ok(())
+        let shown = plan
+            .show
+            .iter()
+            .try_for_each(|name| self.desk_command(DeskVerb::Switch, Some(name), false));
+        let desks = &mut self.state.lock().unwrap().desks;
+        let stayed = desks.focus().0 == current;
+        desks.set_previous(if stayed { previous } else { current });
+        shown
     }
 }

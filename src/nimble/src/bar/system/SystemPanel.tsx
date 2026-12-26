@@ -1,10 +1,10 @@
 import { useContext, useEffect, useId, useState, type CSSProperties } from "react";
-import { decimal } from "../../app/format";
+import { decimal, number } from "../../app/format";
 import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import { PanelHeader } from "../panels/PanelHeader";
 import { PanelHero } from "../panels/PanelHero";
-import { openActivityMonitor, type SystemBusyApp, type SystemMemoryApp, type SystemPressure, type SystemReading } from "./api";
+import { openActivityMonitor, type SystemBusyApp, type SystemCoreCount, type SystemMemoryApp, type SystemPressure, type SystemReading } from "./api";
 import { cpuHistoryPlot } from "./history";
 import { HistoryChart } from "./HistoryChart";
 import { SystemPanelReading } from "../readings";
@@ -25,6 +25,17 @@ const loadLabel: Record<SystemPressure, string> = {
   critical: "Very high load",
 };
 
+const coreLabel: Record<SystemCoreCount["kind"], string> = { super: "Super", performance: "Performance", efficiency: "Efficiency" };
+
+function coreGroups(counts: SystemCoreCount[], load: (number | null)[]) {
+  let first = 0;
+  return counts.map(({ kind, count }) => {
+    const group = { key: kind, label: coreLabel[kind], load: load.slice(first, first + count), first };
+    first += count;
+    return group;
+  });
+}
+
 function CpuCard({ reading }: { reading: SystemReading | null }) {
   const isMac = useHost().platform === "macos";
   const waiting = !reading?.detail;
@@ -33,11 +44,8 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
   const percent = reading?.cpuPercent ?? null;
   const coreLoad = reading?.detail?.coreLoad ?? [];
   const coreCounts = reading?.detail?.coreCounts;
-  const cores = coreLoad.length || (coreCounts ? coreCounts.performance + coreCounts.efficiency : 0);
-  const split = coreCounts ? Math.min(coreCounts.performance, coreLoad.length) : coreLoad.length;
-  const groups = coreCounts
-    ? [{ key: "performance", label: "Performance", load: coreLoad.slice(0, split), first: 0 }, { key: "efficiency", label: "Efficiency", load: coreLoad.slice(split), first: split }]
-    : [{ key: "cores", label: null, load: coreLoad, first: 0 }];
+  const cores = coreLoad.length || (coreCounts ?? []).reduce((total, { count }) => total + count, 0);
+  const groups = coreCounts ? coreGroups(coreCounts, coreLoad) : [{ key: "cores", label: null, load: coreLoad, first: 0 }];
   return (
     <section className="bar-system-card" aria-label="CPU" data-level={percent === null ? undefined : alertLevel[loadLevel(percent)]}>
       <PanelHeader title="CPU" subtitle="Last minute, every 2 s">
@@ -48,7 +56,7 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
         <span>
           {cores > 0 ? `${cores} ${cores === 1 ? "core" : "cores"}` : waiting ? BLANK : "Per-core load"}
           {isMac && waiting && <><br />{BLANK}</>}
-          {coreCounts && <><br />{coreCounts.performance} performance · {coreCounts.efficiency} efficiency</>}
+          {coreCounts && <><br />{coreCounts.map(({ kind, count }) => `${count} ${kind}`).join(" · ")}</>}
         </span>
       </PanelHero>
       <HistoryChart label="CPU use over the last minute" samples={history} scale={["100%", "50%"]}
@@ -84,7 +92,7 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
 }
 
 const BYTES_PER_GB = 1024 ** 3;
-const gb = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+const gb = (value: number) => number(value, { maximumFractionDigits: 1 });
 
 const pressureLabel: Record<SystemPressure, string> = {
   normal: "Normal pressure",

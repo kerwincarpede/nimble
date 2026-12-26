@@ -217,7 +217,7 @@ mod windows {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{create_highlight_panel, keep_app_inactive, swappable};
+pub(crate) use macos::{create_highlight_panel, is_click_through, keep_app_inactive, swappable};
 
 #[cfg(target_os = "macos")]
 pub fn convert_click_through<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
@@ -229,6 +229,9 @@ pub fn convert_click_through<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, PoisonError};
+
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, NSObject};
     use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -295,10 +298,30 @@ mod macos {
     }
 
     pub(crate) fn keep_app_inactive(window: &NSWindow) {
+        window.setCanHide(false);
         window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
         if window.respondsToSelector(sel!(_setPreventsActivation:)) {
             let _: () = unsafe { msg_send![window, _setPreventsActivation: true] };
         }
+    }
+
+    static CLICK_THROUGH: Mutex<BTreeSet<isize>> = Mutex::new(BTreeSet::new());
+
+    fn let_clicks_through(window: &NSWindow) {
+        window.setIgnoresMouseEvents(true);
+        CLICK_THROUGH
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(window.windowNumber());
+    }
+
+    pub(crate) fn is_click_through(number: i64) -> bool {
+        isize::try_from(number).is_ok_and(|number| {
+            CLICK_THROUGH
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains(&number)
+        })
     }
 
     pub(crate) fn create_highlight_panel(
@@ -320,7 +343,7 @@ mod macos {
         keep_app_inactive(&window);
         window.setCollectionBehavior(click_through_behavior(window.collectionBehavior()));
         window.setHidesOnDeactivate(false);
-        window.setIgnoresMouseEvents(true);
+        let_clicks_through(&window);
         window.setOpaque(false);
         window.setHasShadow(false);
         window.setLevel(3);
@@ -344,7 +367,7 @@ mod macos {
         keep_app_inactive(window);
         window.setCollectionBehavior(click_through_behavior(window.collectionBehavior()));
         window.setHidesOnDeactivate(false);
-        window.setIgnoresMouseEvents(true);
+        let_clicks_through(window);
         true
     }
 

@@ -11,11 +11,13 @@ import type { ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../liv
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { KeyLayout, Permissions } from "../runtime/types";
 import { mockBarSettings, ownerSetup } from "../test/mockBarSettings";
+import { applyWorkspaceEdit } from "../test/mockWorkspaceConfig";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
 import { forgetAppIcons } from "../workspace/appIcons";
 import { forgetInstalledApps } from "../workspace/apps";
 import { useWorkspaceStore, WorkspacesContext } from "../workspace/useWorkspaces";
 import { choose } from "../test/choose";
+import { replaceText } from "../test/replaceText";
 import { dismissSetup, setupDismissed, setupResumes, tileLater, tilesLater } from "./dismissed";
 import FirstRun, { type SetupStart } from "./FirstRun";
 import { appItem } from "./setup";
@@ -30,7 +32,7 @@ const APPS = ["Calendar", "Firefox", "Terminal"].map((name) => ({ name, app: { n
 
 const FIREFOX_ICON = "data:image/png;base64,AA==";
 
-const row = (name: string): NamedWorkspace => ({ name, color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] });
+const row = (name: string, id = name): NamedWorkspace => ({ id, name, color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] });
 
 interface Options {
   layout?: Partial<KeyLayout>;
@@ -43,6 +45,9 @@ interface Options {
   hyper?: Partial<HyperConfig>;
   managing?: boolean;
   running?: string[];
+  windows?: Promise<void>;
+  hidesWindows?: boolean;
+  workspaces?: NamedWorkspace[];
   restartFails?: boolean;
   statistics?: Partial<StatisticsStatus>;
   confirmFails?: boolean;
@@ -70,7 +75,7 @@ function backend(options: Options = {}) {
   let revision = 1;
   let value: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
-    workspaces: [], overlay: "", tiling: null, leaderKeys: [],
+    workspaces: options.workspaces ?? [], overlay: "", tiling: null, leaderKeys: [],
     status: { ownership: options.ownership ?? (options.managing ? "manager" : "disabled"), enabled: !!options.managing, permission: true, workspaceMode: "focus", displays: [] },
   };
   const bump = (change: Partial<WorkspaceSnapshot>) => (value = { ...value, ...change, revision: `r${++revision}` });
@@ -105,10 +110,7 @@ function backend(options: Options = {}) {
           return null;
         case "edit": {
           expect(request.basedOn).toBe(value.revision);
-          const { edit } = request;
-          const rows = [...value.workspaces];
-          if (edit.kind === "create") rows.splice(edit.position ?? rows.length, 0, row(edit.name));
-          return bump({ workspaces: rows });
+          return bump(applyWorkspaceEdit(value, request.edit));
         }
         case "manage": {
           if (request.action === "disable") return bump({ status: { ...value.status, enabled: false, ownership: "disabled" } });
@@ -158,11 +160,14 @@ function backend(options: Options = {}) {
         default: throw new Error(`Unexpected leader ${request.kind}`);
       }
     },
-    workspace_request: ({ request }) => {
+    workspace_request: async ({ request }) => {
       switch (request.kind) {
         case "displays": return { platform: "macos", displays: [], wayland: false, unavailable: null };
         case "load": return { folder: "/test/nimble", revision: "w1", recoveredFrom: null, config: { profiles: [] }, profileErrors: {} };
-        case "openWindows": return { available: true, reason: null, displays: [], windows: (options.running ?? []).map((appName) => ({ appName, app: { name: appName } })) } as never;
+        case "openWindows":
+          await options.windows;
+          if (options.hidesWindows) return { available: false, reason: "Allow Accessibility", displays: [], windows: [] };
+          return { available: true, reason: null, displays: [], windows: (options.running ?? []).map((appName) => ({ appName, app: { name: appName } })) } as never;
         case "apps": return APPS as never;
         case "appIcons": return request.apps.map((app) => (app as unknown as { name: string }).name === "Firefox" ? FIREFOX_ICON : null);
         default: throw new Error(`Unexpected workspace ${request.kind}`);
@@ -387,6 +392,59 @@ describe("FirstRun", () => {
     const firefox = await app("Firefox");
     await waitFor(() => expect(firefox?.querySelector("img")).toHaveAttribute("src", FIREFOX_ICON));
     expect(within((await app("Calendar"))!).getByText("Ca")).toBeInTheDocument();
+  });
+
+  describe("the running apps", () => {
+    const toApps = async (user: UserEvent) => {
+      await press(user, /^Set it up my way/);
+      for (let step = 0; step < 3; step += 1) await press(user, /^Continue/);
+      await heading("Leader and apps");
+    };
+
+    it("says it selected them only while one is still ticked", async () => {
+      const user = userEvent.setup();
+      backend({ running: ["Firefox"] });
+      await show(WINDOWS);
+      await toApps(user);
+      expect(screen.getByRole("checkbox", { name: /Firefox/ })).toBeChecked();
+      expect(screen.getByText("We selected running apps for you.")).toBeVisible();
+      await user.click(screen.getByRole("checkbox", { name: /Firefox/ }));
+      expect(screen.queryByText("We selected running apps for you.")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("checkbox", { name: /Terminal/ }));
+      expect(screen.queryByText("We selected running apps for you.")).not.toBeInTheDocument();
+      expect(screen.getByText("Running now")).toBeVisible();
+    });
+
+    it("doesn't say it selected apps that were found after the step opened", async () => {
+      const user = userEvent.setup();
+      let found = () => {};
+      backend({ running: ["Firefox"], windows: new Promise((resolve) => { found = resolve; }) });
+      await show(WINDOWS);
+      await toApps(user);
+      expect(screen.queryByText(/No apps are running/)).not.toBeInTheDocument();
+      await act(async () => found());
+      expect(await screen.findByRole("img", { name: "Running" })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: /Firefox/ })).not.toBeChecked();
+      expect(screen.queryByText("We selected running apps for you.")).not.toBeInTheDocument();
+    });
+
+    it("says nothing about running apps when the open windows can't be read", async () => {
+      const user = userEvent.setup();
+      backend({ permissions: NOTHING_ALLOWED, hidesWindows: true });
+      await showLater(user);
+      await toApps(user);
+      expect(await screen.findByRole("checkbox", { name: /Firefox/ })).toBeInTheDocument();
+      expect(screen.getByText("Here are some installed apps.")).toBeVisible();
+      expect(screen.queryByText(/No apps are running/)).not.toBeInTheDocument();
+    });
+
+    it("says when no apps are running", async () => {
+      const user = userEvent.setup();
+      backend();
+      await show(WINDOWS);
+      await toApps(user);
+      expect(await screen.findByText("No apps are running. Here are some installed apps.")).toBeVisible();
+    });
   });
 
   it("offers Snap keys when windows are left alone and never turns management on", async () => {
@@ -1048,8 +1106,11 @@ describe("FirstRun", () => {
 describe("counting Workspaces", () => {
   beforeEach(() => localStorage.clear());
 
-  const nameWorkspaces = async (user: ReturnType<typeof userEvent.setup>) => {
-    backend();
+  const retype = async (user: UserEvent, names: string[]) => {
+    for (const [index, name] of names.entries()) await replaceText(user, screen.getByRole("textbox", { name: `Workspace ${index + 1}` }), name);
+  };
+  const nameWorkspaces = async (user: ReturnType<typeof userEvent.setup>, options?: Options) => {
+    const mocked = backend(options);
     await show(WINDOWS);
     await press(user, /^Set it up my way/);
     await heading("How should windows open?");
@@ -1057,7 +1118,41 @@ describe("counting Workspaces", () => {
     await heading("Choose a key style");
     await user.keyboard("{Enter}");
     await heading("Name your Workspaces");
+    return mocked;
   };
+
+  it("swaps two Workspaces when their names are typed in the other order", async () => {
+    const user = userEvent.setup();
+    const { snapshot, calls } = await nameWorkspaces(user, { workspaces: [row("code"), row("mail"), row("web")] });
+    await retype(user, ["mail", "code", "Code review"]);
+    await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    await heading("Help improve Nimble");
+    expect(snapshot().workspaces.map(({ id, name }) => [id, name])).toEqual([["mail", "mail"], ["code", "code"], ["web", "Code review"]]);
+    expect(sent(calls, "edit")).toHaveLength(2);
+  });
+
+  it("keeps the Workspaces still named when there are fewer names", async () => {
+    const user = userEvent.setup();
+    const { snapshot } = await nameWorkspaces(user, { workspaces: [row("code"), row("mail"), row("web")] });
+    await press(user, "Remove a Workspace");
+    await retype(user, ["web", "Mail"]);
+    await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    await heading("Help improve Nimble");
+    expect(snapshot().workspaces.map(({ id, name }) => [id, name])).toEqual([["web", "web"], ["mail", "Mail"]]);
+  });
+
+  it("refuses a name that is another Workspace's ID before it saves anything", async () => {
+    const user = userEvent.setup();
+    const { calls } = await nameWorkspaces(user, { workspaces: [row("Editor", "code"), row("mail")] });
+    await retype(user, ["Editor", "code"]);
+    await press(user, /^Continue/);
+    expect(screen.getByRole("alert")).toHaveTextContent("Another Workspace uses “code” as its ID. Choose a different name.");
+    expect(screen.getByRole("heading", { name: "Name your Workspaces" })).toBeInTheDocument();
+    expect(sent(calls, "edit")).toEqual([]);
+    expect(sent(calls, "saveConfig")).toEqual([]);
+  });
 
   it("drops the duplicate name message when that Workspace is removed", async () => {
     const user = userEvent.setup();

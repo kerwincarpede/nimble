@@ -23,6 +23,8 @@ pub mod paint;
 #[cfg(target_os = "macos")]
 mod skylight;
 #[cfg(target_os = "macos")]
+pub(crate) use skylight::on_another_space;
+#[cfg(target_os = "macos")]
 pub(crate) mod wake;
 #[cfg(target_os = "macos")]
 use macos as platform;
@@ -258,7 +260,7 @@ impl HighlightSettings {
             && self
                 .ignore
                 .iter()
-                .any(|i| i.trim().eq_ignore_ascii_case(app))
+                .any(|i| crate::tiling::rules::same_name(i.trim(), app))
     }
 }
 
@@ -274,10 +276,12 @@ pub struct Rect {
 pub struct Focused {
     pub rect: Rect,
     pub app: String,
+    pub app_name: String,
     pub title: String,
     pub full_screen: bool,
     pub pid: u32,
     pub window: u64,
+    pub corner_radius: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -301,6 +305,7 @@ pub struct HighlightState {
     pub fill: Option<f64>,
     pub label: String,
     pub serial: u64,
+    pub corner_radius: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -577,6 +582,7 @@ fn shows(settings: &HighlightSettings, focused: Option<&Focused>) -> bool {
         && !helper(focused)
         && !full_screen
         && !settings.ignores(&focused.app)
+        && !settings.ignores(&focused.app_name)
         && focused.rect.width > 0.0
         && focused.rect.height > 0.0
 }
@@ -678,6 +684,7 @@ fn state_on(inner: &Inner, display: Display, mark: bool) -> HighlightState {
         fill: None,
         label: String::new(),
         serial: inner.serial,
+        corner_radius: None,
     }
 }
 
@@ -689,6 +696,10 @@ fn mark_state(inner: &Inner) -> HighlightState {
         solid: false,
         mark: true,
         fill: Some(MARK_MARGIN),
+        corner_radius: inner
+            .focused
+            .as_ref()
+            .and_then(|focused| focused.corner_radius),
         ..state_on(inner, Display::default(), false)
     }
 }
@@ -790,6 +801,15 @@ fn store_dark<R: Runtime>(app: &AppHandle<R>, dark: bool) {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn forget_system_colour(inner: &mut Inner) -> bool {
+    let shown = inner.running && inner.settings.color == "system";
+    if shown {
+        inner.sent.clear();
+    }
+    shown
+}
+
 pub(crate) fn refresh_theme<R: Runtime>(app: &AppHandle<R>) {
     let explicit = app
         .try_state::<crate::appearance::Appearance>()
@@ -822,53 +842,58 @@ pub(crate) fn on_theme_changed<R: Runtime>(app: &AppHandle<R>, dark: bool) {
     store_dark(app, resolved);
 }
 
+#[cfg(target_os = "windows")]
+fn publish_overlays() {
+    let (seq, dark, windows_entries) = {
+        let mut inner = lock();
+        let dark = is_dark();
+        let mut states: Vec<(String, Display, HighlightState)> = inner
+            .overlays
+            .iter()
+            .map(|(label, display)| {
+                let actual = overlay_display(&inner, label, *display);
+                let mut state = state_for(&inner, actual);
+                state.label = label.clone();
+                (label.clone(), actual, state)
+            })
+            .collect();
+        let mut changed = false;
+        for (label, _, state) in &states {
+            if !inner
+                .sent
+                .iter()
+                .any(|(sent, before)| sent == label && before == state)
+            {
+                changed = true;
+                match inner.sent.iter_mut().find(|(sent, _)| sent == label) {
+                    Some((_, before)) => *before = state.clone(),
+                    None => inner.sent.push((label.clone(), state.clone())),
+                }
+            }
+        }
+        if !changed {
+            return;
+        }
+        inner.publish_seq += 1;
+        let entries = states
+            .drain(..)
+            .map(|(label, display, state)| windows_overlay::OverlayEntry {
+                label,
+                area: display.area,
+                css: display.css,
+                state,
+            })
+            .collect::<Vec<_>>();
+        (inner.publish_seq, dark, entries)
+    };
+    windows_overlay::submit(seq, windows_entries, dark);
+}
+
 fn publish<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(target_os = "windows")]
     {
         let _ = app;
-        let (seq, dark, windows_entries) = {
-            let mut inner = lock();
-            let dark = is_dark();
-            let mut states: Vec<(String, Display, HighlightState)> = inner
-                .overlays
-                .iter()
-                .map(|(label, display)| {
-                    let actual = overlay_display(&inner, label, *display);
-                    let mut state = state_for(&inner, actual);
-                    state.label = label.clone();
-                    (label.clone(), actual, state)
-                })
-                .collect();
-            let mut changed = false;
-            for (label, _, state) in &states {
-                if !inner
-                    .sent
-                    .iter()
-                    .any(|(sent, before)| sent == label && before == state)
-                {
-                    changed = true;
-                    match inner.sent.iter_mut().find(|(sent, _)| sent == label) {
-                        Some((_, before)) => *before = state.clone(),
-                        None => inner.sent.push((label.clone(), state.clone())),
-                    }
-                }
-            }
-            if !changed {
-                return;
-            }
-            inner.publish_seq += 1;
-            let entries = states
-                .drain(..)
-                .map(|(label, display, state)| windows_overlay::OverlayEntry {
-                    label,
-                    area: display.area,
-                    css: display.css,
-                    state,
-                })
-                .collect::<Vec<_>>();
-            (inner.publish_seq, dark, entries)
-        };
-        windows_overlay::submit(seq, windows_entries, dark);
+        publish_overlays();
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -1396,6 +1421,15 @@ pub(crate) fn drawing() -> bool {
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     refresh_theme(app);
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        macos_overlay::on_system_colours(move || {
+            if forget_system_colour(&mut lock()) {
+                publish(&handle);
+            }
+        });
+    }
     apply(app);
     watch(app.clone());
     let handle = app.clone();
@@ -1776,6 +1810,54 @@ mod tests {
         assert_eq!(mark_frame(&inner), None);
     }
 
+    #[test]
+    fn the_automatic_mark_follows_the_corners_of_its_window() {
+        let mut inner = Inner {
+            settings: HighlightSettings {
+                roundness: Roundness::default(),
+                ..on()
+            },
+            focused: Some(Focused {
+                corner_radius: Some(16.0),
+                ..window(100.0)
+            }),
+            ..Inner::default()
+        };
+        let radius = |inner: &Inner| paint::mark_radius(&mark_state(inner));
+        assert_eq!(radius(&inner), 16.0);
+        let toolbar = mark_state(&inner);
+        inner.focused.as_mut().unwrap().corner_radius = Some(11.5);
+        assert_eq!(radius(&inner), 11.5);
+        assert_ne!(mark_state(&inner), toolbar, "a new radius redraws the mark");
+        inner.focused.as_mut().unwrap().corner_radius = None;
+        assert_eq!(radius(&inner), paint::auto_radius());
+        inner.focused.as_mut().unwrap().corner_radius = Some(16.0);
+        inner.settings.roundness = Roundness::Pixels(4);
+        assert_eq!(radius(&inner), 4.0);
+    }
+
+    #[test]
+    fn a_new_system_accent_redraws_only_a_mark_that_uses_it() {
+        let redraws = |running: bool, color: &str| {
+            let mut inner = Inner {
+                running,
+                settings: HighlightSettings {
+                    color: color.into(),
+                    ..on()
+                },
+                focused: Some(window(100.0)),
+                ..Inner::default()
+            };
+            inner.sent = vec![(MARK_LABEL.into(), mark_state(&inner))];
+            let redraws = forget_system_colour(&mut inner);
+            assert_eq!(inner.sent.is_empty(), redraws);
+            redraws
+        };
+        assert!(redraws(true, "system"));
+        assert!(!redraws(true, "#ff0000"));
+        assert!(!redraws(false, "system"));
+    }
+
     fn window(x: f64) -> Focused {
         Focused {
             rect: Rect {
@@ -1785,10 +1867,12 @@ mod tests {
                 height: 600.0,
             },
             app: "com.apple.Safari".into(),
+            app_name: String::new(),
             title: "Safari".into(),
             full_screen: false,
             pid: 1,
             window: 7,
+            corner_radius: None,
         }
     }
 
@@ -1837,6 +1921,16 @@ mod tests {
             ..on()
         };
         assert!(!shows(&ignoring, Some(&window(0.0))));
+        let by_name = HighlightSettings {
+            ignore: vec!["safari".into()],
+            ..on()
+        };
+        let named = Focused {
+            app_name: "Safari".into(),
+            ..window(0.0)
+        };
+        assert!(!shows(&by_name, Some(&named)));
+        assert!(shows(&by_name, Some(&window(0.0))));
         let own = Focused {
             pid: std::process::id(),
             title: "Nimble".into(),

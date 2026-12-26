@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Host } from "../../app/platform";
+import type { BarPosition } from "../../bar/api";
 import { THEMES } from "../../bar/themes/themes";
 import { resetSettings, setting } from "../../runtime/settingStore";
 import {
@@ -337,6 +338,61 @@ describe("window focus", () => {
     expect(row("Window focus")).toHaveTextContent("From Monolith");
   });
 
+  it("takes back the switches and skipped apps with the look in one Undo, and keeps a look saved meanwhile", async () => {
+    const user = userEvent.setup();
+    const bar = backend(ownerSetup());
+    resetSettings({ highlight: { enabled: true, ignore: ["com.example.kept"] } });
+    open();
+    await themes();
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Change window focus" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("switch", { name: "Hide while moving" }));
+    await user.click(dialog.getByRole("radio", { name: "Inside" }));
+    await user.click(dialog.getByRole("switch", { name: "Show signals" }));
+    await user.click(dialog.getByRole("button", { name: "Save look…" }));
+    await user.type(dialog.getByRole("textbox", { name: "Look name" }), "Slim{Enter}");
+    await user.type(dialog.getByRole("textbox", { name: "Skip these apps" }), "{Enter}com.example.added");
+    await user.click(dialog.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(setting("highlight")).toMatchObject({ hideWhileMoving: true, signals: false, ignore: ["com.example.kept", "com.example.added"] }));
+    await waitFor(() => expect(bar.setup().focus.monolith).toEqual({ placement: "inside" }));
+
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Undo window focus change" }));
+    await waitFor(() => expect(bar.setup().focus.monolith).toEqual({}));
+    await waitFor(() => expect(setting("highlight")).toMatchObject({
+      enabled: true, hideWhileMoving: false, signals: true, ignore: ["com.example.kept"], presets: [{ name: "Slim" }],
+    }));
+    expect(within(row("Window focus")).queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("offers Undo after a visit that changed only a switch", async () => {
+    const user = userEvent.setup();
+    const bar = backend(ownerSetup());
+    open();
+    await themes();
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Change window focus" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("switch", { name: "Hide while moving" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Undo window focus change" }));
+    await waitFor(() => expect(setting("highlight")).toMatchObject({ hideWhileMoving: false }));
+    expect(sent(bar)).toEqual([]);
+  });
+
+  it("keeps the looks it can't list in the settings when a switch changes", async () => {
+    const user = userEvent.setup();
+    const look = (name: string) => ({ name, mark: "aura", width: 9 });
+    const long = "Presenting to the whole company on Mondays";
+    resetSettings({ highlight: { enabled: true, presets: [look("Frame"), look(long), look("Slim"), look("slim")] } });
+    backend(ownerSetup());
+    open();
+    await themes();
+    const toggle = within(row("Window focus")).getByRole("switch", { name: "Window focus" });
+    const names = () => (setting("highlight") as { presets: { name: string }[] }).presets.map(({ name }) => name).sort();
+    await user.click(toggle);
+    await user.click(toggle);
+    expect(setting("highlight")).toMatchObject({ enabled: true });
+    expect(names()).toEqual(["Frame", long, "Slim", "slim"].sort());
+  });
+
   it("undoes only the last of two dialog visits, even after the theme changed in between", async () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());
@@ -437,6 +493,24 @@ describe("the bar on every display", () => {
     open({ kind: "themes" }, { platform: "linux", wayland: true, bar: { showsBar: true, menuBar: false, reservesSpace: true } });
     await themes();
     expect(screen.queryByRole("button", { name: "Hide the menu bar" })).toBeNull();
+  });
+
+  it("offers to hide the menu bar only while it covers a bar on some display", async () => {
+    const setup = ownerSetup();
+    const at = (...positions: BarPosition[]) => ({
+      ...setup, menuBarAutoHide: false, displays: setup.displays.map((display, index) => ({ ...display, position: positions[index % positions.length] })),
+    });
+    const covered = async (state: ReturnType<typeof at>) => {
+      backend(state);
+      const view = open();
+      await themes();
+      const shown = screen.queryByText("The menu bar covers the Workspace bar.") !== null;
+      view.unmount();
+      return shown;
+    };
+    expect(await covered(at("bottom"))).toBe(false);
+    expect(await covered(at("bottom", "top"))).toBe(true);
+    expect(await covered(at("left"))).toBe(true);
   });
 
   it("points to System Settings when macOS won't hide the menu bar", async () => {

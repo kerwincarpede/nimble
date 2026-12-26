@@ -7,6 +7,7 @@ export default defineConfig(() => ({
   plugins: [react()],
 
   clearScreen: false,
+  envPrefix: ["VITE_", "TAURI_ENV_DEBUG"],
   server: {
     port: 1420,
     strictPort: true,

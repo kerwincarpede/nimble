@@ -15,7 +15,7 @@ const VERSION: u32 = 1;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_INCOMPLETE_SAMPLES: u8 = 2;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Window {
     identity: Identity,
     workspace: Option<String>,
@@ -51,6 +51,9 @@ pub(crate) struct Restart {
     path: Option<PathBuf>,
     pub(crate) pending: Option<Snapshot>,
     incomplete_samples: u8,
+    /// Saved windows that were out of view when the layout was restored, such
+    /// as minimised ones. Each is put back when it comes into view.
+    missing: Vec<Window>,
 }
 
 impl Restart {
@@ -67,6 +70,13 @@ impl Restart {
         if let Some(pending) = &mut self.pending {
             pending.rename(old, new);
         }
+        rename_values(
+            self.missing
+                .iter_mut()
+                .filter_map(|window| window.workspace.as_mut()),
+            old,
+            new,
+        );
     }
 
     fn take_when_ready(&mut self, fresh: bool) -> Option<Snapshot> {
@@ -154,6 +164,14 @@ impl Tiler {
                 },
             );
         }
+        for (index, missing) in (0..).zip(&self.restart.missing) {
+            if !windows
+                .values()
+                .any(|window| window.identity == missing.identity)
+            {
+                windows.insert(WindowId::MAX - index, missing.clone());
+            }
+        }
         let snapshot = Snapshot {
             version: VERSION,
             windows,
@@ -193,6 +211,7 @@ impl Tiler {
         config: &TilingConfig,
     ) -> bool {
         if self.restart.pending.is_none() {
+            self.restore_missing(windows, config);
             return true;
         }
         if screens.is_empty() {
@@ -215,11 +234,69 @@ impl Tiler {
                     .or_insert(Some(window));
             }
         }
+        self.restart.missing = snapshot
+            .windows
+            .values()
+            .filter(|saved| {
+                !live.contains_key(&saved.identity)
+                    && !matches!(self.desktop.resolve_isolation(&saved.identity), Ok(None))
+            })
+            .cloned()
+            .collect();
         snapshot.apply(&mut self.engine, screens, config, live);
         if let Some(path) = &self.restart.path {
             let _ = std::fs::remove_file(path);
         }
         true
+    }
+
+    fn restore_missing(&mut self, windows: &[Observed], config: &TilingConfig) {
+        if self.restart.missing.is_empty() {
+            return;
+        }
+        let stale = self.desktop.stale();
+        for window in windows {
+            if stale.contains(&window.id)
+                || self.engine.desks.members.contains_key(&window.id)
+                || self.engine.is_overlay(window, config)
+                || self.engine.is_excluded(window, config)
+            {
+                continue;
+            }
+            if let Ok(identity) = self.desktop.isolation_identity(window.id)
+                && let Some(index) = self
+                    .restart
+                    .missing
+                    .iter()
+                    .position(|saved| saved.identity == identity)
+            {
+                let saved = self.restart.missing.swap_remove(index);
+                saved.restore(&mut self.engine, window, config);
+            }
+        }
+    }
+}
+
+impl Window {
+    /// Puts a window back on its Workspace, floating or tiled as it was.
+    fn restore(&self, engine: &mut Engine, window: &Observed, config: &TilingConfig) {
+        if let Some(desk) = self
+            .workspace
+            .as_ref()
+            .filter(|desk| engine.desks.is_desk(desk))
+        {
+            engine.reassigned.insert(window.id, desk.clone());
+            engine.restored.insert(window.id);
+            engine.desks.members.insert(window.id, desk.clone());
+        }
+        if let Some((rule, value)) = self.float_override
+            && rule == config.floats_app(window.app())
+        {
+            engine.float_overrides.insert(window.id, value);
+            if value && self.zone_float {
+                engine.zone_floats.insert(window.id, None);
+            }
+        }
     }
 }
 
@@ -232,6 +309,7 @@ impl Snapshot {
         rename_key(&mut self.zone_assignments, old, new);
         rename_key(&mut self.workspace_modes, old, new);
         rename_key(&mut self.scrolling_amounts, old, new);
+        rename_key(&mut self.main_areas, old, new);
         rename_values(self.selected.values_mut(), old, new);
         rename_values([&mut self.current], old, new);
         rename_values(
@@ -265,23 +343,7 @@ impl Snapshot {
             if engine.is_overlay(window, config) || engine.is_excluded(window, config) {
                 continue;
             }
-            if let Some(desk) = saved
-                .workspace
-                .as_ref()
-                .filter(|desk| engine.desks.is_desk(desk))
-            {
-                engine.reassigned.insert(window.id, desk.clone());
-                engine.restored.insert(window.id);
-                engine.desks.members.insert(window.id, desk.clone());
-            }
-            if let Some((rule, value)) = saved.float_override
-                && rule == config.floats_app(window.app())
-            {
-                engine.float_overrides.insert(window.id, value);
-                if value && saved.zone_float {
-                    engine.zone_floats.insert(window.id, None);
-                }
-            }
+            saved.restore(engine, window, config);
             if !engine.is_floating(window, config) {
                 if let Some((width, height)) = saved
                     .pre_zone_size
@@ -413,6 +475,13 @@ mod tests {
             Peek {
                 left: 0.1,
                 right: 0.1,
+            },
+        );
+        snapshot.main_areas.insert(
+            "Code".into(),
+            crate::tiling::main_stack::MainArea {
+                count: 2,
+                size: Some(70.0),
             },
         );
         let saved = serde_json::to_string(&snapshot).unwrap();

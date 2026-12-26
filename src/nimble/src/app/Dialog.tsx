@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { controlInUse, focusQuietly } from "./lastPress";
 import NimbleLogo from "./NimbleLogo";
+import { ToastArea } from "./toasts";
 
 interface Props {
   title: ReactNode;
@@ -15,6 +17,7 @@ interface Props {
   headerActions?: ReactNode;
   page?: "titled" | "plain";
   label?: string;
+  unfinished?: boolean;
   onKeyDown?: (event: KeyboardEvent) => void;
 }
 
@@ -33,10 +36,10 @@ function underneath(own: HTMLElement | null): HTMLElement | null {
   return below ? [...below.querySelectorAll<HTMLElement>(FOCUSABLE)].find(reachable) ?? below : null;
 }
 
-export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, page, label, onKeyDown: handleKey }: Props) {
+export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, page, label, unfinished, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const [before] = useState(() => document.activeElement === document.body ? null : document.activeElement as HTMLElement | null);
+  const [before] = useState(controlInUse);
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;
@@ -46,7 +49,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
     const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find(reachable);
     (first ?? panel.current)?.focus();
     const own = panel.current;
-    return () => (before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
+    return () => focusQuietly(before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"));
   }, [before]);
 
   useEffect(() => {
@@ -97,7 +100,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
       <div className="dlg-scrim" data-testid="scrim" onClick={() => {
         if (scrimCloses) close.current();
       }} />
-      <div ref={panel} className={`dlg ${className}`.trim()} role="dialog" aria-modal="true" aria-label={label} aria-labelledby={label ? undefined : titleId} tabIndex={-1}>
+      <div ref={panel} className={`dlg ${className}`.trim()} role="dialog" aria-modal="true" aria-label={label} aria-labelledby={label ? undefined : titleId} data-unfinished={unfinished || undefined} tabIndex={-1}>
         {page === "plain" ? <h2 id={titleId} className="visually-hidden">{title}</h2> : page ? <header className="page-head">
           <NimbleLogo size={18} />
           <span aria-hidden="true">/</span>
@@ -116,6 +119,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
         {below}
         {children}
         {footer && <footer className="dlg-foot">{footer}</footer>}
+        <ToastArea />
       </div>
     </div>
   );

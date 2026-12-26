@@ -11,7 +11,7 @@ Open **Settings → Configuration**. The **Folder** row shows the folder Nimble 
 
 - **Open in editor**, or **Open in VS Code** when you have it, opens `settings.toml`.
 - **Show in Finder** (**File Explorer** on Windows, **Files** on Linux) opens the folder, and **Open folder in VS Code** opens all of it.
-- **Change…** picks another folder. If it holds no configuration, Nimble copies your current setup into it. If it already holds one, Nimble uses that.
+- **Change…** picks another folder. If it holds no configuration, Nimble copies your current setup into it, with your [theme files](#theme-files). If it already holds one, Nimble uses that.
 
 You can also link the folder, or any file in it, to your dotfiles. While a Leader Cut or Workspace change isn't saved yet, **Change…**, **Open in editor** and both imports wait until you save or discard it.
 
@@ -44,7 +44,7 @@ Use `{ path = "file.toml", into = "section" }` to put a file's contents under a 
 - Several files can add different keys to the same table. Each value, including a list such as Bench profiles, comes from one file. Nimble names both files when two define the same value.
 - A file can be included only once, and can't include itself through another file. Nimble reads up to 128 files, 32 levels deep, and 8 MB in all.
 
-When you change something in the app, Nimble writes it to the file that defines it, and keeps that file's comments and links. A new value goes into the file that holds its table, or into `settings.toml` when several do.
+When you change something in the app, Nimble writes it to the file that defines it, and keeps that file's comments, links and permissions. It doesn't change a read-only file. A new value goes into the file that holds its table, or into `settings.toml` when several do.
 
 ### From an earlier version
 
@@ -62,6 +62,8 @@ Nimble watches `settings.toml` and every file it includes, and reloads them when
 
 If you save a mistake, Nimble keeps running with the last version that worked and says what's wrong. It won't save any change from the app until you fix the file. See [Troubleshooting](/nimble/troubleshooting/#configuration).
 
+If the whole configuration is gone from `~/.config/nimble`, Nimble writes that last working version back to `settings.toml`, as one file without your comments, when it starts or reloads, and **Workspaces** says so. If a folder you chose is empty or missing, such as one on a drive that isn't connected, or only `settings.toml` is gone, Nimble writes nothing there. It keeps using the last working version, saves nothing, and carries on with your files once they're back. To start again with the default settings, quit Nimble, then delete the configuration files and the `last-good` folder in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things).
+
 ### When an older configuration can't be upgraded
 
 Nimble upgrades a configuration from an earlier version to the current format when it starts or when you change folders. If it can't, it keeps showing your settings, but it saves nothing and imports nothing until the upgrade works. The Workspaces page and **Settings › Configuration** say why:
@@ -76,7 +78,7 @@ Nimble tries again when a file changes, when you choose **Reload**, and when it 
 
 **Export…** saves `settings.toml` and its included files as one ZIP. Inside it, the included files sit in a `parts` folder, and `settings.toml` points at them there. **Import…** takes a ZIP, and **Import folder…** takes a folder. Either one can hold this layout or the separate files of an earlier version.
 
-An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.
+An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. A `#:schema` line that Nimble wrote now points at this computer's schema. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.
 
 :::caution
 Either import replaces your whole configuration straight away, including its commands, without asking first. Choose **Export…** first. Only import files you trust, because a configuration can run commands.
@@ -106,7 +108,7 @@ name = "Studio"
 edge = "outer"          # top, bottom, left, right or outer
 length = "full"         # floating, full, islands or fit
 thickness = 44          # 26 to 60
-gap = 10                # 0 to 32, space between the bar and tiled windows
+gap = 10                # 0 to 32, space between the bar and tiled windows; 8 if left out
 margin = 8              # 1 to 24, for floating, islands and fit
 radius = 14             # 0 to 30, for floating, islands and fit
 align = "centre"        # fit: start, centre or end
@@ -197,4 +199,4 @@ Nimble ignores `[settings.bar.shared]` and a theme file's `[overrides]` tables. 
 
 `knownDisplays` under `[settings]` keeps each display's name by ID, so Nimble can name it while it's [unplugged](/nimble/workspaces/#unplug-a-display). To remove one, open **Workspaces → Displays**, turn on **Show disconnected**, select the display marked **Not connected**, choose **Forget** followed by its name, then **Forget** again.
 
-A monitor can get a new ID when you use another port, cable or adapter. Nimble treats displays with the same name as one monitor, so its settings follow it. Once it has seen two of them connected at the same time, it keeps them apart and adds their name to `identicalDisplays`.
+A monitor can get a new ID when you use another port, cable or adapter. Nimble treats displays with the same name as one monitor, so its settings follow it. Once it has seen two of them connected at the same time, it keeps them apart and adds their name to `identicalDisplays`. Workspaces you gave to the first one stay with it.

@@ -7,7 +7,7 @@ import type { Platform } from "../../../runtime/types";
 const SAVE_DELAY = 500;
 
 const IGNORE_HELP: Record<Platform, string> = {
-  macos: "One per line: a bundle ID, program name or window class. Dialogs and system prompts are always skipped.",
+  macos: "One per line: an app name, such as Safari, or a bundle ID. Dialogs and system prompts are always skipped.",
   windows: "One per line: a program name, such as Code.exe. Dialogs and system prompts are always skipped.",
   linux: "One per line: a window class. Dialogs and system prompts are always skipped.",
 };
@@ -48,6 +48,7 @@ function SkippedApps({ ignore, onIgnore }: { ignore: string[]; onIgnore: (ignore
         aria-label="Skip these apps"
         aria-describedby="focus-skip-help"
         rows={3}
+        spellCheck={false}
         value={text ?? ignore.join("\n")}
         onChange={(event) => {
           pending.current = event.target.value;

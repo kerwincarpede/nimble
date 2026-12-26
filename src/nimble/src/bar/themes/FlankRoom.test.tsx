@@ -75,3 +75,70 @@ it("measures nothing again for a Workspace switch, and starts over when a widget
   rerender(<Shown state={{ ...all, revision: 3, display: { ...all.display, widgets, shape } }} />);
   expect(without()).not.toEqual(crowded);
 });
+
+function sideBar(revision: number): BarState {
+  const state = ember(revision);
+  const shape: BarShape = { ...state.display.shape!, side: "left", thickness: 44, start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"] };
+  return { ...state, display: { ...state.display, layout: "rail-left", notchWidth: 0, notchHeight: 0, shape } };
+}
+
+function barHeight(first: number) {
+  const now = { height: first };
+  const readings = (zone: Element) => [...zone.querySelectorAll(".bar-cap > *")].filter((widget) => {
+    const gone = widget.closest<HTMLElement>("[data-without]")?.dataset.without?.split(" ") ?? [];
+    return !gone.some((name) => widget.matches(`.bar-system-${name}, .bar-device-${name}`));
+  }).length;
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(44);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function height(this: HTMLElement) {
+    if (this.matches(".workspace-bar, .bar-preset-surface")) return now.height;
+    return this.matches(".bar-preset-zone") ? 30 * readings(this) : 30;
+  });
+  return now;
+}
+
+it("folds Workspaces and then hides widgets down a side that is too short, and brings them back with the height", () => {
+  const bar = barHeight(900);
+  const Side = ({ revision }: { revision: number }) => <SampleReadings><BarFace state={sideBar(revision)} /></SampleReadings>;
+  const { rerender } = render(<Side revision={1} />);
+  const roomy = workspaces();
+  const without = () => document.querySelector<HTMLElement>(".bar-preset-end")!.dataset.without ?? "";
+  expect(roomy).toHaveLength(9);
+  expect(without()).toBe("");
+
+  bar.height = 480;
+  rerender(<Side revision={2} />);
+  const crowded = workspaces();
+  expect(crowded.length).toBeLessThan(9);
+  expect(crowded).toContain("Finance");
+  expect(screen.getByText(`+${NAMES.length - crowded.length}`)).toBeInTheDocument();
+  expect(without()).not.toMatch(/volume/);
+
+  bar.height = 300;
+  rerender(<Side revision={3} />);
+  expect(workspaces()).toEqual(["Finance"]);
+  expect(without()).toMatch(/volume/);
+  expect(document.querySelector(".bar-device-clock")).toBeInTheDocument();
+
+  bar.height = 900;
+  rerender(<Side revision={4} />);
+  expect(workspaces()).toEqual(roomy);
+  expect(without()).toBe("");
+});
+
+it("gives up the date and figures before it shortens a failure's message", () => {
+  const side = sideRoom(700);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function width(this: HTMLElement) {
+    return this.matches(".bar-error-text") ? 300 : 0;
+  });
+  const failure = "Nimble could not switch Workspaces: the display went away.";
+  const Failed = ({ revision }: { revision: number }) => <SampleReadings><BarFace state={ember(revision)} failure={failure} /></SampleReadings>;
+  const { rerender } = render(<Failed revision={1} />);
+  const end = document.querySelector<HTMLElement>(".bar-preset-end")!;
+  expect(end.dataset.without).toBeUndefined();
+  side.room = 400;
+  rerender(<Failed revision={2} />);
+  expect(end.dataset.without?.split(" ")).toEqual(expect.arrayContaining(["date", "figures"]));
+  expect(end.dataset.without?.split(" ")).not.toContain("cpu");
+  rerender(<Bar revision={3} />);
+  expect(end.dataset.without).toBeUndefined();
+});

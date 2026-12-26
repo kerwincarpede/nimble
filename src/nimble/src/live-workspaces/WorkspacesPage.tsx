@@ -19,7 +19,7 @@ import EventsPage from "./EventsPage";
 import { EVENTS } from "./events";
 import MousePage from "./MousePage";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
-import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey } from "./keyBindings";
+import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey, workspaceKeyCount } from "./keyBindings";
 import { currentStyle, workspaceModifiers } from "./keyStyles";
 import { workspaceLabels } from "./labels";
 import { useKeyLayout } from "./useKeyLayout";
@@ -38,6 +38,7 @@ import { DisplayHead, PageHead, SaveStatus, type SaveState } from "./PageParts";
 import { preferring } from "./preferences";
 import { displayState, type Displays } from "./presentation";
 import { ruleRows } from "./ruleModel";
+import { clearDisplayMainAndStack } from "./mainAndStack";
 import { clearDisplayPeek } from "./scrolling";
 import type { SetupProps } from "./SetupControls";
 import SetupChecklist from "./SetupChecklist";
@@ -64,7 +65,7 @@ const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
 /** The bar page keeps its map short, so the deck below it stays in view. */
 const THEMES_MAP_TALLEST = 220;
 const SHOW_AWAY_KEY = "nimble.workspaces.showDisconnectedDisplays";
-const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
+const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"], "main area": ["mainAndStack"] };
 
 /** Sentences for the codes the backend refuses a management change with. */
 const MANAGEMENT_REFUSALS: Record<string, string> = {
@@ -364,7 +365,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const ids = [display.id, ...(display.otherIds ?? [])];
     const overrides = rows.flatMap((row) => ids.filter((id) => row.displayLayouts?.[id]).map((id) => ({ workspace: row.name, display: id, settings: {} })));
     const forgot = (!known.some((entry) => entry.id === display.id) || await manage({ forgetDisplay: display.id }))
-      && (!(display.layout || display.gaps || display.zones || display.scrolling) || await saveSettings((settings) => forgetRule(settings, display, known)))
+      && (!(display.layout || display.gaps || display.zones || display.scrolling || display.mainAndStack) || await saveSettings((settings) => forgetRule(settings, display, known)))
       && (!display.bar || await forgetBar(display))
       && await saveSteps([
         ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides } }] : []),
@@ -381,7 +382,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const rule = rules[ruleFor(rules, info, displays)];
     if (!rule) return;
     void saveSettings((settings) => part === "gaps" ? clearDisplayGaps(settings, info, displays)
-      : part === "side windows" ? clearDisplayPeek(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
+      : part === "side windows" ? clearDisplayPeek(settings, info, displays)
+      : part === "main area" ? clearDisplayMainAndStack(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
       .then((saved) => {
         if (saved) toast(`Removed the ${part} for ${display.name}`, "ok", {
           label: "Undo", run: () => void saveSettings((settings) => restoreRule(settings, rule, KEPT_FIELDS[part])),
@@ -393,13 +395,11 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const ruleDisplays = (display: NotConnected) => everyDisplay.some((entry) => entry.id === display.id) ? everyDisplay : [...everyDisplay, awayInfo(display)];
 
   const refused = refusedChords(status.shortcutError).length;
-  const keyCount = rows.reduce((count, row) => count + chordsFor(tiling, { kind: "switch", workspace: row.name }).length
-    + chordsFor(tiling, { kind: "send", workspace: row.name }).length, 0)
-    + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }).length, 0)
+  const keyCount = workspaceKeyCount(tiling, rows.map((row) => row.name))
     + windowCells().reduce((count, cell) => count + chordsFor(tiling, cell).length, 0);
   const hookCount = [tiling?.hooks?.deskChanged, tiling?.hooks?.focusChanged].filter((hook) => hook?.trim()).length;
   const failedHooks = EVENTS.filter(({ hook, field }) => tiling?.hooks?.[field]?.trim() && status.hooks?.[hook]?.ok === false).length;
-  const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : 0;
+  const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length + rules.rules.unlisted : 0;
   const blockedReleases = (status.pendingExclusionReleases ?? rules.rules?.pendingReleases ?? []).filter((release) => release.state === "blocked").length;
   const emptyRules = rules.rules?.problems.length ?? 0;
   // Count connected displays whose own layout differs from the shared one, not every saved rule.
@@ -526,13 +526,13 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
           onPreferHere={() => display && savePreferred(row.name, (displays) => preferring(displays, display, status.displays), `${row.name} also prefers ${display.name}`)} onForget={forgetDisplay}
           openZones={(scope) => setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown: shown ?? undefined })}
           keyDigit={macos || status.capabilities?.automation ? {
-            value: workspaceKey(tiling, row.name, platform, modifiers),
+            value: workspaceKey(tiling, row.name, modifiers),
             free: freeDigits(tiling, snapshot.leaderKeys, platform, row.name, modifiers).filter((digit) => digit === row.label || !rows.some((other) => other.label === digit)),
             modifiers,
             label: row.label ? {
-              key: row.label, set: hasKeys(tiling, row.name, row.label, platform, modifiers), blocker: keyBlocker(tiling, snapshot.leaderKeys, platform, row.name, row.label, modifiers),
+              key: row.label, set: hasKeys(tiling, row.name, row.label, modifiers), blocker: keyBlocker(tiling, snapshot.leaderKeys, platform, row.name, row.label, modifiers),
             } : null,
-            onChange: (digit) => void saveSettings((settings) => (digit ? bindKey(settings, row.name, digit, platform, modifiers) : unbindKey(settings, row.name, platform))),
+            onChange: (digit) => void saveSettings((settings) => (digit ? bindKey(settings, row.name, digit, modifiers) : unbindKey(settings, row.name))),
           } : undefined} />
       </div>
     );
@@ -593,7 +593,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onReload={() => void reload()} onClose={() => setZoneEditor(null)}
         onSaveDragKeys={macos || status.capabilities?.drag ? (keys) => saveSettings((current) => ({ ...current, ...keys })) : undefined} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null} modifiers={modifiers}
-        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindKey(settings, name, digit, platform, modifiers) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
+        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindKey(settings, name, digit, modifiers) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={async () => { if (await manage("recover")) setFailure(null); }} />}
     </div>
   );

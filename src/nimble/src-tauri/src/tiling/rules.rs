@@ -55,7 +55,11 @@ pub(crate) fn scaled_gap(gap: i32, dpi: u32) -> i32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(untagged, deny_unknown_fields)]
+#[serde(
+    untagged,
+    deny_unknown_fields,
+    expecting = "`inner` must be a whole number, or whole numbers for `horizontal` and `vertical`"
+)]
 pub enum InnerGapInput {
     All(i32),
     Axes {
@@ -102,7 +106,10 @@ impl Edges {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "`outer` must be a whole number, or whole numbers for `top`, `bottom`, `left` and `right`"
+)]
 enum EdgesInput {
     All(i32),
     Each {
@@ -150,7 +157,10 @@ pub struct EdgeOverrides {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "`outer` must be a whole number, or whole numbers for `top`, `bottom`, `left` and `right`"
+)]
 enum EdgeOverridesInput {
     All(i32),
     Each {
@@ -270,6 +280,11 @@ pub(super) fn strip_desktop(value: &str) -> &str {
     trimmed.strip_suffix(".desktop").unwrap_or(trimmed)
 }
 
+pub(crate) fn same_name(one: &str, other: &str) -> bool {
+    one.eq_ignore_ascii_case(other)
+        || (!(one.is_ascii() && other.is_ascii()) && one.to_lowercase() == other.to_lowercase())
+}
+
 fn same_windows_exe(rule: &str, target: &str) -> bool {
     let rule = rule.trim();
     let target = target.trim();
@@ -277,6 +292,9 @@ fn same_windows_exe(rule: &str, target: &str) -> bool {
         return false;
     }
     let eq_path = |a: &str, b: &str| {
+        if !(a.is_ascii() && b.is_ascii()) {
+            return same_name(&a.replace('/', "\\"), &b.replace('/', "\\"));
+        }
         a.len() == b.len()
             && a.bytes().zip(b.bytes()).all(|(x, y)| {
                 let norm = |byte: u8| {
@@ -293,7 +311,7 @@ fn same_windows_exe(rule: &str, target: &str) -> bool {
         eq_path(rule, target)
     } else {
         let target_name = target.rsplit(['\\', '/']).next().unwrap_or(target);
-        rule.eq_ignore_ascii_case(target) || rule.eq_ignore_ascii_case(target_name)
+        same_name(rule, target) || same_name(rule, target_name)
     }
 }
 
@@ -305,7 +323,7 @@ pub fn names_overlay(overlay: &str, app: AppRef<'_>) -> bool {
     if overlay.is_empty() {
         return false;
     }
-    (!app.name.trim().is_empty() && app.name.trim().eq_ignore_ascii_case(overlay))
+    (!app.name.trim().is_empty() && same_name(app.name.trim(), overlay))
         || app.bundle_id == Some(overlay)
         || app.app_ids.iter().any(|id| match id {
             AppId::BundleId { id } | AppId::Aumid { id } => id.trim() == overlay,
@@ -414,7 +432,7 @@ impl AppRule {
         non_empty(self.bundle_id.as_deref())
             .is_some_and(|id| bundle_id.is_some_and(|candidate| candidate == id))
             || non_empty(self.app_name.as_deref())
-                .is_some_and(|name| !app_name.is_empty() && name.eq_ignore_ascii_case(app_name))
+                .is_some_and(|name| !app_name.is_empty() && same_name(name, app_name))
     }
 
     pub fn matches_windows(&self, exe: Option<&str>, aumid: Option<&str>) -> bool {
@@ -812,7 +830,10 @@ fn decide(matching: impl Iterator<Item = (u8, Manage)>) -> Option<Manage> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "a key or gesture needs a command in quotes, or `{ run = \"…\" }`"
+)]
 pub enum ShortcutValue {
     Command(String),
     Run(RunCommand),
@@ -1242,6 +1263,21 @@ impl TilingConfig {
                     .map(|rule| rule.app.clone()),
             )
             .collect()
+    }
+
+    /// How many `[[rules]]` entries for this system the App rules page does
+    /// not list: those that only place windows, and those for some of an
+    /// app's windows.
+    pub fn unlisted_rules(&self) -> usize {
+        self.rules
+            .iter()
+            .filter(|rule| rule.manage == Manage::Tile || rule.specificity() > 0)
+            .filter(|rule| {
+                rule.app
+                    .effective_platform()
+                    .is_none_or(|platform| platform == Platform::current())
+            })
+            .count()
     }
 
     pub fn excludes_by_rule(&self, app: AppRef<'_>) -> bool {
@@ -2434,6 +2470,42 @@ mod tests {
     }
 
     #[test]
+    fn counts_the_rules_for_this_system_that_the_app_rules_page_leaves_out() {
+        let (here, there) = if cfg!(target_os = "windows") {
+            (
+                serde_json::json!({"exe": "chat.exe"}),
+                serde_json::json!({"bundleId": "com.example.chat"}),
+            )
+        } else if cfg!(target_os = "macos") {
+            (
+                serde_json::json!({"bundleId": "com.example.chat"}),
+                serde_json::json!({"exe": "chat.exe"}),
+            )
+        } else {
+            (
+                serde_json::json!({"desktopId": "org.example.Chat"}),
+                serde_json::json!({"exe": "chat.exe"}),
+            )
+        };
+        let rule = |app: &serde_json::Value, more: serde_json::Value| {
+            let mut rule = app.clone();
+            rule.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            rule
+        };
+        let config = window_rules(serde_json::json!([
+            rule(&here, serde_json::json!({"manage": "float"})),
+            rule(&here, serde_json::json!({"manage": "tile", "workspace": "chat"})),
+            rule(&here, serde_json::json!({"manage": "float", "title": "Settings"})),
+            {"kind": "dialog", "manage": "exclude"},
+            rule(&there, serde_json::json!({"manage": "tile", "workspace": "chat"})),
+        ]));
+        assert_eq!(config.app_rules(Manage::Float).len(), 1);
+        assert_eq!(config.unlisted_rules(), 3);
+    }
+
+    #[test]
     fn app_only_rules_in_rules_work_like_the_old_tables() {
         let config = window_rules(serde_json::json!([
             {"bundleId": "com.grabit.app", "manage": "exclude"},
@@ -2534,6 +2606,32 @@ mod tests {
             ..window
         };
         assert!(!config.excludes(other) && config.rule_for(other).is_none());
+    }
+
+    #[test]
+    fn app_and_program_names_match_in_any_case_with_accented_and_non_latin_letters() {
+        let named = |name: &str| AppRule {
+            app_name: Some(name.into()),
+            ..Default::default()
+        };
+        assert!(named("übersicht").matches_macos(None, "Übersicht"));
+        assert!(named("ЗАМЕТКИ").matches_macos(None, "Заметки"));
+        assert!(!named("ubersicht").matches_macos(None, "Übersicht"));
+        let program = |exe: &str| AppRule {
+            exe: Some(exe.into()),
+            ..Default::default()
+        };
+        let path = Some("C:\\Programme\\Übersicht\\Übersicht.exe");
+        assert!(program("übersicht.exe").matches_windows(path, None));
+        assert!(program("c:/programme/übersicht/übersicht.exe").matches_windows(path, None));
+        let traits = WindowTraits::default();
+        let app = AppRef {
+            bundle_id: None,
+            app_ids: &[],
+            name: "Éditeur",
+            traits: &traits,
+        };
+        assert!(names_overlay("éditeur", app));
     }
 
     #[test]

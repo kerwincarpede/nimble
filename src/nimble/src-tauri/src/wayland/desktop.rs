@@ -342,6 +342,12 @@ impl Desktop for WaylandDesktop {
         }
     }
 
+    fn focused_unlisted(&self) -> Option<Observed> {
+        let id = self.compositor().ok()?.focused().ok()?;
+        let window = self.fresh(id).ok()?;
+        (window.dialog() && !self.listable(&window)).then(|| super::apps::observed(&window))
+    }
+
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         let id = self
             .compositor()
@@ -643,7 +649,7 @@ mod tests {
         let mut hidden = dialog(4, "Rename");
         hidden.minimised = true;
         hidden.hidden_by_nimble = true;
-        let (_, mut desktop) = desktop(vec![
+        let (fake, mut desktop) = desktop(vec![
             window(1, 40, "files"),
             dialog(2, "Save as"),
             dialog(3, "Rename"),
@@ -668,6 +674,15 @@ mod tests {
             config.excludes(listed[2].app()),
             "a hidden dialog without a rule is released"
         );
+        let unlisted = |id| {
+            *fake.focused.lock().unwrap() = id;
+            desktop
+                .focused_unlisted()
+                .map(|window| (window.traits.title, window.traits.dialog))
+        };
+        assert_eq!(unlisted(3), Some(("Rename".into(), true)));
+        assert_eq!(unlisted(2), None);
+        assert_eq!(unlisted(1), None);
     }
 
     #[test]

@@ -888,8 +888,12 @@ fn display_in_use() -> Option<String> {
         .map(|display| display.id)
 }
 
-pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
-    let display = display_in_use();
+pub(super) fn focus(
+    app: &AppHandle,
+    display: Option<String>,
+    start: Option<&'static str>,
+) -> Result<(), String> {
+    let display = display.or_else(display_in_use);
     let handle = app.clone();
     x11::on_main(app, move || {
         let state = handle.state::<State>();

@@ -43,6 +43,13 @@ export function noticeMiddle(middle: number, width: number, room: number): numbe
   return width >= room ? room / 2 : Math.max(width / 2, Math.min(room - width / 2, middle));
 }
 
+const cutOff = (part: Element) => part.scrollWidth - part.clientWidth;
+
+export function noticeWords(label: HTMLElement): number {
+  const parts = label.closest("[data-sent]") ? [...label.children] : [];
+  return parts.reduce((width, part) => width + cutOff(part), label.scrollWidth) + 1;
+}
+
 type Box = readonly [x: number, y: number, width: number, height: number];
 
 export const MINI = { width: 32, height: 21 } as const;

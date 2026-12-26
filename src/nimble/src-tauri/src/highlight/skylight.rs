@@ -3,6 +3,13 @@ use std::{
     sync::OnceLock,
 };
 
+use core_foundation::{
+    array::{CFArray, CFArrayRef},
+    base::{CFType, CFTypeRef, TCFType},
+    dictionary::CFDictionary,
+    number::CFNumber,
+    string::CFString,
+};
 use core_graphics::geometry::CGRect;
 
 use super::Rect;
@@ -17,7 +24,20 @@ type MainConnectionId = unsafe extern "C" fn() -> i32;
 type RegisterNotifyProc = unsafe extern "C" fn(Handler, u32, *mut c_void) -> i32;
 type RequestNotificationsForWindows = unsafe extern "C" fn(i32, *const u32, i32) -> i32;
 type GetWindowBounds = unsafe extern "C" fn(i32, u32, *mut CGRect) -> i32;
+type CopySpacesForWindows = unsafe extern "C" fn(i32, i32, CFArrayRef) -> CFArrayRef;
+type CopyDisplaySpaces = unsafe extern "C" fn(i32) -> CFArrayRef;
 type UpdateSwitch = unsafe extern "C" fn(i32) -> i32;
+type QueryWindows = unsafe extern "C" fn(i32, CFArrayRef, i32) -> CFTypeRef;
+type CopyWindows = unsafe extern "C" fn(CFTypeRef) -> CFTypeRef;
+type AdvanceIterator = unsafe extern "C" fn(CFTypeRef) -> bool;
+type CreateCornerRadii = unsafe extern "C" fn(CFTypeRef) -> CFArrayRef;
+
+struct CornerCalls {
+    query: QueryWindows,
+    windows: CopyWindows,
+    advance: AdvanceIterator,
+    radii: CreateCornerRadii,
+}
 
 struct Calls {
     main_connection: MainConnectionId,
@@ -27,6 +47,8 @@ struct Calls {
     /// Holds and releases this app's screen updates; missing on a macOS
     /// that dropped them.
     updates: Option<(UpdateSwitch, UpdateSwitch)>,
+    spaces: Option<(CopySpacesForWindows, CopyDisplaySpaces)>,
+    corners: Option<CornerCalls>,
 }
 
 fn calls() -> Option<&'static Calls> {
@@ -64,6 +86,24 @@ fn calls() -> Option<&'static Calls> {
                                 std::mem::transmute::<*mut c_void, UpdateSwitch>(disable),
                                 std::mem::transmute::<*mut c_void, UpdateSwitch>(enable),
                             )
+                        }),
+                    spaces: find(c"SLSCopySpacesForWindows")
+                        .zip(find(c"SLSCopyManagedDisplaySpaces"))
+                        .map(|(windows, displays)| {
+                            (
+                                std::mem::transmute::<*mut c_void, CopySpacesForWindows>(windows),
+                                std::mem::transmute::<*mut c_void, CopyDisplaySpaces>(displays),
+                            )
+                        }),
+                    corners: find(c"SLSWindowQueryWindows")
+                        .zip(find(c"SLSWindowQueryResultCopyWindows"))
+                        .zip(find(c"SLSWindowIteratorAdvance"))
+                        .zip(find(c"SLSWindowIteratorGetCornerRadii"))
+                        .map(|(((query, windows), advance), radii)| CornerCalls {
+                            query: std::mem::transmute::<*mut c_void, QueryWindows>(query),
+                            windows: std::mem::transmute::<*mut c_void, CopyWindows>(windows),
+                            advance: std::mem::transmute::<*mut c_void, AdvanceIterator>(advance),
+                            radii: std::mem::transmute::<*mut c_void, CreateCornerRadii>(radii),
                         }),
                 })
             }
@@ -114,6 +154,90 @@ pub(super) fn exists(window: u32) -> bool {
         let mut frame = CGRect::default();
         unsafe { (calls.bounds)((calls.main_connection)(), window, &raw mut frame) == 0 }
     })
+}
+
+fn copied_array(array: CFArrayRef) -> Option<CFArray<CFType>> {
+    (!array.is_null()).then(|| unsafe { CFArray::wrap_under_create_rule(array) })
+}
+
+fn spaces_of(window: u32) -> Option<Vec<i64>> {
+    const EVERY_SPACE: i32 = 7;
+    let calls = calls()?;
+    let (of_windows, _) = calls.spaces?;
+    let windows = CFArray::from_CFTypes(&[CFNumber::from(i64::from(window))]);
+    let spaces = copied_array(unsafe {
+        of_windows(
+            (calls.main_connection)(),
+            EVERY_SPACE,
+            windows.as_concrete_TypeRef(),
+        )
+    })?;
+    spaces
+        .iter()
+        .map(|space| space.downcast::<CFNumber>()?.to_i64())
+        .collect()
+}
+
+fn current_spaces() -> Option<Vec<i64>> {
+    let calls = calls()?;
+    let (_, of_displays) = calls.spaces?;
+    let displays = copied_array(unsafe { of_displays((calls.main_connection)()) })?;
+    let value = |entry: &CFType, name: &str| {
+        let entry = entry.downcast::<CFDictionary>()?;
+        let entry: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(entry.as_concrete_TypeRef()) };
+        entry.find(CFString::new(name)).map(|value| value.clone())
+    };
+    displays
+        .iter()
+        .map(|display| {
+            value(&value(&display, "Current Space")?, "id64")?
+                .downcast::<CFNumber>()?
+                .to_i64()
+        })
+        .collect()
+}
+
+pub(crate) fn on_another_space(window: u32) -> bool {
+    match spaces_of(window) {
+        None => true,
+        Some(spaces) if spaces.is_empty() => false,
+        Some(spaces) => current_spaces()
+            .is_none_or(|current| !spaces.iter().any(|space| current.contains(space))),
+    }
+}
+
+pub(super) fn corner_radius(window: u32) -> Option<f64> {
+    let calls = calls()?;
+    let corners = calls.corners.as_ref()?;
+    let window = CFNumber::from(i32::try_from(window).ok()?);
+    let list = CFArray::from_CFTypes(&[window]);
+    let owned = |found: CFTypeRef| {
+        (!found.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(found) })
+    };
+    let radii: CFArray<CFNumber> = unsafe {
+        let query = owned((corners.query)(
+            (calls.main_connection)(),
+            list.as_concrete_TypeRef(),
+            1,
+        ))?;
+        let windows = owned((corners.windows)(query.as_CFTypeRef()))?;
+        if !(corners.advance)(windows.as_CFTypeRef()) {
+            return None;
+        }
+        let radii = (corners.radii)(windows.as_CFTypeRef());
+        if radii.is_null() {
+            return None;
+        }
+        CFArray::wrap_under_create_rule(radii)
+    };
+    largest_radius(radii.iter().filter_map(|radius| radius.to_f64()))
+}
+
+fn largest_radius(radii: impl Iterator<Item = f64>) -> Option<f64> {
+    radii
+        .filter(|radius| radius.is_finite() && *radius >= 0.0)
+        .reduce(f64::max)
 }
 
 /// Runs `body` with this app's screen updates held, so every window and
@@ -173,12 +297,34 @@ mod tests {
     }
 
     #[test]
+    fn a_window_takes_the_roundest_of_its_corners() {
+        assert_eq!(
+            largest_radius([11.5, 11.5, 16.0, 16.0].into_iter()),
+            Some(16.0)
+        );
+        assert_eq!(largest_radius([0.0; 4].into_iter()), Some(0.0));
+        assert_eq!(largest_radius([f64::NAN, -1.0].into_iter()), None);
+        assert_eq!(largest_radius(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn a_window_the_server_does_not_know_has_no_corners() {
+        assert_eq!(corner_radius(u32::MAX), None);
+        assert_eq!(corner_radius(i32::MAX.unsigned_abs()), None);
+    }
+
+    #[test]
     fn a_window_the_server_does_not_know_no_longer_exists() {
         assert!(!exists(u32::MAX));
     }
 
     #[test]
+    fn a_window_on_no_space_is_not_on_another_one() {
+        assert!(!on_another_space(u32::MAX));
+    }
+
+    #[test]
     fn the_window_server_s_calls_are_found_on_this_mac() {
-        assert!(calls().is_some_and(|calls| calls.updates.is_some()));
+        assert!(calls().is_some_and(|calls| calls.updates.is_some() && calls.spaces.is_some()));
     }
 }

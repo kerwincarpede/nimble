@@ -99,7 +99,7 @@ pub(super) fn strip_for(
         Layout::Bottom => {
             #[allow(clippy::cast_possible_truncation)]
             let room = ((SHADOW_BELOW * scale).round() as i32).min(window.height());
-            Some((Edge::Bottom, window.height() - room))
+            Some((Edge::Bottom, window.height() - room + gap))
         }
         _ => {
             let room = if layout == Layout::Capsules {
@@ -110,7 +110,7 @@ pub(super) fn strip_for(
             } else {
                 0
             };
-            Some((Edge::Top, window.bottom - room - clear.top))
+            Some((Edge::Top, window.bottom - room - clear.top + gap))
         }
     }
     .filter(|(_, thickness)| *thickness > 0)
@@ -177,6 +177,22 @@ pub(super) fn notice_area(
         right: px(right, window.width()),
         bottom: px(bottom, window.height()),
     }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn resting_hits(
+    layout: Layout,
+    window: ScreenRect,
+    closed: ScreenRect,
+    parts: &[(f64, f64)],
+    bench: bool,
+    notice: Option<NoticeCard>,
+) -> Vec<ScreenRect> {
+    let row =
+        hit_rects(layout, window, closed, 1.0, None, None, bench).unwrap_or_else(|| vec![window]);
+    let mut hits = part_hits(row, parts, 1.0, layout.is_rail());
+    hits.extend(notice.map(|card| notice_area(card, window, 1.0)));
+    hits
 }
 
 pub(super) fn island_hits(
@@ -844,6 +860,105 @@ mod tests {
         }
     }
 
+    fn bar_window(height: i32) -> ScreenRect {
+        ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1512,
+            bottom: height,
+        }
+    }
+
+    #[test]
+    fn clicks_in_the_shadow_above_a_bottom_bar_reach_the_window_there() {
+        let closed = bar_window(28 + 24);
+        let hits = resting_hits(Layout::Bottom, closed, closed, &[], false, None);
+        for y in [0, 12, 23] {
+            assert!(!inside_hits((700, y), &hits), "{y} points down");
+        }
+        assert!(inside_hits((700, 24), &hits));
+        assert!(inside_hits((700, 51), &hits));
+
+        let grown = bar_window(214);
+        let notice = Some((640.0, 144.0, 872.0, 180.0));
+        let hits = resting_hits(Layout::Bottom, grown, closed, &[], false, notice);
+        assert!(!inside_hits((700, 100), &hits), "above the notice");
+        assert!(!inside_hits((300, 160), &hits), "beside the notice");
+        assert!(inside_hits((700, 160), &hits), "on the notice");
+        assert!(inside_hits((300, 200), &hits), "on the bar");
+    }
+
+    #[test]
+    fn a_notice_under_the_bar_takes_clicks_and_the_room_round_it_does_not() {
+        let grown = bar_window(214);
+        for (layout, closed) in [
+            (Layout::Capsules, bar_window(42 + 24)),
+            (Layout::Full, bar_window(42)),
+        ] {
+            let notice = Some((640.0, 42.0, 872.0, 78.0));
+            let hits = resting_hits(layout, grown, closed, &[(400.0, 1100.0)], false, notice);
+            for y in [43, 54, 66, 77] {
+                assert!(inside_hits((756, y), &hits), "{layout:?} {y} points down");
+            }
+            assert!(!inside_hits((756, 90), &hits), "{layout:?} below it");
+            assert!(!inside_hits((600, 60), &hits), "{layout:?} beside it");
+            assert!(inside_hits((500, 20), &hits), "{layout:?} on the bar");
+            assert!(!inside_hits((200, 20), &hits), "{layout:?} beside the bar");
+        }
+    }
+
+    #[test]
+    fn a_bench_card_takes_clicks_only_in_its_own_band() {
+        let grown = bar_window(214);
+        for (layout, room, row) in [
+            (Layout::Capsules, 24, 20),
+            (Layout::Full, 0, 20),
+            (Layout::Bottom, 24, 200),
+        ] {
+            let hits = resting_hits(layout, grown, bar_window(42 + room), &[], true, None);
+            assert!(inside_hits((756, 100), &hits), "{layout:?} on the card");
+            assert!(inside_hits((100, row), &hits), "{layout:?} on the bar");
+            for x in [100, 1400] {
+                assert!(!inside_hits((x, 100), &hits), "{layout:?} beside the card");
+            }
+        }
+    }
+
+    #[test]
+    fn a_resting_rail_takes_clicks_only_on_its_drawn_parts() {
+        let rail = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 48,
+            bottom: 900,
+        };
+        let all = resting_hits(Layout::RailLeft, rail, rail, &[], false, None);
+        assert!(inside_hits((20, 450), &all));
+        let parts = [(100.0, 300.0)];
+        let hits = resting_hits(Layout::RailLeft, rail, rail, &parts, false, None);
+        assert!(inside_hits((20, 200), &hits));
+        assert!(!inside_hits((20, 450), &hits));
+    }
+
+    #[test]
+    fn clicks_beside_a_pill_or_between_islands_reach_the_window_beneath() {
+        let closed = ScreenRect {
+            right: 2560,
+            ..bar_window(46 + 24)
+        };
+        let hits = |parts: &[(f64, f64)]| {
+            resting_hits(Layout::Capsules, closed, closed, parts, false, None)
+        };
+        let pill = hits(&[(1080.0, 1480.0)]);
+        assert!(!inside_hits((300, 20), &pill), "beside the pill");
+        assert!(inside_hits((1200, 20), &pill), "on the pill");
+        assert!(!inside_hits((1200, 50), &pill), "in its shadow room");
+        let islands = hits(&[(8.0, 380.0), (1180.0, 1380.0), (2200.0, 2552.0)]);
+        assert!(!inside_hits((900, 20), &islands), "between islands");
+        assert!(inside_hits((2300, 20), &islands));
+        assert!(inside_hits((300, 20), &hits(&[])), "no parts");
+    }
+
     #[test]
     fn clicks_beside_an_islands_drawn_shape_reach_the_window_beneath() {
         let open = ScreenRect {
@@ -1044,6 +1159,11 @@ mod tests {
         assert_eq!(
             strip_for(Layout::Full, window(0, 48), MONITOR, 1.5, 0.0),
             Some((Edge::Top, 48))
+        );
+        assert_eq!(
+            strip_for(Layout::Full, window(0, 48), MONITOR, 1.5, 8.0),
+            Some((Edge::Top, 60)),
+            "a theme file's gap"
         );
         // The Capsules window keeps 24pt of shadow room below its row.
         assert_eq!(

@@ -509,22 +509,23 @@
 .bar-preset[data-skin] .bar-preset-zone[data-without~="figures"] .bar-device-widget:not([data-power="low"], .bar-device-clock) > span:not([class]),
 .bar-preset[data-skin] .bar-preset-zone[data-without~="meters"] .bar-segments,
 .bar-preset[data-skin] .bar-preset-zone[data-without~="hot"] :is(.bar-system-value, .bar-ai-value, .bar-ai-name, .bar-ai-hint),
-.bar-preset[data-skin] .bar-preset-zone[data-without~="low"] .bar-device-battery > span:not([class]),
-.bar-preset[data-skin] .bar-preset-zone[data-without~="teams"] .bar-teams,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="github"] .bar-github,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="bluetooth"] .bar-bluetooth,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="network"] .bar-network,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="volume"] .bar-device-volume,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="ai"] .bar-ai-reading,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="memory"] .bar-system-memory,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="cpu"] .bar-system-cpu,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="battery"] .bar-device-battery,
-.bar-preset[data-skin] .bar-preset-zone[data-without~="frontApp"] .bar-front-app { position: absolute; visibility: hidden; }
+.bar-preset[data-skin] .bar-preset-zone[data-without~="low"] .bar-device-battery > span:not([class]) { position: absolute; visibility: hidden; }
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="teams"] > .bar-cap > .bar-teams,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="github"] > .bar-cap > .bar-github,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="bluetooth"] > .bar-cap > .bar-bluetooth,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="network"] > .bar-cap > .bar-network,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="volume"] > .bar-cap > .bar-device-volume,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="ai"] > .bar-cap > .bar-ai-reading,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="memory"] > .bar-cap > .bar-system-memory,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="cpu"] > .bar-cap > .bar-system-cpu,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="battery"] > .bar-cap > .bar-device-battery,
+.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="frontApp"] > .bar-cap > .bar-front-app { position: absolute; visibility: hidden; }
 .workspace-bar.bar-preset[data-skin] .bar-preset-zone > .bar-cap[data-spent] { display: none; }
-.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { min-width: 0; padding-inline: 4px; }
-.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 0; }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 3px; }
-.workspace-bar.bar-preset[data-skin="overdrive"] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 8px; }
+.workspace-bar.bar-preset[data-skin]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { min-width: 0; padding-inline: 4px; }
+.workspace-bar.bar-preset[data-skin="halo"]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 0; }
+.workspace-bar.bar-preset[data-skin="capsule"]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 3px; }
+.workspace-bar.bar-preset[data-skin="overdrive"]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 8px; }
+.workspace-bar.bar-preset.bar-rail[data-skin][data-side] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { min-height: 0; padding-block: 2px; }
 
 /* The failure's least width is its icon: 16 pt, the 4 pt gap and its 6 pt
    sides, inside its capsule's own sides. */
@@ -536,6 +537,10 @@
 .workspace-bar.bar-preset[data-skin="monolith"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-error-cap { min-width: calc(var(--error-least) + 8px); }
 .workspace-bar.bar-preset[data-skin="ember"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-error-cap { min-width: calc(var(--error-least) + 20px); }
 .workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]) .bar-error-cap .bar-error { flex: 0 1 auto; min-width: 0; }
+.workspace-bar.bar-preset[data-skin][data-length="fit"]:is([data-side="top"], [data-side="bottom"]):not([data-notch]) .bar-preset-surface { max-width: calc(100% - 16px); }
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]):not([data-notch]) .bar-preset-surface > .bar-preset-end:has(> .bar-error-cap) { max-width: 100%; }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface > .bar-preset-end:has(> .bar-error-cap) { max-width: calc(50vw - var(--bar-camera-offset) - var(--bar-camera-width) / 2 - 22px); }
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface > .bar-preset-end:has(> .bar-error-cap) { box-sizing: border-box; max-width: calc(50vw - var(--bar-camera-offset) - 8px); }
 .workspace-bar.bar-preset[data-skin]:is([data-side="left"], [data-side="right"]) .bar-error-cap .bar-error {
   justify-content: center;
   max-width: none;

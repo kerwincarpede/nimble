@@ -1,3 +1,4 @@
+import { onReducedMotion, reducedMotion, reducedMotionQuery } from "../app/motion";
 import { islandBody, islandPath, type IslandCorners, type IslandRow, type IslandSide } from "./notchPath";
 export const ISLAND_MS = {
   open: 240,
@@ -135,20 +136,21 @@ export class Island {
   private ghost: HTMLElement | null = null;
   private ghostAt: [number, number] = [0, 0];
   private readonly motion: MediaQueryList | null;
-  private readonly settleNow = () => { if (this.motion?.matches) this.jump(); };
+  private readonly settleNow = () => { if (reducedMotion(this.motion)) this.jump(); };
+  private readonly ignoreMotion: () => void;
 
   constructor(bar: HTMLElement, parts: IslandParts, report: IslandReport = () => {}) {
     this.bar = bar;
     this.parts = parts;
     this.report = report;
     islands.set(bar, this);
-    this.motion = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-    this.motion?.addEventListener?.("change", this.settleNow);
+    this.motion = reducedMotionQuery();
+    this.ignoreMotion = onReducedMotion(this.settleNow, this.motion);
   }
 
   detach() {
     if (islands.get(this.bar) === this) islands.delete(this.bar);
-    this.motion?.removeEventListener?.("change", this.settleNow);
+    this.ignoreMotion();
     this.stop();
     if (this.turning) cancelAnimationFrame(this.turning);
     this.turning = 0;
@@ -359,7 +361,7 @@ export class Island {
   }
 
   private instant() {
-    return Boolean(this.motion?.matches) || typeof requestAnimationFrame !== "function";
+    return reducedMotion(this.motion) || typeof requestAnimationFrame !== "function";
   }
 
   private speed(look = getComputedStyle(this.bar)) {

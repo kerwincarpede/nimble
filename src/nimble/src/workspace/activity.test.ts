@@ -41,6 +41,8 @@ describe("activityText", () => {
 
   it("warns about a cancelled run", () => {
     expect(activityText(entry({ state: "cancelled", done: 2 }))).toEqual({ text: "Cancelled · 2 of 4 done", tone: "warn" });
+    const note = "Work didn't fully launch. 1 of 4 items failed. Server: Command exited with code 1.";
+    expect(activityText(entry({ state: "cancelled", done: 2, note }))).toEqual({ text: `Cancelled · 2 of 4 done · ${note}`, tone: "warn" });
   });
 
   it("describes a rearrange or warm switch with or without a shortfall", () => {

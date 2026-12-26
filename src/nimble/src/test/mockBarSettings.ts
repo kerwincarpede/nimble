@@ -1,6 +1,6 @@
 import type {
   BarDisplay, BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, BarSettingsStatus, BarShape, BarSide, CapsuleId, CapsuleZone,
-  DisplayKind, FocusOverrides, FocusStyle, LayoutNoticeSettings, NotchChoice, PresetProblem, PresetSummary, ThemeFocus, WhatShows,
+  DisplayKind, FocusOverrides, FocusStyle, LayoutNoticeSettings, NotchChoice, PresetProblem, PresetSummary, ThemeFocus, WhatShows, WidgetLists,
 } from "../bar/api";
 import { storedPreset, DEFAULT_PRESET, type StoredPreset } from "../bar/preset";
 import { paletteOf, paletteOptions } from "../bar/themes/paletteChoices";
@@ -439,6 +439,30 @@ function sparse(overrides: FocusOverrides, defaults: FocusStyle): FocusOverrides
 
 export type FakeBarStatus = BarSettingsStatus & { displays: FakeDisplayStatus[] };
 
+function widgetLists(setup: FakeBarSettings): WidgetLists {
+  return Object.fromEntries(setup.displays.flatMap(({ id, widgets }) => widgets
+    ? [[id, Object.fromEntries(widgets.map((widget) => [widget.id, widget.enabled]))]] : []));
+}
+
+function withWidget(display: FakeDisplay, widget: CapsuleId, on: boolean | undefined): FakeDisplay {
+  const others = display.widgets?.filter(({ id }) => id !== widget) ?? [];
+  if (on === undefined) return display.widgets ? { ...display, widgets: others } : display;
+  return { ...display, widgets: display.widgets?.some(({ id }) => id === widget)
+    ? display.widgets.map((entry) => entry.id === widget ? { ...entry, enabled: on } : entry) : [...others, { id: widget, enabled: on }] };
+}
+
+function everywhere(setup: FakeBarSettings, widget: CapsuleId): FakeDisplay[] {
+  const { defaultCapsules } = styleOf(setup, setup.theme).summary;
+  return setup.displays.map((display) => {
+    if (!display.widgets && defaultCapsules.includes(widget)) return display;
+    return withWidget({ ...display, widgets: display.widgets ?? defaultCapsules.map((id) => ({ id, enabled: true })) }, widget, true);
+  });
+}
+
+function restored(setup: FakeBarSettings, widget: CapsuleId, lists: WidgetLists): FakeDisplay[] {
+  return setup.displays.map((display) => lists[display.id] ? withWidget(display, widget, lists[display.id][widget]) : { ...display, widgets: undefined });
+}
+
 export function barStatus(setup: FakeBarSettings): FakeBarStatus {
   return {
     enabled: setup.enabled,
@@ -449,6 +473,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
     focus: Object.fromEntries(stylesOf(setup).map((style) => [style.summary.id, focusOf(setup, style)])),
     layoutNotice: setup.layoutNotice,
     widgetPercentages: percentagesOf(setup),
+    widgetLists: widgetLists(setup),
     topOnly: setup.topOnly,
     presets: stylesOf(setup).map(({ summary }) => setup.topOnly ? {
       ...summary,
@@ -497,6 +522,8 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
       const others = Object.fromEntries(Object.entries(setup.widgetDisplays ?? {}).filter(([widget]) => widget !== widgetDisplay.widget));
       const value = widgetDisplay.display && (setup.displays.find((display) => display.id === widgetDisplay.display)?.name ?? widgetDisplay.display);
       next.widgetDisplays = value ? { ...others, [widgetDisplay.widget]: value } : others;
+      if (widgetDisplay.lists) next.displays = restored(setup, widgetDisplay.widget, widgetDisplay.lists);
+      else if (!value) next.displays = everywhere(setup, widgetDisplay.widget);
     }
     if (widgets) {
       const homes = next.widgetDisplays ?? {};
