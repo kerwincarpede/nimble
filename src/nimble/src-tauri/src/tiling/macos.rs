@@ -521,7 +521,7 @@ pub(crate) fn unhide_app(bundle_id: &str) {
             &NSString::from_str(bundle_id),
         );
         for app in apps.iter().filter(|app| app.isHidden()) {
-            if !app.unhide()
+            if !crate::leader::toggle::turns_hidden(false, || app.unhide(), || app.isHidden())
                 && let Some(path) = app.bundleURL().and_then(|url| url.path())
             {
                 let _ = std::process::Command::new("/usr/bin/open")
@@ -530,11 +530,6 @@ pub(crate) fn unhide_app(bundle_id: &str) {
                     .stderr(std::process::Stdio::null())
                     .status();
             }
-            crate::leader::wait_for(
-                || !app.isHidden(),
-                Duration::from_millis(250),
-                Duration::from_millis(10),
-            );
         }
     });
 }

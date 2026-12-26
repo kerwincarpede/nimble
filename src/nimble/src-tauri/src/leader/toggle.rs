@@ -34,10 +34,22 @@ pub fn same_bundle(left: &str, right: &str) -> bool {
     !left.is_empty() && left.eq_ignore_ascii_case(right)
 }
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn turns_hidden(
+    wanted: bool,
+    request: impl FnOnce() -> bool,
+    hidden: impl Fn() -> bool,
+) -> bool {
+    let _ = request();
+    super::wait_for(
+        || hidden() == wanted,
+        std::time::Duration::from_millis(250),
+        std::time::Duration::from_millis(10),
+    )
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn hide_frontmost(id: &str) -> bool {
-    use std::time::Duration;
-
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::NSWorkspace;
 
@@ -51,12 +63,7 @@ pub(super) fn hide_frontmost(id: &str) -> bool {
         same_bundle(&bundle.to_string(), id)
             && crate::tiling::macos::front_window_visible(front.processIdentifier())
             && front.isActive()
-            && (front.hide()
-                || super::wait_for(
-                    || front.isHidden(),
-                    Duration::from_millis(250),
-                    Duration::from_millis(10),
-                ))
+            && turns_hidden(true, || front.hide(), || front.isHidden())
     })
 }
 
@@ -158,6 +165,21 @@ mod tests {
         assert_eq!(opens_elsewhere(workspace(), || false), workspace());
         let unasked = || panic!("Only a cut with an Opens on Workspace looks at the app.");
         assert_eq!(opens_elsewhere(None, unasked), None);
+    }
+
+    #[test]
+    fn an_app_counts_as_hidden_or_shown_by_its_state_and_not_by_the_answer() {
+        for wanted in [true, false] {
+            for answer in [true, false] {
+                let hidden = std::cell::Cell::new(!wanted);
+                let request = || {
+                    hidden.set(wanted);
+                    answer
+                };
+                assert!(turns_hidden(wanted, request, || hidden.get()));
+                assert!(!turns_hidden(wanted, || answer, || !wanted));
+            }
+        }
     }
 
     #[test]

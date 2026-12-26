@@ -6,7 +6,7 @@ pub mod panel;
 pub mod portal;
 pub mod shortcut;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
-mod toggle;
+pub(crate) mod toggle;
 pub mod workspace_layer;
 
 use std::collections::HashMap;
