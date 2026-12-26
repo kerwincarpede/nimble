@@ -19,7 +19,7 @@ import EventsPage from "./EventsPage";
 import { EVENTS } from "./events";
 import MousePage from "./MousePage";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
-import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey } from "./keyBindings";
+import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey, workspaceKeyCount } from "./keyBindings";
 import { currentStyle, workspaceModifiers } from "./keyStyles";
 import { workspaceLabels } from "./labels";
 import { useKeyLayout } from "./useKeyLayout";
@@ -393,10 +393,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const ruleDisplays = (display: NotConnected) => everyDisplay.some((entry) => entry.id === display.id) ? everyDisplay : [...everyDisplay, awayInfo(display)];
 
   const refused = refusedChords(status.shortcutError).length;
-  const keyCount = rows.reduce((count, row) => count + chordsFor(tiling, { kind: "switch", workspace: row.name }).length
-    + chordsFor(tiling, { kind: "send", workspace: row.name }).length, 0)
-    + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }).length, 0)
-    + windowCells().reduce((count, cell) => count + chordsFor(tiling, cell).length, 0);
+  const keyCount = workspaceKeyCount(tiling, rows.map((row) => row.name), platform)
+    + windowCells().reduce((count, cell) => count + chordsFor(tiling, cell, platform).length, 0);
   const hookCount = [tiling?.hooks?.deskChanged, tiling?.hooks?.focusChanged].filter((hook) => hook?.trim()).length;
   const failedHooks = EVENTS.filter(({ hook, field }) => tiling?.hooks?.[field]?.trim() && status.hooks?.[hook]?.ok === false).length;
   const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : 0;
