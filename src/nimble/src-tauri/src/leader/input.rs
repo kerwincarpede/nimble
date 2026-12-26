@@ -964,7 +964,7 @@ impl HyperGate {
     ) -> HyperResponse {
         use super::hyper::{HyperKey, QuickPress};
         if !hyper_key {
-            if self.held {
+            if self.held && (self.chorded || (down && !repeat)) {
                 self.chorded = true;
                 return HyperResponse::Chord {
                     include_shift: config.include_shift,
@@ -2098,6 +2098,29 @@ mod tests {
         assert_eq!(
             gate.decide_at(false, true, false, None, caps_cfg, start),
             HyperResponse::Pass
+        );
+    }
+
+    #[test]
+    fn a_letter_still_down_when_hyper_is_tapped_does_not_count_as_a_chord() {
+        let start = Instant::now();
+        let config = HyperRuntime {
+            quick_press: super::super::hyper::QuickPress::Escape,
+            ..default_hyper()
+        };
+        let mut gate = HyperGate::default();
+        let mut decide = |hyper_key, down, repeat| {
+            gate.decide_at(hyper_key, down, repeat, None, config, start)
+        };
+        assert_eq!(decide(false, true, false), HyperResponse::Pass);
+        decide(true, true, false);
+        assert_eq!(decide(false, true, true), HyperResponse::Pass);
+        assert_eq!(decide(false, false, false), HyperResponse::Pass);
+        assert_eq!(
+            decide(true, false, false),
+            HyperResponse::Consume {
+                tap: HyperTap::SendEscape
+            }
         );
     }
 
