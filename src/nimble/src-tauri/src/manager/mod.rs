@@ -11621,6 +11621,16 @@ mod tests {
         state.isolation.parked_ids().into_iter().collect()
     }
 
+    fn prefer_display(setup: &EditorSetup, name: &str, display: &str) {
+        setup
+            .edit(editor::Edit::Displays {
+                name: name.into(),
+                displays: [display.to_owned()].into_iter().collect(),
+            })
+            .unwrap();
+        setup.settle();
+    }
+
     #[test]
     fn a_window_sent_to_a_hidden_workspace_on_another_display_hides_again_after_a_pause() {
         let setup = workspaces_on_two_displays();
@@ -11644,6 +11654,38 @@ mod tests {
         setup.settle();
         assert_eq!(hidden_windows(&setup), [2]);
         assert!(frame_in(&setup.desktop, 3).x >= 1000);
+    }
+
+    #[test]
+    fn a_showing_workspace_joins_the_other_display_hidden_when_its_displays_change() {
+        let setup = workspaces_on_two_displays();
+        prefer_display(&setup, "Side", "HISENSE");
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Code");
+
+        run_desk(&setup, "workspace-switch Side").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [1, 3]);
+        assert!(frame_in(&setup.desktop, 2).x < 1000);
+    }
+
+    #[test]
+    fn the_display_a_workspace_leaves_shows_its_next_workspaces_windows() {
+        let setup = workspaces_on_two_displays();
+        run_desk(&setup, "workspace-switch Chat").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [1, 3]);
+        run_desk(&setup, "workspace-move-to-display right").unwrap();
+        setup.settle();
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Chat");
+
+        let setup = workspaces_on_two_displays();
+        run_desk(&setup, "workspace-switch Chat").unwrap();
+        setup.settle();
+        prefer_display(&setup, "Chat", "Retina");
+        assert_eq!(hidden_windows(&setup), [2]);
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Chat");
     }
 
     #[test]

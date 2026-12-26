@@ -1158,9 +1158,14 @@ pub(super) fn commit(
         }
         let settings = store.read_namespace("settings").ok().flatten();
         let saved = SavedDisplays::of(settings.as_ref());
+        let before = state.desks.view(&screens);
         state.reselect_current |= state
             .desks
             .replace_config(config.with_saved(&saved), &screens);
+        let after = state.desks.view(&screens);
+        if (before.displays, before.selected) != (after.displays, after.selected) {
+            state.rehide = super::Rehide::Waiting;
+        }
         if matches!(edit, Edit::Remove { .. }) {
             let current = state.desks.focus().0.to_owned();
             if state.tiling() {
