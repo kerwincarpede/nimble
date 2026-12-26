@@ -223,6 +223,26 @@ describe("the Workspaces map", () => {
     expect(screen.getByRole("heading", { name: "Built-in", level: 2 })).toBeVisible();
   });
 
+  it("keeps a disconnected display's main area until it is removed or forgotten", async () => {
+    const user = userEvent.setup();
+    const displays = [{ id: "H", mainAndStack: { side: "right", size: 70 } }];
+    const { saves } = backend({ displays });
+    page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
+    await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
+    const kept = within(await screen.findByRole("region", { name: "Kept until you plug it in" }));
+    expect(kept.getByText("In Main and stack, side Right, size 70%")).toBeVisible();
+    await user.click(kept.getByRole("button", { name: "Remove the main area for HISENSE" }));
+    await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(saves[saves.length - 1]).toEqual({ displays }));
+    await user.click(screen.getByRole("button", { name: "Forget HISENSE…" }));
+    const dialog = screen.getByRole("dialog", { name: "Forget HISENSE?" });
+    expect(dialog).toHaveTextContent("Nimble forgets its own main area and its bar layout and readings.");
+    await user.click(within(dialog).getByRole("button", { name: "Forget" }));
+    await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
+  });
+
   it("doesn't say a display was forgotten when saving that fails", async () => {
     const user = userEvent.setup();
     const { edits } = backend(undefined, "settings.toml is read-only");

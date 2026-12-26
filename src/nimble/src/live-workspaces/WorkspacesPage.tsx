@@ -38,6 +38,7 @@ import { DisplayHead, PageHead, SaveStatus, type SaveState } from "./PageParts";
 import { preferring } from "./preferences";
 import { displayState, type Displays } from "./presentation";
 import { ruleRows } from "./ruleModel";
+import { clearDisplayMainAndStack } from "./mainAndStack";
 import { clearDisplayPeek } from "./scrolling";
 import type { SetupProps } from "./SetupControls";
 import SetupChecklist from "./SetupChecklist";
@@ -64,7 +65,7 @@ const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
 /** The bar page keeps its map short, so the deck below it stays in view. */
 const THEMES_MAP_TALLEST = 220;
 const SHOW_AWAY_KEY = "nimble.workspaces.showDisconnectedDisplays";
-const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
+const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"], "main area": ["mainAndStack"] };
 
 /** Sentences for the codes the backend refuses a management change with. */
 const MANAGEMENT_REFUSALS: Record<string, string> = {
@@ -364,7 +365,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const ids = [display.id, ...(display.otherIds ?? [])];
     const overrides = rows.flatMap((row) => ids.filter((id) => row.displayLayouts?.[id]).map((id) => ({ workspace: row.name, display: id, settings: {} })));
     const forgot = (!known.some((entry) => entry.id === display.id) || await manage({ forgetDisplay: display.id }))
-      && (!(display.layout || display.gaps || display.zones || display.scrolling) || await saveSettings((settings) => forgetRule(settings, display, known)))
+      && (!(display.layout || display.gaps || display.zones || display.scrolling || display.mainAndStack) || await saveSettings((settings) => forgetRule(settings, display, known)))
       && (!display.bar || await forgetBar(display))
       && await saveSteps([
         ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides } }] : []),
@@ -381,7 +382,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const rule = rules[ruleFor(rules, info, displays)];
     if (!rule) return;
     void saveSettings((settings) => part === "gaps" ? clearDisplayGaps(settings, info, displays)
-      : part === "side windows" ? clearDisplayPeek(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
+      : part === "side windows" ? clearDisplayPeek(settings, info, displays)
+      : part === "main area" ? clearDisplayMainAndStack(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
       .then((saved) => {
         if (saved) toast(`Removed the ${part} for ${display.name}`, "ok", {
           label: "Undo", run: () => void saveSettings((settings) => restoreRule(settings, rule, KEPT_FIELDS[part])),
