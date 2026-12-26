@@ -10,7 +10,7 @@ import BarWindow from "./BarWindow";
 import "./bluetooth/BluetoothPanel";
 import "./network/NetworkPanel";
 import "./panels/PanelHost";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting, type BenchProgress } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WHEEL_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting, type BenchProgress } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
 import { HOVER_OPEN_MS } from "./hover";
 import type { GithubReading } from "./github/api";
@@ -203,6 +203,19 @@ describe("Workspace bar", () => {
     expect(switched()).toEqual([{ workspace: "4" }]);
     fireEvent.wheel(workspaces, { deltaY: 100, deltaMode: 0, timeStamp: 3000 });
     await waitFor(() => expect(switched()).toEqual([{ workspace: "4" }, { workspace: "Code" }]));
+  });
+
+  it("switches on one small notch once macOS says the wheel clicks, and not on a trackpad's move", async () => {
+    const calls = mockCommands({ bar_state: () => displayState(5, false), bar_switch_workspace: () => null });
+    render(<BarWindow />);
+    const workspaces = await screen.findByRole("navigation", { name: "Workspaces" });
+    const switched = () => calls.filter((call) => call.cmd === "bar_switch_workspace").map((call) => call.payload);
+    await act(() => emit(BAR_WHEEL_EVENT, true));
+    fireEvent.wheel(workspaces, { deltaY: -40, deltaMode: 0 });
+    await waitFor(() => expect(switched()).toEqual([{ workspace: "4" }]));
+    await act(() => emit(BAR_WHEEL_EVENT, false));
+    fireEvent.wheel(workspaces, { deltaY: -40, deltaMode: 0 });
+    expect(switched()).toHaveLength(1);
   });
 
   it("switches using the manager and follows its pushed states in the full bar", async () => {

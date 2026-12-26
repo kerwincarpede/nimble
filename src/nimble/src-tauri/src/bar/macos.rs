@@ -15,7 +15,7 @@ use objc2::{
     AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, sel,
 };
 use objc2_app_kit::{
-    NSApplicationDidChangeScreenParametersNotification, NSEvent, NSEventMask,
+    NSApplicationDidChangeScreenParametersNotification, NSEvent, NSEventMask, NSEventType,
     NSMainMenuWindowLevel, NSPanel, NSResponder, NSScreen, NSStatusWindowLevel, NSWindow,
     NSWindowCollectionBehavior, NSWindowLevel, NSWindowStyleMask, NSWorkspace,
     NSWorkspaceActiveSpaceDidChangeNotification, NSWorkspaceDidActivateApplicationNotification,
@@ -53,6 +53,7 @@ use super::{Expansion, Workspaces, ai_usage, device, front_app, settings, system
 const PARKED: &str = "bar://parked";
 const POINTER_LEFT: &str = "bar://pointer-left";
 const POINTER_AT: &str = "bar://pointer";
+const WHEEL_KIND: &str = "bar://wheel";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
 static KEYABLE: AtomicBool = AtomicBool::new(false);
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
@@ -174,6 +175,7 @@ struct Panel {
     steady: Option<(NSRect, Layout)>,
     bench_expanded: bool,
     notice_expanded: bool,
+    wheel_clicks: Cell<bool>,
     original_class: Option<&'static objc2::runtime::AnyClass>,
 }
 
@@ -857,12 +859,45 @@ fn watch_pointer(watch: bool) {
         | NSEventMask::OtherMouseDragged;
     let global = RcBlock::new(|_event: NonNull<NSEvent>| pointer_moved());
     let local = RcBlock::new(|event: NonNull<NSEvent>| {
-        pointer_moved();
+        let turned = unsafe { event.as_ref() };
+        if turned.r#type() == NSEventType::ScrollWheel {
+            wheel_turned(turned);
+        } else {
+            pointer_moved();
+        }
         event.as_ptr()
     });
     let global = NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global);
-    let local = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local) };
+    let local = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+            mask | NSEventMask::ScrollWheel,
+            &local,
+        )
+    };
     POINTER.replace(Some(Pointer { global, local }));
+}
+
+fn wheel_turned(event: &NSEvent) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let precise = event.hasPreciseScrollingDeltas();
+    let changed = DESKTOP.with(|desktop| {
+        let desktop = desktop.try_borrow().ok()?;
+        let (label, panel) = desktop.panels.iter().find(|(_, panel)| {
+            native(&panel.window)
+                .is_some_and(|window| window.windowNumber() == event.windowNumber())
+        })?;
+        Some((label.clone(), wheel_changed(&panel.wheel_clicks, precise)?))
+    });
+    if let Some((label, clicks)) = changed {
+        let _ = app.emit_to(label, WHEEL_KIND, clicks);
+    }
+}
+
+fn wheel_changed(known: &Cell<bool>, precise: bool) -> Option<bool> {
+    let clicks = !precise;
+    (known.replace(clicks) != clicks).then_some(clicks)
 }
 
 fn pointer_moved() {
@@ -1315,6 +1350,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             steady: None,
             bench_expanded: false,
             notice_expanded: false,
+            wheel_clicks: Cell::new(false),
             original_class,
         });
     }
@@ -2123,6 +2159,15 @@ mod tests {
     use super::*;
     use crate::bar::registry::Registry;
     use crate::bar::registry::test_panel as panel;
+
+    #[test]
+    fn a_bar_hears_once_when_a_clicking_wheel_takes_over_from_a_trackpad() {
+        let known = Cell::new(false);
+        assert_eq!(wheel_changed(&known, true), None);
+        assert_eq!(wheel_changed(&known, false), Some(true));
+        assert_eq!(wheel_changed(&known, false), None);
+        assert_eq!(wheel_changed(&known, true), Some(false));
+    }
 
     #[test]
     fn detail_updates_only_go_to_visible_bars_with_system_open() {
