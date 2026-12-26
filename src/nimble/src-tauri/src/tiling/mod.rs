@@ -520,7 +520,7 @@ pub struct Engine {
     /// they do when the compositor shows another of its own workspaces. It
     /// comes back when they do, unless another window was tiled there first.
     /// A Scrolling strip keeps its centred window with it.
-    away: BTreeMap<String, (Container, Option<WindowId>)>,
+    away: BTreeMap<String, Away>,
     history: history::History,
 }
 
@@ -531,6 +531,13 @@ struct Drop {
     hit: Option<dropzone::Hit>,
     gesture: placement::Gesture,
     at: std::time::Instant,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Away {
+    tree: Container,
+    centred: Option<WindowId>,
+    layout: tree::Mode,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -792,7 +799,7 @@ impl Engine {
 
     fn forget_places(&mut self, screens: &[Screen], id: WindowId) {
         let mut away = std::mem::take(&mut self.away);
-        for (key, (tree, _)) in &mut away {
+        for (key, Away { tree, .. }) in &mut away {
             tree.remove(id, self.orientation(screens, key));
         }
         self.away = away;
@@ -1035,6 +1042,13 @@ impl Engine {
         if mode != tree::Mode::Zones {
             self.release_zone_floats(key);
         }
+        if self
+            .away
+            .get(key)
+            .is_some_and(|away| away.tree.mode != mode)
+        {
+            self.away.remove(key);
+        }
         self.workspace_modes.insert(key.into(), mode);
         self.update_tree_mode(key, mode);
     }
@@ -1267,11 +1281,16 @@ impl Engine {
         ids: &[WindowId],
         mode: tree::Mode,
     ) -> bool {
-        let Some((mut saved, centred)) = self.away.remove(key) else {
+        let Some(Away {
+            tree: mut saved,
+            centred,
+            layout,
+        }) = self.away.remove(key)
+        else {
             return false;
         };
         let held = saved.windows();
-        if saved.mode != mode
+        if (saved.mode != mode && layout != mode)
             || self
                 .trees
                 .get(key)
@@ -1783,7 +1802,12 @@ impl Engine {
                     let centred = (tree.mode == tree::Mode::Scrolling)
                         .then(|| self.tree_focus.get(key).copied())
                         .flatten();
-                    self.away.insert(key.clone(), (tree.clone(), centred));
+                    let left = Away {
+                        tree: tree.clone(),
+                        centred,
+                        layout: self.join_modes(screens, config, key).1,
+                    };
+                    self.away.insert(key.clone(), left);
                 }
             }
         }
@@ -7312,6 +7336,54 @@ mod tests {
         ));
         settle_history(&mut tiler, &screens, config);
         (state, tiler, screens)
+    }
+
+    #[test]
+    fn windows_hidden_together_come_back_to_a_layout_switched_with_a_key() {
+        use actions::{Action, Direction};
+        let accordion = TilingConfig {
+            layout: tree::Mode::Accordion,
+            ..no_gaps()
+        };
+        for (config, switch) in [
+            (no_gaps(), Action::Layout),
+            (accordion.clone(), Action::Layout),
+            (accordion, Action::Flatten),
+        ] {
+            let (state, mut tiler, screens) = workspace_navigation(&config);
+            for action in [switch, Action::Move(Direction::Right)] {
+                tiler.action(action, &screens, &config).unwrap();
+                settle_history(&mut tiler, &screens, &config);
+            }
+            let left = tiler.engine.trees["Code"].clone();
+            assert_ne!(left.mode, config.layout);
+            assert_eq!(left.windows(), [2, 1, 3]);
+
+            let hidden = std::mem::take(&mut state.lock().unwrap().windows);
+            settle_history(&mut tiler, &screens, &config);
+            state.lock().unwrap().windows = hidden;
+            settle_history(&mut tiler, &screens, &config);
+            assert_eq!(tiler.engine.trees["Code"].mode, left.mode);
+            assert_eq!(tiler.engine.trees["Code"].windows(), [2, 1, 3]);
+        }
+    }
+
+    #[test]
+    fn a_layout_chosen_while_the_windows_are_hidden_is_used_when_they_come_back() {
+        use actions::Action;
+        let config = no_gaps();
+        let (state, mut tiler, screens) = workspace_navigation(&config);
+        tiler.action(Action::Layout, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.trees["Code"].mode, tree::Mode::Accordion);
+        let hidden = std::mem::take(&mut state.lock().unwrap().windows);
+        settle_history(&mut tiler, &screens, &config);
+        tiler
+            .switch_workspace_mode(&screens, &config, "Code", Some(tree::Mode::Tiles))
+            .unwrap();
+        state.lock().unwrap().windows = hidden;
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.trees["Code"].mode, tree::Mode::Tiles);
     }
 
     #[test]
@@ -12960,7 +13032,15 @@ mod tests {
             }),
             minimised: strip::Minimised::holding("OldName", 1, tree()),
             strips: strip::Strips::holding("OldName", 1, tree()),
-            away: [(name(), (tree(), Some(1)))].into(),
+            away: [(
+                name(),
+                Away {
+                    tree: tree(),
+                    centred: Some(1),
+                    layout: tree::Mode::Tiles,
+                },
+            )]
+            .into(),
             ..Engine::default()
         };
         let count = |engine: &Engine, name: &str| format!("{engine:?}").matches(name).count();
