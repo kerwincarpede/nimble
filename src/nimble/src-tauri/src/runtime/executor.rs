@@ -398,6 +398,29 @@ fn hide_console(command: &mut Command) {
 fn hide_console(_: &mut Command) {}
 
 pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome, RunError> {
+    let folder = spec.cwd.as_deref().filter(|c| !c.is_empty()).map(in_home);
+    if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
+        return Err(RunError::Failed(MISSING_FOLDER.into()));
+    }
+    let not_started = |e: std::io::Error| {
+        RunError::Failed(match &spec.mode {
+            CommandMode::Argv { program, .. } => format!("{program}: {e}"),
+            CommandMode::Shell { .. } => e.to_string(),
+        })
+    };
+    #[cfg(unix)]
+    let search = command_search_path(
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    );
+    #[cfg(target_os = "macos")]
+    let named = |program: &str| {
+        let own = spec.env.iter().rfind(|var| var.name == "PATH");
+        let search = own.map_or(search.as_os_str(), |var| var.value.as_ref());
+        command_without_fork(program, search, folder.as_deref()).map_err(not_started)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let named = |program: &str| Ok::<_, RunError>(Command::new(program));
     let mut command = match &spec.mode {
         CommandMode::Argv { program, args } => {
             if platform == Platform::Windows
@@ -405,7 +428,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             {
                 windows_shell(program, script)
             } else {
-                let mut c = Command::new(program);
+                let mut c = named(program)?;
                 c.args(args);
                 c
             }
@@ -414,26 +437,16 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             windows_shell("cmd", script)
         }
         CommandMode::Shell { script } => {
-            let mut c = Command::new("sh");
+            let mut c = named("sh")?;
             c.args(["-c", script]);
             c
         }
     };
-    if let Some(cwd) = spec.cwd.as_deref().filter(|c| !c.is_empty()) {
-        let folder = in_home(cwd);
-        if !folder.is_dir() {
-            return Err(RunError::Failed(MISSING_FOLDER.into()));
-        }
+    if let Some(folder) = &folder {
         command.current_dir(folder);
     }
     #[cfg(unix)]
-    command.env(
-        "PATH",
-        command_search_path(
-            std::env::var_os("PATH").as_deref(),
-            std::env::var_os("HOME").as_deref(),
-        ),
-    );
+    command.env("PATH", &search);
     #[cfg(target_os = "macos")]
     if lacks_text_encoding(|name| std::env::var_os(name), &spec.env) {
         command.env("LC_CTYPE", "en_US.UTF-8");
@@ -452,12 +465,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| {
-            RunError::Failed(match &spec.mode {
-                CommandMode::Argv { program, .. } => format!("{program}: {e}"),
-                CommandMode::Shell { .. } => e.to_string(),
-            })
-        })?;
+        .map_err(not_started)?;
     let stdout = child.stdout.take().expect("piped");
     let stderr = child.stderr.take().expect("piped");
     #[cfg(unix)]
@@ -561,6 +569,34 @@ pub fn command_search_path(
     std::env::join_paths(folders).unwrap_or_else(|_| inherited.unwrap_or_default().to_owned())
 }
 
+#[cfg(target_os = "macos")]
+pub fn command_without_fork(
+    program: &str,
+    search: &std::ffi::OsStr,
+    folder: Option<&std::path::Path>,
+) -> std::io::Result<Command> {
+    use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+
+    let base = std::path::absolute(folder.unwrap_or(".".as_ref()))?;
+    let path = if program.contains('/') {
+        base.join(program)
+    } else {
+        let mut files = std::env::split_paths(search)
+            .map(|folder| base.join(folder).join(program))
+            .filter_map(|file| Some((file.metadata().ok().filter(|found| found.is_file())?, file)))
+            .peekable();
+        let first = files.peek().map(|(_, file)| file.clone());
+        files
+            .find(|(found, _)| found.permissions().mode() & 0o111 != 0)
+            .map(|(_, file)| file)
+            .or(first)
+            .ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT))?
+    };
+    let mut command = Command::new(path);
+    command.arg0(program);
+    Ok(command)
+}
+
 fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
@@ -595,7 +631,7 @@ pub fn preflight(action: &Action, platform: Platform) -> Result<(), RunError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::runtime::action::PlatformTargets;
     use std::cell::RefCell;
@@ -1026,6 +1062,88 @@ mod tests {
         };
         let error = run_command(&spec, Platform::Linux).unwrap_err().to_string();
         assert!(error.contains("no-such-program"), "{error}");
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn forks_during(run: impl FnOnce()) -> usize {
+        use std::cell::Cell;
+        thread_local!(static FORKS: Cell<usize> = const { Cell::new(0) });
+        static COUNTING: std::sync::Once = std::sync::Once::new();
+        unsafe extern "C" fn count() {
+            FORKS.set(FORKS.get() + 1);
+        }
+        COUNTING.call_once(|| {
+            assert_eq!(unsafe { libc::pthread_atfork(Some(count), None, None) }, 0);
+        });
+        let before = FORKS.get();
+        run();
+        FORKS.get() - before
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_command_never_forks_nimble_because_macos_can_kill_the_copy_before_it_starts() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let tools = folder.path().join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        for (name, script, mode) in [
+            ("plain", "echo plain", 0o755),
+            ("named", "#!/bin/sh\necho named", 0o755),
+            ("locked", "#!/bin/sh\necho locked", 0o644),
+        ] {
+            let file = tools.join(name);
+            std::fs::write(&file, script).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let run = |program: &str, path: Option<&str>| {
+            let spec = CommandSpec {
+                mode: CommandMode::Argv {
+                    program: program.into(),
+                    args: Vec::new(),
+                },
+                cwd: Some(folder.path().to_string_lossy().into_owned()),
+                env: path
+                    .map(|path| crate::runtime::action::EnvVar {
+                        name: "PATH".into(),
+                        value: path.into(),
+                    })
+                    .into_iter()
+                    .collect(),
+                max_output_bytes: 64,
+                ..shell("")
+            };
+            let mut outcome = None;
+            let forks = forks_during(|| outcome = Some(run_command(&spec, Platform::Macos)));
+            assert_eq!(forks, 0, "{program}");
+            match outcome.unwrap() {
+                Ok(RunOutcome::Exited { stdout, .. }) => stdout,
+                other => format!("{other:?}"),
+            }
+        };
+        let tools = tools.to_str().unwrap();
+        assert_eq!(run("true", None), "");
+        assert_eq!(run("named", Some(tools)), "named\n");
+        assert_eq!(run("named", Some("missing:tools")), "named\n");
+        assert_eq!(run("tools/named", None), "named\n");
+        assert_eq!(run("plain", Some(&format!("{tools}:/bin"))), "plain\n");
+        assert!(run("locked", Some(tools)).contains("locked: Permission denied"));
+        assert!(run("nimble-no-such-program", None).contains("No such file or directory"));
+        assert_eq!(
+            forks_during(|| {
+                let spec = CommandSpec {
+                    max_output_bytes: 64,
+                    ..shell("echo $0")
+                };
+                let outcome = run_command(&spec, Platform::Macos);
+                assert!(
+                    matches!(&outcome, Ok(RunOutcome::Exited { stdout, .. }) if stdout == "sh\n"),
+                    "{outcome:?}"
+                );
+            }),
+            0
+        );
     }
 
     #[cfg(unix)]

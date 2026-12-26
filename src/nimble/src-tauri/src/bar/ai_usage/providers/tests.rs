@@ -372,3 +372,18 @@ fn a_refused_sign_in_leaves_the_account_signed_in_as_before() {
     assert!(profile.join("config.toml").exists());
     assert_eq!(fs::read_dir(&profiles).unwrap().count(), 1);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_provider_command_never_forks_nimble() {
+    let machine = Machine::current();
+    let forks = crate::runtime::executor::tests::forks_during(|| {
+        let status = machine.command("true").unwrap().status().unwrap();
+        assert!(status.success());
+    });
+    assert_eq!(forks, 0);
+    assert!(matches!(
+        machine.command("nimble-no-such-program"),
+        Err(Error::Missing)
+    ));
+}
