@@ -368,6 +368,26 @@ describe("App rules", () => {
     expect(screen.queryByText(/^Removed the rule/)).not.toBeInTheDocument();
   });
 
+  it("offers Float instead of a tiled rule for fixed-size windows on macOS", async () => {
+    const user = userEvent.setup();
+    const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const fake = backend({ workspaces: [chat] });
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Window kind" }), "Fixed size");
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Workspace" }), "Chat");
+    await user.click(within(rule).getByRole("radio", { name: /Tile in the Workspace layout/ }));
+    expect(within(rule).getByText(/Nimble can’t tile a window that can’t be resized/)).toBeVisible();
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", kind: "fixed-size", workspace: "chat",
+    }]));
+  });
+
   it("starts afresh for another app after Back", async () => {
     const user = userEvent.setup();
     const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };

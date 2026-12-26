@@ -521,7 +521,7 @@ manage = "tile"
 | `titleRegex` | Windows whose title matches this [Rust regular expression](https://docs.rs/regex/latest/regex/#syntax) |
 | `kind` | `"normal"`, `"dialog"` or `"fixed-size"` windows |
 
-Nimble checks a window's title when it opens and while it changes in the first 2 seconds, so a later title change, such as a new browser tab, doesn't move it. Nimble leaves dialogs alone unless a `"float"` rule matches them; then they float on their Workspace and hide and return with it.
+Nimble checks a window's title when it opens and while it changes in the first 2 seconds, so a later title change, such as a new browser tab, doesn't move it. Nimble leaves dialogs alone unless a `"float"` rule matches them; then they float on their Workspace and hide and return with it. On macOS, the same goes for windows that can't be resized: only a `"float"` rule that names their title or `"fixed-size"` brings them in, and Nimble moves them but never tiles or resizes them.
 
 A rule matches a window only when everything it names matches. Without an app, it matches every app's windows on its `platform`, or on every system when it has none. A rule with a title beats one with a kind, which beats one that names only the app; among equal rules, `"exclude"` wins, and otherwise the first one listed. A rule with a pattern that doesn't compile, an unknown `kind`, a misspelt key, or nothing to match shows as a problem on the **App rules** page, and Nimble skips it.
 

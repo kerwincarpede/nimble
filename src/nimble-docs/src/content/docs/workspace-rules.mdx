@@ -85,7 +85,7 @@ Some windows don't belong in a layout, so Nimble leaves them alone: it doesn't t
 | **Launchers** | Raycast, Alfred | PowerToys Run, Command Palette, Ueli | Ulauncher, Vicinae, Albert |
 | **Fixed-size windows** | | Windows with a title bar that can't be resized or maximised | Windows with a title bar that can't be resized, on X11, KDE Plasma and GNOME |
 
-Switch off a group, or one entry in it, to manage those windows like any other. A listed app follows its own switch, even if its window has a fixed size. Full-screen and borderless windows never count as fixed-size. On macOS, Nimble never tiles a window that can't be resized.
+Switch off a group, or one entry in it, to manage those windows like any other. A listed app follows its own switch, even if its window has a fixed size. Full-screen and borderless windows never count as fixed-size. On macOS, Nimble leaves alone every window that can't be resized, unless a **Float on its Workspace** rule names its title or the **Fixed size** kind. It then hides and returns with its Workspace, but never tiles.
 
 Your own rule for an app comes first. Choose **Float on its Workspace** for Raycast, for example, and it floats instead. The app you set as **Overlay app** also keeps following focus. A Bench still opens and places these apps.
 

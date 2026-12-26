@@ -683,6 +683,19 @@ fn rule_floating_frame(
         .floating_frame(config.tiling_area(&screen.id, &screen.name, screen.work_area))
 }
 
+fn keep_fixed_size(window: &Observed, sized: Rect) -> Rect {
+    if !window.traits.never_tiles() {
+        return sized;
+    }
+    let (width, height) = (window.frame.width, window.frame.height);
+    Rect {
+        x: sized.x + (sized.width - width) / 2,
+        y: sized.y + (sized.height - height) / 2,
+        width,
+        height,
+    }
+}
+
 /// The larger of the size a window refused to go below and its rule's
 /// minimum. Zones pass no rule minimums.
 fn least_size(
@@ -729,6 +742,7 @@ impl Engine {
     fn is_floating(&self, window: &Observed, config: &TilingConfig) -> bool {
         !self.is_excluded(window, config)
             && (self.is_overlay(window, config)
+                || window.traits.never_tiles()
                 || self
                     .float_overrides
                     .get(&window.id)
@@ -1974,6 +1988,7 @@ impl Engine {
             let free = destination.map_or(free_here, |_| free_opening);
             let floating = overlay
                 || free
+                || window.traits.never_tiles()
                 || self
                     .float_overrides
                     .get(&id)
@@ -2071,6 +2086,7 @@ impl Engine {
                         .unwrap_or(window.frame);
                     let frame = if new && !overlay && !free {
                         rule_floating_frame(config, app, screens, landing)
+                            .map(|sized| keep_fixed_size(window, sized))
                             .or_else(|| self.reopen_frame(id, screens, landing))
                             .unwrap_or(frame)
                     } else {
@@ -5165,6 +5181,9 @@ impl Tiler {
         }
         if action == Float && self.engine.is_overlay(&focused_window, config) {
             return Err("The overlay always follows focus.".into());
+        }
+        if action == Float && focused_window.traits.never_tiles() {
+            return Err("This window can't be resized, so it can't be tiled.".into());
         }
         self.engine.focus = Some(id);
         self.apply_action_layout(screens, &observed, config);
@@ -14453,6 +14472,55 @@ mod tests {
             .action(actions::Action::Float, &screens, &config)
             .unwrap();
         assert_eq!(tick(&mut tiler), 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_rule_floats_a_fixed_size_window_without_resizing_or_tiling_it() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = TilingConfig::from_namespace(Some(&serde_json::json!({
+            "inner": 0,
+            "outer": 0,
+            "rules": [{"kind": "fixed-size", "manage": "float", "width": 60}]
+        })))
+        .unwrap();
+        let (mut tiler, focused, _) = pointing(false);
+        let editor = window(1, "Editor", rect(0, 0, 500, 500));
+        tiler.desktop = Box::new(Pointing {
+            windows: vec![editor.clone()],
+            focused: focused.clone(),
+            pointer: Arc::default(),
+            moved: Arc::default(),
+            moves: false,
+        });
+        for _ in 0..3 {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .unwrap();
+        }
+        let mut wizard = window(2, "Wizard", rect(10, 10, 300, 200));
+        wizard.traits.fixed_size = true;
+        assert!(config.floats_app(wizard.app()));
+        tiler.desktop = Box::new(Pointing {
+            windows: vec![editor, wizard],
+            focused: focused.clone(),
+            pointer: Arc::default(),
+            moved: Arc::default(),
+            moves: false,
+        });
+        *focused.lock().unwrap() = 2;
+        for _ in 0..3 {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .unwrap();
+        }
+        assert_eq!(tiler.engine.floating_frames[&2], rect(350, 150, 300, 200));
+        assert_eq!(tiler.engine.tiled(), 1);
+        assert_eq!(
+            tiler.action(actions::Action::Float, &screens, &config),
+            Err("This window can't be resized, so it can't be tiled.".into())
+        );
+        assert_eq!(tiler.engine.tiled(), 1);
     }
 
     #[test]

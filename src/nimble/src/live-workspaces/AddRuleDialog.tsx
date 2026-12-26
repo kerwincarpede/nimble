@@ -326,6 +326,7 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
   };
   // Tiling needs no rule of its own, so a tiled rule must send or size its windows.
   const tileNeedsPlacement = choice === "layout" && Object.keys(placementChange(placement)).length === 0;
+  const cannotTile = choice === "layout" && platform === "macos" && kind === "fixed-size";
   const matches = matchingWindows(open, picked.ids, platform, title, pattern);
   // The open windows come front first, so the first of the app's is the one used last.
   const lastWindow = (matchingWindows(open, picked.ids, platform, "", false) as OpenWindow[]).find((window) => window.title.trim() !== "");
@@ -336,7 +337,7 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
         <span className="ws-muted ar-applies">Applies within a second.{managing ? "" : " No window moves until management is on."}</span>
         <button type="button" className="btn" disabled={saving} onClick={back}>Back</button>
         <button type="button" className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || tileNeedsPlacement} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
+        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || tileNeedsPlacement || cannotTile} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
       </>}>
       <div className="dlg-body ar-add">
         <p className="ws-muted mono">{picked.ids.map(ruleIdText).join(" · ")}</p>
@@ -384,7 +385,8 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
             </label>
           ))}
         </fieldset>
-        {tileNeedsPlacement && <p className="ws-muted" role="status">Choose a Workspace or a size above, so the rule has something to do.</p>}
+        {cannotTile && <p className="ws-muted" role="status">On macOS, Nimble can’t tile a window that can’t be resized. Choose {ADD_NAMES.float} instead.</p>}
+        {tileNeedsPlacement && !cannotTile && <p className="ws-muted" role="status">Choose a Workspace or a size above, so the rule has something to do.</p>}
         {choice === "exclude" && isolated && (
           <p className="ar-note"><Icon name="info" />If {picked.label} has windows parked on a hidden Workspace, Nimble brings them back into view first. The rule shows Releasing until they’re back.</p>
         )}
