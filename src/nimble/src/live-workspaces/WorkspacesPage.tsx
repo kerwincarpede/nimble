@@ -432,7 +432,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     : failure?.kind === "save" || (onRules && rules.saveFailed) || (onBar && bar.failed) ? "failed"
       : snapshot.problem || (onRules && rules.rules?.problem) ? "blocked" : "saved";
   const saveStatus = <SaveStatus state={saveState} />;
-  const setupProps: SetupProps = { snapshot, disabled: !!snapshot.problem, save: saveSettings, saveStatus };
+  const setupProps: SetupProps = { snapshot, disabled: !!snapshot.problem, save: saveSettings, saveError: failure?.kind === "save" ? failure.message : null, saveStatus };
   const steps = guideSteps(rows, tiling, macos || !!status.capabilities?.automation, bar.status?.enabled ?? true, barShown, highlight.enabled);
   const guiding = guideOpened || (!hideGuide && steps.some((step) => !step.done));
   const showGuide = () => {

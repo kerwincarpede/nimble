@@ -170,7 +170,7 @@ const RECORD_FOR_MS = 14_000;
 const OWN_SHOWN = 8;
 const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", split: "Split", "main-and-stack": "Main and stack", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones", float: "Float" };
 
-export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
+export default function KeysPage({ snapshot, disabled, save, saveError, saveStatus }: SetupProps) {
   const host = useHost();
   const { platform } = host;
   const stillHeld = useHeldKeys(platform);
@@ -376,7 +376,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
       </section>}
       {off && <p className="notice warn" role="note"><Icon name="warn" /><span>Some keys aren’t working yet. They need your permission.</span><button type="button" className="btn sm" onClick={() => setReviewing(true)}>Review</button></p>}
       {reviewing && <PermissionsDialog needs={needs} onCheck={check} onClose={() => setReviewing(false)} />}
-      {changing && <ChangeStyle snapshot={snapshot} context={styleContext} current={style} tiling={managing} movable={snapshot.status.ownership !== "unsupported"} busy={applying || !!disabled}
+      {changing && <ChangeStyle snapshot={snapshot} context={styleContext} current={style} tiling={managing} movable={snapshot.status.ownership !== "unsupported"} busy={applying || !!disabled} error={applying ? null : saveError}
         onApply={(change) => void applyStyleChange(change)} onClose={() => setChanging(false)} />}
       {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
       {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}

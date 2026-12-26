@@ -93,5 +93,6 @@ export interface SetupProps {
   snapshot: WorkspaceSnapshot;
   saveStatus: ReactNode;
   disabled: boolean;
+  saveError?: string | null;
   save: (update: (current: TilingSettings, snapshot: WorkspaceSnapshot) => TilingSettings, options?: { checkLeaderRevision: true }) => Promise<boolean>;
 }

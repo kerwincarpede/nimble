@@ -1400,3 +1400,12 @@ describe("Management strip", () => {
     expect(calls.some((call) => JSON.stringify(call.payload).includes('"action":"restore"'))).toBe(true);
   });
 });
+
+it("says in the dialog why a key style could not be saved", async () => {
+  const user = userEvent.setup();
+  backend({ tiling: styled(NIMBLE), saveError: "disk is full" });
+  const dialog = await changeStyle(user);
+  await user.click(dialog.getByRole("radio", { name: /^Vim/ }));
+  await user.click(dialog.getByText("Apply key style", { selector: "button" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("disk is full");
+});
