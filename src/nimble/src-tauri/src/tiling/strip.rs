@@ -670,7 +670,12 @@ impl Engine {
         let root = self.root_orientation(key);
         let mut tree = tree.clone();
         for id in tree.windows() {
-            if !ids.contains(&id) {
+            if ids.contains(&id) {
+                continue;
+            }
+            if tree.mode == Mode::Split {
+                tree.remove_keeping_groups(id, root);
+            } else {
                 tree.remove(id, root);
             }
         }

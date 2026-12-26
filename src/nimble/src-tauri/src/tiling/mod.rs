@@ -12991,7 +12991,7 @@ mod tests {
         let area = rect(0, 0, 1600, 900);
         for (layout, action, minimised_first) in [
             (tree::Mode::Tiles, Action::Join(Direction::Left), vec![1, 4]),
-            (tree::Mode::Split, Action::RotateSplit, vec![4]),
+            (tree::Mode::Split, Action::RotateSplit, vec![1, 4]),
             (
                 tree::Mode::Scrolling,
                 Action::Column(Column::TakeIn),
@@ -13045,11 +13045,18 @@ mod tests {
                 );
 
                 scenario.windows.push(all[away as usize - 1].clone());
-                assert_eq!(
-                    settled(&mut scenario).windows(),
-                    [1, 2, 3, 4],
-                    "{layout:?} {away}"
-                );
+                let mut all_back = settled(&mut scenario);
+                assert_eq!(all_back.windows(), [1, 2, 3, 4], "{layout:?} {away}");
+                if (layout, away) != (tree::Mode::Split, 4) {
+                    let own = tree::Node::Window(away);
+                    let at = all_back.children.iter().position(|c| c.node == own);
+                    let at = at.unwrap_or_else(|| panic!("{layout:?} {away}: {all_back:?}"));
+                    all_back.children.remove(at);
+                    assert!(
+                        all_back.same_groups(&grouped, tree::Orientation::Horizontal),
+                        "{layout:?} {away}: {all_back:?} not {grouped:?}"
+                    );
+                }
             }
         }
     }
