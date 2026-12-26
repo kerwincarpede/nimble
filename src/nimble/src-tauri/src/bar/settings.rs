@@ -2173,6 +2173,23 @@ mod tests {
     }
 
     #[test]
+    fn undoing_a_hidden_kept_widget_keeps_it_to_its_display_again() {
+        let mut bar = readings_on_the_hisense();
+        let kept = BTreeMap::from([("cpu".to_owned(), "HISENSE".to_owned())]);
+        bar.widget_displays = Some(kept.clone());
+        let hide = json!({ "id": HISENSE, "widgets": [{ "id": "cpu", "enabled": false }] });
+        send(&mut bar, hide).unwrap();
+        assert_eq!(bar.widget_displays, Some(BTreeMap::new()));
+        let undo = json!({
+            "id": HISENSE,
+            "widgetDisplay": { "widget": "cpu", "display": HISENSE },
+            "widgets": [{ "id": "cpu", "enabled": true }],
+        });
+        send(&mut bar, undo).unwrap();
+        assert_eq!(bar.widget_displays, Some(kept));
+    }
+
+    #[test]
     fn a_widget_the_theme_hides_shows_on_every_display_when_asked() {
         let mut bar = readings_on_the_hisense();
         bar.displays.get_mut(HISENSE).unwrap().widgets.clear();

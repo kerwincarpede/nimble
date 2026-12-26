@@ -498,6 +498,14 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
       const value = widgetDisplay.display && (setup.displays.find((display) => display.id === widgetDisplay.display)?.name ?? widgetDisplay.display);
       next.widgetDisplays = value ? { ...others, [widgetDisplay.widget]: value } : others;
     }
+    if (widgets) {
+      const homes = next.widgetDisplays ?? {};
+      const name = setup.displays.find((display) => display.id === id)?.name;
+      next.widgetDisplays = Object.fromEntries(Object.entries(homes).filter(([widget, home]) => {
+        const row = widgets.find((entry) => entry.id === widget);
+        return !row || row.enabled === (home === name || home === id);
+      }));
+    }
     next.displays = next.displays.map((display) => display.id !== id ? display : {
       ...display,
       ...(position && { position }),
