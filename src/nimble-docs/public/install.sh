@@ -15,7 +15,7 @@
 # links the nimble command into ~/.local/bin and adds that folder to PATH in
 # your shell's startup file. A .deb or .rpm puts it in /usr/bin already.
 #
-# Needs curl, tar, and jq or python3. The script is wrapped in main(), so a
+# Needs curl and tar, and on Linux jq or python3. The script is wrapped in main(), so a
 # download cut short runs nothing.
 
 set -eu
@@ -38,7 +38,7 @@ Linux: installs the .deb (apt) or .rpm (dnf, zypper), using sudo when not
        root; otherwise, or when that fails, installs the AppImage into
        ~/.local/bin and adds Nimble to the app menu.
 
-Needs curl, tar, and jq or python3.
+Needs curl and tar, and on Linux jq or python3.
 EOF
 }
 
@@ -49,31 +49,36 @@ fail() {
 }
 has() { command -v "$1" >/dev/null 2>&1; }
 
-# The latest.json field `.platforms[KEY].url`, or nothing when KEY is absent.
-platform_url() {
+# The latest.json field `.platforms[KEY].url`, or `.version` without a KEY.
+# Prints nothing when the field is absent. Every Mac has osascript, but its
+# python3 may only be a stand-in that asks to install the developer tools.
+manifest_field() {
   if has jq; then
-    jq -r --arg key "$1" '.platforms[$key].url // empty' "$MANIFEST"
-  else
-    python3 - "$1" "$MANIFEST" <<'EOF'
-import json, sys
-with open(sys.argv[2]) as f:
-    entry = json.load(f).get("platforms", {}).get(sys.argv[1]) or {}
-print(entry.get("url", ""))
-EOF
-  fi
+    jq -r --arg key "$1" '(if $key == "" then .version else .platforms[$key].url end) // empty' "$MANIFEST"
+  elif [ "$os" = darwin ]; then
+    osascript -l JavaScript - "$MANIFEST" "$1" <<'EOF'
+ObjC.import("Foundation");
+function run([path, key]) {
+  const text = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
+  const manifest = JSON.parse(text.js);
+  return (key ? ((manifest.platforms || {})[key] || {}).url : manifest.version) || "";
 }
-
-manifest_version() {
-  if has jq; then
-    jq -r '.version // empty' "$MANIFEST"
+EOF
   else
-    python3 - "$MANIFEST" <<'EOF'
+    python3 - "$MANIFEST" "$1" <<'EOF'
 import json, sys
 with open(sys.argv[1]) as f:
-    print(json.load(f).get("version", ""))
+    manifest = json.load(f)
+key = sys.argv[2]
+entry = (manifest.get("platforms", {}).get(key) or {}) if key else manifest
+print(entry.get("url" if key else "version", ""))
 EOF
-  fi
+  fi || fail "could not read the release manifest."
 }
+
+platform_url() { manifest_field "$1"; }
+
+manifest_version() { manifest_field ""; }
 
 download() {
   curl -fsSL --retry 3 -o "$2" "$1" || fail "could not download $1"
@@ -287,7 +292,8 @@ main() {
 
   has curl || fail "curl is required."
   has tar || fail "tar is required."
-  has jq || has python3 || fail "jq or python3 is required to read the release manifest."
+  [ "$os" = darwin ] || has jq || has python3 ||
+    fail "jq or python3 is required to read the release manifest."
 
   tmp=$(mktemp -d 2>/dev/null || mktemp -d -t nimble)
   trap 'rm -rf "$tmp"' EXIT
