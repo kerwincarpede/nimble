@@ -20,12 +20,13 @@ const row = (name: string): NamedWorkspace => ({ name, color: null, displays: []
 const hisense = { id: "H-1", name: "HISENSE", primary: true, workArea: { x: 0, y: 0, width: 3840, height: 2160 } };
 const builtIn = { id: "B-1", name: "Built-in", primary: false, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 
-function backend({ tiling = null, status = {}, problem = null, saveError = null, reorderWait, hookWait, manageError }: {
+function backend({ tiling = null, status = {}, problem = null, saveError = null, reorderWait, saveWait, hookWait, manageError }: {
   tiling?: TilingSettings | null;
   status?: Partial<ManagementStatus>;
   problem?: string | null;
   saveError?: string | null;
   reorderWait?: Promise<void>;
+  saveWait?: Promise<void>;
   hookWait?: Promise<void>;
   manageError?: string;
 } = {}) {
@@ -82,13 +83,14 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
       hypers.push(hyper);
       return { supported: true, active: enabled, error: null, ...hyper };
     },
-    runtime_request: ({ request }) => {
+    runtime_request: async ({ request }) => {
       if (request.kind === "permissions") return { accessibility: "allowed", inputMonitoring: "allowed" };
       if (request.kind === "keyLayout") return { ...NO_LAYOUT, recorded: { KeyY: "KeyZ", Semicolon: null } };
       if (request.kind !== "saveNamespace") throw new Error(`Unexpected ${request.kind}`);
       if (saveError) throw saveError;
       expect(request.basedOn).toBe(value.revision);
       saves.push(request.value as TilingSettings);
+      await saveWait;
       value = { ...value, tiling: request.value as TilingSettings, revision: `r${++revision}` };
       return { revision: value.revision };
     },
@@ -961,6 +963,23 @@ describe("Events", () => {
     await user.click(focus.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(focus.queryByText("sh: statusbr: command not found")).toBeNull());
     expect((await menu()).queryByRole("button", { name: "Events, 1 failed" })).toBeNull();
+  });
+
+  it("keeps what is typed into a command while its last save finishes", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const { saves } = backend({ tiling: {}, saveWait: new Promise<void>((resolve) => { finish = resolve; }) });
+    page();
+    await open(user, /^Events/);
+    const workspace = within(screen.getByRole("region", { name: "When the focused Workspace changes" }));
+    const command = workspace.getByRole("textbox", { name: "Command" });
+    await user.type(command, "echo one{Enter} && echo two");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await act(async () => { finish(); });
+    expect(await screen.findByText("Configuration saved.")).toBeInTheDocument();
+    expect(command).toHaveValue("echo one && echo two");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(saves[1]?.hooks).toEqual({ deskChanged: "echo one && echo two" }));
   });
 
   it("clears a half-typed command without saving it first", async () => {

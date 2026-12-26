@@ -1,5 +1,5 @@
 .app.dirty:has(.savebar.show) .wi-scroll, .app.dirty:has(.savebar.show) .list-pane { padding-bottom: 120px; }
-.wi { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
+.wi { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
 .wi.arrive { animation: arrive 900ms var(--ease); }
 @keyframes arrive { 0% { opacity: 0; transform: translateY(10px); } 35% { opacity: 1; transform: none; } }
 .wi.arrive .wi-head .plate { animation: plateIn 900ms var(--snap); }

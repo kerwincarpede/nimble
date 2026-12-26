@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type TextareaHTMLAttributes } from "react";
 import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { fileManager, hereName, useHost } from "../app/platform";
 import type { InstalledApp } from "../workspace/api";
-import { APP_ID_HELP, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
+import { APP_ID_HELP, appMatches, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
 import { appIdText } from "../workspace/profile";
 import Dropdown from "../app/Dropdown";
@@ -64,8 +64,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
   useEffect(() => {
     root.current?.scrollIntoView?.({ block: "nearest" });
   }, [apps]);
-  const q = query.trim().toLowerCase();
-  const shown = (apps ?? []).filter((app) => app.name.toLowerCase().includes(q));
+  const shown = (apps ?? []).filter((app) => appMatches(app, query));
   const isTaken = (app: InstalledApp) => taken.some((other) => sameAppIdentity(other, app.app));
   const highlighted = cursor >= 0 && cursor < shown.length ? cursor : -1;
   const isPicked = (app: InstalledApp) => picked.some((other) => sameAppIdentity(other.app, app.app));
@@ -127,25 +126,25 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
       </div>}
       <div className="search">
         <Icon name="search" />
-        <input type="search" aria-label={searchLabel} placeholder={`Search apps on ${hereName(platform)}`} value={query} autoFocus data-autofocus
+        <input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label={searchLabel} placeholder={`Search apps on ${hereName(platform)}`} value={query} autoFocus data-autofocus
           aria-controls={`${ids}-apps`} aria-activedescendant={highlighted >= 0 ? `${ids}-app-${highlighted}` : undefined}
           onKeyDown={onSearchKey} onChange={(e) => {
             setQuery(e.target.value);
             setCursor(-1);
           }} />
       </div>
-      <ul className="app-grid" id={`${ids}-apps`} aria-label="Installed apps">
-        {apps === null && <li className="faint">Looking for apps…</li>}
+      <ul className="app-grid" id={`${ids}-apps`} role="listbox" aria-label="Installed apps" aria-multiselectable={onPickMany ? true : undefined}>
+        {apps === null && <li role="presentation" className="faint">Looking for apps…</li>}
         {apps !== null && !shown.length && (
-          <li className="faint">{apps.length ? `No installed app matches “${query}”. Check the spelling, or enter its ID by hand.` : "Nimble couldn't list the apps here. Enter an app ID by hand."}</li>
+          <li role="presentation" className="faint">{apps.length ? `No installed app matches “${query}”. Check the spelling, or enter its ID by hand.` : "Nimble couldn't list the apps here. Enter an app ID by hand."}</li>
         )}
         {shown.map((app, index) => {
           const added = isTaken(app);
           const word = added ? "Added" : note?.(app);
           return (
-            <li key={`${app.name}-${appIdText(app.app)}`}>
-              <button type="button" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
-                aria-pressed={onPickMany && !added ? isPicked(app) : undefined} onClick={() => choose(app)}>
+            <li key={`${app.name}-${appIdText(app.app)}`} role="presentation">
+              <button type="button" role="option" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
+                aria-selected={onPickMany ? isPicked(app) : index === highlighted} onClick={() => choose(app)}>
                 <AppTile name={app.name} app={app.app} size={24} />
                 <span>{app.name}</span>
                 {word && <small>{word}</small>}
@@ -422,16 +421,49 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   );
 }
 
-export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { id: string; min: number; max: number; value: number; disabled?: boolean; onChange: (value: number) => void }) {
+interface NumberInputProps {
+  id: string;
+  min: number;
+  max: number;
+  value: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}
+
+function NumberInput({ value, onChange, ...input }: NumberInputProps & { step?: "any" }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <input id={id} type="number" min={min} max={max} value={draft ?? value} disabled={disabled} onBlur={() => setDraft(null)} onChange={(event) => {
+    <input {...input} type="number" value={draft ?? value} onBlur={() => setDraft(null)} onChange={(event) => {
       const text = event.target.value;
       setDraft(text);
       const number = Number(text);
-      if (text.trim() && Number.isFinite(number)) onChange(Math.max(min, Math.round(number)));
+      if (text.trim() && Number.isFinite(number)) onChange(number);
     }} />
   );
+}
+
+export function WholeNumberInput({ onChange, ...input }: NumberInputProps) {
+  return <NumberInput {...input} onChange={(number) => onChange(Math.max(input.min, Math.round(number)))} />;
+}
+
+function toThousandths(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+function argumentsOf(text: string): string[] {
+  const lines = text.split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines;
+}
+
+export function ArgumentsInput({ value, onChange, ...input }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & { value: string[]; onChange: (args: string[]) => void }) {
+  const saved = value.join("\n");
+  const [draft, setDraft] = useState(saved);
+  const shown = JSON.stringify(argumentsOf(draft)) === JSON.stringify(value) ? draft : saved;
+  return <textarea spellCheck={false} {...input} value={shown} onChange={(event) => {
+    setDraft(event.target.value);
+    onChange(argumentsOf(event.target.value));
+  }} />;
 }
 
 function envOf(text: string): CommandSpec["env"] {
@@ -461,7 +493,7 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
           </div>
           <div className="field">
             <label htmlFor={`${ids}-args`}>Arguments, one per line</label>
-            <textarea id={`${ids}-args`} value={command.args.join("\n")} spellCheck={false} onChange={(e) => onChange({ ...command, args: e.target.value ? e.target.value.split("\n") : [] })} />
+            <ArgumentsInput id={`${ids}-args`} value={command.args} onChange={(args) => onChange({ ...command, args })} />
           </div>
         </>
       )}
@@ -474,11 +506,11 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-timeout`}>Stop it after (seconds)</label>
-            <WholeNumberInput id={`${ids}-timeout`} min={1} max={3600} value={Math.round(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds * 1000 })} />
+            <NumberInput id={`${ids}-timeout`} min={0.001} max={3600} step="any" value={toThousandths(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds > 0 ? Math.max(1, Math.round(seconds * 1000)) : 1000 })} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-output`}>Output kept (KB)</label>
-            <WholeNumberInput id={`${ids}-output`} min={0} max={1024} value={Math.round(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: kilobytes * 1024 })} />
+            <NumberInput id={`${ids}-output`} min={0} max={1024} step="any" value={toThousandths(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: Math.max(0, Math.round(kilobytes * 1024)) })} />
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>

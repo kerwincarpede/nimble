@@ -39,7 +39,7 @@ function requests(calls: ReturnType<typeof mockCommands>, kind: string) {
 }
 
 async function appButton(name: string): Promise<HTMLButtonElement> {
-  const list = screen.getByRole("list", { name: "Installed apps" });
+  const list = screen.getByRole("listbox", { name: "Installed apps" });
   const button = (await within(list).findByText(name)).closest("button");
   if (!button) throw new Error(`No button for ${name}`);
   return button;
@@ -67,12 +67,24 @@ describe("AppPicker", () => {
     render(<AppPicker platform="macos" title="Choose an app" onPick={onPick} onClose={() => {}} />);
     expect(screen.getByText("Looking for apps…")).toBeInTheDocument();
     expect(await appButton("Figma")).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this Mac");
+    expect(screen.getByRole("combobox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this Mac");
 
-    await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), "sla");
-    expect(within(screen.getByRole("list", { name: "Installed apps" })).queryByText("Figma")).not.toBeInTheDocument();
+    await replaceText(user, screen.getByRole("combobox", { name: "Search apps" }), "sla");
+    expect(within(screen.getByRole("listbox", { name: "Installed apps" })).queryByText("Figma")).not.toBeInTheDocument();
     await user.click(await appButton("Slack"));
     expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
+  });
+
+  it("finds an app by the name macOS shows or the name of its file", async () => {
+    const user = userEvent.setup();
+    backend({}, [...APPS, { name: "Notizen", fileName: "Notes", app: { kind: "bundleId", id: "com.apple.Notes" } }]);
+    render(<AppPicker platform="macos" title="Choose an app" onPick={() => {}} onClose={() => {}} />);
+    await appButton("Figma");
+    for (const query of ["notiz", "notes"]) {
+      await replaceText(user, screen.getByRole("combobox", { name: "Search apps" }), query);
+      expect(await appButton("Notizen")).toBeInTheDocument();
+      expect(screen.queryByText("Figma")).not.toBeInTheDocument();
+    }
   });
 
   it("scrolls itself into view and shows each app's full name on hover", async () => {
@@ -85,12 +97,29 @@ describe("AppPicker", () => {
     expect(code).toHaveAttribute("title", "Visual Studio Code · com.microsoft.VSCode");
   });
 
+  it("names the highlighted app to screen readers as the arrow keys move", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onPick = vi.fn();
+    render(<AppPicker platform="macos" title="Choose an app" onPick={onPick} onClose={() => {}} />);
+    await appButton("Figma");
+    const search = screen.getByRole("combobox", { name: "Search apps" });
+    const list = screen.getByRole("listbox", { name: "Installed apps" });
+    expect(search).toHaveAttribute("aria-expanded", "true");
+    expect(search).toHaveAttribute("aria-controls", list.id);
+    await user.type(search, "{ArrowDown}{ArrowDown}");
+    const slack = within(list).getByRole("option", { name: "Slack", selected: true });
+    expect(search).toHaveAttribute("aria-activedescendant", slack.id);
+    await user.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
+  });
+
   it("says when nothing matches the search", async () => {
     const user = userEvent.setup();
     backend();
     render(<AppPicker platform="macos" title="Choose an app" onPick={() => {}} onClose={() => {}} />);
     await appButton("Figma");
-    await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), "zzz");
+    await replaceText(user, screen.getByRole("combobox", { name: "Search apps" }), "zzz");
     expect(screen.getByText("No installed app matches “zzz”. Check the spelling, or enter its ID by hand.")).toBeInTheDocument();
   });
 
@@ -111,7 +140,7 @@ describe("AppPicker", () => {
     const onClose = vi.fn();
     render(<AppPicker platform="linux" title="Pick" onPick={() => {}} onClose={onClose} />);
     expect(await screen.findByText("Nimble couldn't list the apps here. Enter an app ID by hand.")).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this computer");
+    expect(screen.getByRole("combobox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this computer");
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
   });
@@ -515,5 +544,35 @@ describe("CommandFields", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["run", "dev"] }));
     await replaceText(user, args, "");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: [] }));
+  });
+
+  it("leaves out new lines after the last argument but keeps an empty one between others", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onChange = vi.fn();
+    render(<EditableCommand start={{ ...newShellCommand(""), mode: "argv", program: "git", args: [] } as CommandSpec} onChange={onChange} />);
+    const args = screen.getByLabelText("Arguments, one per line");
+    await user.type(args, "commit{Enter}{Enter}");
+    expect(args).toHaveValue("commit\n\n");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["commit"] }));
+    await user.type(args, "-m{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["commit", "", "-m"] }));
+  });
+
+  it("shows limits under a whole second or KB as they are", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onChange = vi.fn();
+    render(<EditableCommand start={{ ...newShellCommand("echo hi"), timeoutMs: 400, maxOutputBytes: 512 }} onChange={onChange} />);
+    const timeout = screen.getByLabelText<HTMLInputElement>("Stop it after (seconds)");
+    const output = screen.getByLabelText<HTMLInputElement>("Output kept (KB)");
+    expect(timeout).toHaveValue(0.4);
+    expect(timeout).toBeValid();
+    expect(output).toHaveValue(0.5);
+    expect(output).toBeValid();
+    await replaceText(user, timeout, "1.4");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 1400 }));
+    await replaceText(user, output, "0.25");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxOutputBytes: 256 }));
   });
 });

@@ -413,6 +413,36 @@ describe("WorkspacePage", () => {
     expect(orderItem("Notes")).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("reorders the clicked item with Alt and the arrow keys while its details have focus", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    const names = () => lastSaved(calls)[0].items.map(({ label }) => label);
+    await user.click(orderItem("Figma"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Figma", level: 2 })).toHaveFocus());
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Slack", "Figma"]));
+    expect(screen.getByText("Figma moved to position 2 of 2.")).toBeInTheDocument();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}{ArrowUp}");
+    await user.click(await screen.findByRole("button", { name: "Edit Figma" }));
+    await user.click(await screen.findByRole("textbox", { name: "Name" }));
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}{Escape}");
+    expect(requests(calls, "save")).toHaveLength(1);
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Figma", "Slack"]));
+  });
+
+  it("reorders with the arrow keys after a click on a handle that the browser does not focus", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: /^Move Figma/ }), { detail: 1 });
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(lastSaved(calls)[0].items.map(({ label }) => label)).toEqual(["Slack", "Figma"]));
+  });
+
   it("keeps focus on the order buttons when a move reaches either end", async () => {
     const user = userEvent.setup();
     const extra = Array.from({ length: 6 }, (_, index) => ({ ...notes, id: `folder-${index}`, label: `Folder ${index + 1}` }));
@@ -545,7 +575,7 @@ describe("WorkspacePage", () => {
     const dialog = screen.getByRole("dialog", { name: "Choose an app" });
     expect(itemDetails()).not.toContainElement(dialog);
     expect(within(dialog).getByRole("button", { name: "Enter an app ID by hand" })).toBeInTheDocument();
-    await user.click(await within(dialog).findByRole("button", { name: "Linear" }));
+    await user.click(await within(dialog).findByRole("option", { name: "Linear" }));
     await waitFor(() => expect(lastSaved(calls)[0].items[0]).toMatchObject({ label: "Linear", targets: { macos: { type: "app", app: LINEAR }, windows } }));
     expect(within(screen.getByRole("dialog", { name: "Edit app" })).getByRole("button", { name: "Change the app for Linear" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Done" }));
@@ -1248,18 +1278,18 @@ describe("WorkspacePage", () => {
     const order = await screen.findByRole("region", { name: "What opens" });
     await user.click(within(order).getByRole("button", { name: "Add" }));
     await user.click(within(order).getByRole("menuitem", { name: /An app/ }));
-    const installed = await screen.findByRole("list", { name: "Installed apps" });
-    expect(await within(installed).findByRole("button", { name: /Figma/ })).toBeDisabled();
-    const linear = within(installed).getByRole("button", { name: "Linear" });
-    await user.click(within(installed).getByRole("button", { name: "Notes" }));
+    const installed = await screen.findByRole("listbox", { name: "Installed apps" });
+    expect(await within(installed).findByRole("option", { name: /Figma/ })).toBeDisabled();
+    const linear = within(installed).getByRole("option", { name: "Linear" });
+    await user.click(within(installed).getByRole("option", { name: "Notes" }));
     await user.click(linear);
-    expect(linear).toHaveAttribute("aria-pressed", "true");
+    expect(linear).toHaveAttribute("aria-selected", "true");
     expect(requests(calls, "save")).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: "Add 2 apps" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map(({ label }) => label)).toEqual(["Figma", "Slack", "Notes", "Linear"]));
     expect(requests(calls, "save")).toHaveLength(1);
-    expect(screen.queryByRole("list", { name: "Installed apps" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox", { name: "Installed apps" })).not.toBeInTheDocument();
   });
 
   it("adds an app, a folder, a website and a command from Add", async () => {
@@ -1273,7 +1303,7 @@ describe("WorkspacePage", () => {
     };
 
     await add(/An app/);
-    await user.click(await screen.findByRole("button", { name: "Linear" }));
+    await user.click(await screen.findByRole("option", { name: "Linear" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add 1 app" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Figma", "Slack", "Linear"]));
     expect(screen.getByText("Added 1 app to Client work")).toBeInTheDocument();
@@ -1323,7 +1353,7 @@ describe("WorkspacePage", () => {
     await user.click(orderItem("Figma"));
     const edit = await editApp(user, "Figma");
     await user.click(within(edit).getByRole("button", { name: "Change the app for Figma" }));
-    const search = screen.getByRole("searchbox", { name: "Search apps" });
+    const search = screen.getByRole("combobox", { name: "Search apps" });
     expect(search).toHaveFocus();
     const escape = async () => {
       (document.activeElement as HTMLElement).blur();
@@ -1418,6 +1448,9 @@ describe("WorkspacePage", () => {
     expect(edit.getByLabelText("Arguments, one per line (optional)")).toHaveAttribute("spellcheck", "false");
     await replaceText(user, edit.getByLabelText("Arguments, one per line (optional)"), "--profile\nWork");
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects", args: ["--profile", "Work"] })), { timeout: 2000 });
+    await user.type(edit.getByLabelText("Arguments, one per line (optional)"), "{Enter}--new-window{Enter}");
+    await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects", args: ["--profile", "Work", "--new-window"] })), { timeout: 2000 });
+    await replaceText(user, edit.getByLabelText("Arguments, one per line (optional)"), "--profile\nWork");
     await user.click(edit.getByRole("button", { name: "Clear the folder to open" }));
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ args: ["--profile", "Work"] })), { timeout: 2000 });
   });

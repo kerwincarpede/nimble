@@ -1,5 +1,6 @@
 import { useId, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Switch } from "../app/controls";
+import { focusAfterClick } from "../app/focusAfterClick";
 import Menu from "../app/Menu";
 import { Grip, Icon } from "../app/icons";
 import { AppTile } from "../runtime/TargetFields";
@@ -124,14 +125,14 @@ export default function BenchOrder({ profile, platform, wayland, compact, layout
             return (
               <li key={item.id} data-k={item.id} value={index + 1} className={[dragging === item.id ? "dragging" : "", off ? "off" : ""].filter(Boolean).join(" ") || undefined}>
                 <button type="button" className="grip" disabled={(!!filter || items.length < 2) && target.type !== "app"} aria-label={`Move ${item.label}${filter || items.length < 2 ? "" : ". Use the arrow keys."}`}
-                  onKeyDown={(event) => reorder(event, index, false)} onPointerDown={(event) => onDrag(event, item)}><Grip /></button>
+                  onClick={focusAfterClick} onKeyDown={(event) => reorder(event, index, false)} onPointerDown={(event) => onDrag(event, item)}><Grip /></button>
                 <button ref={(element) => itemRef(item.id, element)} type="button" className="bench-order-item" aria-pressed={selected === item.id} aria-keyshortcuts={filter || items.length < 2 ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
                   aria-label={`${index + 1}. ${item.label}, ${where}${folder ? `, folder ${folder}` : ""}${off ? ", Off" : isExcluded ? `, ${EXCLUDED_LABEL}` : status.kind === "ok" ? "" : `, ${status.text}`}${!off && failed(item.id) ? ", Failed last run" : ""}`}
                   title={places.length ? places.join("\n") : where}
                   onPointerDown={(event) => onDrag(event, item)}
                   onClick={(event) => {
                     if (target.type !== "app" || event.detail < 2) {
-                      if (event.detail === 1) event.currentTarget.focus({ preventScroll: true });
+                      if (event.detail === 1) focusAfterClick(event);
                       onSelect(item.id, target.type === "app" && event.detail === 1);
                     }
                   }}

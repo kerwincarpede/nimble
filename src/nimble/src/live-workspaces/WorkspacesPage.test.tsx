@@ -802,7 +802,7 @@ describe("Workspaces", () => {
 
     await user.click(within(enterSec).getByRole("button", { name: "Add action" }));
     await user.click(within(enterSec).getByRole("menuitem", { name: "Open an app" }));
-    await user.click(await within(enterSec).findByRole("button", { name: /Spotify/ }));
+    await user.click(await within(enterSec).findByRole("option", { name: /Spotify/ }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "enter", action: { app: "com.spotify.client", label: "Spotify" },
     }));

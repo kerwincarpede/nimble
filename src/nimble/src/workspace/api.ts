@@ -83,6 +83,7 @@ export interface Profile {
 
 export interface InstalledApp {
   name: string;
+  fileName?: string;
   app: AppId;
 }
 

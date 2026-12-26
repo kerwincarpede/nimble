@@ -124,10 +124,10 @@ function WindowDrawing({ platform, screen, windows, total, selected, drop, onDra
       </div>
       <div className={`bench-stand ${screen.builtIn ? "laptop" : "monitor"}`} aria-hidden="true" />
       <figcaption>
-        <Icon name={screen.builtIn ? "laptop" : "display"} /><b title={screen.name}>{screen.name}</b>
+        <span className="bench-display-name"><Icon name={screen.builtIn ? "laptop" : "display"} /><b title={screen.name}>{screen.name}</b></span>
         {!screen.connected && <span className="away">Not connected</span>}
         {crowded ? <button type="button" className="bench-link" aria-haspopup="dialog" aria-label={`Choose from all ${plural(total, "window")} on ${screen.name}`} onClick={onAll}>{plural(total, "window")}<Icon name="down" /></button>
-          : screen.connected && screen.resolution && <span>{screen.resolution}</span>}
+          : screen.connected && screen.resolution && <span className="bench-resolution">{screen.resolution}</span>}
       </figcaption>
     </figure>
   );

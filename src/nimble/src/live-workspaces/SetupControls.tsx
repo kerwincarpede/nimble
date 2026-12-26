@@ -22,11 +22,14 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
   const [draft, setDraft] = useState(shown);
   const [base, setBase] = useState(shown);
   const [invalid, setInvalid] = useState(false);
+  const [editing, setEditing] = useState(false);
   const sent = useRef<{ text: string; from: string } | null>(null);
   if (base !== shown) {
     setBase(shown);
-    setDraft(shown);
-    setInvalid(false);
+    if (!editing || draft === base || (draft && Number(draft) === value)) {
+      setDraft(shown);
+      setInvalid(false);
+    }
   }
   const id = useId();
   const errorId = `${id}-error`;
@@ -66,11 +69,15 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
           const input = event.currentTarget;
           sent.current = null;
           setDraft(input.value);
+          setEditing(true);
           setInvalid(false);
           window.clearTimeout(timer.current);
           timer.current = window.setTimeout(() => commit(input, true), SAVE_AFTER_MS);
         }}
-        onBlur={(event) => commit(event.currentTarget)}
+        onBlur={(event) => {
+          setEditing(false);
+          commit(event.currentTarget);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             sent.current = null;

@@ -4,8 +4,8 @@ import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { appItem, LETTERS, opens } from "../onboarding/setup";
 import { AppTile } from "../runtime/TargetFields";
-import { workspace, type InstalledApp } from "../workspace/api";
-import { useInstalledApps } from "../workspace/apps";
+import { workspace, type InstalledApp, type OpenWindow } from "../workspace/api";
+import { appMatches, hasOpenWindow, useInstalledApps } from "../workspace/apps";
 import { plural } from "../workspace/profile";
 import { labelOf } from "./keymap";
 import { keyCap, latinKeyOf, letterPlace } from "./menuKeys";
@@ -21,7 +21,7 @@ function Key({ letter }: { letter: string }) {
 export default function QuickAssign({ leader, onItems, onClose }: { leader: Leader; onItems: (items: MenuItem[]) => void; onClose: () => void }) {
   const { platform } = useHost();
   const installed = useInstalledApps();
-  const [running, setRunning] = useState<Set<string>>(new Set());
+  const [windows, setWindows] = useState<OpenWindow[]>([]);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [chosen, setChosen] = useState<InstalledApp | null>(null);
@@ -37,11 +37,10 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
     return key && LETTERS.includes(key) ? key : null;
   };
   useEffect(() => {
-    workspace({ kind: "openWindows" }).then(({ windows }) => setRunning(new Set(windows.map((window) => window.appName)))).catch(() => {});
+    workspace({ kind: "openWindows" }).then(({ windows }) => setWindows(windows)).catch(() => {});
   }, []);
-  const wanted = query.trim().toLowerCase();
-  const found = (installed ?? []).filter(({ name }) => name.toLowerCase().includes(wanted))
-    .sort((a, b) => Number(running.has(b.name)) - Number(running.has(a.name)));
+  const found = (installed ?? []).filter((app) => appMatches(app, query))
+    .sort((a, b) => Number(hasOpenWindow(b, windows)) - Number(hasOpenWindow(a, windows)));
   const row = Math.min(cursor, Math.max(0, found.length - 1));
   useEffect(() => {
     document.getElementById(`quick-${row}`)?.scrollIntoView?.({ block: "nearest" });
@@ -176,7 +175,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
               <button key={JSON.stringify(app.app)} id={`quick-${index}`} type="button" role="option" tabIndex={-1} aria-selected={chosen ? app === chosen : index === row} onClick={() => choose(app)}>
                 <AppTile name={app.name} app={app.app} size={28} />
                 <span className="ob-app-name">{app.name}</span>
-                {running.has(app.name) && <small><i className="run-dot" aria-hidden="true" /> Running</small>}
+                {hasOpenWindow(app, windows) && <small><i className="run-dot" aria-hidden="true" /> Running</small>}
                 {key && <kbd className="kc sm signal">{keyCap(key, platform)}</kbd>}
               </button>
             );

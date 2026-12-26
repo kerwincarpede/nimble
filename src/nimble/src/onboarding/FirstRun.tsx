@@ -29,7 +29,7 @@ import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { runtime } from "../runtime/api";
 import type { KeyLayout } from "../runtime/types";
 import { workspace, type Displays, type InstalledApp } from "../workspace/api";
-import { useInstalledApps } from "../workspace/apps";
+import { hasOpenWindow, useInstalledApps } from "../workspace/apps";
 import NewWorkspace from "../workspace/NewWorkspace";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import AppsStep from "./AppsStep";
@@ -136,7 +136,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     let gone = false;
     workspace({ kind: "openWindows" }).then(({ windows }) => {
       if (gone) return;
-      const open = installed.filter((app) => windows.some((window) => JSON.stringify(window.app) === JSON.stringify(app.app) || window.appName === app.name));
+      const open = installed.filter((app) => hasOpenWindow(app, windows));
       setRunning(open.filter((app, index) => open.findIndex((other) => sameApp(app, other)) === index).slice(0, 3));
     }).catch(() => {});
     return () => { gone = true; };

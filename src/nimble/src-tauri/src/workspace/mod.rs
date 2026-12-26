@@ -248,11 +248,16 @@ fn last_app() -> Option<apps::InstalledApp> {
     {
         layout::last_app().map(|(name, id)| apps::InstalledApp {
             name,
+            file_name: None,
             app: AppId::BundleId { id },
         })
     }
     #[cfg(not(target_os = "macos"))]
-    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp { name, app })
+    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp {
+        name,
+        file_name: None,
+        app,
+    })
 }
 
 #[tauri::command]

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { HostContext } from "../app/platform";
 import { appItem } from "../onboarding/setup";
 import { mockCommands } from "../test/mockCommands";
-import type { InstalledApp } from "../workspace/api";
+import type { InstalledApp, OpenWindow } from "../workspace/api";
 import { forgetInstalledApps } from "../workspace/apps";
 import QuickAssign from "./QuickAssign";
 import { newLeader, type MenuItem } from "./types";
@@ -15,11 +15,11 @@ const FIREFOX = app("Firefox");
 const FILES = app("Files");
 const TERMINAL = app("Terminal");
 
-function show(start: MenuItem[]) {
+function show(start: MenuItem[], installed = [FILES, FIREFOX, TERMINAL], windows: OpenWindow[] = []) {
   mockCommands({
     workspace_request: ({ request }) => {
-      if (request.kind === "apps") return [FILES, FIREFOX, TERMINAL] as never;
-      if (request.kind === "openWindows") return { available: false, reason: "", displays: [], windows: [] };
+      if (request.kind === "apps") return installed as never;
+      if (request.kind === "openWindows") return { available: true, reason: null, displays: [], windows };
       throw new Error(`Unexpected ${request.kind}`);
     },
   });
@@ -50,6 +50,14 @@ describe("QuickAssign", () => {
     expect(message()).toMatch(/^Ctrl Alt Space then W opens Firefox\./);
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(keys()).toEqual({});
+  });
+
+  it("puts open apps first when a window reports another name for its app", async () => {
+    const code: InstalledApp = { name: "Visual Studio Code", app: { kind: "bundleId", id: "com.microsoft.VSCode" } };
+    const calendar: InstalledApp = { name: "Calendar", app: { kind: "bundleId", id: "com.apple.iCal" } };
+    show([], [calendar, code], [{ id: "1", app: code.app, appName: "Code", title: "", displayId: "1", rect: { x: 0, y: 0, width: 100, height: 100 } }]);
+    expect(await screen.findByRole("option", { name: /Visual Studio Code.*Running/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([expect.stringContaining("Visual Studio Code"), expect.not.stringContaining("Running")]);
   });
 
   it("asks before taking a used letter, then replaces it", async () => {

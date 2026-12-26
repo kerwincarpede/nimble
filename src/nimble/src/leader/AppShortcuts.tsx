@@ -7,7 +7,7 @@ import { appItem, opens } from "../onboarding/setup";
 import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
-import { useInstalledApps } from "../workspace/apps";
+import { appMatches, useInstalledApps } from "../workspace/apps";
 import { hyperKey, pathsTo, placeItem, samePath, shortestFirst } from "./appPaths";
 import { itemAt, labelOf, removeAt } from "./keymap";
 import LeaderCaps from "./LeaderCaps";
@@ -88,8 +88,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     const held = (app: InstalledApp) => [...shown].some((leader) => pathsTo(leader.items, app).length > 0);
     return [...(installed ?? [])].sort((a, b) => Number(held(b)) - Number(held(a)) || a.name.localeCompare(b.name));
   }, [installed, shown]);
-  const wanted = query.trim().toLowerCase();
-  const found = order.filter(({ name }) => name.toLowerCase().includes(wanted));
+  const found = order.filter((app) => appMatches(app, query));
 
   const same = (a: Cell | null, b: Cell) => !!a && a.column === b.column && JSON.stringify(a.app.app) === JSON.stringify(b.app.app);
   const pathsOf = (column: Column, app: InstalledApp) => shortestFirst(column.leader ? pathsTo(column.leader.items, app) : []);
