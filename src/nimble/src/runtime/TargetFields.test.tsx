@@ -265,10 +265,11 @@ describe("TargetFields", () => {
     await user.click(await appButton("Figma"));
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "bundleId", id: "com.figma.Desktop" } }, "Figma");
     expect(screen.getByLabelText("Bundle ID")).toHaveValue("com.figma.Desktop");
+    expect(screen.getByRole("button", { name: "Choose from your apps…" })).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Choose from your apps…" }));
     await user.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("button", { name: "Choose from your apps…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose from your apps…" })).toHaveFocus();
   });
 
   it("chooses how a Windows app is identified, keeping the text", async () => {

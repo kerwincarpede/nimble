@@ -227,6 +227,12 @@ interface FieldsProps {
 export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, chooseFolder = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const picked = useRef(false);
+  useEffect(() => {
+    if (!picking && picked.current) chooser.current?.focus();
+    picked.current = picking;
+  }, [picking]);
   const [pickProblem, setPickProblem] = useState<string | null>(null);
   const problem = targetProblem(target, platform);
   const problemId = problem ? `${ids}-problem` : undefined;
@@ -269,7 +275,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: unquoted(e.target.value, platform) } : { ...target.app, id: e.target.value } as AppId })}
             />
           </div>
-          {browseHere && !picking && <div><button type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
+          {browseHere && !picking && <div><button ref={chooser} type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
           {browseHere && picking && (
             <div className="wide">
               <AppPicker platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, app) => {

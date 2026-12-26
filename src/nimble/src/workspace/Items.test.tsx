@@ -264,6 +264,7 @@ describe("Items", () => {
     expect(screen.getByLabelText("Search apps")).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByLabelText("Search apps")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose another app" })).toHaveFocus();
     expect(screen.getByText("Figma isn't installed on this Mac. Nimble skips it when you launch.")).toBeInTheDocument();
     expect(outside).not.toHaveBeenCalled();
   });

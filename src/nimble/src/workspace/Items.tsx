@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Grip, Icon, type IconName } from "../app/icons";
 import { hereName, useHost } from "../app/platform";
 import { AppPicker, AppTile, TargetFields } from "../runtime/TargetFields";
@@ -92,6 +92,13 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
   const { platform } = useHost();
   const ids = useId();
   const [choosing, setChoosing] = useState(false);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const edit = useRef<HTMLButtonElement>(null);
+  const chose = useRef(false);
+  useEffect(() => {
+    if (!choosing && chose.current) (chooser.current ?? edit.current)?.focus();
+    chose.current = choosing;
+  }, [choosing]);
   const target = item.targets[platform];
   const canRerun = canRerunOnSwitch(target);
   const summary = target.type === "unavailable" ? `Not set up on ${PLATFORM_NAMES[platform]}` : targetSummary(target);
@@ -121,7 +128,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
           {healthIcon && <Icon name={healthIcon} />}
           {health.kind === "off" ? "Skipped here" : health.text}
         </span>
-        <button type="button" className="link-btn" aria-expanded={open} aria-label={`${open ? "Done editing" : "Edit"} ${item.label}`} onClick={onToggle}>
+        <button ref={edit} type="button" className="link-btn" aria-expanded={open} aria-label={`${open ? "Done editing" : "Edit"} ${item.label}`} onClick={onToggle}>
           {open ? "Done" : "Edit"}
         </button>
         <button type="button" className="icon-btn rm" aria-label={`Remove ${item.label}`} onClick={onRemove}>
@@ -132,7 +139,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
         <div className="fixrow">
           <Icon name="warn" />
           <p>{item.label} isn't installed on {hereName(platform)}. Nimble skips it when you launch.</p>
-          <button type="button" className="btn sm" onClick={() => setChoosing(true)}>Choose another app</button>
+          <button ref={chooser} type="button" className="btn sm" onClick={() => setChoosing(true)}>Choose another app</button>
           <button type="button" className="btn sm ghost" onClick={onRemove}>Remove</button>
         </div>
       )}
