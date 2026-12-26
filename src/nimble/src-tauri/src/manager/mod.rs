@@ -7834,6 +7834,26 @@ mod tests {
         }
     }
 
+    fn only_the_first_display() -> (Value, Topology) {
+        (
+            json!([isolated_displays()[0]]),
+            isolated_topology()[..1].to_vec(),
+        )
+    }
+
+    #[test]
+    fn back_returns_to_the_workspace_of_a_display_that_went_away() {
+        let journey = FocusJourney::start();
+        let run = |verb, target| journey.manager.desk_command(verb, target, false).unwrap();
+        run(DeskVerb::Switch, Some("6"));
+        journey.wait_and_tick();
+        let (displays, topology) = only_the_first_display();
+        journey.change_displays(displays, topology);
+        assert_eq!(journey.workspace(), "1");
+        run(DeskVerb::Back, None);
+        assert_eq!(journey.workspace(), "6");
+    }
+
     #[test]
     fn the_focus_event_names_an_app_in_front_without_a_window() {
         let journey = FocusJourney::start();

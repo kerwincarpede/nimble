@@ -320,7 +320,7 @@ impl Desks {
                         .find(|index| !hidden.contains(index))
                         .map(|index| named[index].name.clone())
                 });
-            self.current = shown.unwrap_or_default();
+            self.leave_for(shown.unwrap_or_default());
         }
     }
 
@@ -350,6 +350,15 @@ impl Desks {
     /// The Workspace `workspace-back` goes to.
     pub(super) fn previous(&self) -> &str {
         &self.previous
+    }
+
+    /// Makes `desk` current because a display changed, so Back returns to the
+    /// Workspace that was current.
+    fn leave_for(&mut self, desk: String) {
+        if self.config.index(&self.current).is_some() {
+            self.previous = std::mem::take(&mut self.current);
+        }
+        self.current = desk;
     }
 
     pub(super) fn set_current(&mut self, current: String) {
@@ -1096,7 +1105,8 @@ impl Desks {
             && let Some(active) = self.active_on(&screen.id, screens)
             && active != self.current()
         {
-            self.current = active.to_owned();
+            let active = active.to_owned();
+            self.leave_for(active);
         }
         self.leave_hidden(screens);
         stayed
