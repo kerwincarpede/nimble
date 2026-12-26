@@ -105,14 +105,25 @@ function TextSizeRow({ textSize }: { textSize: TextSize }) {
   const value = textSize.scale;
   const [dragging, setDragging] = useState<{ from: number; to: number } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const held = useRef(false);
   const draft = dragging && dragging.from === value ? dragging.to : value;
-  const commit = () => {
-    if (draft === value) return;
-    const attempt = { from: value, to: draft };
-    void textSize.set(draft).then((problem) => {
+  const save = (size: number) => {
+    if (size === value) return;
+    const attempt = { from: value, to: size };
+    void textSize.set(size).then((problem) => {
       setMessage(problem);
       setDragging((current) => (current?.from === attempt.from && current.to === attempt.to ? null : current));
     });
+  };
+  const hold = () => { held.current = true; };
+  const letGo = () => {
+    if (!held.current) return;
+    held.current = false;
+    save(draft);
+  };
+  const change = (size: number) => {
+    setDragging({ from: value, to: size });
+    if (!held.current) save(size);
   };
   const fill = ((draft - TEXT_SCALE.min) * 100) / (TEXT_SCALE.max - TEXT_SCALE.min);
   const [bigger, smaller, reset] = platform === "macos" ? ["⌘ +", "⌘ -", "⌘ 0"] : ["Ctrl++", "Ctrl+-", "Ctrl+0"];
@@ -134,10 +145,13 @@ function TextSizeRow({ textSize }: { textSize: TextSize }) {
             value={draft}
             aria-valuetext={`${draft}%`}
             style={{ "--p": `${fill}%` } as CSSProperties}
-            onChange={(event) => setDragging({ from: value, to: Number(event.target.value) })}
-            onPointerUp={commit}
-            onKeyUp={commit}
-            onBlur={commit}
+            onChange={(event) => change(Number(event.target.value))}
+            onPointerDown={hold}
+            onKeyDown={hold}
+            onPointerUp={letGo}
+            onPointerCancel={letGo}
+            onKeyUp={letGo}
+            onBlur={letGo}
           />
           <span className="scale-a large" aria-hidden="true">A</span>
           <output className="mono" htmlFor="text-size">{draft}%</output>

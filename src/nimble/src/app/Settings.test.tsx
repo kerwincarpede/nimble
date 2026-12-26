@@ -1011,11 +1011,22 @@ describe("Settings › Appearance", () => {
       expect(slider).toHaveAttribute("max", "130");
       expect(slider).toHaveAttribute("step", "5");
       expect(screen.getByText(/⌘ \+, ⌘ - and ⌘ 0 change it too/)).toBeInTheDocument();
+      fireEvent.pointerDown(slider);
       fireEvent.change(slider, { target: { value: "125" } });
       expect(slider).toHaveAttribute("aria-valuetext", "125%");
       expect(textSize.set).not.toHaveBeenCalled();
       fireEvent.pointerUp(slider);
       expect(textSize.set).toHaveBeenCalledWith(125);
+    });
+
+    it("saves a size set without the pointer or a key, as VoiceOver does", () => {
+      themed();
+      const { textSize } = settings({ section: "appearance", platform: "macos" });
+      const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.change(slider, { target: { value: "115" } });
+      expect(textSize.set).toHaveBeenCalledExactlyOnceWith(115);
+      fireEvent.blur(slider);
+      expect(textSize.set).toHaveBeenCalledOnce();
     });
 
     it("follows a size changed elsewhere after the slider saved one, without saving the old one again", async () => {
@@ -1028,6 +1039,7 @@ describe("Settings › Appearance", () => {
       }
       render(<Panel />);
       const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "120" } });
       fireEvent.keyUp(slider);
       await waitFor(() => expect(set).toHaveBeenCalledOnce());
@@ -1044,9 +1056,11 @@ describe("Settings › Appearance", () => {
       const set = vi.fn(async (): Promise<string | null> => null).mockResolvedValueOnce("Could not save the text size: disk full");
       settings({ section: "appearance", textSize: { set } });
       const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "90" } });
       fireEvent.keyUp(slider);
       expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "95" } });
       fireEvent.keyUp(slider);
       await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
@@ -1056,6 +1070,7 @@ describe("Settings › Appearance", () => {
       themed();
       const { textSize } = settings({ section: "appearance", textSize: { set: vi.fn(async () => "Could not save the text size: disk full") } });
       const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.keyDown(slider);
       fireEvent.change(slider, { target: { value: "90" } });
       fireEvent.keyUp(slider);
       expect(textSize.set).toHaveBeenCalledWith(90);
