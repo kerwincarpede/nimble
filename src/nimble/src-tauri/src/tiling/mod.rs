@@ -12986,6 +12986,75 @@ mod tests {
     }
 
     #[test]
+    fn a_minimised_window_returns_to_a_group_made_while_another_was_minimised() {
+        use actions::{Action, Column, Direction};
+        let area = rect(0, 0, 1600, 900);
+        for (layout, action, minimised_first) in [
+            (tree::Mode::Tiles, Action::Join(Direction::Left), vec![1, 4]),
+            (tree::Mode::Split, Action::RotateSplit, vec![4]),
+            (
+                tree::Mode::Scrolling,
+                Action::Column(Column::TakeIn),
+                vec![1, 4],
+            ),
+        ] {
+            for away in minimised_first {
+                let config = TilingConfig {
+                    layout,
+                    ..no_gaps()
+                };
+                let mut scenario = Scenario::new(
+                    vec![screen("A", "Built-in", area, true)],
+                    (1..=4)
+                        .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                        .collect(),
+                    config,
+                );
+                scenario.engine.alive = (1..=4).collect();
+                let all = scenario.windows.clone();
+                let settled = |scenario: &mut Scenario| {
+                    for _ in 0..3 {
+                        scenario.step();
+                    }
+                    scenario.engine.trees["A"].clone()
+                };
+                settled(&mut scenario);
+                scenario.windows.retain(|w| w.id != away);
+                settled(&mut scenario);
+                let (screens, config) = (scenario.screens.clone(), scenario.config.clone());
+                if layout == tree::Mode::Scrolling {
+                    scenario
+                        .engine
+                        .edit_strip(action, "A", 2, &screens, &config)
+                        .unwrap();
+                } else {
+                    let tree = scenario.engine.trees.get_mut("A").unwrap();
+                    tree.edit(action, 3, area, tree::InnerGaps::all(0), 0)
+                        .unwrap();
+                    scenario.engine.areas.remove("A");
+                }
+                let grouped = settled(&mut scenario);
+
+                scenario.windows.retain(|w| w.id != 3);
+                settled(&mut scenario);
+                scenario.windows.push(all[2].clone());
+                let back = settled(&mut scenario);
+                assert!(
+                    back.same_groups(&grouped, tree::Orientation::Horizontal),
+                    "{layout:?} without {away}: {back:?} not {grouped:?}"
+                );
+
+                scenario.windows.push(all[away as usize - 1].clone());
+                assert_eq!(
+                    settled(&mut scenario).windows(),
+                    [1, 2, 3, 4],
+                    "{layout:?} {away}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_new_window_with_a_closed_window_s_id_joins_at_the_end() {
         let (mut scenario, _) = three_uneven_tiles();
         scenario.engine.alive = [2, 3].into();

@@ -579,11 +579,14 @@ impl Engine {
             return;
         };
         let current = self.in_order(key, tree);
-        let followed = self
-            .minimised
-            .before
-            .get(key)
-            .is_some_and(|before| self.only(key, before, &current).windows() == current);
+        let followed = self.minimised.before.get(key).is_some_and(|before| {
+            let before = self.only(key, before, &current);
+            if tree.mode == Mode::MainAndStack {
+                before.windows() == current
+            } else {
+                before.same_groups(tree, self.root_orientation(key))
+            }
+        });
         let share = self
             .float_slot(key, id)
             .and_then(|slot| slot.tiles)
@@ -593,9 +596,26 @@ impl Engine {
             if before.mode == Mode::MainAndStack {
                 before.arrange_again(&current);
             }
+            self.keep_minimised(key, &mut before);
             self.minimised.before.insert(key.to_owned(), before);
         }
         self.minimised.slots.insert(id, (key.to_owned(), share));
+    }
+
+    fn keep_minimised(&self, key: &str, tree: &mut Container) {
+        let Some(before) = self.minimised.before.get(key) else {
+            return;
+        };
+        for (&id, (home, _)) in &self.minimised.slots {
+            if home != key || tree.holds(id) {
+                continue;
+            }
+            let mut shown = tree.windows();
+            shown.push(id);
+            if let Some(slot) = self.slot_in(&self.only(key, before, &shown), key, id) {
+                slot.put_back(tree, id, None);
+            }
+        }
     }
 
     pub(super) fn minimised_slot(&mut self, key: &str, id: WindowId) -> Option<FloatSlot> {

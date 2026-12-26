@@ -346,6 +346,24 @@ impl Container {
         })
     }
 
+    pub(super) fn same_groups(&self, other: &Self, inherited: Orientation) -> bool {
+        let own = self.orientation.unwrap_or(inherited);
+        self.mode == other.mode
+            && own == other.orientation.unwrap_or(inherited)
+            && self.children.len() == other.children.len()
+            && self
+                .children
+                .iter()
+                .zip(&other.children)
+                .all(|(child, twin)| match (&child.node, &twin.node) {
+                    (Node::Window(id), Node::Window(other)) => id == other,
+                    (Node::Container(group), Node::Container(other)) => {
+                        group.same_groups(other, own.opposite())
+                    }
+                    _ => false,
+                })
+    }
+
     pub(super) fn accordion_entered(&self, from: WindowId, to: WindowId) -> Option<Vec<WindowId>> {
         self.children.iter().find_map(|child| match &child.node {
             Node::Container(inner) if inner.holds(to) => {
