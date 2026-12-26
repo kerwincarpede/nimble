@@ -1250,6 +1250,14 @@ impl ConfigStore {
         let legacy = Self::active_files(Some(self.bench_file()?));
         let mut paths = Vec::new();
         let mut expected = Parts::new();
+        let carried = if original.is_none() {
+            self.settings_set_aside()
+        } else {
+            None
+        };
+        if let Some(settings) = &carried {
+            expected.extend(parse("settings", settings)?);
+        }
         for (name, _) in legacy {
             if let Some(bytes) = self.read(name)? {
                 expected.extend(parse(name, &bytes).map_err(|error| match error {
@@ -1263,7 +1271,12 @@ impl ConfigStore {
                 }
             }
         }
-        let contents = legacy_root(&root, original.as_deref(), paths, &self.include_schema())?;
+        let contents = legacy_root(
+            &root,
+            original.as_deref().or(carried.as_deref()),
+            paths,
+            &self.include_schema(),
+        )?;
         upgrade_moment(UpgradeMoment::BeforeReading)?;
         let mut graph = Graph::default();
         let actual = graph.read(&root, &mut |path| {
@@ -1344,18 +1357,27 @@ impl ConfigStore {
     }
 
     pub(crate) fn holds_earlier_version(&self) -> bool {
+        if !self.last_good(LAST_GOOD).exists() {
+            return false;
+        }
+        if matches!(self.present("settings"), Ok(false)) {
+            return !self.has_no_files() && !self.holds_other_files();
+        }
         let root = self.folder.join(ROOT);
-        self.last_good(LAST_GOOD).exists()
-            && read_disk(&root)
-                .and_then(|(_, bytes)| parsed(&root, &bytes))
-                .is_ok_and(|parsed| {
-                    parsed.include.is_none()
-                        && parsed
-                            .version
-                            .as_ref()
-                            .and_then(toml::Value::as_integer)
-                            .is_some_and(|version| version < VERSION)
-                })
+        read_disk(&root)
+            .and_then(|(_, bytes)| parsed(&root, &bytes))
+            .is_ok_and(|parsed| {
+                parsed.include.is_none()
+                    && match &parsed.version {
+                        Some(version) => version.as_integer().is_some_and(|v| v < VERSION),
+                        None => {
+                            !parsed.table.is_empty()
+                                && !["settings", "tiling", "benches", "leaders"]
+                                    .iter()
+                                    .any(|section| parsed.table.contains_key(*section))
+                        }
+                    }
+            })
     }
 
     pub(super) fn forget_last_good(&self) {
@@ -1364,6 +1386,17 @@ impl ConfigStore {
 
     pub(crate) fn set_last_good_aside(&self) -> Result<(), ConfigError> {
         fs::rename(self.last_good(LAST_GOOD), self.last_good(LAST_GOOD_ASIDE)).map_err(io)
+    }
+
+    pub(crate) fn forget_last_good_aside(&self) {
+        let _ = fs::remove_file(self.last_good(LAST_GOOD_ASIDE));
+    }
+
+    fn settings_set_aside(&self) -> Option<Vec<u8>> {
+        let (path, bytes) = read_disk(&self.last_good(LAST_GOOD_ASIDE)).ok()?;
+        let parsed = parsed(&path, &bytes).ok()?;
+        let settings = toml::to_string(parsed.table.get("settings")?).ok()?;
+        Some(settings.into_bytes())
     }
 
     pub(crate) fn put_last_good_back(&self) {

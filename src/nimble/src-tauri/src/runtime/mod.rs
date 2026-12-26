@@ -116,7 +116,9 @@ fn upgrade_files(store: &ConfigStore, workspace_data: &Path) -> Result<(), Strin
         )?;
     }
     step(UpgradeStep::Upgrade, store.upgrade_configuration())?;
-    step(UpgradeStep::Upgrade, store.load().map(drop))
+    step(UpgradeStep::Upgrade, store.load().map(drop))?;
+    store.forget_last_good_aside();
+    Ok(())
 }
 
 fn finish_upgrade(store: &ConfigStore, app_config: &Path, workspace_data: &Path) {
@@ -1845,5 +1847,55 @@ mod tests {
         std::fs::remove_file(empty.join("presets")).unwrap();
         state.relocate(&empty).unwrap();
         assert!(empty.join("presets/studio.toml").exists());
+    }
+
+    #[test]
+    fn earlier_files_without_a_version_or_a_settings_file_are_upgraded_again() {
+        for (settings, scale) in [(Some("# Mine\ntextScale = 110\n"), 110), (None, 90)] {
+            let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+            let state = opened.open();
+            state.set_setting("textScale", json!(90)).unwrap();
+            std::fs::remove_file(opened.folder.join("settings.toml")).unwrap();
+            if let Some(settings) = settings {
+                opened.write("settings", settings);
+            }
+            opened.write("tiling", &TILING.replace("inner = 8", "inner = 6"));
+            state.retry_upgrade().unwrap().unwrap();
+            let snapshot = state.store().load().unwrap();
+            assert_eq!(snapshot.recovered_from, None);
+            assert_eq!(snapshot.document.namespaces["tiling"]["inner"], 6);
+            assert_eq!(state.setting("textScale"), Some(json!(scale)));
+            state.set_setting("textScale", json!(130)).unwrap();
+            assert_eq!(
+                files_named(&opened.local(), "configuration-before-upgrade"),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn a_current_or_empty_settings_file_without_a_version_is_left_to_the_user() {
+        for text in ["", "# Nothing yet\n", "[settings]\ntextScale = 110\n"] {
+            let opened = Opened::new(&[("settings", SETTINGS)]);
+            let state = opened.open();
+            opened.write("settings", text);
+            assert!(state.retry_upgrade().is_none());
+            assert!(state.store().load().unwrap().recovered_from.is_some());
+            assert_eq!(state.setting("textScale"), Some(json!(120)));
+        }
+    }
+
+    fn files_named(folder: &Path, part: &str) -> usize {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| {
+                if entry.path().is_dir() {
+                    files_named(&entry.path(), part)
+                } else {
+                    usize::from(entry.file_name().to_string_lossy().contains(part))
+                }
+            })
+            .sum()
     }
 }
