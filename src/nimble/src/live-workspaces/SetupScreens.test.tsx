@@ -291,6 +291,35 @@ describe("Keys", () => {
     expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
   });
 
+  it.each([
+    ["key style", async (user: UserEvent) => {
+      await user.click(screen.getByText("Change key style…", { selector: "button" }));
+      await user.click(within(await screen.findByRole("dialog", { name: "Change key style" })).getByText("Apply key style", { selector: "button" }));
+    }],
+    ["key reset", async (user: UserEvent) => {
+      await user.click(screen.getByText("Reset keys…", { selector: "button" }));
+      await user.click(within(await screen.findByRole("dialog")).getByText("Reset keys", { selector: "button" }));
+    }],
+  ])("keeps the keys changed after a %s when it is undone", async (_, apply) => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+J": "toggle-float", "Alt+Shift+Y": "close-others" } } } });
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+    await open(user, /^Keys/);
+    await apply(user);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    await waitFor(() => expect(key("Flatten the layout")).toBeEnabled());
+    await user.click(key("Flatten the layout"));
+    fireEvent.keyDown(key("Flatten the layout"), { key: "F9", code: "F9", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(2));
+    await user.click(key("Focus right"));
+    fireEvent.keyDown(key("Focus right"), { key: "F8", code: "F8", ctrlKey: true, altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(3));
+    await user.click(await screen.findByText("Undo", { selector: "button" }));
+    await waitFor(() => expect(saves).toHaveLength(4));
+    expect(saves[3].shortcuts?.direct).toEqual({ "Alt+J": "toggle-float", "Alt+Shift+Y": "close-others", "Control+Alt+F9": "flatten", "Control+Alt+F8": "focus right" });
+    expect(saves[3].shortcuts?.service).toEqual({});
+  });
+
   it("gives a clashing key to the style and moves the user's action to a free key", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+J": "close-others" } } } });

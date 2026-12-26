@@ -29,7 +29,7 @@ import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
 import { plateStyle } from "./presentation";
 import ResetKeys from "./ResetKeysDialog";
-import { resetKeys, withShortcutsOf } from "./resetKeys";
+import { resetKeys, undoShortcuts, type ShortcutChange } from "./resetKeys";
 import type { SetupProps } from "./SetupControls";
 import type { TilingSettings } from "./tiling";
 import { useStyleContext } from "./useStyleContext";
@@ -206,7 +206,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
   const blank = !nowBound.length && !config?.leaders.some((leader) => leader.trigger.key || leader.items.length);
   const off = needs.some(({ state }) => state !== "allowed" && state !== "waiting");
   const applyStyleChange = async ({ choice, given, current }: StyleChange) => {
-    const before = tiling;
+    const change: ShortcutChange = { before: tiling, after: tiling };
     const wasManaging = managing || tilesLater();
     let restoreHyper: (() => Promise<void>) | null = null;
     const fill = (settings: TilingSettings | null, leaderKeys: StyleContext["leaderKeys"]) => {
@@ -216,7 +216,10 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
       return choice.style !== "snap" && next.layout === "scrolling" ? { ...next, layout: "tiles" as const } : next;
     };
     setApplying(true);
-    const done = await save((settings, latest) => fill(settings, latest.leaderKeys), { checkLeaderRevision: true });
+    const done = await save((settings, latest) => {
+      Object.assign(change, { before: settings, after: fill(settings, latest.leaderKeys) });
+      return change.after ?? settings;
+    }, { checkLeaderRevision: true });
     setStyleRefused(!done);
     if (!done) return setApplying(false);
     try {
@@ -229,7 +232,9 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     setApplying(false);
     setChanging(false);
     toast("Key style saved.", "ok", { label: "Undo", run: () => {
-      void save((settings) => ({ ...withShortcutsOf(settings, before), layout: before?.layout })).then(async (undone) => {
+      void save((settings) => ({
+        ...undoShortcuts(settings, change), layout: settings.layout === change.after?.layout ? change.before?.layout : settings.layout,
+      })).then(async (undone) => {
         if (!undone) return;
         await restoreHyper?.();
         if (wasManaging && choice.style === "snap") await startTiling();
@@ -239,15 +244,18 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     } });
   };
   const reset = async () => {
-    const before = tiling;
+    const change: ShortcutChange = { before: tiling, after: tiling };
     setApplying(true);
-    const done = await save((settings, latest) => resetKeys(settings, { ...styleContext, leaderKeys: latest.leaderKeys }).settings, { checkLeaderRevision: true });
+    const done = await save((settings, latest) => {
+      Object.assign(change, { before: settings, after: resetKeys(settings, { ...styleContext, leaderKeys: latest.leaderKeys }).settings });
+      return change.after ?? settings;
+    }, { checkLeaderRevision: true });
     setApplying(false);
     setResetRefused(!done);
     if (!done) return;
     setResetting(false);
     toast("Keys reset.", "ok", { label: "Undo", run: () => {
-      void save((settings) => withShortcutsOf(settings, before)).then((undone) => { if (undone) toast("Your keys are back."); });
+      void save((settings) => undoShortcuts(settings, change)).then((undone) => { if (undone) toast("Your keys are back."); });
     } });
   };
   const wrap = wrapState(tiling, platform);

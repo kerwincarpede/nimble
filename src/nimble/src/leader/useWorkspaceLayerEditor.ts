@@ -4,7 +4,7 @@ import { useToast } from "../app/toast";
 import { liveWorkspaces, saveTiling } from "../live-workspaces/api";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
 import type { StyleContext } from "../live-workspaces/keyStyles";
-import { resetKeys, withShortcutsOf } from "../live-workspaces/resetKeys";
+import { resetKeys, undoShortcuts, type ShortcutChange } from "../live-workspaces/resetKeys";
 import type { ShortcutValue, TilingSettings } from "../live-workspaces/tiling";
 import type { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { useKeyClipboard } from "./clipboard";
@@ -139,17 +139,17 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     changeNow.current = change;
     settingsNow.current = settings;
   });
-  const undoReset = async (before: TilingSettings) => {
-    if (!gone.current) return changeNow.current(withShortcutsOf(settingsNow.current, before));
-    if (latest.current.draft) return setDraft((held) => held && { ...held, settings: withShortcutsOf(held.settings, before) });
+  const undoReset = async (reset: ShortcutChange) => {
+    if (!gone.current) return changeNow.current(undoShortcuts(settingsNow.current, reset));
+    if (latest.current.draft) return setDraft((held) => held && { ...held, settings: undoShortcuts(held.settings, reset) });
     const now = await liveWorkspaces({ kind: "load" });
-    await saveTiling(withShortcutsOf(now.tiling ?? {}, before), now.revision, true);
+    await saveTiling(undoShortcuts(now.tiling ?? {}, reset), now.revision, true);
   };
   const resetAll = (context: StyleContext) => {
-    const before = settings;
-    change(resetKeys(settings, context).settings);
+    const reset = { before: settings, after: resetKeys(settings, context).settings };
+    change(reset.after);
     toast(autosave ? "Keys reset." : "Keys reset. Save to keep them.", "ok", {
-      label: "Undo", run: () => void undoReset(before).catch((failure: unknown) => toast(String(failure).replace(/^Error: /, ""), "warn")),
+      label: "Undo", run: () => void undoReset(reset).catch((failure: unknown) => toast(String(failure).replace(/^Error: /, ""), "warn")),
     });
   };
   const changeItems = (next: MenuItem[]) => change(withWorkspaceLayer(settings, { ...layer, items: next }));
