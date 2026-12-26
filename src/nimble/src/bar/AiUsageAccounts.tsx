@@ -18,7 +18,10 @@ import { AI_DISPLAYS, AI_INTERVALS, AI_PROVIDERS, accountName, aiUsageSettings, 
 
 function connection(account: AiAccount): string {
   if (account.provider !== "codex" || !account.profile) return `Uses your ${providerOf(account.provider).login} sign-in.`;
-  return "Signed in through Nimble, apart from your Codex CLI.";
+  const ownFolder = `/ai-usage/codex/${account.id}`;
+  return account.profile.replace(/\\/g, "/").endsWith(ownFolder)
+    ? "Signed in through Nimble, apart from your Codex CLI."
+    : "Uses the Codex profile folder you chose.";
 }
 
 type Dialogue = { kind: "add" } | { kind: "codex"; reconnect?: AiAccount } | { kind: "account"; id: string };
