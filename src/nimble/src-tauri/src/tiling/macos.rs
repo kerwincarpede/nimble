@@ -735,6 +735,42 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
     })
 }
 
+fn no_window_in_front(
+    focused: Result<Option<bool>, i32>,
+    main: impl FnOnce() -> Result<Option<bool>, i32>,
+) -> bool {
+    let minimised = match focused {
+        Ok(None) => main(),
+        read => read,
+    };
+    matches!(minimised, Ok(None | Some(true)))
+}
+
+fn front_app_shows_no_window() -> Option<bool> {
+    let system = system_wide_element()?;
+    set_timeout(&system).ok()?;
+    let app = match attribute(&system, "AXFocusedApplication").ok()? {
+        Some(app) => app,
+        None => application_element(autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .map(|app| app.processIdentifier())
+        })?)?,
+    };
+    set_timeout(&app).ok()?;
+    let minimised = |name: &str| {
+        attribute(&app, name)?
+            .map(|window| {
+                set_messaging_timeout(&window, APP_TIMEOUT);
+                flag(&window, "AXMinimized")
+            })
+            .transpose()
+    };
+    Some(no_window_in_front(minimised("AXFocusedWindow"), || {
+        minimised("AXMainWindow")
+    }))
+}
+
 fn matching_window<'a>(
     mut known: impl Iterator<Item = &'a Known> + Clone,
     window: &CFType,
@@ -2291,6 +2327,9 @@ impl Desktop for AxDesktop {
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
     }
+    fn reports_no_active_window(&self) -> bool {
+        front_app_shows_no_window().unwrap_or(false)
+    }
     fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
         let known = self.known.get(&id)?;
         if u32::try_from(known.pid) == Ok(std::process::id()) && !crate::main_window::managed() {
@@ -3667,6 +3706,17 @@ mod tests {
                 height: 600,
             }))
         );
+    }
+
+    #[test]
+    fn an_app_shows_no_window_only_when_it_answers_so_or_its_window_is_minimised() {
+        assert!(no_window_in_front(Ok(None), || Ok(None)));
+        assert!(no_window_in_front(Ok(Some(true)), || unreachable!()));
+        assert!(no_window_in_front(Ok(None), || Ok(Some(true))));
+        assert!(!no_window_in_front(Ok(Some(false)), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Ok(Some(false))));
+        assert!(!no_window_in_front(Err(CANNOT_COMPLETE), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Err(CANNOT_COMPLETE)));
     }
 
     #[test]

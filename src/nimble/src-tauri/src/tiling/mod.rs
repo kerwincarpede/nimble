@@ -4526,7 +4526,11 @@ impl Tiler {
             return Err(NoFocus::Refused(ineligible()));
         }
         let Some(focused_window) = observed.iter().find(|window| window.id == id) else {
-            return Err(NoFocus::Unsettled(ineligible()));
+            return Err(if self.desktop.reports_no_active_window() {
+                NoFocus::Unmanaged(ineligible())
+            } else {
+                NoFocus::Unsettled(ineligible())
+            });
         };
         if self.engine.is_excluded(focused_window, config) {
             return Err(NoFocus::Refused(format!(
@@ -4588,18 +4592,29 @@ impl Tiler {
                 .selected
                 .get(&screen.id)
                 .map_or(screen.id.as_str(), String::as_str);
-            let id = *self.engine.tree_focus.get(key)?;
-            let window = observed.iter().find(|window| window.id == id)?;
-            let held = self
-                .engine
-                .trees
-                .get(key)
-                .is_some_and(|tree| tree.holds(id));
-            let eligible = held
-                && !self.engine.parked.contains(&id)
-                && !stale.contains(&id)
-                && !self.engine.is_excluded(window, config);
-            eligible.then(|| window.clone())
+            let tree = self.engine.trees.get(key)?;
+            let open = |id: WindowId| {
+                observed.iter().find(|window| {
+                    window.id == id
+                        && !self.engine.parked.contains(&id)
+                        && !stale.contains(&id)
+                        && !self.engine.is_excluded(window, config)
+                })
+            };
+            let last = self.engine.tree_focus.get(key).copied();
+            if let Some(window) = last.filter(|&id| tree.holds(id)).and_then(open) {
+                return Some(window.clone());
+            }
+            let left: Vec<WindowId> = tree
+                .windows()
+                .into_iter()
+                .filter(|&id| open(id).is_some())
+                .collect();
+            let next = self
+                .desktop
+                .frontmost(&left)
+                .or_else(|| left.first().copied())?;
+            open(next).cloned()
         })
     }
 
@@ -6953,6 +6968,7 @@ mod tests {
         unmanaged_in_front: bool,
         no_active_window: bool,
         reports_no_active_window: bool,
+        minimised_in_front: bool,
         active_after_scans: Option<usize>,
         pointer: Option<(i32, i32)>,
         button: bool,
@@ -7007,7 +7023,7 @@ mod tests {
         }
         fn reports_no_active_window(&self) -> bool {
             let state = self.0.lock().unwrap();
-            state.no_active_window && state.reports_no_active_window
+            (state.no_active_window || state.minimised_in_front) && state.reports_no_active_window
         }
         fn focused_window_app(&self) -> Option<FocusedWindowApp> {
             if !self.0.lock().unwrap().unmanaged_in_front {
@@ -8095,6 +8111,7 @@ mod tests {
             unmanaged_in_front: false,
             no_active_window: false,
             reports_no_active_window: false,
+            minimised_in_front: false,
             active_after_scans: None,
             pointer: None,
             button: false,
@@ -8141,6 +8158,7 @@ mod tests {
             unmanaged_in_front: false,
             no_active_window: false,
             reports_no_active_window: false,
+            minimised_in_front: false,
             active_after_scans: None,
             pointer: None,
             button: false,
@@ -8445,6 +8463,30 @@ mod tests {
 
         state.lock().unwrap().no_active_window = true;
         assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
+    }
+
+    #[test]
+    fn window_keys_act_from_another_open_window_after_the_focused_one_closes_or_is_minimised() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        for minimised in [false, true] {
+            let (state, mut tiler, screens) = navigation(&config);
+            {
+                let mut state = state.lock().unwrap();
+                state.windows.retain(|window| window.id != 1);
+                state.no_active_window = !minimised;
+                state.minimised_in_front = minimised;
+                state.reports_no_active_window = true;
+                state.pointer = Some((100, 100));
+                state.in_front = Some(3);
+            }
+            settle_history(&mut tiler, &screens, &config);
+            tiler
+                .action(Action::Focus(Direction::Left), &screens, &config)
+                .unwrap();
+            assert_eq!(state.lock().unwrap().focus_requests, [2]);
+            assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
+        }
     }
 
     #[test]
