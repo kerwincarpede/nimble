@@ -367,6 +367,24 @@ impl Engine {
         for id in gone {
             floats.remove(&id);
         }
+        let ruled: Vec<WindowId> = live
+            .iter()
+            .copied()
+            .filter(|id| self.float_overrides.get(id) == Some(&false) && !floats.contains_key(id))
+            .collect();
+        for id in &ruled {
+            self.float_overrides.remove(id);
+            self.recheck_rules = true;
+        }
+        let mode = snapshot.mode.or_else(|| {
+            let config = self.config.as_ref()?;
+            Some(self.layout_for(screens, config, key))
+        });
+        if snapshot.tree.is_none()
+            && let (Some(tree), Some(mode)) = (self.trees.get_mut(key), mode)
+        {
+            tree.mode = mode;
+        }
         if let Some(mut tree) = snapshot.tree {
             let kept: Vec<WindowId> = tree.windows();
             for id in &kept {
@@ -377,7 +395,7 @@ impl Engine {
                 }
             }
             for id in &live {
-                if floats.get(id) == Some(&true) {
+                if floats.get(id) == Some(&true) || ruled.contains(id) {
                     tree.remove(*id, orientation);
                 } else if !tree.holds(*id) {
                     tree.insert(*id);
@@ -437,8 +455,13 @@ impl Engine {
                 self.fullscreen.remove(key);
             }
         }
-        if let Some(peek) = snapshot.peek {
-            self.strips.peeks.insert(key.to_owned(), peek);
+        match snapshot.peek {
+            Some(peek) => {
+                self.strips.peeks.insert(key.to_owned(), peek);
+            }
+            None => {
+                self.strips.peeks.remove(key);
+            }
         }
         if let Some(tree) = self.trees.get(key) {
             for id in tree.windows() {

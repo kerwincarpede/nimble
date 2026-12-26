@@ -7249,6 +7249,87 @@ mod tests {
     }
 
     #[test]
+    fn undo_restores_a_scrolling_column_s_width() {
+        use actions::{Action, Column};
+        let scrolling: TilingConfig = serde_json::from_value(
+            serde_json::json!({"inner": 0, "outer": 0, "layout": "scrolling"}),
+        )
+        .unwrap();
+        for column in [Column::CycleWidth, Column::Maximise] {
+            let (state, mut tiler, screens) = navigation(&scrolling);
+            let arranged = all_frames(&state);
+            tiler
+                .action(Action::Column(column), &screens, &scrolling)
+                .unwrap();
+            settle_history(&mut tiler, &screens, &scrolling);
+            let changed = all_frames(&state);
+            assert_ne!(changed, arranged);
+            tiler.action(Action::Undo(1), &screens, &scrolling).unwrap();
+            settle_history(&mut tiler, &screens, &scrolling);
+            assert_eq!(all_frames(&state), arranged);
+            tiler.action(Action::Redo(1), &screens, &scrolling).unwrap();
+            settle_history(&mut tiler, &screens, &scrolling);
+            assert_eq!(all_frames(&state), changed);
+        }
+    }
+
+    #[test]
+    fn undoing_a_layout_choice_returns_a_workspace_to_float() {
+        use actions::Action;
+        let config = TilingConfig {
+            layout: tree::Mode::Float,
+            ..no_gaps()
+        };
+        let (state, mut tiler, screens) = workspace_navigation(&config);
+        let floating = all_frames(&state);
+        let mode = |tiler: &Tiler| tiler.engine.current_mode(&screens, &config, "Code");
+        assert_eq!(mode(&tiler), tree::Mode::Float);
+        tiler
+            .choose_workspace_mode(&screens, &config, "Code", tree::Mode::Tiles)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(mode(&tiler), tree::Mode::Tiles);
+        assert!(tiler.holds(1));
+        assert_ne!(all_frames(&state), floating);
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(mode(&tiler), tree::Mode::Float);
+        assert!(!tiler.holds(1));
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(mode(&tiler), tree::Mode::Tiles);
+        assert!(tiler.holds(1));
+    }
+
+    #[test]
+    fn undo_floats_an_app_its_rule_floats_again() {
+        use actions::Action;
+        let config = TilingConfig {
+            float: vec![AppRule {
+                app_name: Some("Editor".into()),
+                ..AppRule::default()
+            }],
+            ..no_gaps()
+        };
+        let (_state, mut tiler, screens) = workspace_navigation(&config);
+        assert!(!tiler.holds(1));
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(tiler.holds(1));
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(!tiler.holds(1));
+        assert_eq!(
+            tiler.engine.current_mode(&screens, &config, "Code"),
+            tree::Mode::Tiles
+        );
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(tiler.holds(1));
+        assert!(!tiler.holds(2));
+    }
+
+    #[test]
     fn undo_puts_a_window_dropped_in_a_zone_back_in_its_zone() {
         use actions::Action;
         let config = TilingConfig {
