@@ -970,14 +970,13 @@ pub(crate) fn hold_for_restore() -> keyboard::RestoreGuard {
 }
 
 pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
-    let target = |wanted: Option<&str>| {
-        app.state::<State>()
-            .registry
-            .lock()
-            .unwrap()
-            .keyboard_target(wanted, start)
-    };
-    target(None).ok_or("No Workspace bar is showing.")?;
+    {
+        let state = app.state::<State>();
+        let registry = state.registry.lock().unwrap();
+        if registry.keyboard_target(None, start).is_none() {
+            return Err(registry.no_keyboard_target(start));
+        }
+    }
     let handle = app.clone();
     app.run_on_main_thread(move || {
         let display = display_in_use();

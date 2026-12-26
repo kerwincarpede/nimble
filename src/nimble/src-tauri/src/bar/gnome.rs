@@ -897,7 +897,7 @@ pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), 
             let registry = state.registry.lock().unwrap();
             let label = registry
                 .keyboard_target(display.as_deref(), start)
-                .ok_or("No Workspace bar is showing.")?;
+                .ok_or_else(|| registry.no_keyboard_target(start))?;
             let open = registry.details.get(&label).cloned();
             (label, open)
         };

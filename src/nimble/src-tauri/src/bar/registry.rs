@@ -755,18 +755,32 @@ impl Registry {
         start: Option<&str>,
     ) -> Option<String> {
         // A rail can have a separate Workspaces tab. Readings live on the rail.
-        let wants_reading = !matches!(start, None | Some("layout" | "overview"));
+        let reading = reading_for(start);
         let eligible = |panel: &PanelState| {
-            panel.shown && !(wants_reading && panel.display.layout == Layout::NotchTab.name())
+            panel.shown
+                && reading.is_none_or(|widget| super::opt_in::shows(&panel.display, widget.id))
         };
         let interactive = |label: &str| self.panels.get(label).is_some_and(eligible);
+        let first = |on: &dyn Fn(&PanelState) -> bool| {
+            self.panels
+                .iter()
+                .find(|(_, panel)| on(panel) && eligible(panel))
+                .map(|(label, _)| label.clone())
+        };
         wanted
-            .and_then(|id| keyboard_label(id, interactive))
-            .or_else(|| {
-                self.panels
-                    .iter()
-                    .find_map(|(label, panel)| eligible(panel).then(|| label.clone()))
+            .and_then(|id| {
+                keyboard_label(id, interactive).or_else(|| first(&|panel| panel.display.id == id))
             })
+            .or_else(|| first(&|_| true))
+    }
+
+    pub(super) fn no_keyboard_target(&self, start: Option<&str>) -> String {
+        match reading_for(start) {
+            Some(widget) if self.keyboard_target(None, None).is_some() => {
+                super::opt_in::show_first(widget)
+            }
+            _ => "No Workspace bar is showing.".into(),
+        }
     }
 
     fn forget_panel(&mut self, label: &str) -> bool {
@@ -967,6 +981,12 @@ pub(super) fn display_label_is_bar(label: &str) -> bool {
 
 pub(super) fn steps_aside(label: &str, aside: Option<&str>) -> bool {
     aside.is_some_and(|aside| label == aside || label.strip_suffix("-tab") == Some(aside))
+}
+
+fn reading_for(start: Option<&str>) -> Option<super::widgets::Widget> {
+    start
+        .filter(|start| !matches!(*start, "layout" | "overview"))
+        .and_then(super::widgets::by_panel_name)
 }
 
 pub(super) fn keyboard_label(id: &str, interactive: impl Fn(&str) -> bool) -> Option<String> {
@@ -2101,6 +2121,12 @@ mod tests {
             registry.keyboard_target(None, None).as_deref(),
             Some("bar-a")
         );
+        let clock = |enabled| crate::bar::settings::WidgetSetting {
+            id: "clock".into(),
+            enabled,
+            zone: None,
+        };
+        registry.panels.get_mut("bar-a").unwrap().display.widgets = vec![clock(true)];
         let (tab, mut rail_tab) = panel("a", true, 32);
         rail_tab.display.layout = Layout::NotchTab.name();
         rail_tab.display.shape = None;
@@ -2118,6 +2144,43 @@ mod tests {
         registry.panels.get_mut("bar-a").unwrap().shown = false;
         registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
         assert_eq!(registry.keyboard_target(Some("a"), None), None);
+    }
+
+    #[test]
+    fn a_panel_opens_on_a_bar_that_shows_its_widget() {
+        let network = |enabled| crate::bar::settings::WidgetSetting {
+            id: "network".into(),
+            enabled,
+            zone: None,
+        };
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32), panel("b", true, 32)]),
+            ..Registry::default()
+        };
+        let widgets = |registry: &mut Registry, label: &str, enabled| {
+            registry.panels.get_mut(label).unwrap().display.widgets = vec![network(enabled)];
+        };
+        let target = |registry: &Registry| registry.keyboard_target(Some("a"), Some("network"));
+        widgets(&mut registry, "bar-a", false);
+        widgets(&mut registry, "bar-b", true);
+        assert_eq!(target(&registry).as_deref(), Some("bar-b"));
+
+        let (_, mut second) = panel("a", true, 32);
+        second.display.widgets = vec![network(true)];
+        registry.panels.insert("bar-a:bar2".into(), second);
+        assert_eq!(target(&registry).as_deref(), Some("bar-a:bar2"));
+
+        registry.panels.remove("bar-a:bar2");
+        widgets(&mut registry, "bar-b", false);
+        assert_eq!(target(&registry), None);
+        assert_eq!(
+            registry.no_keyboard_target(Some("network")),
+            "Show the Network widget on the Widgets page first."
+        );
+        assert_eq!(
+            Registry::default().no_keyboard_target(Some("network")),
+            "No Workspace bar is showing."
+        );
     }
 
     #[test]
