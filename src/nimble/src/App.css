@@ -587,7 +587,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 @keyframes viewIn { from { opacity: 0; transform: translateX(var(--from, 8px)); } }
 .loading { padding: 32px; color: var(--ink-3); }
 
-.dlg-layer { position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; padding: 22px; }
+.dlg-layer { position: fixed; inset: 0; z-index: 35; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 22px; }
 .dlg-layer.top { z-index: 38; }
 .dlg-scrim { position: absolute; inset: 0; background: var(--scrim); animation: fade var(--d2) var(--ease); }
 @keyframes fade { from { opacity: 0; } }
