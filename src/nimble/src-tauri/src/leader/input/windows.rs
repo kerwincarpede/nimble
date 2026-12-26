@@ -1051,6 +1051,7 @@ impl Hook {
                 injected: false,
                 modified: down && pressed.is_some() && modified(),
                 text,
+                modified_text: None,
             },
         );
         self.driver.open(response.open, generation);

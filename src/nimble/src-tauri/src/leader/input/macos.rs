@@ -179,14 +179,41 @@ unsafe extern "C" {
     );
 }
 
-fn typed(event: &CGEvent) -> Option<char> {
-    use foreign_types::ForeignType;
-    if event
-        .get_flags()
-        .contains(CGEventFlags::CGEventFlagNumericPad)
-    {
-        return None;
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Typed {
+    text: Option<char>,
+    modified_text: Option<char>,
+}
+
+fn typed(event: &CGEvent) -> Typed {
+    let flags = event.get_flags();
+    if flags.contains(CGEventFlags::CGEventFlagNumericPad) {
+        return Typed::default();
     }
+    let shifted = flags.contains(CGEventFlags::CGEventFlagShift);
+    let own = crate::runtime::key_layout::macos::typed_by(
+        event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16,
+        shifted,
+        event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYBOARD_TYPE) as u32,
+    );
+    prefer_own(own, event_text(event), shifted)
+}
+
+fn prefer_own(own: Option<char>, event: Option<char>, shifted: bool) -> Typed {
+    match own {
+        Some(own) => Typed {
+            text: Some(own),
+            modified_text: event.filter(|&event| !shifted && event != own),
+        },
+        None => Typed {
+            text: event,
+            modified_text: None,
+        },
+    }
+}
+
+fn event_text(event: &CGEvent) -> Option<char> {
+    use foreign_types::ForeignType;
     let mut buffer = [0u16; 4];
     let mut length: std::ffi::c_ulong = 0;
     unsafe {
@@ -419,7 +446,11 @@ fn run(driver: &Driver) {
             let reads_text = gate
                 .borrow()
                 .reads_text(matches!(event_type, CGEventType::KeyDown), repeat);
-            let text = reads_text.then(|| typed(event)).flatten();
+            let typed = if reads_text {
+                typed(event)
+            } else {
+                Typed::default()
+            };
             let (response, generation) = driver.event(
                 &mut gate.borrow_mut(),
                 KeyEvent {
@@ -430,7 +461,8 @@ fn run(driver: &Driver) {
                     repeat,
                     injected: false,
                     modified: modified(key, flags),
-                    text,
+                    text: typed.text,
+                    modified_text: typed.modified_text,
                 },
             );
             driver.open(response.open, generation);
@@ -523,8 +555,21 @@ mod tests {
         let keypad = CGEvent::new_keyboard_event(source, KeyCode::ANSI_KEYPAD_1, true).unwrap();
         keypad.set_string("1");
         keypad.set_flags(CGEventFlags::CGEventFlagNumericPad);
-        assert_eq!(typed(&digit), Some('1'));
-        assert_eq!(typed(&keypad), None);
+        assert_eq!(typed(&digit).text, Some('1'));
+        assert_eq!(typed(&keypad), Typed::default());
+    }
+
+    #[test]
+    fn a_leader_s_own_modifier_does_not_change_the_character_of_a_cut() {
+        let chosen = |own, event, shifted| {
+            let typed = prefer_own(own, event, shifted);
+            (typed.text, typed.modified_text)
+        };
+        assert_eq!(chosen(Some('w'), Some('∑'), false), (Some('w'), Some('∑')));
+        assert_eq!(chosen(Some('w'), None, false), (Some('w'), None));
+        assert_eq!(chosen(Some('w'), Some('w'), false), (Some('w'), None));
+        assert_eq!(chosen(Some('A'), Some('a'), true), (Some('A'), None));
+        assert_eq!(chosen(None, Some('a'), false), (Some('a'), None));
     }
 
     #[test]

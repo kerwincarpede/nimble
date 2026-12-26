@@ -678,6 +678,7 @@ struct KeyEvent {
     injected: bool,
     modified: bool,
     text: Option<char>,
+    modified_text: Option<char>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -769,9 +770,13 @@ struct InputGate {
     cancelled: u64,
 }
 
-fn chord_key(menus: &ChordMenus, path: &[String], text: Option<char>) -> Option<String> {
-    let key = text?.to_string();
-    menus.get(path)?.contains(&key).then_some(key)
+fn chord_key(menus: &ChordMenus, path: &[String], event: KeyEvent) -> Option<String> {
+    let keys = menus.get(path)?;
+    [event.text, event.modified_text]
+        .into_iter()
+        .flatten()
+        .map(|key| key.to_string())
+        .find(|key| keys.contains(key))
 }
 
 impl InputGate {
@@ -810,7 +815,7 @@ impl InputGate {
                 && !self.swallowed.contains(&event.key);
             if fresh
                 && !holding.yielded
-                && let Some(key) = chord_key(menus, &holding.path, event.text)
+                && let Some(key) = chord_key(menus, &holding.path, event)
             {
                 self.down.insert(event.key);
                 self.swallowed.insert(event.key);
@@ -875,7 +880,7 @@ impl InputGate {
             }
             if event.down && !repeat {
                 if pending.takes_cuts(now)
-                    && let Some(key) = chord_key(menus, &pending.path, event.text)
+                    && let Some(key) = chord_key(menus, &pending.path, event)
                 {
                     let Some(pending) = self.pending.take() else {
                         return Pass.into();
@@ -1234,6 +1239,7 @@ mod tests {
             injected: false,
             modified: false,
             text: None,
+            modified_text: None,
         }
     }
 
@@ -1327,6 +1333,32 @@ mod tests {
             let response = gate.decide_with(typing(13, true, 'w'), Some(&hold), &menus, now);
             assert_eq!(response, Decision::Consume.into(), "{name}");
             assert_eq!(gate.chosen, Some((hold.path.clone(), "w".into())), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_key_that_types_two_characters_runs_the_cut_on_its_own_one_first() {
+        let leader = held_right_command();
+        let now = Instant::now();
+        let press = KeyEvent {
+            modified_text: Some('w'),
+            ..typing(13, true, 'ц')
+        };
+        for (cuts, expected) in [
+            (vec!["w", "ц"], Some("ц")),
+            (vec!["w"], Some("w")),
+            (vec!["q"], None),
+        ] {
+            let menus = [(
+                leader.path.clone(),
+                cuts.into_iter().map(str::to_owned).collect(),
+            )]
+            .into();
+            let mut gate = InputGate::default();
+            gate.decide_with(right_command(true), Some(&leader), &menus, now);
+            gate.decide_with(press, None, &menus, now);
+            let chosen = gate.chosen.map(|(_, key)| key);
+            assert_eq!(chosen.as_deref(), expected);
         }
     }
 

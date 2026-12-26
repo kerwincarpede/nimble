@@ -101,8 +101,9 @@ pub fn current() -> KeyLayout {
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
+pub(crate) mod macos {
     use std::ffi::c_void;
+    use std::sync::{PoisonError, RwLock};
 
     use core_foundation::base::{CFRelease, TCFType};
     use core_foundation::data::{CFData, CFDataRef};
@@ -110,9 +111,28 @@ mod macos {
 
     use super::{KeyLayout, PUNCTUATION, named_keys, needs_modifier, printable};
 
+    type Observed =
+        extern "C" fn(*mut c_void, *mut c_void, CFStringRef, *const c_void, *const c_void);
+
+    const DELIVER_IMMEDIATELY: isize = 4;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFNotificationCenterGetDistributedCenter() -> *const c_void;
+        fn CFNotificationCenterAddObserver(
+            center: *const c_void,
+            observer: *const c_void,
+            callback: Observed,
+            name: CFStringRef,
+            object: *const c_void,
+            suspended: isize,
+        );
+    }
+
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
         static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
+        static kTISNotifySelectedKeyboardInputSourceChanged: CFStringRef;
         fn TISCopyCurrentKeyboardLayoutInputSource() -> *const c_void;
         fn TISGetInputSourceProperty(source: *const c_void, key: CFStringRef) -> *const c_void;
         fn LMGetKbdType() -> u8;
@@ -190,6 +210,10 @@ mod macos {
     }
 
     fn typed(layout: &[u8], key: u16, modifiers: u32) -> String {
+        typed_on(layout, key, modifiers, u32::from(unsafe { LMGetKbdType() }))
+    }
+
+    fn typed_on(layout: &[u8], key: u16, modifiers: u32, keyboard: u32) -> String {
         let mut dead = 0;
         let mut length = 0;
         let mut out = [0_u16; 4];
@@ -199,7 +223,7 @@ mod macos {
                 key,
                 DISPLAY,
                 modifiers,
-                u32::from(LMGetKbdType()),
+                keyboard,
                 NO_DEAD_KEYS,
                 &mut dead,
                 out.len(),
@@ -213,17 +237,112 @@ mod macos {
         String::from_utf16_lossy(&out[..length.min(out.len())])
     }
 
-    pub(super) fn current() -> Option<KeyLayout> {
-        let data = unsafe {
+    static CURRENT: RwLock<Vec<u8>> = RwLock::new(Vec::new());
+
+    unsafe fn data_of(source: *const c_void) -> Option<CFData> {
+        unsafe {
+            let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+            (!data.is_null()).then(|| CFData::wrap_under_get_rule(data as CFDataRef))
+        }
+    }
+
+    fn selected() -> Option<CFData> {
+        unsafe {
             let source = TISCopyCurrentKeyboardLayoutInputSource();
             if source.is_null() {
                 return None;
             }
-            let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
-            let data = (!data.is_null()).then(|| CFData::wrap_under_get_rule(data as CFDataRef));
+            let data = data_of(source);
             CFRelease(source);
-            data?
-        };
+            data
+        }
+    }
+
+    fn remember(layout: &[u8]) -> bool {
+        let mut current = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+        let changed = *current != layout;
+        if changed {
+            layout.clone_into(&mut current);
+        }
+        changed
+    }
+
+    extern "C" fn selection_changed(
+        _: *mut c_void,
+        on_change: *mut c_void,
+        _: CFStringRef,
+        _: *const c_void,
+        _: *const c_void,
+    ) {
+        if selected().is_some_and(|layout| remember(layout.bytes())) {
+            let on_change = unsafe { &*on_change.cast::<Box<dyn Fn()>>() };
+            on_change();
+        }
+    }
+
+    pub(crate) fn follow(on_change: impl Fn() + 'static) {
+        if let Some(layout) = selected() {
+            remember(layout.bytes());
+        }
+        let on_change: Box<Box<dyn Fn()>> = Box::new(Box::new(on_change));
+        unsafe {
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDistributedCenter(),
+                Box::into_raw(on_change).cast(),
+                selection_changed,
+                kTISNotifySelectedKeyboardInputSourceChanged,
+                std::ptr::null(),
+                DELIVER_IMMEDIATELY,
+            );
+        }
+    }
+
+    pub(super) fn character(layout: &[u8], key: u16, shifted: bool, keyboard: u32) -> Option<char> {
+        let text = typed_on(layout, key, if shifted { SHIFT } else { 0 }, keyboard);
+        let mut characters = text.chars();
+        match (characters.next(), characters.next()) {
+            (Some(character), None) if !character.is_control() => Some(character),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn typed_by(key: u16, shifted: bool, keyboard: u32) -> Option<char> {
+        let layout = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
+        if layout.is_empty() {
+            return None;
+        }
+        character(&layout, key, shifted, keyboard)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn named_layout(name: &str) -> Vec<u8> {
+        use core_foundation::array::{CFArray, CFArrayRef};
+        use core_foundation::base::CFType;
+        use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+        use core_foundation::string::CFString;
+
+        #[link(name = "Carbon", kind = "framework")]
+        unsafe extern "C" {
+            static kTISPropertyInputSourceID: CFStringRef;
+            fn TISCreateInputSourceList(filter: CFDictionaryRef, all: u8) -> CFArrayRef;
+        }
+        static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        unsafe {
+            let id = CFString::wrap_under_get_rule(kTISPropertyInputSourceID);
+            let name = CFString::new(&format!("com.apple.keylayout.{name}"));
+            let filter = CFDictionary::from_CFType_pairs(&[(id, name)]);
+            let found = TISCreateInputSourceList(filter.as_concrete_TypeRef(), 1);
+            let found = CFArray::<CFType>::wrap_under_create_rule(found);
+            data_of(found.get(0).unwrap().as_CFTypeRef())
+                .unwrap()
+                .bytes()
+                .to_vec()
+        }
+    }
+
+    pub(super) fn current() -> Option<KeyLayout> {
+        let data = selected()?;
         let layout = data.bytes();
         let all = |modifiers: &[u32]| -> String {
             modifiers
@@ -430,6 +549,24 @@ mod tests {
         assert_eq!(printable(';').as_deref(), Some(";"));
         assert_eq!(printable(' '), None);
         assert_eq!(printable('\0'), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_key_types_its_own_character_whatever_leader_is_held_on_macos() {
+        use super::macos::{character, named_layout};
+        const ANSI: u32 = 40;
+        const W_PLACE: u16 = 0x0d;
+        for (name, plain, shifted) in [
+            ("ABC", 'w', 'W'),
+            ("French", 'z', 'Z'),
+            ("Russian", 'ц', 'Ц'),
+        ] {
+            let layout = named_layout(name);
+            assert_eq!(character(&layout, W_PLACE, false, ANSI), Some(plain));
+            assert_eq!(character(&layout, W_PLACE, true, ANSI), Some(shifted));
+        }
+        assert_eq!(character(&named_layout("ABC"), 0x35, false, ANSI), None);
     }
 
     #[cfg(target_os = "linux")]

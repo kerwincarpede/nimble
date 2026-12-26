@@ -1169,6 +1169,8 @@ pub fn start(app: &AppHandle) {
         let app = handle.clone();
         tauri::async_runtime::spawn_blocking(move || hyper::sync(&app));
     });
+    #[cfg(target_os = "macos")]
+    runtime::key_layout::macos::follow(|| {});
     input::start(app);
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || hyper::start(&handle));

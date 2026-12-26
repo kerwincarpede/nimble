@@ -1807,6 +1807,7 @@ fn run(driver: &Driver) -> Result<()> {
                     injected: event.response_type & 0x80 != 0,
                     modified,
                     text,
+                    modified_text: None,
                 },
             );
             match response.decision {
@@ -2688,6 +2689,7 @@ mod tests {
                 injected: false,
                 modified,
                 text: None,
+                modified_text: None,
             },
             Some(&tap_space),
             Instant::now(),
@@ -2752,6 +2754,7 @@ mod tests {
                 injected: false,
                 modified: false,
                 text: None,
+                modified_text: None,
             },
             Some(&hold_space),
             now,
@@ -2780,6 +2783,7 @@ mod tests {
                 injected: false,
                 modified: false,
                 text: None,
+                modified_text: None,
             },
             None,
             now + Duration::from_millis(50),
@@ -2917,6 +2921,7 @@ mod tests {
             injected: false,
             modified: false,
             text: None,
+            modified_text: None,
         };
 
         let hold_super = crate::leader::model::LeaderTrigger {
@@ -3026,6 +3031,7 @@ mod tests {
             injected: false,
             modified: false,
             text,
+            modified_text: None,
         };
         let mut gate = InputGate::default();
         let mut decide = |event, binding| {
