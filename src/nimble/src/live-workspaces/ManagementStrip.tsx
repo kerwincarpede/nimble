@@ -1,5 +1,5 @@
 import { refusedChords } from "./keyBindings";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import Menu from "../app/Menu";
 import { useOpenSettings } from "../app/openSettings";
@@ -20,6 +20,17 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
   const { compositor } = useHost();
   const [restoring, setRestoring] = useState(false);
   const reasonId = useId();
+  const actions = useRef<HTMLDivElement>(null);
+  const acted = useRef(false);
+  useEffect(() => {
+    if (busy || !acted.current) return;
+    acted.current = false;
+    if (document.activeElement === document.body) actions.current?.querySelector<HTMLButtonElement>("button:enabled")?.focus();
+  }, [busy, status]);
+  const act = (action: Management) => {
+    acted.current = true;
+    manage(action);
+  };
   const settingsItems = [
     { label: "Show setup guide", onSelect: showGuide },
     { label: "Open configuration", onSelect: openCode },
@@ -66,11 +77,11 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
   const primary = (() => {
     switch (state.primary) {
       case "enable":
-        return <button className="btn ink" type="button" disabled={busy} aria-describedby={busy ? reasonId : undefined} onClick={() => manage("enable")}>Turn on</button>;
+        return <button className="btn ink" type="button" disabled={busy} aria-describedby={busy ? reasonId : undefined} onClick={() => act("enable")}>Turn on</button>;
       case "resume":
-        return <button className="btn ink" type="button" disabled={busy} onClick={() => manage("resume")}>Resume</button>;
+        return <button className="btn ink" type="button" disabled={busy} onClick={() => act("resume")}>Resume</button>;
       case "recover":
-        return <button className="btn ink" type="button" disabled={busy} onClick={() => manage("recover")}>Bring all windows back</button>;
+        return <button className="btn ink" type="button" disabled={busy} onClick={() => act("recover")}>Bring all windows back</button>;
       case "permissions":
         return <>
           <button className="btn ink" type="button" onClick={() => openSettings("permissions")}>Open Permissions</button>
@@ -98,9 +109,9 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
           <span aria-hidden="true">⚠ </span>Key action failed. {status.keyActionError}
         </div>}
       </div>
-      <div className="ws-actions">
+      <div className="ws-actions" ref={actions}>
         {primary}
-        {managing && state.primary !== "resume" && <button className="btn" type="button" disabled={busy} onClick={() => manage(status.paused ? "resume" : "pause")}>{status.paused ? "Resume" : "Pause"}</button>}
+        {managing && state.primary !== "resume" && <button className="btn" type="button" disabled={busy} onClick={() => act(status.paused ? "resume" : "pause")}>{status.paused ? "Resume" : "Pause"}</button>}
         <Menu label="More window management actions" align="end" items={[
           ...(status.enabled ? [
             { label: "Turn off", disabled: busy, onSelect: () => manage("disable") },

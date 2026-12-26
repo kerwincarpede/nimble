@@ -80,6 +80,7 @@ describe("Workspaces", () => {
     expect(await screen.findByText("Managing windows", { exact: false })).toBeVisible();
     await user.click(button("Pause"));
     expect(await screen.findByText("Paused", { exact: false })).toBeVisible();
+    await waitFor(() => expect(button("Resume")).toHaveFocus());
     await user.click(button("Resume"));
     const create = () => screen.getAllByRole("button", { name: "New Workspace" })[0];
     await waitFor(() => expect(create()).toBeEnabled());
@@ -724,6 +725,7 @@ describe("Workspaces", () => {
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "reorderAction", name: "Mail", trigger: "enter", from: 1, to: 0,
     }));
+    await waitFor(() => expect(within(enterSec).getByLabelText(/Run a command, action 1 of 3/)).toHaveFocus());
 
     const items = within(enterSec).getAllByRole("listitem");
     const dataTransfer = { effectAllowed: "", setData: vi.fn() };
