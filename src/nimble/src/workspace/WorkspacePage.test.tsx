@@ -1621,6 +1621,20 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBeNull());
   });
 
+  it("ticks only the window showing the Bench's folder", async () => {
+    const user = userEvent.setup();
+    const editor: Action = { id: "editor", label: "Editor", targets: { macos: { type: "app", app: LINEAR, folder: "/Users/me/site" }, windows: OFF, linux: OFF } };
+    const open = { ...openWindows().windows[0], app: LINEAR, appName: "Editor" };
+    backend({ profiles: [{ ...clientWork, items: [editor], layouts: [{ ...measuredDesk, placements: [{ ...desk.placements[0], itemId: "editor" }] }] }], open: () => openWindows([
+      { ...open, id: "w1", title: "main.ts - site" },
+      { ...open, id: "w2", title: "main.ts - blog" },
+    ]) });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
+    expect(await screen.findByRole("checkbox", { name: /main\.ts - site/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /main\.ts - blog/ })).not.toBeChecked();
+  });
+
   it("opens the arrange dialog from the More menu", async () => {
     const user = userEvent.setup();
     backend();

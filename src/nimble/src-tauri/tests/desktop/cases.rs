@@ -1998,7 +1998,7 @@ fn bench_resizing_window() -> Result<(), String> {
     })?;
     let run = nimble.run_bench("activate")?;
     let placed = run["items"][0]["placements"].to_string();
-    let waited = placed.contains("Window joined Workspace 'second'.")
+    let waited = placed.contains("Window joined Workspace 'Second'.")
         || placed.contains("A window kept moving.");
     if !waited || !system.minimised(&third)? {
         return Err(format!("Nimble gave up on a moving window: {run}"));

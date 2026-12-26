@@ -720,9 +720,10 @@ fn focus_switch_target<D: WindowAccess>(
             if let Some(desk) = landing_desk {
                 return match plan {
                     LayoutPlan::Selected { desktop, .. } => desktop.select_desk(desk).err(),
-                    LayoutPlan::Unavailable(reason) => {
-                        Some(format!("Landing Workspace '{desk}' unchanged: {reason}"))
-                    }
+                    LayoutPlan::Unavailable(reason) => Some(format!(
+                        "Landing Workspace '{}' unchanged: {reason}",
+                        crate::manager::desk_config::live_name(desk)
+                    )),
                     _ => Some(format!(
                         "Landing Workspace '{desk}' is not supported on this platform."
                     )),
@@ -967,7 +968,10 @@ fn apply_desk_layout<D: WindowAccess>(
                 .filter_map(|(desk, id)| {
                     let mode = profile.workspace_mode_for(&id, |key| desktop.desk_id(key))?;
                     let reason = desktop.set_desk_layout(desk, mode).err()?;
-                    Some(format!("Workspace '{desk}' layout unchanged: {reason}"))
+                    Some(format!(
+                        "Workspace '{}' layout unchanged: {reason}",
+                        crate::manager::desk_config::live_name(desk)
+                    ))
                 })
                 .collect();
             (!failed.is_empty()).then(|| failed.join(" "))

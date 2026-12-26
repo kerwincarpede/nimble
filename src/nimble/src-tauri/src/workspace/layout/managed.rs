@@ -1,6 +1,6 @@
 use super::{CapturedAssignment, Rect};
 use crate::{
-    manager,
+    manager::{self, desk_config::live_name},
     tiling::{self, WindowHandle, tree::Mode},
 };
 
@@ -30,7 +30,7 @@ pub(super) fn available() -> bool {
 pub(super) fn note(desk: Option<&str>) -> Option<String> {
     desk.map(|desk| {
         let reason = manager::desks_unavailable().unwrap_or("another Bench is running");
-        format!("Workspace '{desk}' unchanged: {reason}.")
+        format!("Workspace '{}' unchanged: {reason}.", live_name(desk))
     })
 }
 
@@ -39,8 +39,13 @@ pub(super) fn send(pid: i32, window: &WindowHandle, desk: &str) -> Result<(), St
 }
 
 pub(super) fn select(desk: &str) -> Result<(), String> {
-    manager::select_bench_desk(desk)
-        .map_err(|reason| format!("Landing Workspace '{desk}' unchanged: {}", explain(reason)))
+    manager::select_bench_desk(desk).map_err(|reason| {
+        format!(
+            "Landing Workspace '{}' unchanged: {}",
+            live_name(desk),
+            explain(reason)
+        )
+    })
 }
 
 pub(super) fn set_layout(desk: &str, mode: Mode) -> Result<(), String> {

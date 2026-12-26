@@ -11,7 +11,7 @@ import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
 import { displayGeometry, placementLabel, positionName, rectStyle, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 import CaptureWindows from "./CaptureWindows";
-import { ambiguousPlacements, connectedSetup, currentSetupMatches, layoutTopologyLabel, mergeCapturedWindows, previewWindows, sameAppIdentity, savedWorkspace, setupGeometryLabel } from "./layouts";
+import { ambiguousPlacements, connectedSetup, currentSetupMatches, layoutTopologyLabel, mergeCapturedWindows, previewWindows, savedWorkspace, setupGeometryLabel, showsItem } from "./layouts";
 import { isOff, plural, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import type { DropTarget } from "./useBenchDrag";
@@ -195,7 +195,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
         }
         setSelectedWindows(new Set(result.windows.filter((window) => !window.excluded && apps.some((item) => {
           const target = item.targets[platform];
-          return target.type === "app" && sameAppIdentity(target.app, window.app);
+          return target.type === "app" && showsItem(window, target);
         })).map((window) => window.id)));
         setAssignments(false);
         setCapture(result);

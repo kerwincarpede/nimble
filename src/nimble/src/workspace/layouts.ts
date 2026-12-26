@@ -321,7 +321,7 @@ function slotsClash(left: { title: string; folder?: string | null }, right: { ti
   return folderName(left.folder!).toLowerCase() === folderName(right.folder!).toLowerCase();
 }
 
-function showsItem(window: OpenWindow, target: Extract<Action["targets"]["macos"], { type: "app" }>): boolean {
+export function showsItem(window: OpenWindow, target: Extract<Action["targets"]["macos"], { type: "app" }>): boolean {
   return sameAppIdentity(window.app, target.app) && (!target.folder || namesFolder(window.title, target.folder));
 }
 
