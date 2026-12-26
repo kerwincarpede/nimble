@@ -7306,6 +7306,7 @@ mod tests {
         settles: bool,
         loses_permission_on_focus: bool,
         narrowest: Option<(crate::tiling::WindowId, i32)>,
+        hidden_apps: std::collections::BTreeSet<crate::tiling::WindowId>,
         resizes:
             std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
     }
@@ -7549,6 +7550,26 @@ mod tests {
                 let bundle = w.bundle_id.as_deref().unwrap_or("org.nimble.App");
                 (Self::identity(id, bundle) == *key).then_some((id, w.frame))
             }))
+        }
+
+        fn resolve_for_recovery(
+            &mut self,
+            key: &crate::tiling::isolation::Identity,
+        ) -> Result<
+            Option<(crate::tiling::WindowId, crate::tiling::Rect)>,
+            crate::tiling::isolation::IdentityError,
+        > {
+            let hidden = {
+                let mut state = self.0.lock().unwrap();
+                let id = u64::from(key.number);
+                state.motion.hidden_apps.contains(&id) && state.hidden_or_protected.remove(&id)
+            };
+            let found = self.resolve_isolation(key);
+            if hidden {
+                let mut state = self.0.lock().unwrap();
+                state.hidden_or_protected.insert(u64::from(key.number));
+            }
+            found
         }
 
         fn isolation_window_visible(
@@ -7891,6 +7912,29 @@ mod tests {
             assert!(journey.parked(2));
             assert!(frame_in(&journey.desktop, 2).x >= 999);
         }
+    }
+
+    #[test]
+    fn quitting_brings_back_the_hidden_window_of_an_app_that_is_itself_hidden() {
+        let journey = FocusJourney::start();
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.hidden_or_protected.insert(2);
+            desktop.motion.hidden_apps.insert(2);
+        }
+        journey.wait_and_tick();
+        assert!(journey.parked(2));
+        assert_eq!(journey.manager.exit(), Ok(()));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+        assert!(!journey.parked(2));
+        assert!(
+            journey
+                .desktop
+                .lock()
+                .unwrap()
+                .hidden_or_protected
+                .contains(&2)
+        );
     }
 
     #[test]

@@ -3343,6 +3343,12 @@ pub trait Desktop: Send {
             "Workspace recovery is unavailable on this system.".into(),
         ))
     }
+    fn resolve_for_recovery(
+        &mut self,
+        identity: &isolation::Identity,
+    ) -> Result<Option<(WindowId, Rect)>, isolation::IdentityError> {
+        self.resolve_isolation(identity)
+    }
     fn isolation_window_visible(&self, _: &isolation::Identity, _: &isolation::Topology) -> bool {
         false
     }

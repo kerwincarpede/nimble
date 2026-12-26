@@ -1315,16 +1315,44 @@ impl AxDesktop {
             .collect()
     }
 
+    fn resolve_identity(
+        &mut self,
+        identity: &Identity,
+        apps: Apps,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        let patient = self
+            .patient_until
+            .is_some_and(|until| Instant::now() < until);
+        if let Some(found) = self.known_isolation_window(identity, patient, apps) {
+            return Ok(Some(found));
+        }
+        loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            match identity_window(identity, patient, apps) {
+                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                found => {
+                    return Ok(found?
+                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
+                }
+            }
+        }
+    }
+
     fn known_isolation_window(
         &self,
         identity: &Identity,
         patient: bool,
+        apps: Apps,
     ) -> Option<(WindowId, Rect)> {
         let known = self
             .known
             .values()
             .find(|known| known.pid == identity.pid && known.number == Some(identity.number))?;
-        known_identity_frame(identity, &known.element, known.settable, patient)
+        known_identity_frame(identity, &known.element, known.settable, patient, apps)
             .map(|frame| (known.id, frame))
     }
 
@@ -1582,23 +1610,30 @@ fn in_original_process<T>(
     Ok(window)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Apps {
+    Shown,
+    ShownOrHidden,
+}
+
 fn identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
     if !process_trusted() {
         return Err(IdentityError::Read(ACCESSIBILITY.into()));
     }
     in_original_process(identity, process_start, || {
-        eligible_identity_window(identity, patient)
+        eligible_identity_window(identity, patient, apps)
     })
 }
 
-fn identity_app_eligible(identity: &Identity) -> bool {
+fn identity_app_eligible(identity: &Identity, apps: Apps) -> bool {
     autoreleasepool(|_| {
         objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(identity.pid)
             .is_some_and(|app| {
-                !app.isHidden()
+                (apps == Apps::ShownOrHidden || !app.isHidden())
                     && !app.isTerminated()
                     && app
                         .bundleIdentifier()
@@ -1628,12 +1663,13 @@ fn known_identity_frame(
     element: &CFType,
     confirmed: bool,
     patient: bool,
+    apps: Apps,
 ) -> Option<Rect> {
     if !process_trusted() {
         return None;
     }
     in_original_process(identity, process_start, || {
-        if !identity_app_eligible(identity) {
+        if !identity_app_eligible(identity, apps) {
             return Ok(None);
         }
         let _restore = RestoreTimeout(element);
@@ -1674,8 +1710,9 @@ fn known_identity_frame(
 fn eligible_identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
-    if !identity_app_eligible(identity) {
+    if !identity_app_eligible(identity, apps) {
         return Err(
             identity.refusal("The original app is not currently eligible for Workspace recovery.")
         );
@@ -1975,26 +2012,14 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        let patient = self
-            .patient_until
-            .is_some_and(|until| Instant::now() < until);
-        if let Some(found) = self.known_isolation_window(identity, patient) {
-            return Ok(Some(found));
-        }
-        loop {
-            let patient = self
-                .patient_until
-                .is_some_and(|until| Instant::now() < until);
-            match identity_window(identity, patient) {
-                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                found => {
-                    return Ok(found?
-                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
-                }
-            }
-        }
+        self.resolve_identity(identity, Apps::Shown)
+    }
+
+    fn resolve_for_recovery(
+        &mut self,
+        identity: &Identity,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        self.resolve_identity(identity, Apps::ShownOrHidden)
     }
 
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
