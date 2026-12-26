@@ -537,6 +537,8 @@ pub(crate) fn bar_focus_pass(window: WebviewWindow, forward: bool) -> Result<boo
 
 #[tauri::command]
 pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
+    #[cfg(target_os = "macos")]
+    platform::page_asked(window.app_handle(), window.label());
     registry::snapshot(window.app_handle(), window.label()).ok_or_else(no_bar)
 }
 

@@ -218,6 +218,14 @@ describe("Workspace bar", () => {
     expect(switched()).toHaveLength(1);
   });
 
+  it("counts the first notch when it reaches the page before macOS says the wheel clicks", async () => {
+    const calls = mockCommands({ bar_state: () => displayState(5, false), bar_switch_workspace: () => null });
+    render(<BarWindow />);
+    fireEvent.wheel(await screen.findByRole("navigation", { name: "Workspaces" }), { deltaY: -4, deltaMode: 0 });
+    await act(() => emit(BAR_WHEEL_EVENT, true));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_switch_workspace", payload: { workspace: "4" } }));
+  });
+
   it("switches using the manager and follows its pushed states in the full bar", async () => {
     const user = userEvent.setup();
     const state = displayState(3, false);

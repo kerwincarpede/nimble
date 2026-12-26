@@ -190,7 +190,7 @@ function Bar() {
   const pointed = useRef<Element[]>([]);
   const pointerIs = useRef<[number, number] | null>(null);
   const systemReports = useRef(false);
-  const wheelClicks = useRef(false);
+  const [wheelClicks, setWheelClicks] = useState(false);
   const point = (target: EventTarget | null) => { pointed.current = markPointed(pointed.current, bar.current, target); };
   const changingPanel = useRef(false);
   const pointAgain = () => {
@@ -527,7 +527,7 @@ function Bar() {
   useEffect(() => {
     const left = getCurrentWindow().listen(BAR_POINTER_LEFT_EVENT, () => leaveForHoverRef.current());
     const at = getCurrentWindow().listen<[number, number]>(BAR_POINTER_EVENT, ({ payload: [x, y] }) => pointerAtRef.current(x, y));
-    const wheel = getCurrentWindow().listen<boolean>(BAR_WHEEL_EVENT, ({ payload }) => { wheelClicks.current = payload; });
+    const wheel = getCurrentWindow().listen<boolean>(BAR_WHEEL_EVENT, ({ payload }) => setWheelClicks(payload));
     return () => {
       cancelHoverRef.current();
       void left.then((unlisten) => unlisten()).catch(() => {});

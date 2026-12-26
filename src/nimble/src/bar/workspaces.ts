@@ -76,6 +76,14 @@ export function wheelSteps(travel: WheelTravel, event: { deltaX: number; deltaY:
   return steps;
 }
 
+export const LATE_WHEEL_MS = 150;
+
+export function missedNotch(travel: WheelTravel, now: number): number {
+  const step = now - travel.at <= LATE_WHEEL_MS ? Math.sign(travel.travelled) : 0;
+  travel.travelled = 0;
+  return step;
+}
+
 /** The Workspace a number of steps from the current one among a display's own slots, stopping at the ends. */
 export function steppedWorkspace(slots: WorkspaceSlot[], steps: number): string | null {
   if (steps === 0 || slots.length === 0) return null;
