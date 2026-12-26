@@ -6,7 +6,7 @@ use super::main_stack::{self, MainArea};
 use super::scrolling::Peek;
 use super::tree::{Container, Mode, Orientation, Rect, WindowId};
 use super::zones::Assignments;
-use super::{Engine, Screen, Tiler, TilingConfig};
+use super::{Engine, FloatSlot, Move, Screen, Tiler, TilingConfig};
 
 pub(crate) const STEPS: usize = 50;
 const JOIN_WITHIN: Duration = Duration::from_secs(1);
@@ -60,6 +60,20 @@ struct Step {
     after: Snapshot,
     joins: Option<(Action, WindowId)>,
     at: Instant,
+    crossing: Option<Crossing>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Crossing {
+    pub(super) window: WindowId,
+    pub(super) home: String,
+    pub(super) slot: Option<FloatSlot>,
+}
+
+enum Return {
+    Home(Crossing),
+    Hidden,
+    Gone,
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +93,7 @@ pub(crate) struct History {
     /// resized it in this pass.
     resized: BTreeMap<String, Snapshot>,
     floating_again: BTreeMap<WindowId, Rect>,
+    crossed: BTreeMap<WindowId, String>,
 }
 
 #[derive(Debug)]
@@ -108,6 +123,15 @@ pub(crate) enum Way {
     Redo,
 }
 
+impl Way {
+    fn back(self) -> Self {
+        match self {
+            Self::Undo => Self::Redo,
+            Self::Redo => Self::Undo,
+        }
+    }
+}
+
 impl History {
     pub(crate) fn record(
         &mut self,
@@ -132,16 +156,54 @@ impl History {
             last.at = at;
             return;
         }
-        if steps.undo.len() == STEPS {
-            steps.undo.pop_front();
+        self.keep(
+            key,
+            Way::Undo,
+            Step {
+                name,
+                before,
+                after,
+                joins,
+                at,
+                crossing: None,
+            },
+        );
+    }
+
+    pub(super) fn record_crossing(&mut self, key: &str, name: String, crossing: Crossing) {
+        if self.bench.is_some() {
+            return;
         }
-        steps.undo.push_back(Step {
-            name,
-            before,
-            after,
-            joins,
-            at,
-        });
+        for key in [key, &crossing.home] {
+            if let Some(steps) = self.workspaces.get_mut(key) {
+                steps.redo.clear();
+            }
+        }
+        self.keep(
+            key,
+            Way::Undo,
+            Step {
+                name,
+                before: Snapshot::default(),
+                after: Snapshot::default(),
+                joins: None,
+                at: Instant::now(),
+                crossing: Some(crossing),
+            },
+        );
+    }
+
+    fn keep(&mut self, key: &str, way: Way, step: Step) {
+        let steps = self.workspaces.entry(key.to_owned()).or_default();
+        match way {
+            Way::Undo => {
+                if steps.undo.len() == STEPS {
+                    steps.undo.pop_front();
+                }
+                steps.undo.push_back(step);
+            }
+            Way::Redo => steps.redo.push(step),
+        }
     }
 
     fn take(&mut self, key: &str, way: Way) -> Option<Step> {
@@ -153,18 +215,12 @@ impl History {
     }
 
     fn put_back(&mut self, key: &str, way: Way, mut step: Step, now: Snapshot) {
-        let steps = self.workspaces.entry(key.to_owned()).or_default();
         step.joins = None;
         match way {
-            Way::Undo => {
-                step.after = now;
-                steps.redo.push(step);
-            }
-            Way::Redo => {
-                step.before = now;
-                steps.undo.push_back(step);
-            }
+            Way::Undo => step.after = now,
+            Way::Redo => step.before = now,
         }
+        self.keep(key, way.back(), step);
     }
 
     /// The Workspace's undo and redo steps by name, the next one to take first.
@@ -202,6 +258,15 @@ impl History {
 
     pub(crate) fn rename(&mut self, old: &str, new: &str) {
         super::rename_key(&mut self.workspaces, old, new);
+        super::rename_values(
+            self.workspaces
+                .values_mut()
+                .flat_map(|steps| steps.undo.iter_mut().chain(&mut steps.redo))
+                .filter_map(|step| step.crossing.as_mut())
+                .map(|crossing| &mut crossing.home),
+            old,
+            new,
+        );
     }
 
     pub(crate) fn forget(&mut self, key: &str) {
@@ -716,10 +781,29 @@ impl Engine {
         way: Way,
         screens: &[Screen],
     ) -> Result<String, String> {
-        let step = self.history.take(key, way).ok_or(match way {
-            Way::Undo => NOTHING_TO_UNDO,
-            Way::Redo => NOTHING_TO_REDO,
-        })?;
+        let step = loop {
+            let mut step = self.history.take(key, way).ok_or(match way {
+                Way::Undo => NOTHING_TO_UNDO,
+                Way::Redo => NOTHING_TO_REDO,
+            })?;
+            let Some(crossing) = &step.crossing else {
+                break step;
+            };
+            let home = crossing.home.clone();
+            match self.cross_back(key, crossing, screens) {
+                Return::Home(back) => {
+                    let name = step.name.clone();
+                    step.crossing = Some(back);
+                    self.history.keep(&home, way.back(), step);
+                    return Ok(name);
+                }
+                Return::Hidden => {
+                    self.history.keep(key, way, step);
+                    return Err(format!("Show {home} first: the window goes back there."));
+                }
+                Return::Gone => {}
+            }
+        };
         let now = self.snapshot(key, screens);
         let target = match way {
             Way::Undo => step.before.clone(),
@@ -729,6 +813,49 @@ impl Engine {
         let name = step.name.clone();
         self.history.put_back(key, way, step, now);
         Ok(name)
+    }
+
+    fn cross_back(&mut self, key: &str, crossing: &Crossing, screens: &[Screen]) -> Return {
+        let (id, home) = (crossing.window, crossing.home.as_str());
+        let display = self.desks.display(home);
+        if self.history_key(id, screens).as_deref() != Some(key)
+            || !screens.iter().any(|screen| screen.id == display)
+            || (!self.desks.is_desk(home) && self.desks.selected.contains_key(display))
+        {
+            return Return::Gone;
+        }
+        if !self.desks.shown(home) {
+            return Return::Hidden;
+        }
+        let Some(config) = self.config.take() else {
+            return Return::Gone;
+        };
+        let back = Crossing {
+            window: id,
+            home: key.to_owned(),
+            slot: self.float_slot(key, id),
+        };
+        self.leave(screens, id, key);
+        let placed = crossing.slot.as_ref().is_some_and(|slot| {
+            self.trees
+                .get_mut(home)
+                .is_some_and(|tree| slot.put_back(tree, id, self.main_shapes.get(home)))
+        });
+        if !placed {
+            self.join_window(screens, &config, home, id);
+        }
+        self.config = Some(config);
+        self.transfer(id, home);
+        if self.focus == Some(id) {
+            self.tree_focus.insert(home.to_owned(), id);
+            if self.scrolls(home) {
+                self.centre(home, id);
+            }
+        }
+        self.areas.remove(key);
+        self.areas.remove(home);
+        self.history.crossed.insert(id, home.to_owned());
+        Return::Home(back)
     }
 }
 
@@ -782,12 +909,26 @@ impl Tiler {
         way: Way,
         count: u8,
         screens: &[Screen],
-        observed: Vec<super::Observed>,
+        mut observed: Vec<super::Observed>,
         config: &TilingConfig,
     ) -> Result<(), String> {
         let previous = self.engine.current_mode(screens, config, key);
         let step = self.engine.step_many(key, way, count.max(1), screens)?;
         self.engine.relayout(screens, config);
+        for (id, home) in std::mem::take(&mut self.engine.history.crossed) {
+            let display = self.engine.desks.display(&home);
+            if let Some(screen) = screens.iter().find(|screen| screen.id == display)
+                && let Some(window) = observed.iter_mut().find(|window| window.id == id)
+            {
+                window.frame = super::landing_frame(window.frame, screen.work_area);
+                if self.engine.current_mode(screens, config, &home) == Mode::Float {
+                    self.desktop.apply(&[Move {
+                        id,
+                        frame: window.frame,
+                    }]);
+                }
+            }
+        }
         let layout = self.engine.current_mode(screens, config, key);
         if let Some(mode) = self.engine.workspace_modes.get(key).copied() {
             self.engine.update_tree_mode(key, mode);

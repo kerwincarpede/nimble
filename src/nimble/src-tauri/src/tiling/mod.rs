@@ -5004,8 +5004,18 @@ impl Tiler {
                 }),
                 _ => None,
             };
+            let slot = self.engine.float_slot(&from, id);
             self.engine
                 .move_across(screens, config, id, &from, &to, hit);
+            self.engine.history.record_crossing(
+                &to,
+                history::step_name(action),
+                history::Crossing {
+                    window: id,
+                    home: from,
+                    slot,
+                },
+            );
         } else {
             let Some((target, _)) = beside else {
                 self.step_onto(there);
@@ -15631,5 +15641,167 @@ mod tests {
             tree::Mode::MainAndStack
         );
         assert_eq!(frames_of(&state), moved);
+    }
+
+    type Placements = Vec<(WindowId, Rect)>;
+
+    fn window_moved_across(
+        config: &TilingConfig,
+        with_workspaces: bool,
+    ) -> (
+        Arc<Mutex<Navigation>>,
+        Tiler,
+        [Screen; 2],
+        Placements,
+        Placements,
+    ) {
+        use actions::{Action, Direction};
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 1200, 500), true),
+            screen("B", "Second", rect(1200, 0, 1200, 500), false),
+        ];
+        let (state, mut tiler) = spread(
+            &screens,
+            [(1, 10), (2, 20), (3, 30), (4, 1210), (5, 1220)]
+                .map(|(id, x)| window(id, "Editor", rect(x, 10, 300, 300)))
+                .into(),
+            with_workspaces.then(|| {
+                desks(
+                    &[
+                        (1, "Code"),
+                        (2, "Code"),
+                        (3, "Code"),
+                        (4, "Mail"),
+                        (5, "Mail"),
+                    ],
+                    &[("Code", "A"), ("Mail", "B"), ("Chat", "A")],
+                    &[("A", "Code"), ("B", "Mail")],
+                )
+            }),
+            config,
+        );
+        state.lock().unwrap().focused = 3;
+        settle_ticks(&mut tiler, &screens, config);
+        let before = frames_of(&state);
+        tiler
+            .action(Action::Move(Direction::Right), &screens, config)
+            .unwrap();
+        settle_ticks(&mut tiler, &screens, config);
+        let after = frames_of(&state);
+        assert!(after[2].1.x >= 1200);
+        (state, tiler, screens, before, after)
+    }
+
+    #[test]
+    fn undo_moves_a_window_back_to_the_display_a_move_took_it_from() {
+        use actions::Action;
+        for layout in ["tiles", "accordion", "split", "main-and-stack", "zones"] {
+            let config: TilingConfig = serde_json::from_value(serde_json::json!({
+                "inner": 0, "outer": 0, "layout": layout, "zoneLayout": "thirds",
+            }))
+            .unwrap();
+            for with_workspaces in [true, false] {
+                let (state, mut tiler, screens, before, after) =
+                    window_moved_across(&config, with_workspaces);
+                for _ in 0..2 {
+                    assert_eq!(
+                        undone(&mut tiler, &screens, &config).as_deref(),
+                        Some("Undid Move right"),
+                        "{layout}"
+                    );
+                    settle_ticks(&mut tiler, &screens, &config);
+                    assert_eq!(frames_of(&state), before, "{layout} {with_workspaces}");
+                    assert_eq!(state.lock().unwrap().focused, 3);
+                    if with_workspaces {
+                        assert_eq!(tiler.take_reassigned()[&3], "Code");
+                    }
+
+                    tiler.action(Action::Redo(1), &screens, &config).unwrap();
+                    settle_ticks(&mut tiler, &screens, &config);
+                    assert_eq!(frames_of(&state), after, "{layout} {with_workspaces}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn undo_moves_a_window_back_from_a_float_display() {
+        use actions::Action;
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0, "outer": 0, "displays": [{"id": "B", "layout": "float"}]
+        }))
+        .unwrap();
+        for with_workspaces in [true, false] {
+            let (state, mut tiler, screens, before, _) =
+                window_moved_across(&config, with_workspaces);
+            undone(&mut tiler, &screens, &config);
+            settle_ticks(&mut tiler, &screens, &config);
+            assert_eq!(frames_of(&state), before);
+            tiler.action(Action::Redo(1), &screens, &config).unwrap();
+            settle_ticks(&mut tiler, &screens, &config);
+            assert!(frame_of(&state, 3).x >= 1200);
+            assert!(!tiler.holds(3));
+        }
+    }
+
+    #[test]
+    fn a_move_across_displays_waits_for_a_hidden_workspace_and_is_dropped_with_a_removed_one() {
+        use actions::Action;
+        let config = no_gaps();
+        let members = [
+            (1, "Code"),
+            (2, "Code"),
+            (3, "Mail"),
+            (4, "Mail"),
+            (5, "Mail"),
+        ];
+        let (state, mut tiler, screens, _, after) = window_moved_across(&config, true);
+        tiler.set_desks(desks(
+            &members,
+            &[("Code", "A"), ("Mail", "B"), ("Chat", "A")],
+            &[("A", "Chat"), ("B", "Mail")],
+        ));
+        settle_ticks(&mut tiler, &screens, &config);
+        assert_eq!(
+            tiler.action(Action::Undo(1), &screens, &config),
+            Err("Show Code first: the window goes back there.".into())
+        );
+        assert_eq!(tiler.step_names("Mail").undo_steps, ["Move right"]);
+        assert_eq!(frame_of(&state, 3), after[2].1);
+
+        tiler.rename_desk("Code", "Work");
+        let work = [
+            (1, "Work"),
+            (2, "Work"),
+            (3, "Mail"),
+            (4, "Mail"),
+            (5, "Mail"),
+        ];
+        tiler.set_desks(desks(
+            &work,
+            &[("Work", "A"), ("Mail", "B")],
+            &[("A", "Work"), ("B", "Mail")],
+        ));
+        settle_ticks(&mut tiler, &screens, &config);
+        undone(&mut tiler, &screens, &config);
+        assert!(tiler.engine.trees["Work"].holds(3));
+
+        let (_state, mut tiler, screens, _, _) = window_moved_across(&config, true);
+        tiler.set_desks(desks(
+            &[
+                (1, "Mail"),
+                (2, "Mail"),
+                (3, "Mail"),
+                (4, "Mail"),
+                (5, "Mail"),
+            ],
+            &[("Mail", "B")],
+            &[("B", "Mail")],
+        ));
+        settle_ticks(&mut tiler, &screens, &config);
+        assert_eq!(
+            tiler.action(Action::Undo(1), &screens, &config),
+            Err(history::NOTHING_TO_UNDO.into())
+        );
     }
 }

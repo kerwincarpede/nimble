@@ -107,7 +107,7 @@ A drag counts as one step too, from where the window was before you picked it up
 
 To go back or forward several steps at once, run `nimble undo 3` or `nimble redo 3`, with any number up to 50.
 
-Undo puts the windows open now back where they were: a window closed or sent elsewhere since stays out, and one that arrived since stays, placed as a new window would be. A window that floated before the change floats again at the place and size it had. Focus stays on the window you are on. A new change clears what you could redo. Focus moves, Workspace switches, Snap, **Close other windows** and settings don't count as steps.
+Undo puts the windows open now back where they were: a window closed or sent elsewhere since stays out, and one that arrived since stays, placed as a new window would be. If **Move** carried a window to another display, undo takes it back to its place on the display it came from. A window that floated before the change floats again at the place and size it had. Focus stays on the window you are on. A new change clears what you could redo. Focus moves, Workspace switches, Snap, **Close other windows** and settings don't count as steps.
 
 The bar names each step, such as **Undid Move left**, through its [layout change notices](/nimble/workspace-bar/#layout-changes).
 
