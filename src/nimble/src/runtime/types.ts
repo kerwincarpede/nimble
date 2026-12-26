@@ -127,7 +127,9 @@ export function linksOf(target: Extract<Target, { type: "url" | "urls" }>): stri
 }
 
 export function validUrl(url: string): boolean {
-  return /^[A-Za-z][A-Za-z0-9+.-]*:\S+$/.test(url);
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\S+$/.test(url)) return false;
+  const hostWithPort = /^(localhost|[^:]*\.[^:]*):\d+([/?#]|$)/i.test(url);
+  return !hostWithPort && !/^https?:\/*$/i.test(url);
 }
 
 export function targetProblem(target: Target, platform: Platform): string | null {
