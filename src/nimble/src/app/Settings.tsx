@@ -255,6 +255,7 @@ function ManageNimbleRow() {
 function General() {
   const { platform } = useHost();
   const resumeReasonId = useId();
+  const blockedId = useId();
   const [startAtLogin, setStartAtLogin] = useState<boolean | null>(null);
   const [resumeAtLogin, setResumeAtLogin] = useState<boolean | null>(null);
   const [loginReason, setLoginReason] = useState<string | null>(null);
@@ -263,8 +264,16 @@ function General() {
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     runtime({ kind: "startAtLogin" }).then(setStartAtLogin).catch(() => setStartAtLogin(false));
+  }, []);
+  const readBackground = useCallback(() => {
     runtime({ kind: "background" }).then(setBackground).catch(() => setBackground(null));
   }, []);
+  useEffect(() => {
+    readBackground();
+    if (platform !== "macos") return;
+    window.addEventListener("focus", readBackground);
+    return () => window.removeEventListener("focus", readBackground);
+  }, [platform, readBackground]);
   useEffect(() => {
     liveWorkspaces({ kind: "status" })
       .then((status) => {
@@ -282,6 +291,7 @@ function General() {
     }
   }, [canResume]);
   const tray = trayName(platform);
+  const blocked = startAtLogin === true && background?.loginItemBlocked === true;
   return (
     <>
       <div>
@@ -297,14 +307,22 @@ function General() {
                 ? "Nimble opens its window when you log in, because this desktop has no tray."
                 : `Nimble starts quietly in the ${tray} when you log in.`}
             </p>
+            {blocked && (
+              <>
+                <p id={blockedId} className="msg warn" role="status">Nimble is turned off under Login Items in System Settings, so macOS won’t start it when you log in.</p>
+                <button type="button" className="btn sm ink" onClick={() => runtime({ kind: "openLoginItems" }).catch((e: unknown) => setMessage(String(e)))}>Open Login Items</button>
+              </>
+            )}
           </div>
           <Switch
             label="Start at login"
             checked={startAtLogin ?? false}
             disabled={startAtLogin === null}
+            describedBy={blocked ? blockedId : undefined}
             onChange={(enabled) => runtime({ kind: "setStartAtLogin", enabled }).then((next) => {
               setStartAtLogin(next);
               setMessage(null);
+              readBackground();
             }).catch((e: unknown) => setMessage(String(e)))}
           />
         </div>

@@ -5,6 +5,9 @@ use super::tree::{Rect, WindowId};
 const STEP: i32 = 25;
 const LEAST: i32 = 200;
 const REMEMBERED: usize = 200;
+const MOVED: i32 = 8;
+
+type Side = (i32, i32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Snap {
@@ -107,6 +110,32 @@ impl Snap {
             Self::Restore | Self::PreviousDisplay | Self::NextDisplay => return None,
         })
     }
+
+    pub fn corrected(self, from: Rect, asked: Rect, settled: Rect, area: Rect) -> Option<Rect> {
+        if (settled.x - asked.x).abs() > MOVED || (settled.y - asked.y).abs() > MOVED {
+            return None;
+        }
+        let resizes = matches!(self, Self::Shrink | Self::Grow);
+        let place = |from: Side, asked: Side, (start, length): Side, (low, room): Side| {
+            let (around, across) = if resizes && length != asked.1 {
+                from
+            } else if length > asked.1 {
+                asked
+            } else {
+                return start;
+            };
+            let start = around + across / 2 - length / 2;
+            start.clamp(low, low + (room - length).max(0))
+        };
+        let [from, asked, now, area] =
+            [from, asked, settled, area].map(|rect| ((rect.x, rect.width), (rect.y, rect.height)));
+        let kept = Rect {
+            x: place(from.0, asked.0, now.0, area.0),
+            y: place(from.1, asked.1, now.1, area.1),
+            ..settled
+        };
+        (kept != settled).then_some(kept)
+    }
 }
 
 fn resized(from: Rect, area: Rect, step: i32) -> Rect {
@@ -173,6 +202,35 @@ impl Originals {
                 settled,
             },
         );
+    }
+
+    pub fn within_limits(&self, id: WindowId, from: Rect, to: Rect) -> Rect {
+        let Some(last) = self.0.get(&id) else {
+            return to;
+        };
+        let side = |from: Side, to: Side, asked: i32, settled: i32| {
+            let refused = from.1 == settled
+                && ((asked <= to.1 && to.1 < settled) || (settled < to.1 && to.1 <= asked));
+            if refused { from } else { to }
+        };
+        let (x, width) = side(
+            (from.x, from.width),
+            (to.x, to.width),
+            last.asked.width,
+            last.settled.width,
+        );
+        let (y, height) = side(
+            (from.y, from.height),
+            (to.y, to.height),
+            last.asked.height,
+            last.settled.height,
+        );
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     pub fn original(&self, id: WindowId) -> Option<Rect> {
@@ -311,5 +369,63 @@ mod tests {
             assert_eq!(Snap::parse(name), Some(snap));
         }
         assert_eq!(Snap::parse("middle"), None);
+    }
+
+    #[test]
+    fn a_refused_size_keeps_the_window_against_its_edge_or_round_its_centre() {
+        let corrected =
+            |snap: Snap, asked: Rect, settled: Rect| snap.corrected(FROM, asked, settled, AREA);
+        let right = at("right-third");
+        let wide = Rect {
+            width: 600,
+            ..right
+        };
+        assert_eq!(
+            corrected(Snap::RightThird, right, wide),
+            Some(rect(500, 30, 600, 701))
+        );
+        assert_eq!(corrected(Snap::RightThird, right, right), None);
+        let stale = rect(200, 100, 600, 300);
+        assert_eq!(corrected(Snap::RightThird, right, stale), None);
+        let narrow = Rect {
+            width: 300,
+            ..right
+        };
+        assert_eq!(corrected(Snap::RightThird, right, narrow), None);
+
+        let smaller = at("shrink");
+        let refused = Rect {
+            width: 400,
+            ..smaller
+        };
+        assert_eq!(
+            corrected(Snap::Shrink, smaller, refused),
+            Some(rect(200, 125, 400, 250))
+        );
+        let larger = at("grow");
+        let refused = Rect {
+            width: 400,
+            ..larger
+        };
+        assert_eq!(
+            corrected(Snap::Grow, larger, refused),
+            Some(rect(200, 75, 400, 350))
+        );
+    }
+
+    #[test]
+    fn a_size_the_app_just_refused_is_not_asked_for_again() {
+        let mut originals = Originals::default();
+        let smaller = at("shrink");
+        assert_eq!(originals.within_limits(1, FROM, smaller), smaller);
+        let settled = rect(200, 125, 400, 250);
+        originals.snapped(1, FROM, smaller, settled);
+        let next = Snap::Shrink.frame(settled, AREA).unwrap();
+        assert_eq!(
+            originals.within_limits(1, settled, next),
+            rect(200, 150, 400, 200)
+        );
+        let larger = Snap::Grow.frame(settled, AREA).unwrap();
+        assert_eq!(originals.within_limits(1, settled, larger), larger);
     }
 }

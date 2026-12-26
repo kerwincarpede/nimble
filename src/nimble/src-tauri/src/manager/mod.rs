@@ -1066,8 +1066,14 @@ impl Manager {
         if tiler.key_display().is_some() {
             return None;
         }
-        let id = tiler.focused()?;
-        let window = tiler.observed.iter().find(|window| window.id == id)?;
+        let unlisted = tiler.focused_unlisted();
+        let window = match &unlisted {
+            Some(window) => window,
+            None => {
+                let id = tiler.focused()?;
+                tiler.observed.iter().find(|window| window.id == id)?
+            }
+        };
         let traits = &window.traits;
         let kind = if traits.dialog {
             crate::tiling::WindowKind::Dialog
@@ -3792,7 +3798,7 @@ impl Manager {
         originals.retain(|id| windows.iter().any(|window| window.id == id));
         let screen = crate::tiling::screen_for(&screens, from);
         let area = |screen: &Screen| crate::bar::available_area(&screen.id, screen.work_area);
-        let to = match snap {
+        let wanted = match snap {
             Snap::Restore => {
                 let original = originals.original(id).ok_or("This window isn’t snapped.")?;
                 if crate::tiling::display_of(&screens, original).is_some() {
@@ -3814,16 +3820,29 @@ impl Manager {
                 .frame(from, area(screen))
                 .expect("the display snaps are handled above"),
         };
+        let to = if matches!(snap, Snap::Shrink | Snap::Grow) {
+            originals.within_limits(id, from, wanted)
+        } else {
+            wanted
+        };
+        let mut settled = to;
         if to != from {
             tiler
                 .desktop()
                 .place(&[crate::tiling::Move { id, frame: to }])?;
+            settled = tiler.desktop().live_frame(id).unwrap_or(to);
+            let area = area(crate::tiling::screen_for(&screens, to));
+            if let Some(frame) = snap.corrected(from, to, settled, area) {
+                tiler
+                    .desktop()
+                    .place(&[crate::tiling::Move { id, frame }])?;
+                settled = tiler.desktop().live_frame(id).unwrap_or(frame);
+            }
         }
         if snap == Snap::Restore {
             originals.forget(id);
         } else if to != from {
-            let settled = tiler.desktop().live_frame(id).unwrap_or(to);
-            originals.snapped(id, from, to, settled);
+            originals.snapped(id, from, wanted, settled);
         }
         Ok(())
     }
@@ -7356,6 +7375,7 @@ mod tests {
         settles: bool,
         loses_permission_on_focus: bool,
         narrowest: Option<(crate::tiling::WindowId, i32)>,
+        unlisted: Option<crate::tiling::Observed>,
         resizes:
             std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
     }
@@ -7386,6 +7406,10 @@ mod tests {
     }
 
     impl crate::tiling::Desktop for IsolatedFake {
+        fn focused_unlisted(&self) -> Option<crate::tiling::Observed> {
+            self.0.lock().unwrap().motion.unlisted.clone()
+        }
+
         fn settle(&mut self) -> Result<bool, String> {
             Ok(self.0.lock().unwrap().motion.settles)
         }
@@ -12087,6 +12111,34 @@ mod tests {
         assert_eq!(*desktop.0.lock().unwrap(), start);
     }
 
+    #[test]
+    fn a_window_that_refuses_a_narrow_snap_stays_on_its_display() {
+        let (manager, desktop, _) = snap_manager_with(true, 600);
+        let across = |snap: &str| {
+            manager.snap(Snap::parse(snap).unwrap()).unwrap();
+            let frame = *desktop.0.lock().unwrap();
+            (frame.x, frame.width)
+        };
+        assert_eq!(across("right"), (400, 600));
+        assert_eq!(across("right-third"), (400, 600));
+        assert_eq!(across("middle-third"), (199, 600));
+        assert_eq!(across("left-third"), (0, 600));
+        assert_eq!(across("next-display"), (1000, 600));
+        assert_eq!(across("right"), (1200, 600));
+    }
+
+    #[test]
+    fn make_smaller_leaves_a_window_at_its_smallest_size_where_it_is() {
+        let (manager, desktop, start) = snap_manager_with(true, 450);
+        for _ in 0..6 {
+            manager.snap(Snap::Shrink).unwrap();
+            let frame = *desktop.0.lock().unwrap();
+            assert_eq!((frame.x, frame.width), (start.x, 450));
+        }
+        manager.snap(Snap::Restore).unwrap();
+        assert_eq!(*desktop.0.lock().unwrap(), start);
+    }
+
     fn on_the_second_display(setup: &EditorSetup, id: crate::tiling::WindowId) -> bool {
         frame_in(&setup.desktop, id).centre().0 >= 1000
     }
@@ -13897,6 +13949,30 @@ mod tests {
             source.placed_by,
             ["[[tiling.rules]] rule 1: tiles it, sends it to Workspace `2`"]
         );
+    }
+
+    #[test]
+    fn a_new_rule_from_this_window_reads_a_dialog_or_fixed_size_window_nimble_does_not_list() {
+        let ChatJourney {
+            desktop, manager, ..
+        } = chat_journey();
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        desktop.lock().unwrap().focused = Some(1);
+        for (dialog, fixed_size, kind) in [
+            (true, false, crate::tiling::WindowKind::Dialog),
+            (false, true, crate::tiling::WindowKind::FixedSize),
+        ] {
+            let mut window = observed_win(0, "test.chat", "Chat", 300, 120, 360, 260);
+            window.traits.title = "Settings".into();
+            window.traits.dialog = dialog;
+            window.traits.fixed_size = fixed_size;
+            desktop.lock().unwrap().motion.unlisted = Some(window);
+            let source = manager.rule_source().unwrap();
+            assert_eq!(source.app_name, "Chat");
+            assert_eq!(source.title, "Settings");
+            assert_eq!(source.kind, kind);
+        }
     }
 
     #[test]

@@ -23,6 +23,8 @@ pub mod paint;
 #[cfg(target_os = "macos")]
 mod skylight;
 #[cfg(target_os = "macos")]
+pub(crate) use skylight::on_another_space;
+#[cfg(target_os = "macos")]
 pub(crate) mod wake;
 #[cfg(target_os = "macos")]
 use macos as platform;
@@ -274,6 +276,7 @@ pub struct Rect {
 pub struct Focused {
     pub rect: Rect,
     pub app: String,
+    pub app_name: String,
     pub title: String,
     pub full_screen: bool,
     pub pid: u32,
@@ -577,6 +580,7 @@ fn shows(settings: &HighlightSettings, focused: Option<&Focused>) -> bool {
         && !helper(focused)
         && !full_screen
         && !settings.ignores(&focused.app)
+        && !settings.ignores(&focused.app_name)
         && focused.rect.width > 0.0
         && focused.rect.height > 0.0
 }
@@ -1785,6 +1789,7 @@ mod tests {
                 height: 600.0,
             },
             app: "com.apple.Safari".into(),
+            app_name: String::new(),
             title: "Safari".into(),
             full_screen: false,
             pid: 1,
@@ -1837,6 +1842,16 @@ mod tests {
             ..on()
         };
         assert!(!shows(&ignoring, Some(&window(0.0))));
+        let by_name = HighlightSettings {
+            ignore: vec!["safari".into()],
+            ..on()
+        };
+        let named = Focused {
+            app_name: "Safari".into(),
+            ..window(0.0)
+        };
+        assert!(!shows(&by_name, Some(&named)));
+        assert!(shows(&by_name, Some(&window(0.0))));
         let own = Focused {
             pid: std::process::id(),
             title: "Nimble".into(),

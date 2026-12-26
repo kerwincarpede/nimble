@@ -66,7 +66,9 @@ fn ax_write(element: &CFType, write: impl FnOnce() -> i32 + 'static) -> i32 {
             run_main_job,
         );
     }
-    receiver.recv_timeout(OWN_WINDOW_WAIT).unwrap_or(-1)
+    receiver
+        .recv_timeout(OWN_WINDOW_WAIT)
+        .unwrap_or(CANNOT_COMPLETE)
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -109,65 +111,83 @@ struct Listed {
     layer: Option<i64>,
     owner: Option<i64>,
     number: Option<i64>,
+    transparent: bool,
 }
 
-fn over_menu_or_nimble((x, y): (i32, i32)) -> bool {
+fn front_under((x, y): (i32, i32)) -> Option<Listed> {
     use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
-        kCGWindowListOptionOnScreenOnly, kCGWindowNumber, kCGWindowOwnerPID,
+        kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
+        kCGWindowOwnerPID,
     };
-    let Some(list) = crate::macos_windows::WindowList::copy(
+    let list = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
-    ) else {
-        return false;
-    };
-    let (layer, owner, number, bounds) = unsafe {
+    )?;
+    let (layer, owner, number, bounds, alpha) = unsafe {
         (
             CFString::wrap_under_get_rule(kCGWindowLayer),
             CFString::wrap_under_get_rule(kCGWindowOwnerPID),
             CFString::wrap_under_get_rule(kCGWindowNumber),
             CFString::wrap_under_get_rule(kCGWindowBounds),
+            CFString::wrap_under_get_rule(kCGWindowAlpha),
         )
     };
     let under_pointer = list
         .entries()
         .filter(|info| cg_window_frame(info, &bounds).is_some_and(|frame| frame.contains(x, y)))
         .map(|info| {
-            let int = |key: &CFString| {
+            let number_at = |key: &CFString| {
                 info.find(key)
                     .and_then(|value| value.downcast::<CFNumber>())
-                    .and_then(|value| value.to_i64())
             };
+            let int = |key: &CFString| number_at(key).and_then(|value| value.to_i64());
             Listed {
                 layer: int(&layer),
                 owner: int(&owner),
                 number: int(&number),
+                transparent: number_at(&alpha).and_then(|value| value.to_f64()) == Some(0.0),
             }
         });
-    front_is_menu_or_nimble(
+    front_window_of(
         under_pointer,
         i64::from(std::process::id()),
         crate::leader::panel::is_click_through,
     )
 }
 
-fn front_is_menu_or_nimble(
+fn front_window_of(
     under_pointer: impl IntoIterator<Item = Listed>,
     nimble: i64,
     click_through: impl Fn(i64) -> bool,
-) -> bool {
-    under_pointer
-        .into_iter()
-        .find(|window| {
-            let clicks_pass_through =
-                window.owner == Some(nimble) && window.number.is_some_and(&click_through);
-            window.layer != Some(POINTER_LAYER) && !clicks_pass_through
-        })
-        .is_some_and(|window| {
+) -> Option<Listed> {
+    under_pointer.into_iter().find(|window| {
+        let clicks_pass_through =
+            window.owner == Some(nimble) && window.number.is_some_and(&click_through);
+        window.layer != Some(POINTER_LAYER) && !window.transparent && !clicks_pass_through
+    })
+}
+
+fn held_by(
+    front: Option<&Listed>,
+    nimble: i64,
+    managed: impl Fn(&Listed) -> bool,
+) -> super::pointer::Holds {
+    super::pointer::Holds {
+        surface: front.is_some_and(|window| {
             window.layer.is_some_and(|layer| layer != 0) || window.owner == Some(nimble)
-        })
+        }),
+        covered: front.is_some_and(|window| !managed(window)),
+        ..Default::default()
+    }
+}
+
+fn may_be_managed(window: &Listed, known: impl IntoIterator<Item = (i32, Option<u32>)>) -> bool {
+    known.into_iter().any(|(pid, number)| {
+        window.owner == Some(i64::from(pid))
+            && number.is_none_or(|number| window.number == Some(i64::from(number)))
+    })
 }
 
 #[repr(C)]
@@ -570,6 +590,84 @@ fn known_element<E: PartialEq>(
     Some(id)
 }
 
+struct TabRead<'a, E> {
+    pid: i32,
+    last: &'a [(WindowId, Rect)],
+    listed: &'a [E],
+    windows: &'a [(E, Rect)],
+    server_before: &'a [ServerWindow],
+    server: &'a [ServerWindow],
+}
+
+fn follow_tabs<E: PartialEq + Clone>(
+    known: &mut BTreeMap<WindowId, Known<E>>,
+    read: &TabRead<'_, E>,
+    read_number: impl Fn(&E) -> Option<u32>,
+    on_another_space: impl Fn(u32) -> bool,
+    parked: impl Fn(Rect) -> bool,
+) {
+    let server_window = |listed: &[ServerWindow], number: u32| {
+        listed
+            .iter()
+            .find(|(candidate, ..)| *candidate == number)
+            .copied()
+    };
+    let mut unlisted: Vec<(WindowId, u32, Rect)> = read
+        .last
+        .iter()
+        .filter_map(|&(id, frame)| {
+            let known = known.get(&id)?;
+            let number = known.number?;
+            (!read.listed.contains(&known.element) && !on_screen(number, read.server))
+                .then_some((id, number, frame))
+        })
+        .collect();
+    if unlisted.is_empty() {
+        return;
+    }
+    for (element, frame) in read.windows {
+        let Some(number) = read_number(element) else {
+            continue;
+        };
+        let seen_last_time = known.values().any(|known| {
+            known.pid == read.pid
+                && (known.element == *element || known.number == Some(number))
+                && read.last.iter().any(|(id, _)| *id == known.id)
+        });
+        if seen_last_time {
+            continue;
+        }
+        let same_place = |other: Rect| {
+            other.x.abs_diff(frame.x) <= 2
+                && other.y.abs_diff(frame.y) <= 2
+                && other.width.abs_diff(frame.width) <= 2
+        };
+        let found = unlisted.iter().position(|&(_, old, last)| {
+            let behind_the_new_tab = match server_window(read.server, old) {
+                Some((.., now)) => {
+                    (same_place(last) || now.is_some_and(same_place)) && !on_another_space(old)
+                }
+                None => same_place(last) && server_window(read.server_before, number).is_some(),
+            };
+            behind_the_new_tab && !parked(*frame)
+        });
+        let Some(found) = found else {
+            continue;
+        };
+        let (id, ..) = unlisted.swap_remove(found);
+        known.retain(|other, known| {
+            *other == id
+                || known.pid != read.pid
+                || (known.element != *element && known.number != Some(number))
+        });
+        if let Some(tab) = known.get_mut(&id) {
+            tab.element = element.clone();
+            tab.number = Some(number);
+            tab.settable = false;
+        }
+    }
+}
+
 fn withheld<E: PartialEq>(app: &E, mut windows: impl Iterator<Item = E>) -> bool {
     windows.any(|window| window == *app)
 }
@@ -763,6 +861,70 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
             window: matching_window(known.values().filter(|k| k.pid == pid), &window),
             name: app.localizedName().map(|name| name.to_string()),
             bundle_id: app.bundleIdentifier().map(|id| id.to_string()),
+        })
+    })
+}
+
+fn unlisted_traits(
+    subrole: Option<&str>,
+    can_resize: bool,
+    title: String,
+) -> Option<super::WindowTraits> {
+    let dialog = subrole_kind(subrole, true)?;
+    Some(super::WindowTraits {
+        title,
+        dialog,
+        fixed_size: !dialog && !can_resize,
+        ..Default::default()
+    })
+}
+
+fn focused_unlisted(known: &BTreeMap<WindowId, Known>) -> Option<Observed> {
+    let system = system_wide_element()?;
+    set_timeout(&system).ok()?;
+    let own = std::process::id().cast_signed();
+    let pid = attribute(&system, "AXFocusedApplication")
+        .ok()
+        .flatten()
+        .and_then(|app| element_pid(&app).ok())
+        .filter(|pid| *pid != own)
+        .or_else(|| {
+            autoreleasepool(|_| {
+                NSWorkspace::sharedWorkspace()
+                    .frontmostApplication()
+                    .map(|app| app.processIdentifier())
+            })
+        })
+        .filter(|pid| *pid != own)?;
+    let app = application_element(pid)?;
+    set_timeout(&app).ok()?;
+    let window = attribute(&app, "AXFocusedWindow").ok()??;
+    if window.type_of() != element_type_id() {
+        return None;
+    }
+    set_timeout(&window).ok()?;
+    if matching_window(known.values().filter(|known| known.pid == pid), &window).is_some()
+        || string(&window, "AXRole").ok()?.as_deref() != Some("AXWindow")
+    {
+        return None;
+    }
+    let traits = unlisted_traits(
+        string(&window, "AXSubrole").ok()?.as_deref(),
+        settable(&window, "AXSize"),
+        string(&window, "AXTitle")
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
+    )?;
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        Some(Observed {
+            id: 0,
+            bundle_id: app.bundleIdentifier().map(|id| id.to_string().into()),
+            app_ids: Vec::new(),
+            app_name: app.localizedName()?.to_string().into(),
+            traits,
+            frame: Rect::default(),
         })
     })
 }
@@ -1322,6 +1484,46 @@ impl AxDesktop {
         Ok(out)
     }
 
+    fn follow_tabs(&mut self, pid: i32, server: &[ServerWindow], read: &AppRead) {
+        let Some(last) = self.last.get(&pid) else {
+            return;
+        };
+        let last: Vec<_> = last
+            .iter()
+            .map(|window| (window.id, window.frame))
+            .collect();
+        let listed: Vec<_> = read
+            .listed
+            .iter()
+            .map(|SendElement(window)| window.clone())
+            .collect();
+        let windows: Vec<_> = read
+            .identified
+            .iter()
+            .filter(|(.., dialog)| !dialog)
+            .map(|(SendElement(window), frame, _)| (window.clone(), *frame))
+            .collect();
+        follow_tabs(
+            &mut self.known,
+            &TabRead {
+                pid,
+                last: &last,
+                listed: &listed,
+                windows: &windows,
+                server_before: self
+                    .scanned
+                    .get(&pid)
+                    .map_or(&[], |scan| scan.windows.as_slice()),
+                server,
+            },
+            window_number,
+            crate::highlight::on_another_space,
+            |frame| {
+                display_topology().is_ok_and(|topology| super::isolation::hidden(frame, &topology))
+            },
+        );
+    }
+
     fn missed(
         &mut self,
         pid: i32,
@@ -1372,6 +1574,11 @@ impl AxDesktop {
         server: Option<&[ServerWindow]>,
         read: AppRead,
     ) -> Vec<Observed> {
+        if !app.overlay
+            && let Some(server) = server
+        {
+            self.follow_tabs(app.pid, server, &read);
+        }
         let mut found = Vec::new();
         let now = Instant::now();
         for (SendElement(window), frame, dialog) in read.identified {
@@ -2299,6 +2506,9 @@ impl Desktop for AxDesktop {
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
     }
+    fn focused_unlisted(&self) -> Option<Observed> {
+        focused_unlisted(&self.known)
+    }
     fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
         let known = self.known.get(&id)?;
         if u32::try_from(known.pid) == Ok(std::process::id()) && !crate::main_window::managed() {
@@ -2362,10 +2572,16 @@ impl Desktop for AxDesktop {
         key_pressed_lately()
     }
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
-        super::pointer::Holds {
-            surface: over_menu_or_nimble(at),
-            ..Default::default()
-        }
+        held_by(
+            front_under(at).as_ref(),
+            i64::from(std::process::id()),
+            |window| {
+                may_be_managed(
+                    window,
+                    self.known.values().map(|known| (known.pid, known.number)),
+                )
+            },
+        )
     }
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
         move_pointer(at)
@@ -2413,18 +2629,18 @@ impl Desktop for AxDesktop {
     }
     fn close(&self, id: WindowId) -> Result<(), String> {
         let known = self.known.get(&id).ok_or("Window closed.")?;
-        let button = attribute(&known.element, "AXCloseButton")
-            .ok()
-            .flatten()
-            .ok_or("Window has no close button.")?;
+        let button = match attribute(&known.element, "AXCloseButton") {
+            Ok(button) => button.ok_or("Window has no close button.")?,
+            Err(INVALID_ELEMENT) => return Ok(()),
+            Err(CANNOT_COMPLETE) => return Err("The app did not answer.".into()),
+            Err(_) => return Err("Window has no close button.".into()),
+        };
         set_timeout(&button)?;
         let target = button.clone();
         let result = ax_write(&button, move || {
             perform_action(&target, &CFString::new("AXPress"))
         });
-        (result == 0)
-            .then_some(())
-            .ok_or_else(|| "Window refused to close.".into())
+        press_result(result)
     }
     fn apply(&mut self, moves: &[Move]) {
         let _layout_change = (!moves.is_empty()).then(|| begin_layout_change(&self.app));
@@ -2659,6 +2875,13 @@ fn place_frame(element: &CFType, frame: Rect, confirmed: bool) -> Result<Option<
         }
     }
     placement_result([resized, reposition])
+}
+
+fn press_result(code: i32) -> Result<(), String> {
+    match code {
+        0 | INVALID_ELEMENT | CANNOT_COMPLETE => Ok(()),
+        _ => Err("Window refused to close.".into()),
+    }
 }
 
 fn placement_result(codes: [i32; 2]) -> Result<Option<String>, String> {
@@ -2936,6 +3159,7 @@ mod tests {
             layer: Some(layer),
             owner: Some(owner),
             number: Some(number),
+            transparent: false,
         }
     }
 
@@ -2945,9 +3169,10 @@ mod tests {
         const HIGHLIGHT: i64 = 100;
         const PREVIEW: i64 = 101;
         let blocked = |windows: Vec<Listed>| {
-            front_is_menu_or_nimble(windows, NIMBLE, |number| {
+            let front = front_window_of(windows, NIMBLE, |number| {
                 [HIGHLIGHT, PREVIEW].contains(&number)
-            })
+            });
+            held_by(front.as_ref(), NIMBLE, |_| true).surface
         };
         let pointer = || listed(2_147_483_630, 1, 5);
         let highlight = || listed(3, NIMBLE, HIGHLIGHT);
@@ -2966,6 +3191,34 @@ mod tests {
         assert!(blocked(vec![pointer(), highlight(), menu(), app()]));
         assert!(blocked(vec![highlight(), settings(), app()]));
         assert!(blocked(vec![another_apps_reused_number(), app()]));
+    }
+
+    #[test]
+    fn a_window_nimble_does_not_manage_keeps_focus_from_the_tile_behind_it() {
+        const NIMBLE: i64 = 10;
+        let known = [(20, Some(200)), (30, None)];
+        let covered = |windows: Vec<Listed>| {
+            let front = front_window_of(windows, NIMBLE, |_| false);
+            held_by(front.as_ref(), NIMBLE, |window| {
+                may_be_managed(window, known)
+            })
+            .covered
+        };
+        let tile = || listed(0, 20, 200);
+        let about_window = || listed(0, 20, 201);
+        let calculator = || listed(0, 40, 400);
+        let not_numbered_yet = || listed(0, 30, 300);
+        let invisible = || Listed {
+            transparent: true,
+            ..listed(0, 40, 401)
+        };
+
+        assert!(covered(vec![about_window(), tile()]));
+        assert!(covered(vec![calculator(), tile()]));
+        assert!(!covered(vec![tile(), calculator()]));
+        assert!(!covered(vec![invisible(), tile()]));
+        assert!(!covered(vec![not_numbered_yet()]));
+        assert!(!covered(vec![]));
     }
 
     #[test]
@@ -3361,6 +3614,163 @@ mod tests {
         assert_eq!(known[&1].number, None);
     }
 
+    struct Tabbed {
+        known: BTreeMap<WindowId, Known<&'static str>>,
+        last: Vec<(WindowId, Rect)>,
+        server: Vec<ServerWindow>,
+        next: WindowId,
+    }
+
+    impl Tabbed {
+        const TILE: Rect = Rect {
+            x: 400,
+            y: 0,
+            width: 400,
+            height: 800,
+        };
+
+        fn number(element: &str) -> Option<u32> {
+            match element {
+                "first tab" => Some(61),
+                "second tab" => Some(62),
+                "other window" => Some(63),
+                _ => None,
+            }
+        }
+
+        fn new() -> Self {
+            let mut app = Self {
+                known: BTreeMap::new(),
+                last: Vec::new(),
+                server: Vec::new(),
+                next: 0,
+            };
+            assert_eq!(app.show(&["first tab"], &[], |_| false), [1]);
+            app
+        }
+
+        fn show(
+            &mut self,
+            shown: &[&'static str],
+            behind: &[&'static str],
+            on_another_space: impl Fn(u32) -> bool,
+        ) -> Vec<WindowId> {
+            let frames: Vec<_> = shown.iter().map(|&window| (window, Self::TILE)).collect();
+            self.read(&frames, shown, behind, on_another_space)
+        }
+
+        fn read(
+            &mut self,
+            windows: &[(&'static str, Rect)],
+            listed: &[&'static str],
+            behind: &[&'static str],
+            on_another_space: impl Fn(u32) -> bool,
+        ) -> Vec<WindowId> {
+            let entry =
+                |element: &str, shown| (Self::number(element).unwrap(), 0, shown, Some(Self::TILE));
+            let server: Vec<ServerWindow> = windows
+                .iter()
+                .map(|(window, _)| entry(window, true))
+                .chain(behind.iter().map(|window| entry(window, false)))
+                .collect();
+            follow_tabs(
+                &mut self.known,
+                &TabRead {
+                    pid: 7,
+                    last: &self.last,
+                    listed,
+                    windows,
+                    server_before: &self.server,
+                    server: &server,
+                },
+                |element| Self::number(element),
+                on_another_space,
+                |frame| frame.x >= 5000,
+            );
+            self.server = server;
+            self.last = windows
+                .iter()
+                .map(|&(element, frame)| {
+                    let id = known_element(&mut self.known, 7, &element, |element| {
+                        Self::number(element)
+                    })
+                    .unwrap_or_else(|| {
+                        self.next += 1;
+                        self.known.insert(
+                            self.next,
+                            Known {
+                                pid: 7,
+                                element,
+                                id: self.next,
+                                number: Self::number(element),
+                                settable: false,
+                            },
+                        );
+                        self.next
+                    });
+                    (id, frame)
+                })
+                .collect();
+            self.last.iter().map(|(id, _)| *id).collect()
+        }
+    }
+
+    #[test]
+    fn a_window_keeps_its_id_whichever_tab_is_selected() {
+        let mut app = Tabbed::new();
+        let here = |_| false;
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [1]);
+        assert_eq!(app.known[&1].number, Some(62));
+        assert_eq!(app.show(&["first tab"], &["second tab"], here), [1]);
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [1]);
+        assert_eq!(app.show(&["first tab"], &[], here), [1], "a closed tab");
+        assert_eq!(app.known.len(), 1);
+    }
+
+    #[test]
+    fn a_window_merged_into_another_as_a_tab_takes_its_place_when_selected() {
+        let mut app = Tabbed::new();
+        let here = |_| false;
+        let ids = app.show(&["first tab", "second tab"], &[], here);
+        assert_eq!(ids, [1, 2]);
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [2]);
+        assert_eq!(app.show(&["first tab"], &["second tab"], here), [2]);
+        assert_eq!(app.known.len(), 1);
+    }
+
+    #[test]
+    fn a_different_window_never_takes_another_window_s_id() {
+        let here = |_| false;
+        let ids = Tabbed::new().show(&["other window"], &["first tab"], |number| number == 61);
+        assert_eq!(ids, [2], "the other window is on another Space");
+
+        let ids = Tabbed::new().show(&["other window"], &[], here);
+        assert_eq!(ids, [2], "one window closed as another opened");
+
+        let ids = Tabbed::new().show(&["first tab", "other window"], &[], here);
+        assert_eq!(ids, [1, 2], "a second window opened on top");
+
+        let elsewhere = Rect {
+            x: 0,
+            ..Tabbed::TILE
+        };
+        let ids = Tabbed::new().read(
+            &[("other window", elsewhere)],
+            &["other window"],
+            &["first tab"],
+            here,
+        );
+        assert_eq!(ids, [2], "a window opened somewhere else");
+
+        let ids = Tabbed::new().read(
+            &[("other window", Tabbed::TILE)],
+            &["other window", "first tab"],
+            &["first tab"],
+            here,
+        );
+        assert_eq!(ids, [2], "the first window was minimised");
+    }
+
     #[test]
     fn an_app_that_names_itself_as_its_window_has_not_listed_its_windows() {
         assert!(withheld(&"app", ["app"].into_iter()));
@@ -3715,5 +4125,27 @@ mod tests {
             Some(42),
             |_| { None }
         ));
+    }
+
+    #[test]
+    fn a_window_nimble_does_not_list_says_whether_it_is_a_dialog_or_fixed_size() {
+        let kind = |subrole, can_resize| {
+            unlisted_traits(Some(subrole), can_resize, "Settings".into())
+                .map(|traits| (traits.title, traits.dialog, traits.fixed_size))
+        };
+        let settings = |dialog, fixed_size| Some(("Settings".to_owned(), dialog, fixed_size));
+        assert_eq!(kind("AXDialog", false), settings(true, false));
+        assert_eq!(kind("AXSystemDialog", true), settings(true, false));
+        assert_eq!(kind("AXStandardWindow", false), settings(false, true));
+        assert_eq!(kind("AXStandardWindow", true), settings(false, false));
+        assert_eq!(kind("AXFloatingWindow", false), None);
+    }
+
+    #[test]
+    fn an_app_slow_to_answer_the_close_button_has_not_refused() {
+        assert_eq!(press_result(0), Ok(()));
+        assert_eq!(press_result(CANNOT_COMPLETE), Ok(()));
+        assert_eq!(press_result(INVALID_ELEMENT), Ok(()));
+        assert!(press_result(ATTRIBUTE_UNSUPPORTED).is_err());
     }
 }

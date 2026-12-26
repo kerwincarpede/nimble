@@ -1,5 +1,8 @@
 use std::{path::Path, process::Command};
 
+use objc2_foundation::{NSString, NSURL};
+use objc2_service_management::{SMAppService, SMAppServiceStatus};
+
 use super::LOGIN_ARG as ARG;
 
 pub(super) fn is_job_process(label: &str) -> bool {
@@ -17,6 +20,27 @@ fn job_has_pid(list: &[u8], label: &str, pid: u32) -> bool {
         let mut fields = line.splitn(3, '\t');
         fields.next() == Some(pid.as_str()) && fields.nth(1) == Some(label)
     })
+}
+
+fn available() -> bool {
+    objc2::runtime::AnyClass::get(c"SMAppService").is_some()
+}
+
+pub(super) fn is_blocked(path: &Path) -> bool {
+    let Some(path) = path.to_str().filter(|_| available() && path.exists()) else {
+        return false;
+    };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+    let status = unsafe { SMAppService::statusForLegacyURL(&url) };
+    status == SMAppServiceStatus::RequiresApproval
+}
+
+pub(super) fn open_settings() -> Result<(), String> {
+    if !available() {
+        return Err("Open Login Items in System Settings.".into());
+    }
+    unsafe { SMAppService::openSystemSettingsLoginItems() };
+    Ok(())
 }
 
 #[derive(serde::Deserialize)]
@@ -41,7 +65,16 @@ fn plutil(path: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     ))
 }
 
-pub(super) fn mark_existing(path: &Path, label: &str) -> Result<(), String> {
+fn moved_from<'a>(stored: &Path, running: &'a Path) -> Option<&'a str> {
+    let temporary = running
+        .components()
+        .any(|part| part.as_os_str() == "AppTranslocation");
+    (stored != running && !stored.exists() && !temporary)
+        .then(|| running.to_str())
+        .flatten()
+}
+
+pub(super) fn update_existing(path: &Path, label: &str, running: &Path) -> Result<(), String> {
     let before = std::fs::read(path).map_err(|e| e.to_string())?;
     let contents = plutil(path, &["-convert", "json", "-o", "-"])?;
     let agent: LaunchAgent = serde_json::from_slice(&contents).map_err(|e| e.to_string())?;
@@ -51,12 +84,27 @@ pub(super) fn mark_existing(path: &Path, label: &str) -> Result<(), String> {
     if agent.label != label || !Path::new(executable).is_absolute() {
         return Err("The login item has an unexpected label or program.".into());
     }
-    if agent.program_arguments[1..].iter().any(|arg| arg == ARG) {
+    let mut arguments = agent.program_arguments.clone();
+    if let Some(program) = moved_from(Path::new(executable), running) {
+        program.clone_into(&mut arguments[0]);
+    }
+    if !arguments[1..].iter().any(|arg| arg == ARG) {
+        arguments.insert(1, ARG.into());
+    }
+    if arguments == agent.program_arguments {
         return Ok(());
     }
+    let arguments = serde_json::to_string(&arguments).map_err(|e| e.to_string())?;
     let updated = plutil(
         path,
-        &["-insert", "ProgramArguments.1", "-string", ARG, "-o", "-"],
+        &[
+            "-replace",
+            "ProgramArguments",
+            "-json",
+            &arguments,
+            "-o",
+            "-",
+        ],
     )?;
     if std::fs::read(path).map_err(|e| e.to_string())? != before {
         return Err("The login item changed while Nimble was updating it.".into());
@@ -77,41 +125,88 @@ mod tests {
         assert!(!job_has_pid(b"42\t0\tOther Nimble\n", "Nimble", 42));
     }
 
+    fn agent_for(program: &Path) -> String {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>Nimble</string>
+<key>ProgramArguments</key><array><string>{}</string><string>--quiet</string></array>
+<key>RunAtLoad</key><true/>
+</dict></plist>"#,
+            program.display()
+        )
+    }
+
+    fn program_in(path: &Path) -> String {
+        let data = plutil(path, &["-convert", "json", "-o", "-"]).unwrap();
+        let mut agent: LaunchAgent = serde_json::from_slice(&data).unwrap();
+        assert_eq!(agent.program_arguments[1..], [ARG, "--quiet"]);
+        agent.program_arguments.remove(0)
+    }
+
+    #[test]
+    fn a_moved_app_starts_at_login_from_its_new_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Nimble.plist");
+        let app = |name: &str| folder.path().join(name).join("Nimble.app/nimble");
+        let (old, new) = (app("Downloads"), app("Applications"));
+        std::fs::write(&path, agent_for(&old)).unwrap();
+
+        let temporary = app("AppTranslocation");
+        update_existing(&path, "Nimble", &temporary).unwrap();
+        assert_eq!(Path::new(&program_in(&path)), old);
+
+        update_existing(&path, "Nimble", &new).unwrap();
+        assert_eq!(Path::new(&program_in(&path)), new);
+
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&new, b"").unwrap();
+        update_existing(&path, "Nimble", &app("Another copy")).unwrap();
+        assert_eq!(Path::new(&program_in(&path)), new);
+    }
+
     #[test]
     fn migrates_the_existing_agent_once_without_changing_its_program_or_other_options() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("Nimble.plist");
-        let original = br#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>Label</key><string>Nimble</string>
-<key>ProgramArguments</key><array><string>/Applications/My Nimble.app/Contents/MacOS/nimble</string><string>--quiet</string></array>
-<key>RunAtLoad</key><true/>
-</dict></plist>"#;
-        std::fs::write(&path, original).unwrap();
+        let running = folder.path().join("My Nimble.app/Contents/MacOS/nimble");
+        std::fs::create_dir_all(running.parent().unwrap()).unwrap();
+        std::fs::write(&running, b"").unwrap();
+        let original = agent_for(&running);
+        std::fs::write(&path, &original).unwrap();
 
-        assert!(mark_existing(&path, "Wrong label").is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), original);
-        mark_existing(&path, "Nimble").unwrap();
+        assert!(update_existing(&path, "Wrong label", &running).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes());
+        update_existing(&path, "Nimble", &running).unwrap();
         let updated = std::fs::read(&path).unwrap();
         let data = plutil(&path, &["-convert", "json", "-o", "-"]).unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&data).unwrap(),
             serde_json::json!({
                 "Label": "Nimble",
-                "ProgramArguments": ["/Applications/My Nimble.app/Contents/MacOS/nimble", ARG, "--quiet"],
+                "ProgramArguments": [running.to_str().unwrap(), ARG, "--quiet"],
                 "RunAtLoad": true
             })
         );
 
-        mark_existing(&path, "Nimble").unwrap();
+        update_existing(&path, "Nimble", &running).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), updated);
+    }
+
+    #[test]
+    fn an_item_macos_has_never_seen_is_not_blocked() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Nimble.plist");
+        assert!(!is_blocked(&path));
+        std::fs::write(&path, agent_for(&folder.path().join("nimble"))).unwrap();
+        assert!(!is_blocked(&path));
     }
 
     #[test]
     fn missing_agent_is_never_created_by_migration() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("Nimble.plist");
-        assert!(mark_existing(&path, "Nimble").is_err());
+        assert!(update_existing(&path, "Nimble", folder.path()).is_err());
         assert!(!path.exists());
     }
 }
