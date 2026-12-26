@@ -398,3 +398,23 @@ describe("NewWorkspace", () => {
     await waitFor(() => expect(screen.getByText(/Nimble can't see the open windows here\./)).toBeInTheDocument());
   });
 });
+
+describe("focus in New Bench", () => {
+  it("stays in the dialog when Enter ends the name", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing{Enter}");
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it("stays in the dialog when the last Next goes away", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+  });
+});

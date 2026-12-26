@@ -806,3 +806,17 @@ describe("App rules", () => {
     expect(await screen.findByRole("switch", { name: "Launchers" })).toBeDisabled();
   });
 });
+
+describe("focus in Add rule", () => {
+  it("stays in the dialog after choosing an app, so Escape still closes it", async () => {
+    const user = userEvent.setup();
+    backend({ last: null });
+    await openRules(user);
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(await screen.findByRole("button", { name: /Calculator/ }));
+    const rule = await screen.findByRole("dialog", { name: /Rule for Calculator/ });
+    await waitFor(() => expect(rule).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});

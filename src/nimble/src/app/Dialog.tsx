@@ -49,6 +49,26 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
     return () => (before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
   }, [before]);
 
+  useEffect(() => {
+    const own = panel.current;
+    if (!own) return;
+    let frame = 0;
+    const bringBack = () => {
+      if (document.activeElement !== document.body) return;
+      const open = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (open[open.length - 1] === own) own.focus();
+    };
+    const watcher = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(bringBack); });
+    });
+    watcher.observe(own, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+    return () => {
+      watcher.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
   const onKeyDown = (event: KeyboardEvent) => {
     handleKey?.(event);
     if (event.defaultPrevented) return;

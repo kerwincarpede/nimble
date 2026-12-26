@@ -468,3 +468,13 @@ describe("edit on a display", () => {
     await waitFor(() => expect(finish).toHaveBeenCalledWith({ result: { kind: "cancelled" } }));
   });
 });
+
+describe("focus in the zone editor", () => {
+  it("stays in the dialog after deleting a saved layout", async () => {
+    const user = userEvent.setup();
+    const spare = { id: "unused", name: "Spare", zones: HALVES.zones };
+    render(<ZoneEditor snapshot={{ ...base, tiling: { layout: "tiles", zoneLayouts: [spare] } }} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn()} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Delete Spare" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+  });
+});
