@@ -17,6 +17,7 @@ const RECORD_KEYS_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
 const MOVING_ATTEMPTS: usize = 4;
 pub(crate) const WINDOW_MOVING: &str = "A window kept moving. Run the Bench again.";
+const REHIDE_TRIES: u8 = 10;
 const WINDOW_MOVING_FOR_COMMAND: &str = "A window kept moving. Try again.";
 const WINDOW_MINIMISED: &str = "The window is minimised. Restore it, then run the Bench again.";
 const TILING_UNREAD: &str =
@@ -359,6 +360,7 @@ struct State {
     /// Pausing, a display change and some edits bring every Workspace's
     /// windows back; this hides the others once hiding is ready.
     rehide: Rehide,
+    rehide_tries: u8,
     /// The current Workspace moved to another display, or a new window's
     /// focus made it current; select it there.
     reselect_current: bool,
@@ -692,6 +694,7 @@ impl Manager {
                 quitting: false,
                 paused: false,
                 rehide: Rehide::Idle,
+                rehide_tries: 0,
                 reselect_current: false,
                 tiling_config: crate::tiling::TilingConfig::default(),
                 tiling_unread: false,
@@ -3222,8 +3225,16 @@ impl Manager {
                 self.execute_desk_action(DeskRequest::Reselect(&desk), |_| Ok(None))
                     .map(|_| ())
             };
-            if selected.is_err() {
-                self.state.lock().unwrap().desks.set_current(current);
+            if let Err(error) = selected {
+                let mut state = self.state.lock().unwrap();
+                state.desks.set_current(current);
+                if error == WINDOW_MOVING_FOR_COMMAND
+                    && state.rehide == Rehide::Idle
+                    && state.rehide_tries + 1 < REHIDE_TRIES
+                {
+                    state.rehide_tries += 1;
+                    state.rehide = Rehide::Ready;
+                }
                 break;
             }
         }
@@ -3306,6 +3317,7 @@ impl Manager {
         let topology = Self::check_isolation(state, tiler, &screens);
         if state.rehide == Rehide::Waiting && topology.is_some() && state.tiling() {
             state.rehide = Rehide::Ready;
+            state.rehide_tries = 0;
         }
         if !state.requested && !state.recovery_pending() {
             tiler.desktop().release(None);
@@ -8415,12 +8427,60 @@ mod tests {
         let journey = FocusJourney::start();
         journey.manager.pause(true);
         journey.wait_and_tick();
-        journey.desktop.lock().unwrap().stale.insert(2);
+        journey.desktop.lock().unwrap().refuse_parking = Some((2, &[1, 2]));
         journey.manager.pause(false);
         journey.wait_and_tick();
         journey.wait_and_tick();
         assert!(!journey.parked(2));
         assert_eq!(journey.workspace(), "1");
+        assert!(journey.manager.state.lock().unwrap().tiling());
+    }
+
+    #[test]
+    fn hiding_again_waits_for_a_window_that_keeps_moving() {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().motion.settles = true;
+        journey.manager.pause(true);
+        journey.wait_and_tick();
+        assert!(!journey.parked(2));
+        let restless: std::collections::VecDeque<bool> = [true; 8].into();
+        journey
+            .desktop
+            .lock()
+            .unwrap()
+            .motion
+            .resizes
+            .insert(2, restless);
+        journey.manager.pause(false);
+        journey.wait_and_tick();
+        assert!(!journey.parked(2), "still moving");
+        for _ in 0..4 {
+            journey.wait_and_tick();
+        }
+        assert!(journey.parked(2));
+        assert_eq!(journey.workspace(), "1");
+        assert!(!journey.manager.state.lock().unwrap().recovery_pending());
+
+        journey.manager.pause(true);
+        journey.wait_and_tick();
+        let restless: std::collections::VecDeque<bool> = [true; 400].into();
+        journey
+            .desktop
+            .lock()
+            .unwrap()
+            .motion
+            .resizes
+            .insert(2, restless);
+        journey.manager.pause(false);
+        let left = || journey.desktop.lock().unwrap().motion.resizes[&2].len();
+        for _ in 0..=REHIDE_TRIES {
+            journey.tick();
+        }
+        let given_up = left();
+        journey.tick();
+        journey.tick();
+        assert_eq!(left(), given_up, "stops trying");
+        assert!(given_up > 0);
     }
 
     #[test]
