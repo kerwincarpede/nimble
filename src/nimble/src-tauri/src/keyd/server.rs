@@ -434,6 +434,12 @@ impl Server {
         if self.grabbed {
             let outputs = self.router.release_all();
             self.deliver_everywhere(&outputs);
+            let held: Vec<u16> = self
+                .devices
+                .iter()
+                .flat_map(|device| device.keyboard.held())
+                .collect();
+            self.router.reset(held);
         }
     }
 
