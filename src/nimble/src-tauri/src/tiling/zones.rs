@@ -280,6 +280,13 @@ impl Zone {
 
 pub(super) type Assignments = BTreeMap<WindowId, String>;
 
+#[derive(Debug, PartialEq)]
+pub(super) struct LeftZone {
+    pub(super) tree: String,
+    pub(super) zone: String,
+    pub(super) shared: bool,
+}
+
 impl ZoneLayout {
     pub(super) fn neighbour(
         &self,
@@ -339,6 +346,24 @@ impl ZoneLayout {
             })
             .min()
             .map(|(_, _, id)| id)
+    }
+
+    pub(super) fn bring_back(
+        &self,
+        assignments: &mut Assignments,
+        windows: &[WindowId],
+        key: &str,
+        left: &mut BTreeMap<WindowId, LeftZone>,
+    ) {
+        for id in windows {
+            let Some(place) = left.remove(id) else {
+                continue;
+            };
+            let free = place.shared || !assignments.values().any(|taken| *taken == place.zone);
+            if place.tree == key && free && self.zones.iter().any(|zone| zone.id == place.zone) {
+                assignments.entry(*id).or_insert(place.zone);
+            }
+        }
     }
 
     pub(super) fn frames(

@@ -459,6 +459,7 @@ pub struct Engine {
     layout_change: Option<LayoutChange>,
     active_zones: BTreeMap<String, zones::ZoneLayout>,
     zone_assignments: BTreeMap<String, zones::Assignments>,
+    left_zones: BTreeMap<WindowId, zones::LeftZone>,
     windows: BTreeMap<WindowId, Tracked>,
     areas: BTreeMap<String, (String, Rect, InnerGaps)>,
     config: Option<TilingConfig>,
@@ -785,6 +786,7 @@ impl Engine {
         self.rule_titles.remove(&id);
         self.reopen_shapes.remove(&id);
         self.float_slots.remove(&id);
+        self.left_zones.remove(&id);
         self.minimised.slots.remove(&id);
     }
 
@@ -831,6 +833,11 @@ impl Engine {
         rename_key(&mut self.away, old, new);
         self.history.rename(old, new);
         rename_values(self.zone_floats.values_mut().flatten(), old, new);
+        rename_values(
+            self.left_zones.values_mut().map(|left| &mut left.tree),
+            old,
+            new,
+        );
         rename_values(self.reassigned.values_mut(), old, new);
         rename_values(
             self.float_slots.values_mut().map(|slot| &mut slot.tree),
@@ -1281,9 +1288,7 @@ impl Engine {
     }
 
     fn leave(&mut self, screens: &[Screen], id: WindowId, key: &str) {
-        if let Some(assigned) = self.zone_assignments.get_mut(key) {
-            assigned.remove(&id);
-        }
+        self.leave_zone(id, key);
         if self.fullscreen.get(key) == Some(&id) {
             self.fullscreen.remove(key);
         }
@@ -2043,7 +2048,7 @@ impl Engine {
                 let beside = slot.is_some_and(|slot| {
                     self.trees
                         .get_mut(&*key)
-                        .is_some_and(|tree| slot.put_back(tree, id))
+                        .is_some_and(|tree| slot.put_back(tree, id, self.main_shapes.get(&*key)))
                 });
                 tracked.member = enrol(
                     &mut self.desks,
@@ -2463,6 +2468,9 @@ impl Engine {
             let frames = if let Some(layout) = zone_layout {
                 let orientation = self.orientation(screens, &key);
                 let assigned = self.zone_assignments.entry(key.to_string()).or_default();
+                if !self.left_zones.is_empty() {
+                    layout.bring_back(assigned, &tree.windows(), &key, &mut self.left_zones);
+                }
                 if !self.reopen_shapes.is_empty() {
                     for id in tree.windows() {
                         if !assigned.contains_key(&id)
@@ -6862,6 +6870,7 @@ mod tests {
         pointer: Option<(i32, i32)>,
         button: bool,
         stale: BTreeSet<WindowId>,
+        minimised: Option<WindowId>,
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -6923,6 +6932,18 @@ mod tests {
         fn stale(&self) -> BTreeSet<WindowId> {
             self.0.lock().unwrap().stale.clone()
         }
+        fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
+            let state = self.0.lock().unwrap();
+            let minimised = state.minimised?;
+            Some(
+                state
+                    .windows
+                    .iter()
+                    .map(|w| w.id)
+                    .chain([minimised])
+                    .collect(),
+            )
+        }
     }
 
     fn navigation(config: &TilingConfig) -> (Arc<Mutex<Navigation>>, Tiler, [Screen; 1]) {
@@ -6975,6 +6996,58 @@ mod tests {
     fn all_frames(state: &Arc<Mutex<Navigation>>) -> Vec<(WindowId, Rect)> {
         let state = state.lock().unwrap();
         state.windows.iter().map(|w| (w.id, w.frame)).collect()
+    }
+
+    fn frames_after_a_break(config: &TilingConfig, id: WindowId, minimise: bool) -> [Frames; 2] {
+        let (state, mut tiler, screens) = navigation(config);
+        state.lock().unwrap().focused = id;
+        settle_history(&mut tiler, &screens, config);
+        let arranged = all_frames(&state).into_iter().collect();
+        if minimise {
+            let mut held = state.lock().unwrap();
+            let index = held.windows.iter().position(|w| w.id == id).unwrap();
+            let hidden = held.windows.remove(index);
+            held.focused = held.windows[0].id;
+            held.minimised = Some(id);
+            drop(held);
+            settle_history(&mut tiler, &screens, config);
+            state.lock().unwrap().windows.push(hidden);
+        } else {
+            for _ in 0..2 {
+                tiler
+                    .action(actions::Action::Float, &screens, config)
+                    .unwrap();
+                settle_history(&mut tiler, &screens, config);
+            }
+        }
+        settle_history(&mut tiler, &screens, config);
+        [arranged, all_frames(&state).into_iter().collect()]
+    }
+
+    type Frames = BTreeMap<WindowId, Rect>;
+
+    #[test]
+    fn a_window_floated_or_minimised_comes_back_to_its_zone() {
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0, "outer": 0, "layout": "zones", "zoneLayout": "halves",
+        }))
+        .unwrap();
+        for id in 1..=3 {
+            for minimise in [false, true] {
+                let [before, after] = frames_after_a_break(&config, id, minimise);
+                assert_eq!(after, before, "window {id}, minimised: {minimise}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_floated_or_minimised_comes_back_to_the_main_area_or_the_stack() {
+        for id in 1..=3 {
+            for minimise in [false, true] {
+                let [before, after] = frames_after_a_break(&main_and_stack(60), id, minimise);
+                assert_eq!(after, before, "window {id}, minimised: {minimise}");
+            }
+        }
     }
 
     #[test]
@@ -7896,6 +7969,7 @@ mod tests {
             pointer: None,
             button: false,
             stale: BTreeSet::new(),
+            minimised: None,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &config);
@@ -7938,6 +8012,7 @@ mod tests {
             pointer: None,
             button: false,
             stale: BTreeSet::new(),
+            minimised: None,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &accordion);
@@ -12528,6 +12603,15 @@ mod tests {
             )]
             .into(),
             zone_floats: [(1, Some(name()))].into(),
+            left_zones: [(
+                1,
+                zones::LeftZone {
+                    tree: name(),
+                    zone: "halves-1".into(),
+                    shared: false,
+                },
+            )]
+            .into(),
             fullscreen: [(name(), 1)].into(),
             float_slots: [(
                 1,
@@ -12569,7 +12653,7 @@ mod tests {
         };
         let count = |engine: &Engine, name: &str| format!("{engine:?}").matches(name).count();
         let records = count(&engine, "OldName");
-        assert_eq!(records, 28);
+        assert_eq!(records, 29);
 
         engine.rename_desk("OldName", "NewName");
 

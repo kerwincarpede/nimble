@@ -3,9 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::actions::Action;
 use super::scrolling::{self, Edit, MainZones, Peek, Strip};
 use super::tree::{Container, InnerGaps, Mode, Orientation, Rect, WindowId};
+use super::zones::LeftZone;
 use super::{
-    Engine, FloatSlot, Move, Observed, Screen, Tiler, TilingConfig, fit_frame, rename_key,
-    rename_values,
+    Engine, FloatSlot, Move, Observed, Screen, Tiler, TilingConfig, fit_frame, main_stack,
+    rename_key, rename_values,
 };
 
 #[derive(Debug, Default)]
@@ -101,7 +102,21 @@ impl Minimised {
 }
 
 impl FloatSlot {
-    pub(super) fn put_back(&self, tree: &mut Container, id: WindowId) -> bool {
+    pub(super) fn put_back(
+        &self,
+        tree: &mut Container,
+        id: WindowId,
+        shape: Option<&main_stack::Shape>,
+    ) -> bool {
+        if tree.mode == Mode::MainAndStack {
+            let mut order = main_stack::order(tree, shape);
+            let Some(anchor) = order.iter().position(|window| *window == self.anchor) else {
+                return false;
+            };
+            order.insert(anchor + usize::from(self.after), id);
+            tree.arrange_again(&order);
+            return true;
+        }
         match self.group {
             Return::Alone if tree.mode == Mode::Scrolling => {
                 scrolling::insert_group(tree, self.anchor, id, self.after)
@@ -555,13 +570,15 @@ impl Engine {
         let Minimised { slots, before } = &mut self.minimised;
         slots.retain(|id, _| self.alive.contains(id));
         before.retain(|tree, _| slots.values().any(|(key, _)| key == tree));
+        self.left_zones
+            .retain(|id, _| self.alive.contains(id) || self.windows.contains_key(id));
     }
 
     pub(super) fn note_minimised(&mut self, key: &str, id: WindowId) {
         let Some(tree) = self.trees.get(key) else {
             return;
         };
-        let current = tree.windows();
+        let current = self.in_order(key, tree);
         let followed = self
             .minimised
             .before
@@ -572,7 +589,11 @@ impl Engine {
             .and_then(|slot| slot.tiles)
             .map(|slot| slot.share());
         if !followed {
-            self.minimised.before.insert(key.to_owned(), tree.clone());
+            let mut before = tree.clone();
+            if before.mode == Mode::MainAndStack {
+                before.arrange_again(&current);
+            }
+            self.minimised.before.insert(key.to_owned(), before);
         }
         self.minimised.slots.insert(id, (key.to_owned(), share));
     }
@@ -591,6 +612,39 @@ impl Engine {
             tiles.set_share(share);
         }
         Some(slot)
+    }
+
+    fn in_order(&self, key: &str, tree: &Container) -> Vec<WindowId> {
+        if tree.mode == Mode::MainAndStack {
+            main_stack::order(tree, self.main_shapes.get(key))
+        } else {
+            tree.windows()
+        }
+    }
+
+    pub(super) fn leave_zone(&mut self, id: WindowId, key: &str) {
+        let Some(assigned) = self.zone_assignments.get_mut(key) else {
+            return;
+        };
+        let Some(zone) = assigned.remove(&id) else {
+            return;
+        };
+        if !self.windows.contains_key(&id) && !self.alive.contains(&id) {
+            return;
+        }
+        let shared = assigned.values().any(|taken| *taken == zone)
+            || self
+                .left_zones
+                .values()
+                .any(|left| left.tree == key && left.zone == zone);
+        self.left_zones.insert(
+            id,
+            LeftZone {
+                tree: key.to_owned(),
+                zone,
+                shared,
+            },
+        );
     }
 
     fn only(&self, key: &str, tree: &Container, ids: &[WindowId]) -> Container {
@@ -613,7 +667,7 @@ impl Engine {
     }
 
     fn slot_in(&self, tree: &Container, key: &str, id: WindowId) -> Option<FloatSlot> {
-        let mut order = tree.windows();
+        let mut order = self.in_order(key, tree);
         let mut group = Return::Beside;
         if tree.mode == Mode::Scrolling {
             let index = scrolling::group_of(tree, id)?;
