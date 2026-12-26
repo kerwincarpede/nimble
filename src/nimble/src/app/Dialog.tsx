@@ -15,6 +15,7 @@ interface Props {
   headerActions?: ReactNode;
   page?: "titled" | "plain";
   label?: string;
+  unfinished?: boolean;
   onKeyDown?: (event: KeyboardEvent) => void;
 }
 
@@ -33,7 +34,7 @@ function underneath(own: HTMLElement | null): HTMLElement | null {
   return below ? [...below.querySelectorAll<HTMLElement>(FOCUSABLE)].find(reachable) ?? below : null;
 }
 
-export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, page, label, onKeyDown: handleKey }: Props) {
+export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, page, label, unfinished, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [before] = useState(() => document.activeElement === document.body ? null : document.activeElement as HTMLElement | null);
@@ -97,7 +98,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
       <div className="dlg-scrim" data-testid="scrim" onClick={() => {
         if (scrimCloses) close.current();
       }} />
-      <div ref={panel} className={`dlg ${className}`.trim()} role="dialog" aria-modal="true" aria-label={label} aria-labelledby={label ? undefined : titleId} tabIndex={-1}>
+      <div ref={panel} className={`dlg ${className}`.trim()} role="dialog" aria-modal="true" aria-label={label} aria-labelledby={label ? undefined : titleId} data-unfinished={unfinished || undefined} tabIndex={-1}>
         {page === "plain" ? <h2 id={titleId} className="visually-hidden">{title}</h2> : page ? <header className="page-head">
           <NimbleLogo size={18} />
           <span aria-hidden="true">/</span>

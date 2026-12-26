@@ -17,7 +17,7 @@ import UpdateDialog from "./app/UpdateDialog";
 import { useTextSize } from "./app/useTextSize";
 import { useUpdates } from "./app/useUpdates";
 import ConflictNotice from "./live-workspaces/ConflictNotice";
-import { DISPLAYS, focusOn, hasUnfinishedWork, leaveOpenPage, TITLE_ID, type Page } from "./live-workspaces/page";
+import { DISPLAYS, focusOn, hasStartedWork, hasUnfinishedWork, leaveOpenPage, TITLE_ID, type Page } from "./live-workspaces/page";
 import LiveKeySheet from "./live-workspaces/LiveKeySheet";
 import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
@@ -203,11 +203,13 @@ function App() {
     if (!barShown) return;
     const stop = listen(BAR_OPEN_WORKSPACES_EVENT, () => {
       uncover();
+      if (hasStartedWork()) return;
       leaveOpenPage(".view");
       go("live-workspaces");
     }, { target: "main" });
     const stopBenches = listen<string | null>(BAR_OPEN_BENCHES_EVENT, ({ payload }) => {
       uncover();
+      if (hasStartedWork()) return;
       leaveOpenPage(".view");
       go("workspaces");
       if (payload) {
@@ -218,6 +220,7 @@ function App() {
     }, { target: "main" });
     const stopPage = listen<string | null>(BAR_OPEN_PAGE_EVENT, ({ payload }) => {
       uncover();
+      if (hasStartedWork()) return;
       openPage({ kind: "widgets", open: payload === "github" ? "github" : "aiUsage" });
     }, { target: "main" });
     return () => {

@@ -34,7 +34,11 @@ export function focusOn(id: string) {
 }
 
 export function hasUnfinishedWork(): boolean {
-  return !!document.querySelector('.ws-page :is([role="dialog"], [data-unfinished])');
+  return hasStartedWork() || !!document.querySelector('.ws-page [role="dialog"]');
+}
+
+export function hasStartedWork(): boolean {
+  return !!document.querySelector("[data-unfinished]");
 }
 
 export function leaveOpenPage(page = ".wp-main"): boolean {

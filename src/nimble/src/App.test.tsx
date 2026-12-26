@@ -329,6 +329,25 @@ it("keeps a Bench's new name when the bar opens another Bench or page before it 
   expect(await screen.findByRole("button", { name: /^Novel,/ })).toBeInTheDocument();
 });
 
+it("keeps an unfinished New Bench open when the bar or a window asks for another page", async () => {
+  const user = userEvent.setup();
+  backend({ platform: "macos", benches: { ...WORKSPACES, config: { profiles: [{ id: "work", name: "Client work", items: [] }] } } });
+  render(<App />);
+  await ready("⌘ ,");
+  await user.click(await screen.findByRole("button", { name: "New" }));
+  await user.click(screen.getByRole("button", { name: /^Blank/ }));
+  await user.type(screen.getByRole("textbox", { name: "Name" }), "Quarterly accounts");
+  await act(() => emit(BAR_OPEN_BENCHES_EVENT, "work"));
+  await act(() => emit(BAR_OPEN_WORKSPACES_EVENT));
+  await act(() => emit(BAR_OPEN_PAGE_EVENT));
+  await act(() => emit(RULE_FROM_WINDOW_EVENT, { appName: "Rider", title: "Settings", kind: "dialog", placedBy: [] }));
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Quarterly accounts");
+
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await act(() => emit(BAR_OPEN_WORKSPACES_EVENT));
+  expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
+});
+
 describe("when the window comes back", () => {
   const comeBack = () => act(() => emitTo("main", "main-window://shown"));
   const start = async (options: Backend = {}) => {
