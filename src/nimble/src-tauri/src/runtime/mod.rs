@@ -81,6 +81,21 @@ fn upgrade_folder(store: &ConfigStore, workspace_data: &Path) -> Result<(), Stri
         UpgradeStep::Recover,
         store.recover_workspace_edit().map(drop),
     )?;
+    if store.holds_earlier_version() {
+        step(UpgradeStep::Upgrade, store.set_last_good_aside())?;
+        let upgraded = upgrade_files(store, workspace_data);
+        if upgraded.is_err() {
+            store.put_last_good_back();
+        }
+        return upgraded;
+    }
+    upgrade_files(store, workspace_data)
+}
+
+fn upgrade_files(store: &ConfigStore, workspace_data: &Path) -> Result<(), String> {
+    let step = |step, result: Result<(), config::ConfigError>| {
+        result.map_err(|error| upgrade_reason(step, &error))
+    };
     if !store.uses_includes() {
         step(
             UpgradeStep::Seed,
@@ -231,10 +246,11 @@ impl RuntimeState {
     }
 
     /// Upgrades or restores a configuration that can't be saved to yet: one
-    /// whose upgrade failed, or one deleted while Nimble runs.
+    /// whose upgrade failed, or one deleted or replaced by an earlier version's
+    /// files while Nimble runs.
     pub(crate) fn retry_upgrade(&self) -> Option<Result<String, String>> {
         let current = self.lock();
-        if !current.deleted() {
+        if !current.deleted() && !current.holds_earlier_version() {
             current.check_upgraded().err()?;
         }
         Some(self.upgrade(&current))
@@ -1548,5 +1564,48 @@ mod tests {
                 .unwrap()
                 .contains("theme = \"light\"")
         );
+    }
+
+    #[test]
+    fn files_from_an_earlier_version_put_back_are_upgraded_again() {
+        for while_running in [true, false] {
+            let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+            let mut state = opened.open();
+            state.set_setting("textScale", json!(90)).unwrap();
+            opened.write("settings", SETTINGS);
+            opened.write("tiling", &TILING.replace("inner = 8", "inner = 6"));
+            if while_running {
+                state.retry_upgrade().unwrap().unwrap();
+            } else {
+                state = opened.open();
+            }
+            let snapshot = state.store().load().unwrap();
+            assert_eq!(snapshot.recovered_from, None);
+            assert_eq!(snapshot.document.namespaces["tiling"]["inner"], 6);
+            assert_eq!(
+                snapshot.document.namespaces["desks"]["named"][0]["name"],
+                "Code"
+            );
+            assert_eq!(state.setting("textScale"), Some(json!(120)));
+            state.set_setting("textScale", json!(130)).unwrap();
+            assert!(state.retry_upgrade().is_none());
+        }
+    }
+
+    #[test]
+    fn earlier_files_that_cannot_be_upgraded_leave_the_last_working_setup_in_use() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        opened.open();
+        opened.write("settings", SETTINGS);
+        opened.write("tiling", "version = 1\n[hooks\n");
+        let before = opened.bytes();
+        let state = opened.open();
+        let snapshot = state.store().load().unwrap();
+        assert!(snapshot.upgrade_error.unwrap().contains("tiling.toml"));
+        assert_eq!(snapshot.document.namespaces["tiling"]["inner"], 8);
+        assert_eq!(opened.bytes(), before);
+        opened.write("tiling", TILING);
+        state.retry_upgrade().unwrap().unwrap();
+        state.set_setting("textScale", json!(130)).unwrap();
     }
 }

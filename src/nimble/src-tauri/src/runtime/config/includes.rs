@@ -9,6 +9,7 @@ use super::*;
 pub(super) const ROOT: &str = "settings.toml";
 pub(super) const VERSION: i64 = 2;
 const LAST_GOOD: &str = "configuration";
+const LAST_GOOD_ASIDE: &str = "configuration-before-upgrade";
 const LIMIT: usize = 8 * 1024 * 1024;
 const MAX_FILES: usize = 128;
 const MAX_DEPTH: usize = 32;
@@ -1301,6 +1302,29 @@ impl ConfigStore {
 
     pub(crate) fn deleted(&self) -> bool {
         self.last_good(LAST_GOOD).exists() && self.has_no_files()
+    }
+
+    pub(crate) fn holds_earlier_version(&self) -> bool {
+        let root = self.folder.join(ROOT);
+        self.last_good(LAST_GOOD).exists()
+            && read_disk(&root)
+                .and_then(|(_, bytes)| parsed(&root, &bytes))
+                .is_ok_and(|parsed| {
+                    parsed.include.is_none()
+                        && parsed
+                            .version
+                            .as_ref()
+                            .and_then(toml::Value::as_integer)
+                            .is_some_and(|version| version < VERSION)
+                })
+    }
+
+    pub(crate) fn set_last_good_aside(&self) -> Result<(), ConfigError> {
+        fs::rename(self.last_good(LAST_GOOD), self.last_good(LAST_GOOD_ASIDE)).map_err(io)
+    }
+
+    pub(crate) fn put_last_good_back(&self) {
+        let _ = fs::rename(self.last_good(LAST_GOOD_ASIDE), self.last_good(LAST_GOOD));
     }
 
     fn restore_last_good(&self) -> Result<(), ConfigError> {
