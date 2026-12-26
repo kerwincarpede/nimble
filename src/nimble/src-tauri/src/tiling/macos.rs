@@ -66,7 +66,9 @@ fn ax_write(element: &CFType, write: impl FnOnce() -> i32 + 'static) -> i32 {
             run_main_job,
         );
     }
-    receiver.recv_timeout(OWN_WINDOW_WAIT).unwrap_or(-1)
+    receiver
+        .recv_timeout(OWN_WINDOW_WAIT)
+        .unwrap_or(CANNOT_COMPLETE)
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -2632,18 +2634,18 @@ impl Desktop for AxDesktop {
     }
     fn close(&self, id: WindowId) -> Result<(), String> {
         let known = self.known.get(&id).ok_or("Window closed.")?;
-        let button = attribute(&known.element, "AXCloseButton")
-            .ok()
-            .flatten()
-            .ok_or("Window has no close button.")?;
+        let button = match attribute(&known.element, "AXCloseButton") {
+            Ok(button) => button.ok_or("Window has no close button.")?,
+            Err(INVALID_ELEMENT) => return Ok(()),
+            Err(CANNOT_COMPLETE) => return Err("The app did not answer.".into()),
+            Err(_) => return Err("Window has no close button.".into()),
+        };
         set_timeout(&button)?;
         let target = button.clone();
         let result = ax_write(&button, move || {
             perform_action(&target, &CFString::new("AXPress"))
         });
-        (result == 0)
-            .then_some(())
-            .ok_or_else(|| "Window refused to close.".into())
+        press_result(result)
     }
     fn apply(&mut self, moves: &[Move]) {
         let _layout_change = (!moves.is_empty()).then(|| begin_layout_change(&self.app));
@@ -2878,6 +2880,13 @@ fn place_frame(element: &CFType, frame: Rect, confirmed: bool) -> Result<Option<
         }
     }
     placement_result([resized, reposition])
+}
+
+fn press_result(code: i32) -> Result<(), String> {
+    match code {
+        0 | INVALID_ELEMENT | CANNOT_COMPLETE => Ok(()),
+        _ => Err("Window refused to close.".into()),
+    }
 }
 
 fn placement_result(codes: [i32; 2]) -> Result<Option<String>, String> {
@@ -4135,5 +4144,13 @@ mod tests {
         assert_eq!(kind("AXStandardWindow", false), settings(false, true));
         assert_eq!(kind("AXStandardWindow", true), settings(false, false));
         assert_eq!(kind("AXFloatingWindow", false), None);
+    }
+
+    #[test]
+    fn an_app_slow_to_answer_the_close_button_has_not_refused() {
+        assert_eq!(press_result(0), Ok(()));
+        assert_eq!(press_result(CANNOT_COMPLETE), Ok(()));
+        assert_eq!(press_result(INVALID_ELEMENT), Ok(()));
+        assert!(press_result(ATTRIBUTE_UNSUPPORTED).is_err());
     }
 }

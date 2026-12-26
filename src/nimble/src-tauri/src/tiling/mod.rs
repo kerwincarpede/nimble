@@ -5117,6 +5117,8 @@ impl Tiler {
             let home = |frame| display_of(screens, frame).map(|screen| screen.id.as_str());
             let display = home(self.desktop.live_frame(id)?)
                 .ok_or("Focused window is outside the connected displays.")?;
+            let mut asked = BTreeSet::new();
+            let mut refused = Vec::new();
             for candidate in &observed {
                 if self.engine.is_excluded(candidate, config) {
                     continue;
@@ -5131,17 +5133,35 @@ impl Tiler {
                 if desk != self.engine.desks.is_desk(tree) || (desk && *tree != own) {
                     continue;
                 }
-                if self.desktop.focused()? != id {
-                    return Err("Focus changed while closing windows.".into());
+                match self.desktop.focused() {
+                    Ok(now) if now == id || asked.contains(&now) => {}
+                    Ok(_) => return Err("Focus changed while closing windows.".into()),
+                    Err(_) if !asked.is_empty() => {}
+                    Err(error) => return Err(error),
                 }
                 if home(self.desktop.live_frame(id)?) != Some(display) {
                     return Err("Focused window changed display.".into());
                 }
-                if home(self.desktop.live_frame(candidate.id)?) == Some(display) {
-                    self.desktop.close(candidate.id)?;
+                let frame = self.desktop.live_frame(candidate.id);
+                if home(frame.unwrap_or(candidate.frame)) == Some(display) {
+                    asked.insert(candidate.id);
+                    if self.desktop.close(candidate.id).is_err() {
+                        refused.push(candidate);
+                    }
                 }
             }
-            return Ok(());
+            if !refused.is_empty()
+                && let Ok(open) = self.desktop.windows()
+            {
+                refused.retain(|window| open.iter().any(|open| open.id == window.id));
+            }
+            if refused.is_empty() {
+                return Ok(());
+            }
+            let mut names: Vec<&str> = refused.iter().map(|w| w.app_name.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            return Err(format!("Nimble could not close {}.", names.join(", ")));
         }
         if action == Float && self.engine.is_overlay(&focused_window, config) {
             return Err("The overlay always follows focus.".into());
@@ -8938,6 +8958,81 @@ mod tests {
         state.lock().unwrap().stale.insert(1);
         tiler.run(tick, &screens, &config).unwrap();
         assert_eq!(tiler.tick_focus(), Some(Some(1)));
+    }
+
+    #[test]
+    fn close_others_asks_every_window_and_names_the_ones_that_refuse() {
+        struct Closing {
+            windows: Vec<Observed>,
+            refuses: Vec<WindowId>,
+            closed_itself: Vec<WindowId>,
+            asked: Arc<Mutex<Vec<WindowId>>>,
+        }
+        impl Desktop for Closing {
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                let begun = !self.asked.lock().unwrap().is_empty();
+                Ok(self
+                    .windows
+                    .iter()
+                    .filter(|window| !begun || !self.closed_itself.contains(&window.id))
+                    .cloned()
+                    .collect())
+            }
+            fn apply(&mut self, moves: &[Move]) {
+                settle(&mut self.windows, moves);
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                match self.asked.lock().unwrap().last() {
+                    Some(2) => Err("No eligible focused window.".into()),
+                    Some(3) => Ok(3),
+                    _ => Ok(1),
+                }
+            }
+            fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
+                self.windows
+                    .iter()
+                    .find(|window| window.id == id && id != 4)
+                    .map(|window| window.frame)
+                    .ok_or("Frame unavailable.".into())
+            }
+            fn close(&self, id: WindowId) -> Result<(), String> {
+                self.asked.lock().unwrap().push(id);
+                if self.refuses.contains(&id) || self.closed_itself.contains(&id) {
+                    return Err("Window refused to close.".into());
+                }
+                Ok(())
+            }
+        }
+        let screens = [screen("A", "Built-in", rect(0, 0, 1600, 1000), true)];
+        let config = no_gaps();
+        let close = |refuses: &[WindowId], closed_itself: &[WindowId]| {
+            let asked = Arc::new(Mutex::new(Vec::new()));
+            let mut tiler = Tiler::new(Box::new(Closing {
+                windows: ["Editor", "Notes", "Mail", "Chat"]
+                    .iter()
+                    .zip(1..)
+                    .map(|(app, id)| window(id, app, rect(20, 30, 200, 150)))
+                    .collect(),
+                refuses: refuses.to_vec(),
+                closed_itself: closed_itself.to_vec(),
+                asked: asked.clone(),
+            }));
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .unwrap();
+            let result = tiler.action(actions::Action::CloseOthers, &screens, &config);
+            let asked = asked.lock().unwrap().clone();
+            (asked, result.map(|_| ()))
+        };
+        assert_eq!(close(&[], &[]), (vec![2, 3, 4], Ok(())));
+        assert_eq!(
+            close(&[2, 4], &[]),
+            (
+                vec![2, 3, 4],
+                Err("Nimble could not close Chat, Notes.".into())
+            )
+        );
+        assert_eq!(close(&[], &[3]), (vec![2, 3, 4], Ok(())));
     }
 
     #[test]
