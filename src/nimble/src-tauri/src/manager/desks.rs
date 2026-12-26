@@ -810,6 +810,10 @@ impl Desks {
         found
     }
 
+    pub fn hide_later(&mut self, windows: std::collections::BTreeSet<WindowId>) {
+        self.to_hide.extend(windows);
+    }
+
     /// The windows a rule sent to a Workspace that isn't showing, each with
     /// that Workspace, since the last call: what the bar's notice names.
     pub fn take_sent_away(&mut self) -> Vec<(WindowId, String)> {

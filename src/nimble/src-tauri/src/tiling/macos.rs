@@ -1713,8 +1713,7 @@ fn eligible_identity_window(
             identity.refusal("The original app is not currently eligible for Workspace recovery.")
         );
     }
-    let unavailable =
-        || IdentityError::Read("Could not read the original app's Accessibility windows.".into());
+    let unavailable = || IdentityError::Unanswered;
     let (timeout, time) = if patient {
         (PATIENT_TIMEOUT, PATIENT_TIME)
     } else {
@@ -1937,11 +1936,7 @@ impl Desktop for AxDesktop {
                 {
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                Err(code) => {
-                    return Err(IdentityError::Read(format!(
-                        "Could not read the Accessibility identifier ({code})."
-                    )));
-                }
+                Err(_) => return Err(IdentityError::Unanswered),
             }
         };
         let identity = Identity {
@@ -2024,7 +2019,7 @@ impl Desktop for AxDesktop {
                 .patient_until
                 .is_some_and(|until| Instant::now() < until);
             match identity_window(identity, patient) {
-                Err(IdentityError::Read(_)) if patient => {
+                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 found => {

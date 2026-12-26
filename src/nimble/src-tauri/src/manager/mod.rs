@@ -144,6 +144,7 @@ mod hooks;
 #[cfg_attr(windows, path = "install_windows.rs")]
 mod install;
 mod last_choice;
+mod quitting;
 mod shortcuts;
 #[cfg(any(test, windows))]
 mod user_path;
@@ -1495,7 +1496,7 @@ impl Manager {
             Ok(())
         } else if !state.observation.permission {
             Err(Access::current().needed_by("Workspace recovery"))
-        } else if state.conflict.is_some() || state.recipes > 0 {
+        } else if state.conflict.is_some() || (state.recipes > 0 && !state.quitting) {
             Err("Workspace recovery is waiting for exclusive placement access.".into())
         } else {
             state.isolation_visibility =
@@ -1590,6 +1591,43 @@ impl Manager {
         topology
     }
 
+    fn show_returned(
+        state: &mut State,
+        tiler: &mut Tiler,
+        screens: &[Screen],
+        topology: &Topology,
+    ) {
+        if !state.isolation.holds_windows_back() {
+            return;
+        }
+        let stale = tiler.desktop().stale();
+        let view = state.desks.view(screens);
+        let displays = state.isolation.displays_with_returned_windows(&view, |id| {
+            !stale.contains(&id) && tiler.observed.iter().any(|window| window.id == id)
+        });
+        for display in displays {
+            let result = state.isolation.switch(
+                tiler.desktop(),
+                crate::tiling::isolation::Switch {
+                    selection_only: true,
+                    topology: topology.clone(),
+                    screens,
+                    view: &view,
+                    windows: &[],
+                    display: &display,
+                    transfers: &[],
+                    unparked_transfers: &[],
+                },
+            );
+            tiler.set_parked(&state.isolation);
+            if let Err(error) = result {
+                state.isolation.decline(error.clone());
+                state.isolation_reason = Some(error);
+                return;
+            }
+        }
+    }
+
     /// Hides each new window a rule sent to a Workspace that isn't showing, in the tick
     /// that sent it, as `desk-send` does: a window on another display moves onto the
     /// display that Workspace is on, so it comes back there. A window that moved while
@@ -1602,9 +1640,11 @@ impl Manager {
         config: &crate::tiling::TilingConfig,
     ) {
         let isolation = &state.isolation;
-        let sent = state.desks.sent_to_hide(&tiler.observed, screens, |id| {
+        let mut sent = state.desks.sent_to_hide(&tiler.observed, screens, |id| {
             isolation.parked_frame(id).is_some()
         });
+        let stale = tiler.desktop().stale();
+        sent.retain(|(id, ..)| !stale.contains(id));
         if sent.is_empty() {
             return;
         }
@@ -1628,7 +1668,7 @@ impl Manager {
             let result = state.isolation.switch(
                 tiler.desktop(),
                 crate::tiling::isolation::Switch {
-                    selection_only: false,
+                    selection_only: true,
                     topology: topology.clone(),
                     screens,
                     view: &view,
@@ -1639,8 +1679,10 @@ impl Manager {
                 },
             );
             tiler.set_parked(&state.isolation);
+            state.desks.hide_later(state.isolation.take_unanswered());
             if let Err(error) = result
                 && !crate::tiling::isolation::window_moved(&error)
+                && !crate::tiling::isolation::app_not_answering(&error)
             {
                 state.isolation.decline(error.clone());
                 state.isolation_reason = Some(error);
@@ -2496,12 +2538,16 @@ impl Manager {
                 if retry_if_moved && crate::tiling::isolation::window_moved(&error) {
                     return Err(WINDOW_MOVING.into());
                 }
+                if crate::tiling::isolation::app_not_answering(&error) {
+                    return Err(error);
+                }
                 state.isolation.decline(error.clone());
                 state.isolation_reason = Some(error.clone());
                 state.revision += 1;
                 self.notify_changed();
                 return Err(error);
             }
+            desks.hide_later(state.isolation.take_unanswered());
             let transferred = switch
                 .moves
                 .iter()
@@ -3280,6 +3326,7 @@ impl Manager {
                 if !state.paused
                     && let Some(topology) = &topology
                 {
+                    Self::show_returned(state, tiler, &screens, topology);
                     Self::hide_sent_away(state, tiler, &screens, topology, &config);
                 }
                 if !state.paused {
@@ -3943,6 +3990,8 @@ fn tiling_settings(
 }
 
 pub(crate) fn start(app: tauri::AppHandle, login_launch: bool) {
+    #[cfg(target_os = "macos")]
+    recover_before_system_quits(&app);
     std::thread::spawn(install::set_up_at_startup);
     std::thread::spawn(move || {
         let support = crate::tiling::system_support();
@@ -5551,34 +5600,58 @@ pub(crate) fn recover_before_exit(
     code: Option<i32>,
     api: &tauri::ExitRequestApi,
 ) {
-    use std::sync::atomic::{AtomicU8, Ordering};
-    const IDLE: u8 = 0;
-    const RECOVERING: u8 = 1;
-    const FINISHED: u8 = 2;
-    static EXIT_STATE: AtomicU8 = AtomicU8::new(IDLE);
-
     let Some(manager) = MANAGER.get() else {
         return;
     };
     if code == Some(tauri::RESTART_EXIT_CODE) {
         return;
     }
-    let begin =
-        match EXIT_STATE.compare_exchange(IDLE, RECOVERING, Ordering::AcqRel, Ordering::Acquire) {
-            Ok(_) => true,
-            Err(FINISHED) => return,
-            Err(_) => false,
-        };
+    match EXIT_RECOVERY.request(false) {
+        quitting::Step::Quit => return,
+        quitting::Step::Wait => {}
+        quitting::Step::Recover => recover_then_quit(app, manager, code.unwrap_or(0)),
+    }
     api.prevent_exit();
-    if begin {
-        let app = app.clone();
-        std::thread::spawn(move || {
-            if let Err(error) = manager.exit() {
-                eprintln!("Could not recover Nimble's windows before quitting: {error}");
+}
+
+static EXIT_RECOVERY: quitting::Recovery = quitting::Recovery::new();
+
+fn recover_then_quit(app: &tauri::AppHandle, manager: &'static Manager, code: i32) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = manager.exit() {
+            eprintln!("Could not recover Nimble's windows before quitting: {error}");
+        }
+        let system_waits = EXIT_RECOVERY.finish();
+        #[cfg(target_os = "macos")]
+        if system_waits {
+            let _ = app.run_on_main_thread(quitting::system::quit_now);
+            return;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = system_waits;
+        app.exit(code);
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn recover_before_system_quits(app: &tauri::AppHandle) {
+    let app = app.clone();
+    let asked = quitting::system::ask_before_quitting(move || {
+        let Some(manager) = MANAGER.get() else {
+            return true;
+        };
+        match EXIT_RECOVERY.request(true) {
+            quitting::Step::Quit => true,
+            quitting::Step::Wait => false,
+            quitting::Step::Recover => {
+                recover_then_quit(&app, manager, 0);
+                false
             }
-            EXIT_STATE.store(FINISHED, Ordering::Release);
-            app.exit(code.unwrap_or(0));
-        });
+        }
+    });
+    if !asked {
+        eprintln!("Quitting from the Dock can't bring hidden windows back first.");
     }
 }
 
@@ -7232,6 +7305,7 @@ mod tests {
     struct Motion {
         settles: bool,
         loses_permission_on_focus: bool,
+        narrowest: Option<(crate::tiling::WindowId, i32)>,
         resizes:
             std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
     }
@@ -7508,8 +7582,12 @@ mod tests {
                 }) {
                     continue;
                 }
+                let narrowest = state.motion.narrowest;
                 if let Some(window) = state.windows.iter_mut().find(|w| w.id == movement.id) {
                     window.frame = movement.frame;
+                    if let Some((_, width)) = narrowest.filter(|&(id, _)| id == movement.id) {
+                        window.frame.width = window.frame.width.max(width);
+                    }
                 }
             }
         }
@@ -7671,6 +7749,159 @@ mod tests {
             let state = self.manager.state.lock().unwrap();
             state.isolation.parked_frame(id).is_some()
         }
+    }
+
+    #[test]
+    fn a_hidden_apps_window_waits_while_its_workspace_shows_and_returns_with_the_app() {
+        let journey = FocusJourney::start();
+        let switch = |desk| {
+            journey
+                .manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+        };
+        let hide_apps = |ids: &[crate::tiling::WindowId]| {
+            journey.desktop.lock().unwrap().hidden_or_protected = ids.iter().copied().collect();
+        };
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("3"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(journey.parked(2) && journey.parked(3));
+
+        hide_apps(&[2]);
+        journey.wait_and_tick();
+        switch("2").unwrap();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(journey.parked(1) && journey.parked(3));
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+        assert!(frame_in(&journey.desktop, 3).x >= 999);
+
+        switch("3").unwrap();
+        assert!(journey.parked(1) && journey.parked(2) && !journey.parked(3));
+        switch("2").unwrap();
+
+        hide_apps(&[]);
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(!journey.parked(2));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+        assert!(journey.parked(1) && journey.parked(3));
+    }
+
+    #[test]
+    fn an_app_that_stops_responding_leaves_only_its_own_windows_behind_on_a_switch() {
+        let journey = FocusJourney::start();
+        let switch = |desk| {
+            journey
+                .manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+        };
+        let silence = |ids: &[crate::tiling::WindowId]| {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale = ids.iter().copied().collect();
+            desktop.fresh_snapshot = false;
+        };
+        let answer = || {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale.clear();
+            desktop.fresh_snapshot = true;
+        };
+
+        silence(&[]);
+        switch("4").unwrap();
+        assert!([1, 2, 3].iter().all(|&id| journey.parked(id)));
+        answer();
+        switch("1").unwrap();
+        journey.wait_and_tick();
+
+        silence(&[3]);
+        let left = frame_in(&journey.desktop, 3);
+        switch("2").unwrap();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(journey.parked(1) && !journey.parked(2) && !journey.parked(3));
+        assert_eq!(frame_in(&journey.desktop, 3), left);
+        answer();
+        journey.wait_and_tick();
+        assert!(journey.parked(3), "hidden once its app answered");
+
+        silence(&[1]);
+        switch("1").unwrap();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.parked(1) && journey.parked(2) && !journey.parked(3));
+        answer();
+        journey.wait_and_tick();
+        assert!(!journey.parked(1), "shown once its app answered");
+        assert!(frame_in(&journey.desktop, 1).x < 999);
+    }
+
+    #[test]
+    fn sending_a_window_whose_app_does_not_answer_keeps_other_workspaces_hidden() {
+        let journey = FocusJourney::start();
+        journey.focus(3);
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale.insert(3);
+            desktop.fresh_snapshot = false;
+        }
+        assert_eq!(
+            journey
+                .manager
+                .desk_command(DeskVerb::Send, Some("6"), false),
+            Err("The window's app isn't responding. Try again when it does.".into())
+        );
+        journey.wait_and_tick();
+        assert!(journey.parked(2));
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
+    }
+
+    #[test]
+    fn a_window_too_wide_for_a_smaller_display_goes_there_and_hidden_windows_stay_hidden() {
+        for hidden_first in [false, true] {
+            let journey = FocusJourney::start();
+            let command = |verb, desk| journey.manager.desk_command(verb, Some(desk), false);
+            {
+                let mut desktop = journey.desktop.lock().unwrap();
+                desktop.motion.narrowest = Some((3, 900));
+                desktop.windows.retain(|window| window.id != 1);
+                desktop.focused = Some(3);
+            }
+            journey.wait_and_tick();
+            assert_eq!(frame_in(&journey.desktop, 3).width, 1000);
+
+            if hidden_first {
+                command(DeskVerb::Send, "7").unwrap();
+                journey.wait_and_tick();
+                assert!(journey.parked(3));
+                command(DeskVerb::Switch, "7").unwrap();
+            } else {
+                command(DeskVerb::Send, "6").unwrap();
+            }
+            journey.wait_and_tick();
+            assert!(!journey.parked(3));
+            let landed = frame_in(&journey.desktop, 3);
+            assert_eq!((landed.x, landed.width), (1000, 900));
+            assert!(journey.parked(2));
+            assert!(frame_in(&journey.desktop, 2).x >= 999);
+        }
+    }
+
+    #[test]
+    fn quitting_while_a_bench_runs_brings_hidden_windows_back() {
+        let journey = FocusJourney::start();
+        journey.manager.recipe(true);
+        journey.manager.refresh();
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+        assert_eq!(journey.manager.exit(), Ok(()));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+        assert!(!journey.parked(2));
     }
 
     #[test]
@@ -8352,10 +8583,10 @@ mod tests {
     #[test]
     fn a_failed_switch_after_an_early_reveal_brings_every_window_back() {
         let journey = FocusJourney::start();
-        journey.desktop.lock().unwrap().fresh_snapshot = false;
+        journey.desktop.lock().unwrap().refuse_parking = Some((1, &[1, 2]));
         journey.focus(2);
         assert!(journey.manager.follow_choice());
-        journey.desktop.lock().unwrap().fresh_snapshot = true;
+        journey.desktop.lock().unwrap().refuse_parking = None;
         journey.tick();
         let desktop = journey.desktop.lock().unwrap();
         assert!(
@@ -10685,14 +10916,19 @@ mod tests {
 
         desktop.lock().unwrap().stale.insert(2);
         desktop.lock().unwrap().written.clear();
+        manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
         assert!(
-            manager
-                .desk_command(DeskVerb::Switch, Some("2"), false)
-                .is_err()
+            desktop.lock().unwrap().written.iter().all(|m| m.id != 2),
+            "must not move a window whose app gave no fresh reading"
         );
-        assert!(desktop.lock().unwrap().written.is_empty());
         assert_eq!(snapshot(&manager)["deskMode"], "isolated");
         desktop.lock().unwrap().stale.clear();
+        manager
+            .desk_command(DeskVerb::Switch, Some("1"), false)
+            .unwrap();
+        manager.tile(&mut config, float_on);
 
         desktop.lock().unwrap().unavailable.insert(2);
         manager
@@ -10767,22 +11003,15 @@ mod tests {
 
         desktop.lock().unwrap().hidden_or_protected.insert(2);
         desktop.lock().unwrap().written.clear();
-        assert!(
-            manager
-                .desk_command(DeskVerb::Switch, Some("1"), false)
-                .is_err()
-        );
+        manager
+            .desk_command(DeskVerb::Switch, Some("1"), false)
+            .unwrap();
         assert!(
             desktop.lock().unwrap().written.iter().all(|m| m.id != 2),
             "must not speculatively move a minimised parked float"
         );
         assert_eq!(frame_in(&desktop, 2), rider_parked);
-        assert_eq!(snapshot(&manager)["deskMode"], "recoveryPending");
-        assert_eq!(
-            manager.desk_command(DeskVerb::Switch, Some("1"), false),
-            Err("Restore the pending Workspace windows before changing Workspaces.".into())
-        );
-        assert_eq!(frame_in(&desktop, 2), rider_parked);
+        assert_eq!(snapshot(&manager)["deskMode"], "isolated");
 
         desktop.lock().unwrap().written.clear();
         assert!(manager.recover(true).is_err());
