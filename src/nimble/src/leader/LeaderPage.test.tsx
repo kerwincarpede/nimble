@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
 import { replaceText } from "../test/replaceText";
 import { resetSettings } from "../runtime/settingStore";
 import { useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { unavailableTargets } from "../runtime/types";
@@ -455,8 +456,9 @@ describe("LeaderPage", () => {
     const add = () => within(tree()).getByRole("button", { name: /^Add( to .*)?$/ });
     await user.click(add());
     expect(add()).toHaveAttribute("aria-expanded", "true");
-    await user.tab();
     expect(screen.getByRole("menuitem", { name: /^Action/ })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: /^Bench/ })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menuitem", { name: /^Action/ })).not.toBeInTheDocument();
     expect(add()).toHaveFocus();
@@ -466,9 +468,6 @@ describe("LeaderPage", () => {
     expect(add()).toHaveAttribute("aria-expanded", "false");
     expect(add()).toHaveFocus();
     await user.keyboard("{Enter}");
-    await user.tab();
-    await user.tab();
-    await user.tab();
     await user.tab();
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
@@ -488,6 +487,17 @@ describe("LeaderPage", () => {
     expect(latest()[0].items[3]).toMatchObject({ key: "b", items: [{ type: "workspace", key: "a", profileId: "", mode: "activate" }] });
     expect(here()).toHaveTextContent("New menu");
     expect(within(inspector()).getByRole("combobox", { name: "Bench" })).toHaveTextContent("Choose a Bench…");
+  });
+
+  it("closes the Add menu with Esc after a mouse click on macOS", async () => {
+    onTestFinished(leaveClickedButtonsUnfocused());
+    const user = userEvent.setup();
+    show();
+    await user.click(within(tree()).getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("menuitem", { name: /^Action/ })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(tree()).getByRole("button", { name: "Add" })).toHaveFocus();
   });
 
   it("says when a menu has no free key", async () => {
@@ -1040,6 +1050,17 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   expect(await screen.findByText(/^Deleted Empty/)).toBeInTheDocument();
   tools = latest()[0].items.find((item) => item.key === "m");
   expect(tools?.type === "submenu" && tools.items.map((item) => item.key)).toEqual(["t", "b"]);
+});
+
+it("keeps a key's menu on the cut it was opened for when ⌫ is pressed", async () => {
+  const user = userEvent.setup();
+  const deep: Leader = { ...main, items: [slack, { type: "submenu", key: "m", label: "Tools", items: [{ ...desk, key: "a" }] }] };
+  const { latest } = show({ config: { leaders: [deep] } });
+  await user.dblClick(within(map()).getByLabelText(/^M, Menu, Tools/));
+  await user.pointer({ keys: "[MouseRight]", target: within(map()).getByLabelText(/^A, Launch, Launch Desk/) });
+  await user.keyboard("{Backspace}");
+  await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
+  expect(latest()[0].items).toEqual([slack, { type: "submenu", key: "m", label: "Tools", items: [] }]);
 });
 
 it("says so when a paste has no free key left in the menu", async () => {

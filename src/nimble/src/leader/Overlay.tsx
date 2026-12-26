@@ -4,7 +4,7 @@ import "@fontsource-variable/geist-mono";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, leader as request } from "./api";
-import { keyCap, menuKeyOf } from "./menuKeys";
+import { keyCap, latinKeyOf, letterPlace, menuKeyOf } from "./menuKeys";
 import { boundsOf, changeMenu, closeMenu, leaveMs, leavingFor, openMenu, resizing, revealHelp, shake, stopResize, themeCurve, type Bounds, type Leaving } from "./menuMotion";
 import { placePanel } from "./menuPlace";
 import { DEFAULT_MENU_SETTINGS, effectiveMotion, menuDress, type MenuLook, type MenuSettings } from "./menuSettings";
@@ -140,14 +140,14 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     leave(kind, caught ? caught.then(send) : send());
   };
 
-  const press = (key: string) => {
+  const press = (key: string, latin?: string | null) => {
     if (leaving) return;
     if (reporting) {
       if (key === "Escape" || key === "Backspace") dismiss();
       return;
     }
     setTyped((n) => n + 1);
-    const next = step(leader.items, path, key);
+    const next = step(leader.items, path, key, latin);
     switch (next.kind) {
       case "enter":
       case "up":
@@ -171,7 +171,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   };
 
   const applyNativeInput = useEffectEvent((input: NativeMenuInput) => {
-    if (input.kind === "key") press(input.key);
+    if (input.kind === "key") press(input.key, latinKeyOf(input.key, input.latin));
     else {
       const hit = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight);
       const button = hit?.closest("button");
@@ -203,7 +203,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     event.preventDefault();
     if (stillHeld(event)) return;
     const key = isModifierKey(event.key) ? null : menuKeyOf(event, platform);
-    if (key) press(key);
+    if (key) press(key, latinKeyOf(key, letterPlace(event.code), event.shiftKey));
   };
 
   const items = itemsAt(leader.items, path) ?? [];

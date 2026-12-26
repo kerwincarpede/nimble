@@ -27,6 +27,7 @@ use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind,
     NativeInput, X11Status, lock,
 };
+use crate::x11_keys::PLACES;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -332,6 +333,19 @@ fn keysym(map: &KeySymMap, types: &[KeyType], state: u16) -> Option<u32> {
     map.syms
         .get(group * usize::from(map.width) + level)
         .copied()
+}
+
+fn latin_letter(symbols: &[u32], keycode: u8) -> Option<char> {
+    let typed = symbols
+        .iter()
+        .filter_map(|&symbol| char::from_u32(symbol))
+        .find(char::is_ascii_alphabetic);
+    typed
+        .or_else(|| {
+            let (_, place) = PLACES.iter().find(|(place, _)| *place == keycode)?;
+            place.strip_prefix("Key")?.chars().next()
+        })
+        .map(|letter| letter.to_ascii_uppercase())
 }
 
 fn keysym_char(symbol: u32) -> Option<char> {
@@ -1522,7 +1536,17 @@ impl MenuGrab {
         match keyboard.menu_key(event).as_deref() {
             Some("Escape") => MenuKeyResult::Dismiss,
             Some(key) => {
-                (driver.menu_input)(self.menu.id, MenuInput::Key { key: key.into() });
+                let latin = keyboard
+                    .symbols
+                    .get(&event.detail)
+                    .and_then(|map| latin_letter(&map.syms, event.detail));
+                (driver.menu_input)(
+                    self.menu.id,
+                    MenuInput::Key {
+                        key: key.into(),
+                        latin,
+                    },
+                );
                 MenuKeyResult::Continue
             }
             None => MenuKeyResult::Continue,
@@ -3090,6 +3114,13 @@ mod tests {
             .map(|code| *code as u32)
             .collect();
         assert_eq!(codes, expected);
+    }
+
+    #[test]
+    fn a_letter_key_names_the_letter_of_its_latin_layout_or_its_place() {
+        assert_eq!(latin_letter(&[0x71, 0x51, 0x06c6, 0x06e6], 38), Some('Q'));
+        assert_eq!(latin_letter(&[0x06d9, 0x06f9], 39), Some('S'));
+        assert_eq!(latin_letter(&[0x31, 0x21], 10), None);
     }
 
     #[test]

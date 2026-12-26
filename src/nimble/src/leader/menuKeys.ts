@@ -65,6 +65,18 @@ export function menuKeyOf(
   return key;
 }
 
+const LETTER_OF_ANOTHER_SCRIPT = /^(?!\p{Script=Latin})\p{L}$/u;
+
+export function latinKeyOf(key: string, latin: string | undefined, shifted = false): string | null {
+  if (!latin || !LETTER_OF_ANOTHER_SCRIPT.test(key)) return null;
+  const capital = key.toLowerCase() === key.toUpperCase() ? shifted : key !== key.toLowerCase();
+  return capital ? latin.toUpperCase() : latin.toLowerCase();
+}
+
+export function letterPlace(code: string): string | undefined {
+  return /^Key([A-Z])$/.exec(code)?.[1];
+}
+
 const NUMPAD_SIGNS: Record<string, string> = {
   NumpadDecimal: ".",
   NumpadAdd: "+",

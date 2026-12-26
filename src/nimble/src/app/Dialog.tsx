@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { controlInUse, focusQuietly } from "./lastPress";
 import NimbleLogo from "./NimbleLogo";
+import { ToastArea } from "./toasts";
 
 interface Props {
   title: ReactNode;
@@ -36,7 +38,7 @@ function underneath(own: HTMLElement | null): HTMLElement | null {
 export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, page, label, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const [before] = useState(() => document.activeElement === document.body ? null : document.activeElement as HTMLElement | null);
+  const [before] = useState(controlInUse);
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;
@@ -46,7 +48,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
     const first = panel.current?.querySelector<HTMLElement>("[autofocus], [data-autofocus]") ?? [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find(reachable);
     (first ?? panel.current)?.focus();
     const own = panel.current;
-    return () => (before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"))?.focus?.();
+    return () => focusQuietly(before?.isConnected && !before.matches(":disabled") ? before : underneath(own) ?? document.querySelector<HTMLElement>("main h1[tabindex]"));
   }, [before]);
 
   useEffect(() => {
@@ -116,6 +118,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
         {below}
         {children}
         {footer && <footer className="dlg-foot">{footer}</footer>}
+        <ToastArea />
       </div>
     </div>
   );

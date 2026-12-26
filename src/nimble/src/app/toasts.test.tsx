@@ -1,6 +1,8 @@
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { useState } from "react";
+import { act, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Dialog from "./Dialog";
 import { useToast } from "./toast";
 import { ToastProvider } from "./toasts";
 
@@ -90,6 +92,47 @@ describe("toasts", () => {
       vi.advanceTimersByTime(8000);
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("announces inside the dialog in front, where Tab reaches its buttons, and moves out when it closes", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    function Dialogs() {
+      const [open, setOpen] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(1)}>Settings</button>
+          {open > 0 && <Dialog title="Settings" onClose={() => setOpen(0)}><button type="button" onClick={() => setOpen(2)}>More</button><Buttons /></Dialog>}
+          {open > 1 && <Dialog title="More" onClose={() => setOpen(1)}><Buttons /></Dialog>}
+        </>
+      );
+    }
+    render(<ToastProvider><Dialogs /></ToastProvider>);
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+    const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+    const area = settings.getByRole("status");
+    await user.click(settings.getByRole("button", { name: "Warn" }));
+    expect(area).toHaveTextContent("Check the folder");
+    expect(screen.getAllByText("Check the folder")).toHaveLength(1);
+    await user.tab();
+    await user.tab();
+    expect(settings.getByRole("button", { name: "Dismiss" })).toHaveFocus();
+    await user.tab();
+    expect(settings.getByRole("button", { name: "Close" })).toHaveFocus();
+
+    await user.click(settings.getByRole("button", { name: "More" }));
+    const more = within(screen.getByRole("dialog", { name: "More" }));
+    expect(more.getByRole("status")).toHaveTextContent("Check the folder");
+    await user.hover(more.getByText("Check the folder"));
+    act(() => more.getByRole("button", { name: "Dismiss" }).focus());
+    await user.keyboard("{Escape}");
+    expect(area).toHaveTextContent("Check the folder");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Check the folder");
+    act(() => {
+      vi.advanceTimersByTime(8000);
+    });
+    expect(screen.queryByText("Check the folder")).not.toBeInTheDocument();
   });
 
   it("closes a warning when you dismiss it", async () => {
