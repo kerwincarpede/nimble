@@ -2433,16 +2433,20 @@ impl Engine {
                     .as_ref()
                     .filter(|shape| {
                         shape.side == side
-                            && shape.area == *area
                             && shape.stack == settings.stack
                             && shape.main.len() == count
                     })
-                    .and_then(|shape| Some((main_stack::main_index(tree, shape)?, shape.share)));
-                if let Some((index, arranged)) = kept {
+                    .and_then(|shape| {
+                        let index = main_stack::main_index(tree, shape)?;
+                        let areas = (shape.area, *area);
+                        (!main_stack::crowding_changes(tree, index, side, areas, *inner))
+                            .then_some((index, shape.share, shape.area == *area))
+                    });
+                if let Some((index, arranged, same_area)) = kept {
                     // Only the main size is the layout's: a gap from the
                     // last arranged size is a drag of the main area's edge.
                     let share = main_stack::share(tree, index);
-                    if (share - arranged).abs() > 0.5 {
+                    if same_area && (share - arranged).abs() > 0.5 {
                         main.size = Some(share);
                     }
                     let size = main.size.unwrap_or(f64::from(settings.size));
@@ -2453,6 +2457,7 @@ impl Engine {
                         self.main_shapes.insert(
                             key.to_string(),
                             main_stack::Shape {
+                                area: *area,
                                 share: main_stack::share(tree, index),
                                 main: main_stack::main_area(tree, &shape)
                                     .map_or(shape.main.clone(), |(_, main)| main),
@@ -7754,6 +7759,50 @@ mod tests {
             .run(Command::Tick { active: true }, &screens, &config)
             .unwrap();
         assert!(tiler.engine.trees[&key].has_accordion());
+    }
+
+    #[test]
+    fn the_stack_keeps_its_sizes_and_style_when_the_space_on_the_display_changes() {
+        use actions::Action;
+        let config = main_and_stack(60);
+        let dock = |height| [screen("A", "Built-in", rect(0, 0, 1600, height), true)];
+        for action in [Action::Grow, Action::Layout] {
+            let (state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1600, 900));
+            state.lock().unwrap().focused = 2;
+            settle_history(&mut tiler, &screens, &config);
+            for _ in 0..if action == Action::Grow { 2 } else { 1 } {
+                tiler.action(action, &screens, &config).unwrap();
+                settle_history(&mut tiler, &screens, &config);
+            }
+            let chosen = all_frames(&state);
+
+            settle_history(&mut tiler, &dock(860), &config);
+            let shorter = frame_of(&state, 2);
+            assert_eq!(frame_of(&state, 1), rect(0, 0, 960, 860));
+            assert_eq!(
+                tiler.engine.trees["A"].has_accordion(),
+                action == Action::Layout
+            );
+            if action == Action::Grow {
+                assert!(shorter.height > frame_of(&state, 3).height, "{shorter:?}");
+            }
+
+            settle_history(&mut tiler, &screens, &config);
+            assert_eq!(all_frames(&state), chosen, "{action:?}");
+            assert_eq!(tiler.engine.main_areas["A"].size, None);
+        }
+    }
+
+    #[test]
+    fn a_stack_becomes_an_accordion_only_while_the_display_is_too_short_for_its_tiles() {
+        let config = main_and_stack(60);
+        let (_state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1000, 900));
+        assert!(!tiler.engine.trees["A"].has_accordion());
+        let short = [screen("A", "Built-in", rect(0, 0, 1000, 560), true)];
+        settle_history(&mut tiler, &short, &config);
+        assert!(tiler.engine.trees["A"].has_accordion());
+        settle_history(&mut tiler, &screens, &config);
+        assert!(!tiler.engine.trees["A"].has_accordion());
     }
 
     #[test]
