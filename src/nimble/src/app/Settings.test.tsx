@@ -740,6 +740,23 @@ describe("Settings", () => {
       expect(await screen.findByText("Configuration exported")).toBeInTheDocument();
     });
 
+    it("drops an export's error once a later export works", async () => {
+      const user = userEvent.setup();
+      let writable = false;
+      backend({ exported: () => {
+        if (!writable) throw new Error("That folder is read-only.");
+        return true;
+      } });
+      settings({ section: "configuration" });
+      await screen.findByText("/home/me/.config/nimble");
+      await user.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("That folder is read-only.");
+      writable = true;
+      await user.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByText("Configuration exported")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("says why a configuration request failed", async () => {
       const user = userEvent.setup();
       backend({

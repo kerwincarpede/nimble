@@ -527,7 +527,11 @@ function Configuration() {
     load().catch((e: unknown) => setMessage(String(e)));
   }, [load]);
   useConfigReload(() => void load().catch((e: unknown) => setMessage(String(e))));
-  const fail = (e: unknown) => setMessage(String(e));
+  const [failure, setFailure] = useState<string | null>(null);
+  const attempt = (work: Promise<unknown>) => {
+    setFailure(null);
+    work.catch((e: unknown) => setFailure(String(e)));
+  };
   const replaced = (next: { folder: string; revision: string } | null, text: string) => {
     if (!next) return;
     replies.settle();
@@ -550,14 +554,14 @@ function Configuration() {
             <code className="path">{folder ?? "…"}</code>
           </div>
           <div className="row">
-            <button type="button" className="btn sm" disabled={dirty} onClick={() => runtime({ kind: "chooseFolder" }).then((next) => replaced(next, "Configuration folder changed")).catch(fail)}>
+            <button type="button" className="btn sm" disabled={dirty} onClick={() => attempt(runtime({ kind: "chooseFolder" }).then((next) => replaced(next, "Configuration folder changed")))}>
               Change…
             </button>
-            <button type="button" className="btn sm" onClick={() => runtime({ kind: "revealFolder" }).catch(fail)}>
+            <button type="button" className="btn sm" onClick={() => attempt(runtime({ kind: "revealFolder" }))}>
               Show in {fileManager(platform)}
             </button>
             {vscode && (
-              <button type="button" className="btn sm" onClick={() => runtime({ kind: "openFolderInVsCode" }).catch(fail)}>
+              <button type="button" className="btn sm" onClick={() => attempt(runtime({ kind: "openFolderInVsCode" }))}>
                 Open folder in VS Code
               </button>
             )}
@@ -568,7 +572,7 @@ function Configuration() {
             <b><code>settings.toml</code></b>
             <p>Nimble reloads this file and the files it includes when they change.</p>
           </div>
-          <button type="button" className="btn sm" aria-label={`Open settings.toml in ${vscode ? "VS Code" : "editor"}`} disabled={dirty} onClick={() => openConfigFile("settings").then(load).catch(fail)}>
+          <button type="button" className="btn sm" aria-label={`Open settings.toml in ${vscode ? "VS Code" : "editor"}`} disabled={dirty} onClick={() => attempt(openConfigFile("settings").then(load))}>
             {vscode ? "Open in VS Code" : "Open in editor"}
           </button>
         </div>
@@ -578,20 +582,20 @@ function Configuration() {
             <p>Export saves settings.toml and its included files in one ZIP. Import replaces your configuration.</p>
           </div>
           <div className="row">
-            <button type="button" className="btn sm" disabled={dirty || !revision} onClick={() => revision && runtime({ kind: "import", basedOn: revision }).then((next) => replaced(next, "Configuration imported")).catch(fail)}>
+            <button type="button" className="btn sm" disabled={dirty || !revision} onClick={() => revision && attempt(runtime({ kind: "import", basedOn: revision }).then((next) => replaced(next, "Configuration imported")))}>
               Import…
             </button>
-            <button type="button" className="btn sm" disabled={dirty || !revision} onClick={() => revision && runtime({ kind: "importFolder", basedOn: revision }).then((next) => replaced(next, "Configuration imported")).catch(fail)}>
+            <button type="button" className="btn sm" disabled={dirty || !revision} onClick={() => revision && attempt(runtime({ kind: "importFolder", basedOn: revision }).then((next) => replaced(next, "Configuration imported")))}>
               Import folder…
             </button>
-            <button type="button" className="btn sm" onClick={() => runtime({ kind: "export" }).then((saved) => saved && toast("Configuration exported")).catch(fail)}>
+            <button type="button" className="btn sm" onClick={() => attempt(runtime({ kind: "export" }).then((saved) => saved && toast("Configuration exported")))}>
               Export…
             </button>
           </div>
         </div>
       </section>
       {dirty && <p className="msg warn">Save or discard your changes before editing or replacing the configuration files.</p>}
-      {message && <p className="notice bad file-notice" role="alert"><Icon name="warn" /><span><FileText text={message} /></span></p>}
+      {[message, failure].map((text, index) => text && <p key={index} className="notice bad file-notice" role="alert"><Icon name="warn" /><span><FileText text={text} /></span></p>)}
     </>
   );
 }
