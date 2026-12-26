@@ -452,9 +452,9 @@ impl Engine {
         }
     }
 
-    pub(super) fn leave_strips(&mut self) {
+    pub(super) fn leave_strips(&mut self, leaves: impl Fn(&str) -> bool) {
         for (key, tree) in &self.trees {
-            if tree.mode == Mode::Scrolling {
+            if tree.mode == Mode::Scrolling && leaves(key) {
                 let display = self.desks.display(key);
                 let windows = tree.windows().into_iter();
                 self.strips

@@ -890,6 +890,60 @@ impl Engine {
             })
     }
 
+    fn lay_out_afresh(
+        &mut self,
+        screens: &[Screen],
+        previous: &TilingConfig,
+        config: &TilingConfig,
+    ) {
+        let kept: BTreeSet<String> = self
+            .trees
+            .keys()
+            .chain(self.away.keys())
+            .filter(|key| {
+                let display = self.desks.display(key);
+                let name = screens
+                    .iter()
+                    .find(|screen| screen.id == display)
+                    .map_or("", |screen| screen.name.as_str());
+                let before = self.layout_for(screens, previous, key);
+                before == self.layout_for(screens, config, key)
+                    && (self.has_own_layout(key)
+                        || previous.own_layout(display, name) == config.own_layout(display, name))
+            })
+            .cloned()
+            .collect();
+        self.leave_strips(|key| !kept.contains(key));
+        self.trees.retain(|key, _| kept.contains(key));
+        self.away.retain(|key, _| kept.contains(key));
+        self.tree_layouts.retain(|key, _| kept.contains(key));
+        self.areas.retain(|key, _| kept.contains(key));
+        for tracked in self.windows.values_mut() {
+            if tracked
+                .tree
+                .as_deref()
+                .is_some_and(|key| kept.contains(key))
+            {
+                continue;
+            }
+            tracked.tree = None;
+            tracked.member = None;
+            tracked.target = None;
+            tracked.float_moved = false;
+        }
+    }
+
+    fn has_own_layout(&self, key: &str) -> bool {
+        let display = self.desks.display(key);
+        self.desks.layouts.contains_key(key)
+            || self
+                .desks
+                .display_layouts
+                .get(key)
+                .and_then(|levels| levels.get(display))
+                .is_some_and(|level| level.layout.is_some())
+    }
+
     fn current_mode(&self, screens: &[Screen], config: &TilingConfig, key: &str) -> tree::Mode {
         self.trees
             .get(key)
@@ -1630,21 +1684,12 @@ impl Engine {
                     }
                 }
             }
-            if previous.as_ref().is_none_or(|p| {
+            if let Some(previous) = previous.as_ref().filter(|p| {
                 p.layout != config.layout || p.display_layouts() != config.display_layouts()
             }) {
-                self.leave_strips();
-                self.trees.clear();
-                self.away.clear();
-                self.tree_layouts.clear();
-                self.areas.clear();
-                for tracked in self.windows.values_mut() {
-                    tracked.tree = None;
-                    tracked.member = None;
-                    tracked.target = None;
-                    tracked.float_moved = false;
-                }
-            } else if previous.is_some_and(|p| {
+                self.lay_out_afresh(screens, previous, config);
+            }
+            if previous.is_some_and(|p| {
                 p.accordion_padding != config.accordion_padding
                     || p.main_and_stack != config.main_and_stack
                     || p.displays
@@ -9896,6 +9941,51 @@ mod tests {
         engine.desks.selected.insert("B".into(), "Design".into());
         engine.step(&screens, &windows, &config);
         assert_eq!(engine.trees["Design"].mode, tree::Mode::Accordion);
+    }
+
+    #[test]
+    fn a_layout_chosen_for_one_display_keeps_the_arrangement_on_the_others() {
+        use actions::{Action, Direction};
+        let screens = vec![
+            screen("A", "Built-in", rect(0, 0, 900, 500), true),
+            screen("B", "External", rect(900, 0, 900, 500), false),
+        ];
+        let windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Browser", rect(10, 10, 100, 100)),
+            window(3, "Terminal", rect(20, 20, 100, 100)),
+            window(4, "Mail", rect(1000, 0, 100, 100)),
+            window(5, "Chat", rect(1010, 10, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let area = scenario.engine.areas["A"].1;
+        scenario
+            .engine
+            .trees
+            .get_mut("A")
+            .unwrap()
+            .edit(
+                Action::Join(Direction::Right),
+                1,
+                area,
+                tree::InnerGaps::all(0),
+                0,
+            )
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        let (_, before) = scenario.step();
+        scenario.config.displays = vec![rules::DisplayRule {
+            id: Some("B".into()),
+            layout: Some(tree::Mode::Accordion),
+            ..Default::default()
+        }];
+        scenario.step();
+        let (_, after) = scenario.step();
+        assert_eq!(scenario.engine.trees["B"].mode, tree::Mode::Accordion);
+        for id in 1..=3 {
+            assert_eq!(after[&id], before[&id], "window {id}");
+        }
     }
 
     #[test]

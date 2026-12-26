@@ -1399,6 +1399,10 @@ impl TilingConfig {
             .unwrap_or(self.layout)
     }
 
+    pub(super) fn own_layout(&self, id: &str, name: &str) -> Option<Mode> {
+        self.rule(id, name).and_then(|rule| rule.layout)
+    }
+
     pub fn next_layout(&self, current: Mode) -> Mode {
         let order = Mode::ALL;
         let at = order.iter().position(|mode| *mode == current).unwrap_or(0);
