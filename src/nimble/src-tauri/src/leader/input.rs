@@ -72,6 +72,14 @@ struct Rules {
 
 impl Rules {
     fn hold_generation(&self) -> u64 {
+        if cfg!(target_os = "macos") {
+            self.hyper_generation()
+        } else {
+            self.cancelled
+        }
+    }
+
+    fn hyper_generation(&self) -> u64 {
         self.cancelled - self.menu_changes
     }
 }
@@ -419,7 +427,7 @@ impl NativeInput {
             let mut rules = lock(&self.rules);
             rules.menu_open = open;
             rules.cancelled += 1;
-            if cfg!(target_os = "macos") {
+            if cfg!(any(target_os = "macos", target_os = "windows")) {
                 rules.menu_changes += 1;
             }
         }
@@ -530,9 +538,9 @@ impl Driver {
         expected_generation: Option<u64>,
     ) -> (HyperResponse, u64) {
         let rules = lock(&self.input.rules);
-        gate.sync_cancel(rules.hold_generation());
+        gate.sync_cancel(rules.hyper_generation());
         gate.sync_menu(rules.menu_changes, rules.menu_open);
-        if expected_generation.is_some_and(|expected| expected != rules.cancelled) {
+        if expected_generation.is_some_and(|expected| expected != rules.hyper_generation()) {
             return (HyperResponse::Pass, rules.cancelled);
         }
         let Some(config) = rules.hyper else {
