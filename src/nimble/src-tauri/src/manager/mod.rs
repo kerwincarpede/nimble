@@ -13988,6 +13988,50 @@ mod tests {
     }
 
     #[test]
+    fn a_window_minimised_while_nimble_restarts_keeps_its_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let ChatJourney { desktop, .. } = chat_journey();
+        desktop.lock().unwrap().windows = (1..=3)
+            .map(|id| observed_win(id, "test.app", "App", 20, 50, 300, 300))
+            .collect();
+        let settle = |manager: &Manager| {
+            for _ in 0..4 {
+                std::thread::sleep(std::time::Duration::from_millis(520));
+                manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+            }
+        };
+        let minimise = |ids: &[crate::tiling::WindowId]| {
+            desktop.lock().unwrap().hidden_or_protected = ids.iter().copied().collect();
+        };
+        let old = restart_in(&desktop, dir.path());
+        settle(&old);
+        for id in [2, 3] {
+            desktop.lock().unwrap().focused = Some(id);
+            settle(&old);
+            old.desk_command(DeskVerb::Send, Some("2"), false).unwrap();
+        }
+        desktop.lock().unwrap().focused = Some(1);
+        settle(&old);
+        old.exit().unwrap();
+
+        minimise(&[2, 3]);
+        let second = restart_in(&desktop, dir.path());
+        settle(&second);
+        minimise(&[3]);
+        settle(&second);
+        assert_eq!(second.state.lock().unwrap().desks.member(2), Some("2"));
+        assert_eq!(second.state.lock().unwrap().desks.focus().0, "1");
+        second.exit().unwrap();
+
+        let third = restart_in(&desktop, dir.path());
+        settle(&third);
+        minimise(&[]);
+        settle(&third);
+        let state = third.state.lock().unwrap();
+        assert_eq!(state.desks.member(3), Some("2"));
+    }
+
+    #[test]
     fn windows_a_killed_nimble_gave_back_hide_when_another_workspace_shows() {
         let dir = tempfile::tempdir().unwrap();
         let ChatJourney { desktop, .. } = chat_journey();
