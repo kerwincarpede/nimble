@@ -9,7 +9,7 @@ use core_graphics::event::{
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use tauri_plugin_global_shortcut::Code;
 
-use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent};
+use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind};
 
 const REPLAY_TAG: i64 = 0x4749_4d42;
 const LEFT_CONTROL_FLAG: u64 = 0x01;
@@ -410,6 +410,11 @@ fn run(driver: &Driver) {
                 &mut gate.borrow_mut(),
                 KeyEvent {
                     key: u32::from(key),
+                    kind: if matches!(event_type, CGEventType::FlagsChanged) {
+                        KeyKind::Modifier
+                    } else {
+                        KeyKind::Key
+                    },
                     code: code(key),
                     down,
                     repeat,

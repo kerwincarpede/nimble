@@ -46,7 +46,7 @@ use crate::win32_handle::renew_hook;
 use super::super::hyper::HyperKey;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
-    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
+    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind, NativeInput,
 };
 
 pub(in crate::leader) const REPLAY_TAG: usize = 0x4749_4d42;
@@ -398,6 +398,13 @@ fn code(key: u32) -> Option<Code> {
         0x87 => Code::F24,
         _ => return None,
     })
+}
+
+fn kind(vk: u32) -> KeyKind {
+    match vk {
+        0xa0..=0xa5 | 0x5b | 0x5c => KeyKind::Modifier,
+        _ => KeyKind::Key,
+    }
 }
 
 fn modified() -> bool {
@@ -1036,6 +1043,7 @@ impl Hook {
             &mut self.gate,
             KeyEvent {
                 key,
+                kind: kind(event.vkCode),
                 code: pressed,
                 down,
                 repeat: false,

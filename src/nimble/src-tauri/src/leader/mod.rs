@@ -421,19 +421,15 @@ fn committed<R: Runtime, T>(
     }
 }
 
-fn current_live(state: &LeaderState, bindings: &Bindings, generation: u64) -> Option<Snapshot> {
-    bindings
-        .live
-        .as_ref()
-        .filter(|_| state.native.is_current(generation))
-        .cloned()
+fn current_live(bindings: &Bindings, current: bool) -> Option<Snapshot> {
+    bindings.live.as_ref().filter(|_| current).cloned()
 }
 
 fn activate_native<R: Runtime>(app: &AppHandle<R>, path: &[String], generation: u64, held: bool) {
     let retry = path.to_vec();
     let live = committed(
         app,
-        |state, bindings| current_live(state, bindings, generation),
+        |state, bindings| current_live(bindings, state.native.is_current(generation)),
         move |app| activate_native(app, &retry, generation, held),
     );
     if let Some(live) = live {
@@ -446,7 +442,7 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
     let retry = (path.clone(), key.clone());
     let live = committed(
         app,
-        |state, bindings| current_live(state, bindings, generation),
+        |state, bindings| current_live(bindings, state.native.hold_is_current(generation)),
         move |app| choose_native(app, retry.0, retry.1, generation),
     );
     let Some(live) = live else {

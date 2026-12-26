@@ -24,8 +24,8 @@ use super::super::hyper::HyperKey;
 use super::super::model::RIGHT_MODIFIERS;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
-    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
-    X11Status, lock,
+    Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind,
+    NativeInput, X11Status, lock,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -519,6 +519,13 @@ impl Keyboard {
         let trigger_mods = self.modifier_masks.get(&trigger).copied().unwrap_or(0);
         let state = u16::from(event.state) & !(trigger_mods & !u16::from(self.lock_mask));
         keysym(self.symbols.get(&event.detail)?, &self.types, state).and_then(keysym_char)
+    }
+
+    fn kind(&self, key: u8) -> KeyKind {
+        match self.modifier_masks.get(&key) {
+            Some(_) => KeyKind::Modifier,
+            None => KeyKind::Key,
+        }
     }
 
     fn has_symbol(&self, key: u8, symbols: [u32; 2]) -> bool {
@@ -1791,6 +1798,7 @@ fn run(driver: &Driver) -> Result<()> {
                 &mut gate,
                 KeyEvent {
                     key: u32::from(event.detail),
+                    kind: keyboard.kind(event.detail),
                     code: code.filter(|code| *code != Code::CapsLock),
                     down,
                     repeat: false,
@@ -2671,6 +2679,7 @@ mod tests {
         let decision = gate.decide(
             KeyEvent {
                 key: u32::from(lead.detail),
+                kind: KeyKind::Key,
                 code: Some(Code::Space),
                 down: true,
                 repeat: false,
@@ -2734,6 +2743,7 @@ mod tests {
         let defer = gate.decide(
             KeyEvent {
                 key: u32::from(lead.detail),
+                kind: KeyKind::Key,
                 code: Some(Code::Space),
                 down: true,
                 repeat: false,
@@ -2761,6 +2771,7 @@ mod tests {
         let pass = gate.decide(
             KeyEvent {
                 key: u32::from(rel.detail),
+                kind: KeyKind::Key,
                 code: None,
                 down: false,
                 repeat: false,
@@ -2897,6 +2908,7 @@ mod tests {
         };
         let event = |key: u8, down: bool| KeyEvent {
             key: u32::from(key),
+            kind: KeyKind::Key,
             code: keyboard.keys.get(&key).copied(),
             down,
             repeat: false,
