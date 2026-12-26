@@ -567,6 +567,31 @@ impl Connected {
         }
     }
 
+    fn shown_front_to_back(&self) -> Vec<(u32, Rect)> {
+        let current = self.current_desktop();
+        let stacking = self.values(
+            self.root,
+            self.atoms._NET_CLIENT_LIST_STACKING,
+            AtomEnum::WINDOW,
+        );
+        let shown: Vec<u32> = self
+            .facts(&stacking)
+            .into_iter()
+            .rev()
+            .filter(|(_, _, window)| {
+                !window.hidden
+                    && (window.desktop == Some(x11::ALL_DESKTOPS) || window.on_desktop(current))
+            })
+            .map(|(window, _, _)| window)
+            .collect();
+        let frames = self.frames(&shown);
+        shown
+            .into_iter()
+            .zip(frames)
+            .filter_map(|(window, frame)| Some((window, frame?)))
+            .collect()
+    }
+
     pub(super) fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
         let coordinate = |value: i32| {
             i16::try_from(value).map_err(|_| "The pointer can't go there.".to_string())
@@ -1151,11 +1176,16 @@ impl Desktop for X11Desktop {
             .map_or((false, None, None), Connected::hover_input)
     }
 
-    fn pointer_holds(&self, _at: (i32, i32)) -> super::pointer::Holds {
-        self.x
-            .as_ref()
-            .map(Connected::pointer_holds)
-            .unwrap_or_default()
+    fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
+        let Some(x) = self.x.as_ref() else {
+            return super::pointer::Holds::default();
+        };
+        super::pointer::Holds {
+            covered: x11::covered(x.shown_front_to_back(), at, |window| {
+                self.known.contains_key(&WindowId::from(window))
+            }),
+            ..x.pointer_holds()
+        }
     }
 
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {

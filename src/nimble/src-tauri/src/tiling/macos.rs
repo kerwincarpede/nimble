@@ -109,65 +109,83 @@ struct Listed {
     layer: Option<i64>,
     owner: Option<i64>,
     number: Option<i64>,
+    transparent: bool,
 }
 
-fn over_menu_or_nimble((x, y): (i32, i32)) -> bool {
+fn front_under((x, y): (i32, i32)) -> Option<Listed> {
     use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
-        kCGWindowListOptionOnScreenOnly, kCGWindowNumber, kCGWindowOwnerPID,
+        kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
+        kCGWindowOwnerPID,
     };
-    let Some(list) = crate::macos_windows::WindowList::copy(
+    let list = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
-    ) else {
-        return false;
-    };
-    let (layer, owner, number, bounds) = unsafe {
+    )?;
+    let (layer, owner, number, bounds, alpha) = unsafe {
         (
             CFString::wrap_under_get_rule(kCGWindowLayer),
             CFString::wrap_under_get_rule(kCGWindowOwnerPID),
             CFString::wrap_under_get_rule(kCGWindowNumber),
             CFString::wrap_under_get_rule(kCGWindowBounds),
+            CFString::wrap_under_get_rule(kCGWindowAlpha),
         )
     };
     let under_pointer = list
         .entries()
         .filter(|info| cg_window_frame(info, &bounds).is_some_and(|frame| frame.contains(x, y)))
         .map(|info| {
-            let int = |key: &CFString| {
+            let number_at = |key: &CFString| {
                 info.find(key)
                     .and_then(|value| value.downcast::<CFNumber>())
-                    .and_then(|value| value.to_i64())
             };
+            let int = |key: &CFString| number_at(key).and_then(|value| value.to_i64());
             Listed {
                 layer: int(&layer),
                 owner: int(&owner),
                 number: int(&number),
+                transparent: number_at(&alpha).and_then(|value| value.to_f64()) == Some(0.0),
             }
         });
-    front_is_menu_or_nimble(
+    front_window_of(
         under_pointer,
         i64::from(std::process::id()),
         crate::leader::panel::is_click_through,
     )
 }
 
-fn front_is_menu_or_nimble(
+fn front_window_of(
     under_pointer: impl IntoIterator<Item = Listed>,
     nimble: i64,
     click_through: impl Fn(i64) -> bool,
-) -> bool {
-    under_pointer
-        .into_iter()
-        .find(|window| {
-            let clicks_pass_through =
-                window.owner == Some(nimble) && window.number.is_some_and(&click_through);
-            window.layer != Some(POINTER_LAYER) && !clicks_pass_through
-        })
-        .is_some_and(|window| {
+) -> Option<Listed> {
+    under_pointer.into_iter().find(|window| {
+        let clicks_pass_through =
+            window.owner == Some(nimble) && window.number.is_some_and(&click_through);
+        window.layer != Some(POINTER_LAYER) && !window.transparent && !clicks_pass_through
+    })
+}
+
+fn held_by(
+    front: Option<&Listed>,
+    nimble: i64,
+    managed: impl Fn(&Listed) -> bool,
+) -> super::pointer::Holds {
+    super::pointer::Holds {
+        surface: front.is_some_and(|window| {
             window.layer.is_some_and(|layer| layer != 0) || window.owner == Some(nimble)
-        })
+        }),
+        covered: front.is_some_and(|window| !managed(window)),
+        ..Default::default()
+    }
+}
+
+fn may_be_managed(window: &Listed, known: impl IntoIterator<Item = (i32, Option<u32>)>) -> bool {
+    known.into_iter().any(|(pid, number)| {
+        window.owner == Some(i64::from(pid))
+            && number.is_none_or(|number| window.number == Some(i64::from(number)))
+    })
 }
 
 #[repr(C)]
@@ -2367,10 +2385,16 @@ impl Desktop for AxDesktop {
         key_pressed_lately()
     }
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
-        super::pointer::Holds {
-            surface: over_menu_or_nimble(at),
-            ..Default::default()
-        }
+        held_by(
+            front_under(at).as_ref(),
+            i64::from(std::process::id()),
+            |window| {
+                may_be_managed(
+                    window,
+                    self.known.values().map(|known| (known.pid, known.number)),
+                )
+            },
+        )
     }
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
         move_pointer(at)
@@ -2941,6 +2965,7 @@ mod tests {
             layer: Some(layer),
             owner: Some(owner),
             number: Some(number),
+            transparent: false,
         }
     }
 
@@ -2950,9 +2975,10 @@ mod tests {
         const HIGHLIGHT: i64 = 100;
         const PREVIEW: i64 = 101;
         let blocked = |windows: Vec<Listed>| {
-            front_is_menu_or_nimble(windows, NIMBLE, |number| {
+            let front = front_window_of(windows, NIMBLE, |number| {
                 [HIGHLIGHT, PREVIEW].contains(&number)
-            })
+            });
+            held_by(front.as_ref(), NIMBLE, |_| true).surface
         };
         let pointer = || listed(2_147_483_630, 1, 5);
         let highlight = || listed(3, NIMBLE, HIGHLIGHT);
@@ -2971,6 +2997,34 @@ mod tests {
         assert!(blocked(vec![pointer(), highlight(), menu(), app()]));
         assert!(blocked(vec![highlight(), settings(), app()]));
         assert!(blocked(vec![another_apps_reused_number(), app()]));
+    }
+
+    #[test]
+    fn a_window_nimble_does_not_manage_keeps_focus_from_the_tile_behind_it() {
+        const NIMBLE: i64 = 10;
+        let known = [(20, Some(200)), (30, None)];
+        let covered = |windows: Vec<Listed>| {
+            let front = front_window_of(windows, NIMBLE, |_| false);
+            held_by(front.as_ref(), NIMBLE, |window| {
+                may_be_managed(window, known)
+            })
+            .covered
+        };
+        let tile = || listed(0, 20, 200);
+        let about_window = || listed(0, 20, 201);
+        let calculator = || listed(0, 40, 400);
+        let not_numbered_yet = || listed(0, 30, 300);
+        let invisible = || Listed {
+            transparent: true,
+            ..listed(0, 40, 401)
+        };
+
+        assert!(covered(vec![about_window(), tile()]));
+        assert!(covered(vec![calculator(), tile()]));
+        assert!(!covered(vec![tile(), calculator()]));
+        assert!(!covered(vec![invisible(), tile()]));
+        assert!(!covered(vec![not_numbered_yet()]));
+        assert!(!covered(vec![]));
     }
 
     #[test]
