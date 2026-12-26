@@ -408,6 +408,19 @@ describe("FirstRun", () => {
     expect(sent(calls, "manage")).toEqual([]);
   });
 
+  it("lists what Quick start sets, whatever was chosen before going back", async () => {
+    const user = userEvent.setup();
+    backend();
+    await show(MAC);
+    const listed = () => setup().getAllByRole("listitem").map((item) => item.textContent);
+    const before = listed();
+    expect(before[0]).toBe("Four Workspaces with the Tiles layout");
+    await press(user, /^Set it up my way/);
+    await user.click(setup().getByRole("radio", { name: "Leave my windows alone" }));
+    await press(user, /^Back/);
+    expect(listed()).toEqual(before);
+  });
+
   it("leaves everything unset when every step is skipped, and says what each skip does", async () => {
     const user = userEvent.setup();
     const { snapshot, state } = backend();
@@ -926,6 +939,8 @@ describe("FirstRun", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/is already a key for Focus left/);
     await record("l");
     expect(screen.getByRole("alert")).toHaveTextContent(/^Hold Ctrl, Alt or another modifier/);
+    await user.click(within(setup().getByRole("radiogroup", { name: "Main leader" })).getAllByRole("radio")[1]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await record("{Control>}{Meta>}l{/Meta}{/Control}");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await press(user, /^Finish/);

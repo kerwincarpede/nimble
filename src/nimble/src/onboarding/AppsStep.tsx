@@ -66,7 +66,10 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     if (!listening || stillHeld(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.code === "Escape") return setListening(false);
+    if (event.code === "Escape") {
+      setProblem(null);
+      return setListening(false);
+    }
     if (/^(Shift|Control|Alt|Meta)/.test(event.code)) return;
     const key = recordedKey(event, "shortcut", platform);
     const held = !!key && holdsCommandModifier(key);
@@ -107,7 +110,10 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
         {options.map((choice, index) => {
           const on = sameTrigger(trigger, choice);
           return (
-            <button key={`${choice.mode} ${choice.key}`} type="button" role="radio" aria-checked={on} aria-label={triggerPhrase(choice, platform)} tabIndex={on || (!picked && !index) ? 0 : -1} className="btn" onClick={() => onTrigger(choice)}>
+            <button key={`${choice.mode} ${choice.key}`} type="button" role="radio" aria-checked={on} aria-label={triggerPhrase(choice, platform)} tabIndex={on || (!picked && !index) ? 0 : -1} className="btn" onClick={() => {
+              setProblem(null);
+              onTrigger(choice);
+            }}>
               <LeaderCaps trigger={choice} platform={platform} />
             </button>
           );
