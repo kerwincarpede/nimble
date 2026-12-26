@@ -208,7 +208,13 @@ fn prefer_own(own: Option<char>, event: Option<char>, shifted: bool) -> Typed {
     match own {
         Some(own) => Typed {
             text: Some(own),
-            modified_text: event.filter(|&event| !shifted && event != own),
+            modified_text: if shifted {
+                event
+                    .map(|event| event.to_ascii_uppercase())
+                    .filter(|event| event.is_ascii_uppercase() && !own.is_ascii())
+            } else {
+                event.filter(|&event| event != own)
+            },
         },
         None => Typed {
             text: event,
@@ -683,6 +689,9 @@ mod tests {
         assert_eq!(chosen(Some('w'), Some('w'), false), (Some('w'), None));
         assert_eq!(chosen(Some('A'), Some('a'), true), (Some('A'), None));
         assert_eq!(chosen(None, Some('a'), false), (Some('a'), None));
+        assert_eq!(chosen(Some('Ц'), Some('w'), true), (Some('Ц'), Some('W')));
+        assert_eq!(chosen(Some('Ц'), Some('W'), true), (Some('Ц'), Some('W')));
+        assert_eq!(chosen(Some('Ö'), Some('ö'), true), (Some('Ö'), None));
     }
 
     #[test]
