@@ -1777,7 +1777,7 @@ mod tests {
             panels: BTreeMap::from([panel("a", true, 32)]),
             workspaces: Workspaces {
                 managing: true,
-                rows: vec![Workspace {
+                rows: vec![super::super::Workspace {
                     name: "1".into(),
                     label: "1".into(),
                     display_id: Some("a".into()),
