@@ -1176,6 +1176,7 @@ pub fn start(app: &AppHandle) {
             lock(&handle.state::<LeaderState>().bindings).layout_changed = true;
             refresh_saved(&handle);
         });
+        hyper::follow_session(app);
     }
     refresh_saved(app);
     let handle = app.clone();
