@@ -3129,10 +3129,13 @@ fn bar_gives_space_back_once() -> Result<(), String> {
             Ok(system.work_area()? != whole)
         })?;
         let stopped = AtomicBool::new(false);
+        let (watching, started) = std::sync::mpsc::channel();
         let seen = std::thread::scope(|scope| {
-            let watch = scope.spawn(|| {
+            let stopped = &stopped;
+            let watch = scope.spawn(move || {
                 let system = System::open()?;
                 let mut seen = vec![system.work_area()?];
+                let _ = watching.send(());
                 while !stopped.load(Ordering::Relaxed) {
                     let work = system.work_area()?;
                     if seen.last() != Some(&work) {
@@ -3142,6 +3145,7 @@ fn bar_gives_space_back_once() -> Result<(), String> {
                 }
                 Ok::<_, String>(seen)
             });
+            let _ = started.recv();
             let result = nimble.stop();
             std::thread::sleep(Duration::from_secs(1));
             stopped.store(true, Ordering::Relaxed);
