@@ -569,12 +569,14 @@ fn plain_name(text: &str) -> String {
         .to_lowercase()
 }
 
-fn folder_name(folder: &str) -> &str {
-    folder
+fn folder_name(folder: &str) -> String {
+    crate::runtime::executor::in_home(folder)
+        .to_string_lossy()
         .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or_default()
+        .to_owned()
 }
 
 pub(super) fn names_folder(title: &str, folder: &str) -> bool {
@@ -583,7 +585,7 @@ pub(super) fn names_folder(title: &str, folder: &str) -> bool {
             .replace(" \u{2014} ", " - ")
             .replace(" \u{2013} ", " - ")
     };
-    let name = plain(folder_name(folder));
+    let name = plain(&folder_name(folder));
     if name.is_empty() {
         return false;
     }
@@ -597,7 +599,7 @@ fn slots_clash(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> bool 
     match (left, right) {
         (("", None), _) | (_, ("", None)) => true,
         (("", Some(left)), ("", Some(right))) => {
-            plain_name(folder_name(left)) == plain_name(folder_name(right))
+            plain_name(&folder_name(left)) == plain_name(&folder_name(right))
         }
         (("", Some(folder)), (title, _)) | ((title, _), ("", Some(folder))) => {
             names_folder(title, folder)

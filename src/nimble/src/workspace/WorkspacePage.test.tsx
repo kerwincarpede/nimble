@@ -770,6 +770,20 @@ describe("WorkspacePage", () => {
     expect(within(inspector()).getByText("Not installed")).toBeInTheDocument();
   });
 
+  it("says which window an app that opens your home folder is matched by", async () => {
+    const user = userEvent.setup();
+    backend();
+    renderPage();
+    await loaded();
+    await user.dblClick(orderItem("Figma"));
+    const edit = within(screen.getByRole("dialog", { name: "Edit app" }));
+    const folder = edit.getByLabelText("Open a folder (optional)");
+    await replaceText(user, folder, "/dev/nimble");
+    expect(edit.getByText("Its window is the one with “nimble” in the title.")).toBeInTheDocument();
+    await replaceText(user, folder, "~");
+    expect(edit.getByText("Its window is the one with your home folder’s name in the title.")).toBeInTheDocument();
+  });
+
   it("steps through each Bench that needs attention", async () => {
     const user = userEvent.setup();
     const design: Profile = { id: "design", name: "Design", items: [{ ...slack, id: "slack-2" }] };

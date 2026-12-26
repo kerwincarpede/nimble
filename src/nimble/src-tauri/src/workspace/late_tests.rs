@@ -1024,3 +1024,29 @@ fn a_title_with_a_space_at_either_end_still_finds_its_window() {
     let (_, placed) = restore_existing_item(&plan, &item("code", None), Platform::Macos, || Ok(()));
     assert_eq!(log(&plan), ["place 1"], "{placed:?}");
 }
+
+fn code_app() -> AppId {
+    AppId::BundleId {
+        id: "com.microsoft.VSCode".into(),
+    }
+}
+
+#[test]
+fn the_home_folders_window_is_found_by_the_folders_real_name() {
+    let home = crate::runtime::executor::in_home("~");
+    let name = home.file_name().unwrap().to_string_lossy().into_owned();
+    for folder in ["~", "~/"] {
+        let slots = [slot("code", None)];
+        let plan = plan(
+            Scripted {
+                windows: RefCell::new(vec![(1, format!("notes.md — {name}"))]),
+                ..Default::default()
+            },
+            &slots,
+        );
+        assert!(folder_is_open(&plan, &code_app(), folder));
+        let code = item("code", Some(folder));
+        let (_, placed) = restore_existing_item(&plan, &code, Platform::Macos, || Ok(()));
+        assert_eq!(log(&plan), ["place 1"], "{placed:?}");
+    }
+}

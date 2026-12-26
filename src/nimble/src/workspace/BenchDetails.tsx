@@ -176,7 +176,7 @@ function AppField({ item, platform, target, changeButton, onPick, onTarget }: {
     {takesFolder(target.app) && <div className="field">
       <label htmlFor={`${ids}-folder`}>Open a folder (optional)</label>
       <FolderInput id={`${ids}-folder`} label="the folder to open" value={target.folder ?? ""} onChange={(folder) => set({ folder })} onClear={() => set({ folder: null })} />
-      {target.folder && <p className="bench-help">Its window is the one with “{folderName(target.folder)}” in the title.</p>}
+      {target.folder && <p className="bench-help">Its window is the one with {folderName(target.folder) === "~" ? "your home folder’s name" : `“${folderName(target.folder)}”`} in the title.</p>}
     </div>}
     {takesArgs(target.app) && <div className="field">
       <label htmlFor={`${ids}-args`}>Arguments, one per line (optional)</label>
