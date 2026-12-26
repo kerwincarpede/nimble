@@ -855,6 +855,7 @@ describe("folder windows", () => {
 
   it("match editor titles, clash only when they can't be told apart, and update by folder", () => {
     for (const title of ["mod.rs — nimble", "nimble", "● mod.rs — nimble"]) expect(namesFolder(title, "/dev/nimble")).toBe(true);
+    expect(namesFolder("main.rs — Caf\u00e9", "/Users/me/Cafe\u0301")).toBe(true);
     expect(namesFolder("mod.rs — nimble-docs", "/dev/nimble")).toBe(false);
     const layout = { platform: "macos" as const, displays: ["d1"], displayWorkAreas: { d1: { x: 0, y: 0, width: 100, height: 100 } },
       placements: [place("one"), place("two")] };

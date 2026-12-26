@@ -306,7 +306,7 @@ export function folderName(folder: string): string {
 }
 
 export function namesFolder(title: string, folder: string): boolean {
-  const plain = (text: string) => text.toLowerCase().replace(/ [—–] /g, " - ");
+  const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/ [—–] /g, " - ");
   const name = plain(folderName(folder));
   const padded = ` - ${plain(title.trim())} - `;
   return !!name && [" - ", "/", "\\"].some((before) => padded.includes(`${before}${name} - `));
@@ -318,7 +318,8 @@ function slotsClash(left: { title: string; folder?: string | null }, right: { ti
   if (a && b) return a === b;
   if (a) return namesFolder(a, right.folder!);
   if (b) return namesFolder(b, left.folder!);
-  return folderName(left.folder!).toLowerCase() === folderName(right.folder!).toLowerCase();
+  const plain = (folder: string) => folderName(folder).normalize("NFC").toLowerCase();
+  return plain(left.folder!) === plain(right.folder!);
 }
 
 export function showsItem(window: OpenWindow, target: Extract<Action["targets"]["macos"], { type: "app" }>): boolean {

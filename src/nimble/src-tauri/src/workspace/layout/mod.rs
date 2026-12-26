@@ -563,6 +563,12 @@ pub(super) fn relative_rect(area: Rect, frame: Rect) -> RelativeRect {
     }
 }
 
+fn plain_name(text: &str) -> String {
+    icu_normalizer::ComposingNormalizer::new_nfc()
+        .normalize(text)
+        .to_lowercase()
+}
+
 fn folder_name(folder: &str) -> &str {
     folder
         .trim_end_matches(['/', '\\'])
@@ -573,7 +579,7 @@ fn folder_name(folder: &str) -> &str {
 
 pub(super) fn names_folder(title: &str, folder: &str) -> bool {
     let plain = |text: &str| {
-        text.to_lowercase()
+        plain_name(text)
             .replace(" \u{2014} ", " - ")
             .replace(" \u{2013} ", " - ")
     };
@@ -591,7 +597,7 @@ fn slots_clash(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> bool 
     match (left, right) {
         (("", None), _) | (_, ("", None)) => true,
         (("", Some(left)), ("", Some(right))) => {
-            folder_name(left).to_lowercase() == folder_name(right).to_lowercase()
+            plain_name(folder_name(left)) == plain_name(folder_name(right))
         }
         (("", Some(folder)), (title, _)) | ((title, _), ("", Some(folder))) => {
             names_folder(title, folder)
@@ -2774,6 +2780,12 @@ mod tests {
             assert!(!names_folder(title, folder), "{title}");
         }
         assert!(!names_folder("anything", "/"));
+        assert!(names_folder("main.rs — Caf\u{e9}", "/Users/me/Cafe\u{301}"));
+        assert!(names_folder("main.rs — Cafe\u{301}", "/Users/me/Caf\u{e9}"));
+        assert!(slots_clash(
+            ("", Some("/a/Cafe\u{301}")),
+            ("", Some("/b/Caf\u{e9}"))
+        ));
         assert!(slots_clash(("", None), ("", Some("/a/one"))));
         assert!(slots_clash(("", Some("/a/one")), ("", Some("/b/One"))));
         assert!(slots_clash(("x — one", None), ("", Some("/a/one"))));

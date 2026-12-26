@@ -58,6 +58,7 @@ toml_edit = "0.25"
 zip = { version = "9", default-features = false }
 schemars = "1"
 gethostname = "1"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 url = "2"
 tauri-plugin-updater = "2"
 reqwest = { version = "0.13", default-features = false }
