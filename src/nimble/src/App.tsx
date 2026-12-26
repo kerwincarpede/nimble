@@ -140,7 +140,7 @@ function App() {
   }, []);
 
   const openPage = useCallback((next: Page) => {
-    leaveOpenPage();
+    leaveOpenPage(".view");
     setPage(next);
     setPageRequest((count) => count + 1);
     go("live-workspaces");
@@ -203,10 +203,12 @@ function App() {
     if (!barShown) return;
     const stop = listen(BAR_OPEN_WORKSPACES_EVENT, () => {
       uncover();
+      leaveOpenPage(".view");
       go("live-workspaces");
     }, { target: "main" });
     const stopBenches = listen<string | null>(BAR_OPEN_BENCHES_EVENT, ({ payload }) => {
       uncover();
+      leaveOpenPage(".view");
       go("workspaces");
       if (payload) {
         focusBenchSeq.current += 1;

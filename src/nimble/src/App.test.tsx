@@ -294,6 +294,41 @@ it("saves text that was still being typed when the window went away", async () =
   })));
 });
 
+it("saves a command still being typed when the bar opens Benches", async () => {
+  const user = userEvent.setup();
+  localStorage.clear();
+  const calls = backend({ platform: "macos" });
+  localStorage.setItem("nimble.view", "live-workspaces");
+  render(<App />);
+  await ready("⌘ ,");
+  await user.click(await screen.findByRole("button", { name: /^Events/ }));
+  await user.type((await screen.findAllByRole("textbox", { name: "Command" }))[0], "echo hi");
+  await act(() => emit(BAR_OPEN_BENCHES_EVENT, null));
+  expect(within(sections()).getByRole("button", { name: "Benches" })).toHaveAttribute("aria-current", "page");
+  await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+    cmd: "runtime_request", payload: { request: expect.objectContaining({ kind: "saveNamespace", namespace: "tiling", value: { hooks: { deskChanged: "echo hi" } } }) },
+  })));
+});
+
+it("keeps a Bench's new name when the bar opens another Bench or page before it is saved", async () => {
+  const user = userEvent.setup();
+  backend({ platform: "macos", benches: { ...WORKSPACES, config: { profiles: [{ id: "work", name: "Client work", items: [] }, { id: "writing", name: "Writing", items: [] }] } } });
+  render(<App />);
+  await ready("⌘ ,");
+  const rename = async (from: string, to: string) => {
+    await user.click(await screen.findByRole("button", { name: `${from}. Rename` }));
+    await user.clear(screen.getByRole("textbox", { name: "Bench name" }));
+    await user.type(screen.getByRole("textbox", { name: "Bench name" }), to);
+  };
+  await rename("Client work", "Accounts");
+  await act(() => emit(BAR_OPEN_BENCHES_EVENT, "writing"));
+  expect(await screen.findByRole("button", { name: /^Accounts,/ })).toBeInTheDocument();
+  await rename("Writing", "Novel");
+  await act(() => emit(BAR_OPEN_PAGE_EVENT));
+  await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+  expect(await screen.findByRole("button", { name: /^Novel,/ })).toBeInTheDocument();
+});
+
 describe("when the window comes back", () => {
   const comeBack = () => act(() => emitTo("main", "main-window://shown"));
   const start = async (options: Backend = {}) => {
