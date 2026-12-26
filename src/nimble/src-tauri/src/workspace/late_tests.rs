@@ -1163,3 +1163,69 @@ fn a_window_that_opens_after_its_display_is_unplugged_goes_to_a_connected_one() 
         }]
     );
 }
+
+fn stopped_while_opening(mode: WorkspaceMode, windows: Vec<(u32, String)>) -> (Vec<String>, Value) {
+    let slots = [slot("code", None)];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(windows),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut profile = bench(None, None);
+    profile.items.push(item("next", None));
+    let activations = Activations::default();
+    let (progress, generation) = match mode {
+        WorkspaceMode::Switch => activations.start_switch_run(&profile),
+        _ => activations.start_activate_run(&profile),
+    }
+    .unwrap();
+    let run = Run {
+        activations: &activations,
+        profile: &profile,
+        mode,
+        id: progress.id,
+        generation,
+    };
+    let folder_ok = || Ok(());
+    let check = || run.check(folder_ok);
+    let report = |id: &str, placements: &[PlacementResult]| {
+        activations.report_placements(run.id, generation, id, placements);
+    };
+    let late = RefCell::new(LatePlacements::new(&plan, Platform::Macos, POLL));
+    let done = run
+        .execute(
+            &plan,
+            &profile.items,
+            None::<()>,
+            folder_ok,
+            |item| {
+                activations.cancel(run.id);
+                let result = ItemResult::HandedOff;
+                let placements =
+                    late.borrow_mut()
+                        .place(item, &result, Duration::ZERO, PATIENT, folder_ok);
+                (result, placements)
+            },
+            |_, _| Settled::placed(late.borrow_mut().settle(check, report)),
+            || {},
+        )
+        .unwrap();
+    (log(&plan), json!(done))
+}
+
+#[test]
+fn stop_lets_the_app_being_opened_reach_its_place_or_says_the_run_was_stopped() {
+    for mode in [WorkspaceMode::Activate, WorkspaceMode::Switch] {
+        let (log, done) = stopped_while_opening(mode, vec![(1, "nimble".into())]);
+        assert_eq!(log, ["place 1"]);
+        assert_eq!(done["state"], "cancelled");
+        assert_eq!(done["items"][0]["placements"][0]["state"], "restored");
+        assert_eq!(done["items"][1]["result"]["state"], "cancelled");
+
+        let (log, done) = stopped_while_opening(mode, Vec::new());
+        assert!(log.is_empty());
+        assert_eq!(done["items"][0]["placements"][0]["message"], CANCELLED);
+    }
+}

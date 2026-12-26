@@ -685,16 +685,10 @@ fn begin_activate(
                 } else {
                     (Duration::ZERO, Duration::ZERO)
                 };
-                let placements = late.place(item, &result, wait, patience, check);
+                let placements = late.place(item, &result, wait, patience, folder_ok);
                 (result, placements)
             },
-            |cancelled, _| {
-                let mut late = late.borrow_mut();
-                if !cancelled {
-                    late.finish(check, report);
-                }
-                Settled::placed(late.results())
-            },
+            |_, _| Settled::placed(late.borrow_mut().settle(check, report)),
             || announce_blocking(&app),
         );
         finish_run(&app, run.id, &profile.id, done, hooks.finished);
@@ -753,22 +747,6 @@ fn keep_focus_visible<D: WindowAccess>(
         && activations.is_current_run(run_id, generation)
     {
         desktop.focus_visible();
-    }
-}
-
-fn check_switch_placement(
-    activations: &Activations,
-    run_id: u32,
-    generation: u64,
-    check_folder: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    check_folder()?;
-    if activations.is_current_run(run_id, generation)
-        && activations.cancelling_run(run_id, generation)
-    {
-        Err(CANCELLED.into())
-    } else {
-        Ok(())
     }
 }
 
@@ -872,8 +850,6 @@ fn begin_switch(
         let focus_target = RefCell::new(None);
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
         let check = || run.check(folder_ok);
-        let placement_check =
-            || check_switch_placement(&ACTIVATIONS, run_id, generation, folder_ok);
         let report = |item: &str, placements: &[layout::PlacementResult]| {
             ACTIVATIONS.report_placements(run_id, generation, item, placements);
             announce_blocking(&app);
@@ -904,28 +880,20 @@ fn begin_switch(
                 let mut late = late.borrow_mut();
                 late.after_item(opens_windows(target, &result), check, report);
                 if matches!(result, ItemResult::HandedOff | ItemResult::AlreadyRequested) {
-                    let placements = late.place(
-                        item,
-                        &result,
-                        late::FIRST_WAIT,
-                        late::FINAL_WAIT,
-                        placement_check,
-                    );
+                    let placements =
+                        late.place(item, &result, late::FIRST_WAIT, late::FINAL_WAIT, folder_ok);
                     return (result, placements);
                 }
                 let (placements, candidate) =
-                    switch_item_placements(&plan, item, platform, &result, false, placement_check);
+                    switch_item_placements(&plan, item, platform, &result, false, folder_ok);
                 kept.borrow_mut().extend(placements.iter().cloned());
                 prefer_in_view(&plan, &mut focus_target.borrow_mut(), candidate);
                 (result, placements)
             },
-            |cancelled, _| {
+            |_, _| {
                 let mut late = late.borrow_mut();
-                if !cancelled {
-                    late.finish(check, report);
-                }
                 let mut placements = kept.take();
-                placements.extend(late.results());
+                placements.extend(late.settle(check, report));
                 let mut focus = focus_target.take();
                 prefer_in_view(&plan, &mut focus, late.focus.take());
                 Settled { placements, focus }
