@@ -4953,6 +4953,9 @@ impl Tiler {
             if tree.mode == tree::Mode::Scrolling {
                 return Err(actions::LEAVES_SCROLLING.into());
             }
+            if tree.mode == tree::Mode::MainAndStack {
+                return Err(actions::SWITCHES_STACK.into());
+            }
             tree.toggle_mode();
             key
         } else {
@@ -15629,6 +15632,37 @@ mod tests {
             settle_history(&mut tiler, &screens, &config);
         }
         assert_eq!(all_frames(&state), row);
+    }
+
+    #[test]
+    fn keys_that_cannot_change_the_main_area_say_so_and_leave_it_alone() {
+        use actions::Action;
+        let config = main_and_stack(60);
+        let (state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1600, 1000));
+        let arranged = all_frames(&state);
+        for (action, message) in [
+            (Action::RotateSplit, actions::ROTATES_GROUPS),
+            (Action::Layout, actions::SWITCHES_STACK),
+        ] {
+            assert_eq!(
+                tiler.action(action, &screens, &config),
+                Err(message.into()),
+                "{action:?}"
+            );
+            settle_history(&mut tiler, &screens, &config);
+            assert_eq!(all_frames(&state), arranged, "{action:?}");
+        }
+        assert_eq!(tiler.engine.history.counts("A"), (0, 0));
+
+        state.lock().unwrap().focused = 2;
+        tiler.action(Action::Layout, &screens, &config).unwrap();
+        assert!(tiler.engine.trees["A"].has_accordion());
+
+        state.lock().unwrap().stale = [2].into();
+        assert_eq!(
+            tiler.action(Action::Layout, &screens, &config),
+            Err(actions::SWITCHES_STACK.into())
+        );
     }
 
     fn main_side(side: &str) -> TilingConfig {

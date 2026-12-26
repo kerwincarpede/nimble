@@ -434,6 +434,7 @@ pub(super) const RESIZE_STEP: f64 = 50.0;
 pub(super) const LEAVES_SCROLLING: &str =
     "This shortcut switches between Tiles and Accordion. Choose one of them first.";
 pub(super) const ROTATES_GROUPS: &str = "Rotate split works in Split and in groups in Tiles.";
+pub(super) const SWITCHES_STACK: &str = "In Main and stack, this shortcut switches the stack. Focus a window in a stack of two or more.";
 pub(super) const NOTHING_THERE: &str = "No tiled window in that direction.";
 pub(super) const NO_ZONE_THERE: &str = "No zone in that direction.";
 
@@ -814,6 +815,9 @@ impl Container {
             }
             Layout => {
                 let (p, _, _) = self.parent_of(id, orientation).unwrap();
+                if p.mode == Mode::MainAndStack {
+                    return Err(SWITCHES_STACK.into());
+                }
                 p.toggle_mode();
             }
             Grow | Shrink => {
