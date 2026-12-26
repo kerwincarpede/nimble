@@ -399,6 +399,11 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await menuItem(user, "Reapply Bench");
     await user.keyboard("{Backspace}");
     expect(key(/^4, Switch to Mail/)).toBeVisible();
+    await user.click(key(/^M, Menu/));
+    await does(user, "Open or run", "Open website");
+    expect(inspector().getByRole("alert")).toHaveTextContent("Changing what this menu does deletes everything in it.");
+    await user.click(inspector().getByRole("button", { name: "Keep" }));
+    expect(key(/^M, Menu/)).toBeVisible();
     await save(user);
     await waitFor(() => expect(saves[0]?.shortcuts?.workspaceLayer?.items).toMatchObject([
       { key: "t", type: "bench", label: "Last Bench", run: "back" }, { key: "m", type: "submenu", items: [{ key: "4", run: "reapply" }] },

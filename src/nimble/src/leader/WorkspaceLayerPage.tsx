@@ -332,10 +332,11 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
           profiles={profiles}
           siblings={itemsAt(layer.items, itemPath.slice(0, -1)) ?? []}
           physicalKey={itemPath.length === 1 ? physicalMenuKey : undefined}
-          renderDoes={itemPath.length > 1 ? undefined : (id) => {
+          renderDoes={itemPath.length > 1 ? undefined : (id, onChoose) => {
             const kind = `kind:${kindOf(item, platform)}`;
-            return <ActionPicker id={id} value={kind} label={actionLabel(groups, kind) ?? ""} groups={groups} onChange={(next) => chooseFor(itemPath, item, next)} />;
+            return <ActionPicker id={id} value={kind} label={actionLabel(groups, kind) ?? ""} groups={groups} onChange={onChoose} />;
           }}
+          onDoes={itemPath.length > 1 ? undefined : (next) => chooseFor(itemPath, item, next)}
           onChange={(next) => editor.updateItem(itemPath, item, next)}
           onDelete={() => {
             editor.removeItem(itemPath);
