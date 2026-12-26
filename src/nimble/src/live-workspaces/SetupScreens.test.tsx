@@ -1057,6 +1057,37 @@ describe("Layout", () => {
     expect(saves[2]).toMatchObject({ layout: "scrolling", accordionPadding: 40 });
   });
 
+  it("moves past Zones with the arrow keys and opens the zone editor only when Zones is chosen", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { layout: "scrolling" } });
+    page();
+    await open(user, /^Layout/);
+    act(() => screen.getByRole("radio", { name: "Scrolling" }).focus());
+    await user.keyboard("{ArrowRight}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Zones" })).toHaveFocus();
+    expect(screen.getByRole("radio", { name: "Scrolling" })).toBeChecked();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(saves.map(({ layout }) => layout)).toEqual(["float"]));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Float" })).toBeChecked());
+    act(() => screen.getByRole("radio", { name: "Float" }).focus());
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Zones" })).toHaveFocus();
+  });
+
+  it.each(["{Enter}", " ", "click"])("opens the zone editor from Zones with %j", async (how) => {
+    const user = userEvent.setup();
+    backend({ tiling: { layout: "scrolling" } });
+    page();
+    await open(user, /^Layout/);
+    act(() => screen.getByRole("radio", { name: "Scrolling" }).focus());
+    await user.keyboard("{ArrowRight}");
+    if (how === "click") await user.click(screen.getByRole("radio", { name: "Zones" }));
+    else await user.keyboard(how);
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
   it("adds only the suggested window shortcuts", async () => {
     const user = userEvent.setup();
     const { saves, calls } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout" } } } });
