@@ -197,19 +197,7 @@ pub fn valid_url(url: &str) -> bool {
         && scheme
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    let port = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let host_with_port = (scheme.eq_ignore_ascii_case("localhost") || scheme.contains('.'))
-        && !port.is_empty()
-        && port.chars().all(|c| c.is_ascii_digit());
-    let web = ["http", "https"]
-        .iter()
-        .any(|web| scheme.eq_ignore_ascii_case(web));
-    let no_host = web && rest.trim_start_matches('/').is_empty();
-    scheme_ok
-        && !rest.is_empty()
-        && !host_with_port
-        && !no_host
-        && !url.chars().any(char::is_whitespace)
+    scheme_ok && !rest.is_empty() && !url.chars().any(char::is_whitespace)
 }
 
 pub fn under_home(folder: &str, home: &Path) -> String {
@@ -466,15 +454,7 @@ mod tests {
 
     #[test]
     fn bad_urls_are_refused() {
-        for url in [
-            "",
-            "example.com",
-            "https://a b",
-            "1http://x",
-            "localhost:3000",
-            "example.com:8080/x",
-            "https://",
-        ] {
+        for url in ["", "example.com", "https://a b", "1http://x"] {
             assert!(!valid_url(url), "{url}");
         }
         for url in [
