@@ -304,6 +304,7 @@ struct Tracked {
     retries: u8,
     float_moved: bool,
     learned: bool,
+    resting_size: Option<(i32, i32)>,
     waiting: bool,
     smallest: (i32, i32),
     app: Option<Arc<TrackedApp>>,
@@ -335,6 +336,54 @@ impl Tracked {
         self.settled = false;
     }
 
+    fn send_to(&mut self, frame: Rect) {
+        self.target = Some(frame);
+        self.settled = false;
+        self.retries = 0;
+        self.learned = false;
+        self.resting_size = None;
+    }
+
+    fn resting_place(&self) -> Option<Rect> {
+        let target = self.target?;
+        let (width, height) = self.resting_size.unwrap_or((target.width, target.height));
+        Some(Rect {
+            width,
+            height,
+            ..target
+        })
+    }
+
+    fn in_place(&self, frame: Rect) -> bool {
+        self.fills_target(frame)
+            || self
+                .resting_place()
+                .is_some_and(|place| frame.near(place, TOLERANCE))
+    }
+
+    fn fills_target(&self, frame: Rect) -> bool {
+        self.target
+            .is_some_and(|target| frame.near(target, TOLERANCE))
+    }
+
+    fn settle(&mut self, frame: Rect) {
+        self.settled = true;
+        if self.fills_target(frame) {
+            self.resting_size = None;
+        }
+    }
+
+    fn rest_at(&mut self, frame: Rect) {
+        let at_target = self.target.is_some_and(|target| {
+            frame.x.abs_diff(target.x) <= TOLERANCE as u32
+                && frame.y.abs_diff(target.y) <= TOLERANCE as u32
+        });
+        if at_target {
+            self.resting_size = Some((frame.width, frame.height));
+            self.settled = true;
+        }
+    }
+
     fn new(frame: Rect) -> Self {
         Self {
             tree: None,
@@ -345,6 +394,7 @@ impl Tracked {
             retries: 0,
             float_moved: false,
             learned: false,
+            resting_size: None,
             waiting: false,
             smallest: (frame.width, frame.height),
             app: None,
@@ -1397,9 +1447,7 @@ impl Engine {
                 .all(|((&id, tracked), window)| {
                     id == window.id
                         && tracked.tree.is_some()
-                        && tracked
-                            .target
-                            .is_none_or(|target| window.frame.near(target, TOLERANCE))
+                        && (tracked.target.is_none() || tracked.in_place(window.frame))
                         && tracked
                             .app
                             .as_ref()
@@ -1422,7 +1470,11 @@ impl Engine {
             {
                 dirty.insert(key.clone());
             }
-            tracked.settled = tracked.target.is_some();
+            if tracked.target.is_some() {
+                tracked.settle(window.frame);
+            } else {
+                tracked.settled = false;
+            }
         }
         true
     }
@@ -1552,9 +1604,7 @@ impl Engine {
         for ((&id, tracked), window) in self.windows.iter().zip(observed) {
             if id != window.id
                 || tracked.tree.is_none()
-                || tracked
-                    .target
-                    .is_none_or(|target| !window.frame.near(target, TOLERANCE))
+                || !tracked.in_place(window.frame)
                 || !tracked
                     .app
                     .as_ref()
@@ -1586,7 +1636,7 @@ impl Engine {
         for (tracked, window) in self.windows.values_mut().zip(observed) {
             tracked.last = window.frame;
             tracked.record_size(window.frame, None);
-            tracked.settled = true;
+            tracked.settle(window.frame);
         }
         if let Some(focus_id) = self.focus
             && let Some(window) = observed.iter().find(|window| window.id == focus_id)
@@ -1966,11 +2016,9 @@ impl Engine {
                 (Some(desk), _) => Some(intern(&mut names, desk)),
             };
             if let Some((_, frame)) = finished.iter().find(|(done, _)| *done == id)
-                && tracked
-                    .target
-                    .is_some_and(|target| frame.near(target, TOLERANCE))
+                && tracked.in_place(*frame)
             {
-                tracked.settled = true;
+                tracked.settle(*frame);
                 tracked.last = *frame;
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
@@ -2214,15 +2262,16 @@ impl Engine {
                 tracked.settled = false;
                 continue;
             }
-            if window.frame.near(target, TOLERANCE) {
-                tracked.settled = true;
+            let place = tracked.resting_place().unwrap_or(target);
+            if tracked.in_place(window.frame) {
+                tracked.settle(window.frame);
                 if self.strips.trials.remove(&id) {
                     dirty.insert(key);
                 }
             } else if self.button
                 || !still
                 || (tracked.settled
-                    && ((released && !resized(window.frame, target))
+                    && ((released && !resized(window.frame, place))
                         || ((released || awaiting_drop) && self.held_move == Some(id)))
                     && self.dropped.as_ref().is_none_or(|drop| drop.id != id))
             {
@@ -2232,7 +2281,7 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|held| !held.contains(&id))
                 && self.dropped.as_ref().is_none_or(|drop| drop.id != id)
-                && resized(window.frame, target)
+                && resized(window.frame, place)
                 && self.desks.display(&key) == here
             {
                 tracked.settled = false;
@@ -2243,7 +2292,7 @@ impl Engine {
                 tracked.unsettle();
                 let zoned = zoned(&self.trees);
                 let drop = take_dropped(&mut self.dropped, id);
-                let resized = drop.is_none() && resized(window.frame, target);
+                let resized = drop.is_none() && resized(window.frame, place);
                 if resized && zoned && self.desks.display(&key) == here {
                     dirty.insert(key);
                     continue;
@@ -2252,7 +2301,7 @@ impl Engine {
                     self.note_hand_resize(&key, screens);
                 }
                 if resized && self.scrolls(&key) && self.desks.display(&key) == here {
-                    self.resize_in_strip(&key, id, target, window.frame, screens, config);
+                    self.resize_in_strip(&key, id, place, window.frame, screens, config);
                     dirty.insert(key);
                     continue;
                 }
@@ -2269,7 +2318,7 @@ impl Engine {
                         inner: *inner,
                         padding: config.accordion_padding,
                         id,
-                        from: target,
+                        from: place,
                         to: window.frame,
                         minimum: &|window| {
                             least_size(minimums, (!zoned_tree).then_some(rule_minimums), window)
@@ -2308,6 +2357,7 @@ impl Engine {
                 again.push(Move { id, frame: target });
             } else if !tracked.learned {
                 tracked.learned = true;
+                tracked.rest_at(window.frame);
                 let mut least = self.minimums.get(&id).copied().unwrap_or_default();
                 let before = least;
                 if window.frame.width > target.width {
@@ -2567,10 +2617,7 @@ impl Engine {
                 };
                 tracked.waiting = false;
                 if tracked.target != Some(frame) {
-                    tracked.target = Some(frame);
-                    tracked.settled = false;
-                    tracked.retries = 0;
-                    tracked.learned = false;
+                    tracked.send_to(frame);
                     if !self.covering.contains(&id) {
                         if !first_placement {
                             self.placed.insert(id);
@@ -2831,7 +2878,7 @@ impl Engine {
             return None;
         }
         tracked
-            .target
+            .resting_place()
             .or_else(|| self.zone_floats.contains_key(&id).then_some(tracked.last))
     }
 
@@ -4444,9 +4491,8 @@ impl Tiler {
             match self.desktop.live_frame(id) {
                 Ok(frame) => {
                     tracked.last = frame;
-                    tracked.target = Some(frame);
+                    tracked.send_to(frame);
                     tracked.settled = true;
-                    tracked.retries = 0;
                     let is_ordinary_float = tracked.tree.is_none()
                         && self.observed.iter().find(|w| w.id == id).is_some_and(|w| {
                             self.engine
@@ -5427,10 +5473,7 @@ impl Tiler {
                 };
                 tracked.waiting = false;
                 if tracked.target != Some(frame) {
-                    tracked.target = Some(frame);
-                    tracked.settled = false;
-                    tracked.retries = 0;
-                    tracked.learned = false;
+                    tracked.send_to(frame);
                     self.engine.placed.insert(id);
                     moves.push(Move { id, frame });
                 }
@@ -13369,6 +13412,98 @@ mod tests {
                 frame: rect(0, 0, 500, 500)
             }]
         );
+    }
+
+    fn settle_in_cells(scenario: &mut Scenario, id: WindowId) {
+        let cells =
+            |size: i32, cell: i32| (f64::from(size) / f64::from(cell)).round() as i32 * cell;
+        for _ in 0..16 {
+            let moves =
+                scenario
+                    .engine
+                    .step(&scenario.screens, &scenario.windows, &scenario.config);
+            settle(&mut scenario.windows, &moves);
+            for window in &mut scenario.windows {
+                if window.id == id && moves.iter().any(|m| m.id == id) {
+                    window.frame.width = cells(window.frame.width, 7);
+                    window.frame.height = cells(window.frame.height, 14);
+                }
+            }
+        }
+    }
+
+    fn terminal_beside_a_browser() -> Scenario {
+        let mut scenario = Scenario::new(
+            vec![
+                screen("A", "Built-in", rect(0, 0, 1511, 873), true),
+                screen("B", "External", rect(1511, 0, 1511, 873), false),
+            ],
+            vec![
+                window(1, "Browser", rect(10, 10, 300, 300)),
+                window(2, "Terminal", rect(20, 10, 300, 300)),
+            ],
+            no_gaps(),
+        );
+        settle_in_cells(&mut scenario, 2);
+        let tile = scenario.engine.windows[&2].target.unwrap();
+        assert!(resized(scenario.windows[1].frame, tile));
+        scenario
+    }
+
+    fn drop_terminal_at(scenario: &mut Scenario, x: i32, y: i32) {
+        let carried = Rect {
+            x: x - 100,
+            y: y - 10,
+            ..scenario.windows[1].frame
+        };
+        scenario.windows[1].frame = carried;
+        assert!(scenario.engine.track_drag(2, carried));
+        scenario.engine.record_drop(2, carried, x, y);
+        settle_in_cells(scenario, 2);
+    }
+
+    #[test]
+    fn a_window_that_resizes_in_steps_swaps_when_dropped_on_another() {
+        let mut scenario = terminal_beside_a_browser();
+        drop_terminal_at(&mut scenario, 370, 430);
+        assert_eq!(scenario.engine.trees["A"].windows(), [2, 1]);
+        assert_eq!(scenario.windows[1].frame.x, 0);
+
+        drop_terminal_at(&mut scenario, 1130, 430);
+        assert_eq!(scenario.engine.trees["A"].windows(), [1, 2]);
+    }
+
+    #[test]
+    fn a_window_that_resizes_in_steps_joins_the_display_it_is_dropped_on() {
+        let mut scenario = terminal_beside_a_browser();
+        drop_terminal_at(&mut scenario, 2200, 430);
+        assert_eq!(scenario.engine.trees["A"].windows(), [1]);
+        assert_eq!(scenario.engine.trees["B"].windows(), [2]);
+        assert_eq!(scenario.windows[0].frame, rect(0, 0, 1511, 873));
+    }
+
+    #[test]
+    fn a_window_that_resizes_in_steps_goes_back_when_dropped_on_its_own_tile() {
+        let mut scenario = terminal_beside_a_browser();
+        let before = scenario.windows[1].frame;
+        drop_terminal_at(&mut scenario, before.x + 200, before.y + 200);
+        assert_eq!(scenario.windows[1].frame, before);
+        assert_eq!(scenario.engine.trees["A"].windows(), [1, 2]);
+    }
+
+    #[test]
+    fn a_window_that_resizes_in_steps_moves_its_neighbours_when_resized_by_hand() {
+        let mut scenario = terminal_beside_a_browser();
+        for by in [196, -98] {
+            let neighbour = scenario.windows[0].frame.width;
+            let frame = &mut scenario.windows[1].frame;
+            frame.x -= by;
+            frame.width += by;
+            settle_in_cells(&mut scenario, 2);
+            let narrower = neighbour - scenario.windows[0].frame.width;
+            assert!((narrower - by).abs() <= 7, "{by}: {narrower}");
+            assert_eq!(scenario.windows[1].frame.x, scenario.windows[0].frame.width);
+        }
     }
 
     #[test]
