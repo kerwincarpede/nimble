@@ -751,6 +751,16 @@ describe("Spacing", () => {
     expect(dialog.getByRole("img", { name: /in an Accordion stack/ })).toBeVisible();
   });
 
+  it("previews Auto from the whole display when the Dock and menu bar leave a wide space", async () => {
+    const user = userEvent.setup();
+    const desktop = { ...hisense, workArea: { x: 0, y: 25, width: 1920, height: 955 }, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+    backend({ tiling: { layout: "main-and-stack" }, status: { displays: [desktop] } });
+    page();
+    await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Main and stack" }));
+    expect(screen.getByRole("img", { name: /^HISENSE: Auto puts the main window on the left at 60%/ })).toBeVisible();
+  });
+
   it("puts the saved main size back when a size out of range changes nothing", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { layout: "main-and-stack", mainAndStack: { size: 80 } } });

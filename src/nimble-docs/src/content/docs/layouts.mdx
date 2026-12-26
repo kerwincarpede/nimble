@@ -34,18 +34,20 @@ Press `⌥ T` (`Alt+T` on Windows and Linux) for the next layout, with either ti
 
 In **Split**, a new window opens after the focused one and takes half of its tile, side by side on a wide tile and top and bottom on a tall one. When you switch to Split, the windows are arranged as a spiral in their current order. Switching from Split or Main and stack to another layout undoes the groups they made. **Flatten the layout** arranges them as a spiral again, and **Even out sizes** halves every split.
 
-**Rotate split** (`rotate-split`) turns the focused window's split between side by side and top and bottom. It works in Split and in groups in Tiles.
+**Rotate split** (`rotate-split`) turns the focused window's split between side by side and top and bottom. It works in Split and in groups in Tiles. The main area in Main and stack doesn't turn: set **Main side** instead.
 
 No tile gets smaller than 400 by 300 points (pixels on Windows and Linux), or an app rule's minimum size. When a half would be smaller, the new window joins the focused one in an Accordion group instead.
 
 ## Main and stack
 
-In **Main and stack**, one main window takes 60% of the display and the rest stack evenly beside it. New windows join the top of the stack. When the stack's windows would be smaller than 400 by 300 points, the stack becomes an Accordion.
+In **Main and stack**, one main window takes 60% of the display and the rest stack evenly beside it. New windows join the top of the stack. When the stack's windows would be smaller than 400 by 300 points, the stack becomes an Accordion, and it goes back to tiles when enough of them close.
 
 - **Make main** (`make-main`) swaps the focused window with the first main window, or a main window with the top of the stack.
 - **More in main** (`more-in-main`) and **Fewer in main** (`fewer-in-main`) change how many windows are main, from one to all but one. Each Workspace keeps its own count, even after a restart.
 - **Grow** and **Shrink** on a main window, or dragging the edge of the main area, change the Workspace's main size, from 20% to 80%. **Even out sizes** goes back to the setting.
 - **Move** swaps a window with its neighbour, and **Flatten the layout** rebuilds the arrangement.
+- **Tiles or Accordion** switches the stack when one of its windows has focus.
+- Drag a window anywhere onto a main window to swap them.
 
 These actions start without keys. Give them keys in **Keys**, under **Layouts**.
 
@@ -58,7 +60,7 @@ Set **Main side**, **Main size**, **Stack** and **New window** with **Configure�
 <Walkthrough scene="drag" />
 
 - Drag it onto another window's **centre** to swap them.
-- Drag it onto an **edge** to insert it there.
+- Drag it onto an **edge** to insert it there. On a main window in [Main and stack](#main-and-stack), an edge swaps them too.
 - Hold `⌘` (`Ctrl` on Windows and Linux) while you drag to drop it in a [zone](/nimble/zones/).
 - Drag its **border** to resize it. The windows beside it take up the space or make room.
 - On macOS, drag a tab out of a browser onto another display. Nimble waits until you let go, then tiles the new window on the display where you dropped it.
@@ -107,7 +109,7 @@ A drag counts as one step too, from where the window was before you picked it up
 
 To go back or forward several steps at once, run `nimble undo 3` or `nimble redo 3`, with any number up to 50.
 
-Undo puts the windows open now back where they were: a window closed or sent elsewhere since stays out, and one that arrived since stays, placed as a new window would be. A window that floated before the change floats again at the place and size it had. Focus stays on the window you are on. A new change clears what you could redo. Focus moves, Workspace switches, Snap, **Close other windows** and settings don't count as steps.
+Undo puts the windows open now back where they were: a window closed or sent elsewhere since stays out, and one that arrived since stays, placed as a new window would be. If **Move** carried a window to another display, undo takes it back to its place on the display it came from. A window that floated before the change floats again at the place and size it had. Focus stays on the window you are on. A new change clears what you could redo. Focus moves, Workspace switches, Snap, **Close other windows** and settings don't count as steps.
 
 The bar names each step, such as **Undid Move left**, through its [layout change notices](/nimble/workspace-bar/#layout-changes).
 
