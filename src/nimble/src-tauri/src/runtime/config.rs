@@ -14,6 +14,8 @@ use crate::bar::bar_presets;
 
 mod includes;
 
+pub(super) use includes::watched_paths;
+
 #[cfg(test)]
 pub(crate) use includes::{UpgradeMoment, during_upgrade};
 

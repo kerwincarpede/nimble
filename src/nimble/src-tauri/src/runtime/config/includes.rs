@@ -13,6 +13,7 @@ const LAST_GOOD_ASIDE: &str = "configuration-before-upgrade";
 const LIMIT: usize = 8 * 1024 * 1024;
 const MAX_FILES: usize = 128;
 const MAX_DEPTH: usize = 32;
+const MAX_LINKS: usize = 128;
 
 type Parts = BTreeMap<String, Value>;
 
@@ -956,19 +957,7 @@ impl ConfigStore {
     pub(crate) fn include_watch_state(&self) -> (BTreeSet<PathBuf>, String, bool) {
         let (graph, result) = self.included_shared();
         let revision = graph.revision(&result);
-        let mut paths = graph.dependencies;
-        let resolved = paths
-            .iter()
-            .filter_map(|path| {
-                path.ancestors().skip(1).find_map(|parent| {
-                    let directory = fs::canonicalize(parent).ok()?;
-                    let suffix = path.strip_prefix(parent).ok()?;
-                    Some(directory.join(suffix))
-                })
-            })
-            .collect::<Vec<_>>();
-        paths.extend(resolved);
-        (paths, revision, result.is_ok())
+        (watched_paths(graph.dependencies), revision, result.is_ok())
     }
 
     pub(super) fn include_edit(
@@ -1073,6 +1062,39 @@ impl Graph {
         }
         Ok(())
     }
+}
+
+pub(crate) fn watched_paths(mut paths: BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let mut waiting = paths.iter().cloned().collect::<Vec<_>>();
+    let mut links = BTreeSet::new();
+    while let Some(path) = waiting.pop() {
+        for step in path.ancestors() {
+            let Some(folder) = step
+                .parent()
+                .filter(|folder| folder.parent().is_some() && links.len() < MAX_LINKS)
+            else {
+                break;
+            };
+            if let Ok(target) = fs::read_link(step)
+                && links.insert(step.to_path_buf())
+            {
+                waiting.push(folder.join(target));
+            }
+        }
+    }
+    paths.extend(links);
+    let resolved = paths
+        .iter()
+        .filter_map(|path| {
+            path.ancestors().skip(1).find_map(|parent| {
+                let directory = fs::canonicalize(parent).ok()?;
+                let suffix = path.strip_prefix(parent).ok()?;
+                Some(directory.join(suffix))
+            })
+        })
+        .collect::<Vec<_>>();
+    paths.extend(resolved);
+    paths
 }
 
 type Bundle = BTreeMap<PathBuf, Vec<u8>>;
