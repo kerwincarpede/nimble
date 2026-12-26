@@ -623,22 +623,21 @@
 .bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice[data-style="bar"] { top: 0; height: 100%; filter: none; }
 .bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice[data-style="bar"] .bar-notice-skin { display: none; }
 .bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice[data-style="bar"] .bar-notice-body {
-  top: calc(var(--preset-margin) + (var(--preset-thickness) - 26px) / 2);
-  height: 26px;
+  top: calc(var(--preset-margin) + (var(--preset-thickness) - 28px) / 2);
+  height: 28px;
   padding-inline: 12px 14px;
   border-radius: 999px;
+  background: linear-gradient(var(--capsule-well), var(--capsule-well)), var(--notice-bg);
 }
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="bottom"] .bar-notice[data-style="bar"] .bar-notice-body { top: calc(100% - var(--preset-margin) - (var(--preset-thickness) + 26px) / 2); }
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="bottom"] .bar-notice[data-style="bar"] .bar-notice-body { top: calc(100% - var(--preset-margin) - (var(--preset-thickness) + 28px) / 2); }
 .bar-preset[data-skin="capsule"]:not([data-notch]):has(.bar-notice[data-style="bar"][data-open]) .bar-preset-workspaces > * { opacity: 0; }
 /* At the camera, the in-the-bar notice spreads along the
-   ears from the camera: the two groups nearest it on each side step aside
-   while it shows, so nothing shows half covered, and the outer readings
-   and the clock stay. A notice that drops below the bar covers nothing. */
+   ears from the camera: the readings it reaches step aside whole while it
+   shows, so nothing shows half covered, and the rest stay. A notice that drops below the bar covers nothing. */
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-zone > .bar-cap { transition: opacity 150ms; }
-/* The in-the-bar notice takes the Workspaces' place, and the first group
-   after them on the right, where fewer Workspaces sit; the camera's own
+/* The in-the-bar notice takes the Workspaces' place; the camera's own
    black stands in for the core while it shows. */
-.workspace-bar.bar-preset[data-skin="capsule"][data-notch]:has(.bar-notice[data-style="bar"][data-open]) :is(.bar-preset-workspaces, .bar-preset-end > .bar-cap:nth-child(2)) { opacity: 0; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch]:has(.bar-notice[data-style="bar"][data-open]) .bar-preset-workspaces { opacity: 0; }
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch]:has(.bar-notice[data-style="bar"][data-open]) .bar-preset-surface::after { opacity: 0; }
 .bar-preset[data-skin="capsule"] .bar-notice-marker { border-radius: 12px; box-shadow: 0 0 10px color-mix(in oklab, var(--notice-accent) 50%, transparent); }
 .bar-preset[data-skin="capsule"] :is(.bar-notice-card, .bar-notice-row) { border-radius: 999px; }

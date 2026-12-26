@@ -19,12 +19,14 @@ interface Props {
   capsules?: boolean;
   ears?: boolean;
   floats?: boolean;
+  covers?: boolean;
 }
 
 const HANG_OVERLAP = 1;
 const SLEEVE_EDGE = 4;
 const ROOMY_CHOICE = 92;
 const CLEAR_OF_READINGS = 16;
+const READINGS = ".bar-cap:not(.bar-preset-workspaces, :empty)";
 
 function noticeLabel({ layout, zoneLayoutName, sent, step }: LayoutNotice) {
   if (sent) return `${sent.app} went to ${sent.workspace}`;
@@ -60,14 +62,16 @@ function pose(card: HTMLElement, layout: WorkspaceLayout) {
   }
 }
 
-function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar, capsules, notice }: Props): NoticeSpace & { middle: number | null } {
+type MeasuredSpace = NoticeSpace & { middle: number | null; within?: IslandSpan };
+
+function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar, capsules, notice }: Props): MeasuredSpace {
   const bar = card.parentElement;
   const box = bar?.getBoundingClientRect();
   const centre = bar?.querySelector(":scope > .bar-centre");
   const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre, corner, flare };
   const themed = bar?.classList.contains("bar-preset") ? bar : null;
   if (box && themed && !camera.width) return underThemedBar(themed, box, space, notice.style === "bar");
-  if (box && themed && notice.style === "bar") return besideCamera(themed, box, space);
+  if (box && themed && notice.style === "bar") return besideCamera(themed, box, space, capsules);
   if (box && themed) {
     const surface = themed.querySelector(".bar-preset-surface")?.getBoundingClientRect();
     const holder = capsules ? themed.querySelector(".bar-theme-sleeve")?.getBoundingClientRect() : surface;
@@ -94,7 +98,7 @@ function opensUp(bar: Element | null, inBar: boolean) {
   return !inBar && bar?.classList.contains("bar-preset") === true && bar.getAttribute("data-side") === "bottom";
 }
 
-function underThemedBar(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">, inBar: boolean): NoticeSpace & { middle: number | null } {
+function underThemedBar(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">, inBar: boolean): MeasuredSpace {
   const surface = bar.querySelector(".bar-preset-surface, .bar-preset-island")?.getBoundingClientRect();
   const numbers = bar.querySelector(".bar-preset-workspaces")?.getBoundingClientRect();
   const splitAtCamera = bar.querySelector(".bar-preset-workspaces[data-half]") !== null;
@@ -104,19 +108,21 @@ function underThemedBar(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "ce
     black: true,
     centre: { width: box.width, bottom: reach, numbers: numbers?.width ?? 0 },
     middle: splitAtCamera && !inBar ? null : numbers ? numbers.left + numbers.width / 2 - box.left : null,
+    ...(inBar && surface ? { within: { left: surface.left - box.left, right: surface.right - box.left } } : {}),
   };
 }
 
-function besideCamera(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">): NoticeSpace & { middle: number | null } {
+function besideCamera(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">, capsules = false): MeasuredSpace {
   const middle = box.width / 2;
-  const halves = [...bar.querySelectorAll(".bar-preset-workspaces, .bar-theme-sleeve .bar-workspace-row")].map((half) => half.getBoundingClientRect());
+  const halves = [...bar.querySelectorAll(".bar-preset-workspaces, .bar-theme-sleeve .bar-workspace-row")].map((half) => half.getBoundingClientRect()).filter(({ width: drawn }) => drawn > 0);
+  const housing = bar.querySelector(capsules ? ".bar-theme-sleeve" : ".bar-preset-surface")?.getBoundingClientRect();
   const reach = Math.max(0, ...halves.flatMap(({ left, right }) => [middle - (left - box.left), right - box.left - middle]));
   const width = 2 * (reach + SLEEVE_EDGE);
-  return { ...space, centre: { width, bottom: space.cameraHeight, numbers: width }, middle: null };
+  return { ...space, centre: { width, bottom: Math.max(space.cameraHeight, (housing?.bottom ?? box.top) - box.top), numbers: width }, middle: null };
 }
 
 function around(elements: Element[], origin: number): IslandSpan | null {
-  const boxes = elements.map((element) => element.getBoundingClientRect());
+  const boxes = elements.map((element) => element.getBoundingClientRect()).filter(({ width }) => width > 0);
   if (!boxes.length) return null;
   return {
     left: Math.min(...boxes.map((box) => box.left)) - origin,
@@ -147,7 +153,7 @@ function islandSpace(bar: HTMLElement, camera: Props["camera"]): IslandNoticeSpa
 }
 
 function readingsWithin(bar: HTMLElement, left: number, right: number) {
-  return [...bar.querySelectorAll(".bar-cap:not(.bar-preset-workspaces, :empty)")].some((reading) => {
+  return [...bar.querySelectorAll(READINGS)].some((reading) => {
     const box = reading.getBoundingClientRect();
     return box.width > 0 && box.right > left && box.left < right;
   });
@@ -207,7 +213,7 @@ function drawIsland(card: HTMLElement, need: number, props: Props): boolean {
 }
 
 function drawJoined(card: HTMLElement, need: number, props: Props) {
-  const { middle, ...space } = measure(card, props);
+  const { middle, within, ...space } = measure(card, props);
   const shape = noticeShape(props.notice.style, need, space);
   card.dataset.join = shape.join;
   if (opensUp(card.parentElement, props.notice.style === "bar")) card.dataset.edge = "bottom";
@@ -223,8 +229,29 @@ function drawJoined(card: HTMLElement, need: number, props: Props) {
   };
   for (const [name, value] of Object.entries(lengths)) card.style.setProperty(name, `${value}px`);
   if (middle !== null) {
-    const room = card.parentElement?.clientWidth ?? 0;
-    card.style.setProperty("--notice-x", `${room ? noticeMiddle(middle, canvas, room) : middle}px`);
+    const { left, right } = within ?? { left: 0, right: card.parentElement?.clientWidth ?? 0 };
+    card.style.setProperty("--notice-x", `${right > left ? left + noticeMiddle(middle - left, canvas, right - left) : middle}px`);
+  }
+}
+
+function uncover(bar: Element | null) {
+  for (const part of bar?.querySelectorAll("[data-covered]") ?? []) part.removeAttribute("data-covered");
+}
+
+function coverReadings(card: HTMLElement) {
+  const bar = card.parentElement;
+  uncover(bar);
+  const drawn = [".bar-notice-skin", ".bar-notice-body"].flatMap((part) => card.querySelector(part) ?? []).find((part) => part.getClientRects().length > 0);
+  if (!bar || !drawn) return;
+  const notice = drawn.getBoundingClientRect();
+  for (const reading of bar.querySelectorAll(READINGS)) {
+    const widgets = [...reading.children].filter((widget) => widget.getClientRects().length > 0);
+    const covered = widgets.filter((widget) => {
+      const box = widget.getBoundingClientRect();
+      return box.right > notice.left && box.left < notice.right;
+    });
+    if (!covered.length) continue;
+    for (const part of covered.length === widgets.length ? [reading] : covered) part.setAttribute("data-covered", "");
   }
 }
 
@@ -252,7 +279,14 @@ export function LayoutNoticeCard(props: Props) {
     }
     pose(element, layout);
     element.toggleAttribute("data-open", open);
+    if (props.covers && open && style === "bar") coverReadings(element);
+    else uncover(element.parentElement);
   });
+
+  useLayoutEffect(() => {
+    const bar = card.current?.parentElement ?? null;
+    return () => uncover(bar);
+  }, []);
 
   const timing = noticeTiming(speed);
   const { sent } = notice;
