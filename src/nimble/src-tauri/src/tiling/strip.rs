@@ -566,6 +566,8 @@ impl Engine {
         let Minimised { slots, before } = &mut self.minimised;
         slots.retain(|id, _| self.alive.contains(id));
         before.retain(|tree, _| slots.values().any(|(key, _)| key == tree));
+        self.filled_before
+            .retain(|id, key| self.alive.contains(id) || self.away.contains_key(key));
         self.left_zones
             .retain(|id, _| self.alive.contains(id) || self.windows.contains_key(id));
     }

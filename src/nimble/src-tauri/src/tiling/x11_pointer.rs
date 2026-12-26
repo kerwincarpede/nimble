@@ -19,7 +19,9 @@ use x11rb::{
     protocol::{
         Event,
         xinput::{self, ConnectionExt as _, Device, XIEventMask},
-        xproto::{ButtonIndex, ConnectionExt as _, EventMask, GrabMode, ModMask},
+        xproto::{
+            Allow, ButtonIndex, ButtonPressEvent, ConnectionExt as _, EventMask, GrabMode, ModMask,
+        },
     },
     rust_connection::RustConnection,
 };
@@ -28,7 +30,9 @@ use super::{
     TilingConfig, WindowHandle, WindowId,
     drag::Windows,
     gestures::{Gestures, Lookup, Trigger},
-    pointer::{self, Bindings, Button, Grab, Grabbed, Live, ModifierDrag, Surface, Swipes},
+    pointer::{
+        self, Bindings, Button, Gesture, Grab, Grabbed, Live, ModifierDrag, Surface, Swipes,
+    },
     tree::Rect,
     x11::{self, SizeLimits},
     x11_desktop::{Connected, connect},
@@ -234,7 +238,7 @@ impl Grab for RootGrab<'_> {
                     false,
                     self.root,
                     events,
-                    GrabMode::ASYNC,
+                    GrabMode::SYNC,
                     GrabMode::ASYNC,
                     x11rb::NONE,
                     x11rb::NONE,
@@ -385,6 +389,26 @@ fn next_event(
     conn.poll_for_event()
 }
 
+fn wanted_gesture(press: &ButtonPressEvent) -> Option<(TilingConfig, Gesture)> {
+    let button = match press.detail {
+        1 => Button::Primary,
+        3 => Button::Secondary,
+        _ => return None,
+    };
+    let held = x11::modifiers(u16::from(press.state));
+    let settings = crate::manager::tiling_config()?;
+    let gesture = settings.pointer.gesture(Platform::Linux, button, held)?;
+    Some((settings, gesture))
+}
+
+const fn answer(dragging: bool) -> Allow {
+    if dragging {
+        Allow::ASYNC_POINTER
+    } else {
+        Allow::REPLAY_POINTER
+    }
+}
+
 fn follow(conn: &RustConnection, surface: &X) {
     let mut drag = ModifierDrag::default();
     let mut config = TilingConfig::default();
@@ -468,33 +492,27 @@ fn follow(conn: &RustConnection, surface: &X) {
                     bindings.button(&runner, Modifiers::default(), trigger, false);
                 }
             }
-            Event::ButtonPress(press) if !drag.active() => {
-                let button = match press.detail {
-                    1 => Button::Primary,
-                    3 => Button::Secondary,
-                    _ => continue,
-                };
-                let held = x11::modifiers(u16::from(press.state));
-                let Some(settings) = crate::manager::tiling_config() else {
-                    continue;
-                };
-                let Some(gesture) = settings.pointer.gesture(Platform::Linux, button, held) else {
-                    continue;
-                };
-                config = settings;
-                let at = (i32::from(press.root_x), i32::from(press.root_y));
-                if press.child != x11rb::NONE
-                    && let Some(client) = surface.desktop.client_in(press.child)
+            Event::ButtonPress(press) => {
+                if !drag.active()
+                    && let Some((settings, gesture)) = wanted_gesture(&press)
                 {
-                    drag.press(
-                        surface,
-                        gesture,
-                        WindowHandle::new(WindowId::from(client)),
-                        at,
-                    );
+                    config = settings;
+                    let at = (i32::from(press.root_x), i32::from(press.root_y));
+                    if press.child != x11rb::NONE
+                        && let Some(client) = surface.desktop.client_in(press.child)
+                    {
+                        drag.press(
+                            surface,
+                            gesture,
+                            WindowHandle::new(WindowId::from(client)),
+                            at,
+                        );
+                    }
+                    pointer::set_dragging(drag.active());
+                    surface.desktop.watch_escape(drag.active());
                 }
-                pointer::set_dragging(drag.active());
-                surface.desktop.watch_escape(drag.active());
+                let _ = conn.allow_events(answer(drag.active()), x11rb::CURRENT_TIME);
+                let _ = conn.flush();
             }
             Event::MotionNotify(mut motion) if drag.active() => {
                 // Only the latest of several waiting motions matters.
@@ -533,6 +551,12 @@ fn follow(conn: &RustConnection, surface: &X) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_click_with_the_move_key_reaches_the_app_when_no_window_is_dragged() {
+        assert_eq!(answer(false), Allow::REPLAY_POINTER);
+        assert_eq!(answer(true), Allow::ASYNC_POINTER);
+    }
 
     #[test]
     fn the_grab_covers_resize_and_the_lock_keys() {
