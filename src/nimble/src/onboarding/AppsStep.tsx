@@ -12,6 +12,7 @@ import { holdsCommandModifier, recordedKey, triggerPhrase, triggerProblem, unusa
 import { DEFAULT_HOLD_MS, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { chordId, reservedBy } from "../live-workspaces/keyBindings";
 import type { BoundKey } from "../live-workspaces/keyStyles";
+import { plural } from "../workspace/profile";
 import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
@@ -117,7 +118,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
         </button>
       </div>
       {problem && <p className="msg bad" role="alert">{problem}</p>}
-      <div className="ob-pair"><b>Add app keys</b><small role="status">{count} selected · {free} letters free</small></div>
+      <div className="ob-pair"><b>Add app keys</b><small role="status">{count} selected · {plural(free, "letter")} free</small></div>
       <label className="search-field"><Icon name="search" />
         <input type="search" aria-label="Search installed apps" placeholder="Search installed apps" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={addMatch} />
       </label>

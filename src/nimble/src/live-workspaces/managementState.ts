@@ -1,4 +1,5 @@
 import type { ManagementStatus } from "./api";
+import { plural } from "./page";
 
 export interface StripState {
   shape: "on" | "off" | "paused" | "working" | "attention";
@@ -83,7 +84,7 @@ export function stripState(status: ManagementStatus, empty: boolean, desktop = "
     const hidden = (status.workspaces ?? []).reduce((count, workspace) => count + workspace.parked, 0);
     const reason = empty ? "Each display tiles its windows as one group. Add Workspaces to switch between groups."
       : status.workspaceMode === "isolated" && hidden ? `${hidden} ${hidden === 1 ? "window" : "windows"} hidden on other Workspaces`
-        : `${status.displays.length} ${status.displays.length === 1 ? "display" : "displays"} · ${status.tiledWindows ?? 0} windows tiled`;
+        : `${plural(status.displays.length, "display")} · ${plural(status.tiledWindows ?? 0, "window")} tiled`;
     return { shape: "on", heading: "Managing windows", reason };
   }
   return {

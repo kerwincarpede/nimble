@@ -56,4 +56,8 @@ describe("hook times", () => {
     expect(ago(0, 3 * 3_600_000)).toBe("3 h ago");
     expect(ago(5000, 1000)).toBe("0 s ago");
   });
+
+  it("counts one tiled window in the singular", () => {
+    expect(stripState({ ...base, tiledWindows: 1 }, false).reason).toContain("1 window tiled");
+  });
 });

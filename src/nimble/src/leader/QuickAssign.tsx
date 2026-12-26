@@ -6,6 +6,7 @@ import { appItem, LETTERS, opens } from "../onboarding/setup";
 import { AppTile } from "../runtime/TargetFields";
 import { workspace, type InstalledApp } from "../workspace/api";
 import { useInstalledApps } from "../workspace/apps";
+import { plural } from "../workspace/profile";
 import { labelOf } from "./keymap";
 import { keyCap } from "./menuKeys";
 import LeaderCaps from "./LeaderCaps";
@@ -159,7 +160,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
       </>}</small>
         <button type="button" className="btn" onClick={onClose}>Done</button></>}>
       <div className="dlg-body">
-        <div className="key-row"><LeaderCaps trigger={leader.trigger} platform={platform} size="sm" /><small>{leader.name} · {free.length} letters free</small></div>
+        <div className="key-row"><LeaderCaps trigger={leader.trigger} platform={platform} size="sm" /><small>{leader.name} · {plural(free.length, "letter")} free</small></div>
         <label className="search-field"><Icon name="search" />
           <input ref={input} type="search" role="combobox" data-autofocus aria-label="Search installed apps" placeholder="Search installed apps" aria-expanded="true" aria-controls="quick-apps"
             aria-activedescendant={found.length ? `quick-${row}` : undefined} readOnly={!!chosen} value={query} onClick={() => { if (chosen) search(); }} onChange={(event) => {
