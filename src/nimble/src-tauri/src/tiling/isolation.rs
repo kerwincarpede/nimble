@@ -17,6 +17,8 @@ pub struct Identity {
     pub number: u32,
 }
 
+pub type TabChange = (Identity, Identity);
+
 #[derive(Debug)]
 pub enum IdentityError {
     Window {
@@ -75,6 +77,12 @@ struct Entry {
     original_area: Rect,
     activation: Rect,
     parked: Rect,
+}
+
+impl Identity {
+    pub(crate) fn is_window_of(&self, other: &Identity) -> bool {
+        (self.pid, self.started, self.number) == (other.pid, other.started, other.number)
+    }
 }
 
 impl Entry {
@@ -830,11 +838,97 @@ impl Isolation {
             .any(|entry| u64::from(entry.identity.number) == window)
     }
 
+    fn follow_tabs(&mut self, desktop: &mut dyn Desktop) {
+        let changes = desktop.tab_changes();
+        if !changes.is_empty() && self.renumber(&changes, false) {
+            desktop.tab_changes_saved();
+        }
+    }
+
+    fn renumber(&mut self, changes: &[TabChange], even_if_unsaved: bool) -> bool {
+        let now = |identity: &Identity| {
+            changes
+                .iter()
+                .find(|(before, _)| before.is_window_of(identity))
+                .map(|(_, now)| now.clone())
+        };
+        let renamed: BTreeSet<Identity> = self
+            .journal
+            .entries
+            .iter()
+            .filter_map(|entry| now(&entry.identity))
+            .collect();
+        if renamed.is_empty() {
+            return true;
+        }
+        let follow = |entry: &Entry| match now(&entry.identity) {
+            Some(identity) => Some(Entry {
+                identity,
+                ..entry.clone()
+            }),
+            None => (!renamed.contains(&entry.identity)).then(|| entry.clone()),
+        };
+        let journal = Journal {
+            entries: self.journal.entries.iter().filter_map(follow).collect(),
+            pending: self
+                .journal
+                .pending
+                .iter()
+                .filter_map(|change| match now(&change.identity) {
+                    Some(identity) => Some(Transition {
+                        identity,
+                        ..change.clone()
+                    }),
+                    None => (!renamed.contains(&change.identity)).then(|| change.clone()),
+                })
+                .collect(),
+        };
+        let saved = self
+            .path
+            .as_ref()
+            .is_some_and(|path| save(path, &journal).is_ok());
+        if !saved && !even_if_unsaved {
+            return false;
+        }
+        self.journal = journal;
+        self.parked = self
+            .parked
+            .iter()
+            .filter_map(|(&id, entry)| Some((id, follow(entry)?)))
+            .collect();
+        self.waiting = self.waiting.iter().filter_map(follow).collect();
+        for identity in self.left.values_mut() {
+            if let Some(now) = now(identity) {
+                *identity = now;
+            }
+        }
+        saved
+    }
+
+    fn find_changed_tabs(&mut self, desktop: &mut dyn Desktop) {
+        let mut changes: Vec<TabChange> = Vec::new();
+        for entry in &self.journal.entries {
+            let others: Vec<u32> = self
+                .journal
+                .entries
+                .iter()
+                .map(|other| &other.identity)
+                .filter(|other| other.pid == entry.identity.pid && **other != entry.identity)
+                .map(|other| other.number)
+                .collect();
+            if let Some(now) = desktop.tab_in_place_of(&entry.identity, entry.parked, &others) {
+                changes.push((entry.identity.clone(), now));
+            }
+        }
+        self.renumber(&changes, true);
+    }
+
     pub(crate) fn forget_closed(
         &mut self,
         desktop: &mut dyn Desktop,
         known: &BTreeSet<WindowId>,
     ) -> bool {
+        self.follow_tabs(desktop);
         let before = self.parked.len();
         self.parked.retain(|id, entry| {
             known.contains(id) || !matches!(desktop.resolve_isolation(&entry.identity), Ok(None))
@@ -1202,6 +1296,7 @@ impl Isolation {
         request: Switch<'_>,
         mut store: impl FnMut(&Path, &Journal) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.follow_tabs(desktop);
         let Switch {
             selection_only,
             topology,
@@ -1600,6 +1695,7 @@ impl Isolation {
         observed_topology: Option<&Topology>,
         is_excluded: impl Fn(AppRef<'_>) -> bool,
     ) -> Result<ReleaseReport, (String, Vec<PendingExclusionRelease>)> {
+        self.follow_tabs(desktop);
         let mut matching = Vec::new();
         let mut kept = Vec::new();
         for entry in &self.journal.entries {
@@ -1856,6 +1952,8 @@ impl Isolation {
         if screens.is_empty() {
             return Err(changed());
         }
+        self.follow_tabs(desktop);
+        self.find_changed_tabs(desktop);
         let parks = desktop.hiding() == Hiding::Park;
         if !parks {
             let mut ids = Vec::new();
@@ -2085,9 +2183,25 @@ mod tests {
         place_batches: Vec<Vec<WindowId>>,
         late_in_batch: Option<WindowId>,
         visible_snapshots: Vec<BTreeSet<WindowId>>,
+        tabs: BTreeMap<u32, WindowId>,
+        tab_changes: Vec<TabChange>,
+        tab_in_place: Option<(Identity, Identity)>,
+    }
+
+    fn tab(number: u32) -> Identity {
+        Identity {
+            number,
+            ..identity(1)
+        }
     }
 
     impl Fake {
+        fn change_tab(&mut self, id: WindowId, from: u32, to: u32) {
+            self.tabs.remove(&from);
+            self.tabs.insert(to, id);
+            self.tab_changes.push((tab(from), tab(to)));
+        }
+
         fn record_visible(&mut self) {
             let visible = self
                 .frames
@@ -2209,6 +2323,19 @@ mod tests {
             self.stale.clone()
         }
 
+        fn tab_changes(&self) -> Vec<TabChange> {
+            self.tab_changes.clone()
+        }
+
+        fn tab_changes_saved(&mut self) {
+            self.tab_changes.clear();
+        }
+
+        fn tab_in_place_of(&mut self, key: &Identity, _: Rect, _: &[u32]) -> Option<Identity> {
+            let (before, now) = self.tab_in_place.as_ref()?;
+            (before == key).then(|| now.clone())
+        }
+
         fn isolation_identity(&self, id: WindowId) -> Result<Identity, IdentityError> {
             Ok(identity(id))
         }
@@ -2220,7 +2347,14 @@ mod tests {
             if let Some(topology) = self.change_topology_on_lookup.take() {
                 self.topology = topology;
             }
-            let id = u64::from(key.number);
+            let key = self
+                .tab_changes
+                .iter()
+                .find(|(before, _)| before == key)
+                .map_or(key, |(_, now)| now)
+                .clone();
+            let changed = self.tabs.get(&key.number).copied();
+            let id = changed.unwrap_or(u64::from(key.number));
             let lookups = self.lookups.entry(id).or_default();
             *lookups += 1;
             if let Some((_, _, frame)) = self
@@ -2240,7 +2374,11 @@ mod tests {
             if self.unavailable.contains(&id) {
                 return Err(key.refusal("Protected or ambiguous identity."));
             }
-            Ok((key == &identity(id))
+            let current = match changed {
+                Some(_) => key == tab(key.number),
+                None => key == identity(id) && !self.tabs.values().any(|window| *window == id),
+            };
+            Ok(current
                 .then(|| self.frames.get(&id).map(|&frame| (id, frame)))
                 .flatten())
         }
@@ -3062,6 +3200,99 @@ mod tests {
         assert!(!reached(sent, rect(100, 100, 200, 200), &topology));
         assert!(!reached(sent, rect(-299, 549, 200, 200), &topology));
         assert!(reached(sent, rect(-280, 100, 900, 200), &topology));
+    }
+
+    fn parked_with_tabs() -> (tempfile::TempDir, PathBuf, Fake, Vec<Screen>, Isolation) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recovery.json");
+        let (mut fake, windows, screens) = window_setup();
+        let mut isolation = Isolation::open(Ok(path.clone()));
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        (dir, path, fake, screens, isolation)
+    }
+
+    fn numbers(path: &Path) -> Vec<u32> {
+        let journal = read(path).unwrap();
+        let mut numbers: Vec<_> = journal
+            .entries
+            .iter()
+            .map(|entry| entry.identity.number)
+            .collect();
+        numbers.sort_unstable();
+        numbers
+    }
+
+    #[test]
+    fn a_hidden_window_keeps_its_record_whichever_tab_is_selected() {
+        let (_dir, path, mut fake, screens, mut isolation) = parked_with_tabs();
+        let hidden_at = fake.frames[&1];
+        fake.change_tab(1, 1, 91);
+        assert!(!isolation.forget_closed(&mut fake, &[2, 3, 4].into()));
+        assert_eq!(numbers(&path), [2, 91]);
+        assert!(fake.tab_changes.is_empty() && isolation.is_parked_native(91));
+        fake.change_tab(1, 91, 92);
+
+        let mut desks = view();
+        desks.selected.insert("A".into(), "1".into());
+        switch(&mut isolation, &mut fake, &[], &screens, &desks).unwrap();
+        assert_ne!(fake.frames[&1], hidden_at);
+        assert_eq!(fake.frames[&1], window(1, 20, 20).frame);
+        assert!(numbers(&path).is_empty() && isolation.parked_ids().is_empty());
+    }
+
+    #[test]
+    fn a_hidden_window_whose_tab_changed_comes_back_after_nimble_is_killed() {
+        for saved in [false, true] {
+            let (_dir, path, mut fake, screens, mut isolation) = parked_with_tabs();
+            let topology = fake.topology.clone();
+            fake.change_tab(1, 1, 91);
+            if saved {
+                isolation.forget_closed(&mut fake, &[1, 2, 3, 4].into());
+            } else {
+                fake.tab_in_place = Some((identity(1), tab(91)));
+            }
+            drop(isolation);
+            fake.tab_changes.clear();
+            fake.journal_path = Some(path.clone());
+
+            let mut next = Isolation::open(Ok(path.clone()));
+            next.recover(&mut fake, &screens, Some(&topology)).unwrap();
+            assert_eq!(fake.frames[&1], window(1, 20, 20).frame, "saved: {saved}");
+            assert_eq!(fake.frames[&2], window(2, 140, 20).frame);
+            assert!(numbers(&path).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_tab_change_nimble_cannot_save_is_saved_later_and_loses_no_window() {
+        let (dir, path, mut fake, screens, mut isolation) = parked_with_tabs();
+        let topology = fake.topology.clone();
+        fake.change_tab(1, 1, 91);
+        isolation.path = Some(dir.path().join("missing").join("recovery.json"));
+        std::fs::write(dir.path().join("missing"), "").unwrap();
+        assert!(!isolation.forget_closed(&mut fake, &[2, 3, 4].into()));
+        assert_eq!(numbers(&path), [1, 2]);
+        assert_eq!(isolation.parked_ids(), [1, 2].into());
+        assert_eq!(fake.tab_changes.len(), 1);
+
+        isolation.path = Some(path.clone());
+        isolation.forget_closed(&mut fake, &[2, 3, 4].into());
+        assert_eq!(numbers(&path), [2, 91]);
+        isolation.require_recovery();
+        isolation
+            .recover(&mut fake, &screens, Some(&topology))
+            .unwrap();
+        assert_eq!(fake.frames[&1], window(1, 20, 20).frame);
+        assert!(numbers(&path).is_empty());
+    }
+
+    #[test]
+    fn a_hidden_window_that_became_another_s_tab_leaves_one_record() {
+        let (_dir, path, mut fake, _, mut isolation) = parked_with_tabs();
+        fake.tab_changes.push((identity(1), identity(2)));
+        isolation.forget_closed(&mut fake, &[1, 2, 3, 4].into());
+        assert_eq!(numbers(&path), [2]);
+        assert_eq!(isolation.parked_ids(), [1].into());
     }
 
     #[test]
