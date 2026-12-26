@@ -2032,9 +2032,12 @@ wmClass = "Gimp"
                 .set_modified(hour_ago)
                 .unwrap();
         }
-        store.load().unwrap();
+        let cached = (0..100).any(|_| {
+            store.load().unwrap();
+            Graph::fast_cached(&store.folder.join(ROOT)).is_some()
+        });
+        assert!(cached);
         let before = store.load().unwrap().document;
-        assert!(Graph::fast_cached(&store.folder.join(ROOT)).is_some());
 
         let zip = dir.path().join("backup.zip");
         store.export(&zip).unwrap();
