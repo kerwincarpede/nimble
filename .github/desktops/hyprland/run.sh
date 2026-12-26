@@ -8,13 +8,21 @@ filter=${1:-}
 here=$(cd "$(dirname "$0")" && pwd)
 tree=$(cd "$here/../../.." && pwd)
 image=${NIMBLE_DESKTOP_IMAGE:-nimble-hyprland-vm}
-# The Arch archive sometimes fails a download, so a failed build runs once more.
-build() { docker build --quiet --tag "$image" "$here" > /dev/null; }
-build || build
-
-binary=${NIMBLE_DESKTOP_TESTS_BINARY:-$tree/src/nimble/src-tauri/target/debug/desktop-tests}
 job=$(mktemp -d)
 trap 'rm -rf "$job"' EXIT
+# The Arch archive sometimes fails downloads for a minute or more, so a failed
+# build shows why, then runs again after a longer wait each time.
+build() {
+  docker build --progress=plain --tag "$image" "$here" > "$job/build" 2>&1 || { tail -n 40 "$job/build" >&2; return 1; }
+}
+for wait in 30 60 120 stop; do
+  if build; then break; fi
+  if [ "$wait" = stop ]; then exit 1; fi
+  echo "The image did not build. Trying again in $wait seconds." >&2
+  sleep "$wait"
+done
+
+binary=${NIMBLE_DESKTOP_TESTS_BINARY:-$tree/src/nimble/src-tauri/target/debug/desktop-tests}
 mkdir -p "$tree/.playwright-mcp"
 printf 'TREE=%q\nBINARY=%q\nFILTER=%q\n' "$tree" "$binary" "${filter:+$(printf %q "$filter")}" > "$job/settings"
 kvm=()
