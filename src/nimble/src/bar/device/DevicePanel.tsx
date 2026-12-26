@@ -212,7 +212,7 @@ function OutputPicker({ current }: { current: number | null }) {
     let live = true;
     audioOutputs().then((next) => { if (live) setOutputs(next); }, () => { if (live) setOutputs([]); });
     return () => { live = false; };
-  }, []);
+  }, [current]);
   if (!outputs || outputs.length < 2) return null;
   const choose = (id: number) => {
     if (id === current) return;

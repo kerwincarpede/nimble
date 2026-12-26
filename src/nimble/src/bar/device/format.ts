@@ -52,7 +52,8 @@ export function awakeDuration(sinceMs: number, minuteMs: number) {
   return minutes < 1 ? "less than 1 min" : duration(minutes);
 }
 
-export function batteryStatus({ power }: DeviceBattery, platform: Platform = "macos") {
+export function batteryStatus({ power: reading }: DeviceBattery, platform: Platform = "macos") {
+  const power = "minutes" in reading && reading.minutes === 0 ? { ...reading, minutes: null } : reading;
   if (platform !== "macos") {
     if (power.kind === "pluggedIn") return "Plugged in · not charging";
     if (power.kind === "charging" && power.minutes === null) return "Charging";

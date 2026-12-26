@@ -473,6 +473,9 @@ it("starts the week on the system's first day and describes unavailable estimate
   expect(currentWeek({ ...reading.clock, firstWeekday: 6 }).days[5].current).toBe(true);
   expect(batteryStatus({ percent: 50, power: { kind: "discharging", minutes: null } })).toMatch(/estimating time/);
   expect(batteryStatus({ percent: 50, power: { kind: "charging", minutes: null } })).toMatch(/estimating time/);
+  expect(batteryStatus({ percent: 99, power: { kind: "charging", minutes: 0 } })).toBe("Charging · estimating time");
+  expect(batteryStatus({ percent: 99, power: { kind: "charging", minutes: 0 } }, "linux")).toBe("Charging");
+  expect(batteryStatus({ percent: 1, power: { kind: "discharging", minutes: 0 } })).toBe("On battery · estimating time");
   expect(batteryStatus({ percent: 100, power: { kind: "charged" } })).toBe("Fully charged");
   expect(batteryStatus({ percent: 80, power: { kind: "pluggedIn" } })).toMatch(/not charging/);
   expect(batteryStatus({ percent: 80, power: { kind: "charging", minutes: 60 } })).toMatch(/1 h until full/);
@@ -652,6 +655,20 @@ it("switches between output devices from the Volume panel and follows the new de
   fail = true;
   await user.click(within(outputs).getByRole("button", { name: /MacBook Pro Speakers/ }));
   expect(await within(outputs).findByRole("alert")).toHaveTextContent("There is no default sound output.");
+});
+
+it("lists an output that connects while the Volume panel is open", async () => {
+  let outputs = [{ id: 12, name: "MacBook Pro Speakers" }, { id: 13, name: "HDMI" }];
+  mockCommands({
+    bar_state: () => ({ ...state("full"), panel }),
+    device_reading: () => reading,
+    audio_outputs: () => outputs,
+  });
+  render(<BarWindow />);
+  const list = await screen.findByRole("region", { name: "Output devices" });
+  outputs = [...outputs, { id: 25, name: "AirPods Pro" }];
+  await act(() => emit(deviceReadingEvent("bar-local"), audioSample(2, { outputId: 25, name: "AirPods Pro", volume: 30 })));
+  expect(await within(list).findByRole("button", { name: /AirPods Pro/ })).toHaveAttribute("aria-pressed", "true");
 });
 
 it("hides the output picker with a single output", async () => {
