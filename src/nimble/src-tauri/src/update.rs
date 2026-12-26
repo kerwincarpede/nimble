@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Url};
+use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const STABLE_ENDPOINT: &str =
@@ -16,6 +16,25 @@ const EDGE_ENDPOINT: &str =
 
 const MAX_CHANGE_CHARS: usize = 100;
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
+const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const CHECK_DUE_EVENT: &str = "update://check-due";
+
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("nimble-update-schedule".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(CHECK_EVERY);
+                if let Err(error) = app.emit_to(crate::background::MAIN, CHECK_DUE_EVENT, ()) {
+                    eprintln!("Nimble could not ask for an update check: {error}");
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("Nimble could not schedule its update checks: {error}");
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Changes {

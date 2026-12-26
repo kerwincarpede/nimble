@@ -366,12 +366,71 @@ export interface ThemeOverrides {
 // A colour a theme file may give: hex, or an rgb(), hsl() or oklch() call.
 const COLOUR = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([0-9a-z.,%/ +-]*\))$/i;
 
+const ANGLES: Record<string, number> = { "": 1, deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 };
+
+function measure(text: string, whole: number) {
+  if (text === "none") return 0;
+  return text.endsWith("%") ? (Number(text.slice(0, -1)) / 100) * whole : Number(text);
+}
+
+function degrees(text: string) {
+  if (text === "none") return 0;
+  const [, value, unit] = /^(.*?)(deg|grad|rad|turn|)$/.exec(text)!;
+  return Number(value) * ANGLES[unit];
+}
+
+function linearLight(channel: number) {
+  const value = Math.min(1, Math.max(0, channel));
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function hslChannels(hue: number, saturation: number, lightness: number) {
+  const reach = saturation * Math.min(lightness, 1 - lightness);
+  return [0, 8, 4].map((offset) => {
+    const step = (((offset + hue / 30) % 12) + 12) % 12;
+    return lightness - reach * Math.max(-1, Math.min(step - 3, 9 - step, 1));
+  });
+}
+
+function oklabLight(lightness: number, a: number, b: number) {
+  const long = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const medium = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const short = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
+    -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
+    -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short,
+  ].map((channel) => Math.min(1, Math.max(0, channel)));
+}
+
+function lightOf(colour: string): number[] | null {
+  const text = colour.toLowerCase();
+  if (text.startsWith("#")) {
+    const digits = text.slice(1);
+    if (![3, 4, 6, 8].includes(digits.length)) return null;
+    const pairs = digits.length < 6 ? [...digits].map((digit) => digit + digit) : digits.match(/../g)!;
+    return pairs.slice(0, 3).map((pair) => linearLight(Number.parseInt(pair, 16) / 255));
+  }
+  const [name, inner] = text.slice(0, -1).split("(");
+  const parts = inner.split("/")[0].split(/[\s,]+/).filter(Boolean);
+  if (parts.length < 3 || parts.length > 4) return null;
+  const [first, second, third] = parts;
+  if (name.startsWith("rgb")) return [first, second, third].map((part) => linearLight(measure(part, 255) / 255));
+  if (name.startsWith("hsl")) {
+    const [saturation, lightness] = [second, third].map((part) => Math.min(1, Math.max(0, measure(part, 100) / 100)));
+    return hslChannels(degrees(first), saturation, lightness).map(linearLight);
+  }
+  if (name === "oklab") return oklabLight(measure(first, 1), measure(second, 0.4), measure(third, 0.4));
+  const chroma = measure(second, 0.4);
+  const angle = (degrees(third) * Math.PI) / 180;
+  return oklabLight(measure(first, 1), chroma * Math.cos(angle), chroma * Math.sin(angle));
+}
+
 function accentInk(accent: string) {
-  const linear = (start: number) => {
-    const channel = Number.parseInt(accent.slice(start, start + 2), 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5) > 0.179 ? "#000" : "#fff";
+  const light = lightOf(accent);
+  if (!light || light.some(Number.isNaN)) return null;
+  const [red, green, blue] = light;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? "#000" : "#fff";
 }
 
 const EMPTY_TOKENS: ThemeTokens = Object.freeze({});
@@ -399,7 +458,8 @@ export function themeTokenOverrides(id: ThemeId, overrides: ThemeOverrides): The
   const values = Object.fromEntries(changes);
   for (const appearance of ["dark", "light"]) {
     const accent = values[`--theme-${appearance}-accent`];
-    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) values[`--theme-${appearance}-on-accent`] ??= accentInk(accent);
+    const ink = accent ? accentInk(accent) : null;
+    if (ink) values[`--theme-${appearance}-on-accent`] ??= ink;
   }
   const tokens = Object.freeze(values) as ThemeTokens;
   overrideCache.set(key, tokens);

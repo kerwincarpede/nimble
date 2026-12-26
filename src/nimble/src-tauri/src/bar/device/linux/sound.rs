@@ -191,7 +191,13 @@ fn follow(
         }
         subscription.stream = Some(stream.try_clone()?);
     }
-    while events.send(Event::Audio).is_ok() && pulse::read_packet(&mut stream).is_ok() {}
+    while events.send(Event::Audio).is_ok()
+        && let Ok(packet) = pulse::read_packet(&mut stream)
+    {
+        if pulse::sinks_differ(&packet) {
+            let _ = events.send(Event::Outputs);
+        }
+    }
     subscription.lock().unwrap().stream = None;
     Ok(())
 }
@@ -392,6 +398,18 @@ mod tests {
             &[Value::Number(66), Value::Number(u32::MAX)],
         )
         .unwrap();
+        assert_eq!(events.recv_timeout(WAIT), Ok(Event::Audio));
+        let mut announce = |event| {
+            let values = [66, u32::MAX, event, 2].map(Value::Number);
+            pulse::write_packet(&mut subscriber, &values).unwrap();
+        };
+        let (added, changed, removed) = (0x00, 0x10, 0x20);
+        for event in [added, removed] {
+            announce(event);
+            assert_eq!(events.recv_timeout(WAIT), Ok(Event::Outputs));
+            assert_eq!(events.recv_timeout(WAIT), Ok(Event::Audio));
+        }
+        announce(changed);
         assert_eq!(events.recv_timeout(WAIT), Ok(Event::Audio));
         drop(watch);
         assert_eq!(events.recv_timeout(WAIT), Ok(Event::Audio));

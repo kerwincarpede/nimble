@@ -3,6 +3,10 @@ import { Icon } from "../app/icons";
 import { useAutosave, useSaveBlock, useShowsStatus } from "./useAutosave";
 import { useLeaders } from "./useLeaders";
 
+function brokenFile(error: string): string {
+  return /[^\\/:]+\.toml(?=: | has a mistake)/.exec(error)?.[0].trim() ?? "the configuration";
+}
+
 export default function SaveStatus() {
   const { config, dirty, changedOutside, error, recoveredFrom, reload } = useLeaders();
   const [autosave] = useAutosave();
@@ -10,7 +14,7 @@ export default function SaveStatus() {
   useShowsStatus();
   const blocker = dirty || changedOutside || error ? reason : null;
   if (!autosave || !config || !blocker) return null;
-  const shown = recoveredFrom && error?.includes("Nimble saves nothing") ? "fix leaders.toml in your editor first." : blocker;
+  const shown = recoveredFrom && error?.includes("Nimble saves nothing") ? `fix ${brokenFile(error)} in your editor first.` : blocker;
   return (
     <span className="save-state warn" role="status">
       <Icon name="warn" />

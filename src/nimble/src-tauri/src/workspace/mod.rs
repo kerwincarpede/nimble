@@ -248,11 +248,16 @@ fn last_app() -> Option<apps::InstalledApp> {
     {
         layout::last_app().map(|(name, id)| apps::InstalledApp {
             name,
+            file_name: None,
             app: AppId::BundleId { id },
         })
     }
     #[cfg(not(target_os = "macos"))]
-    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp { name, app })
+    crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp {
+        name,
+        file_name: None,
+        app,
+    })
 }
 
 #[tauri::command]
@@ -568,11 +573,12 @@ fn announce_blocking(app: &AppHandle) {
 
 fn finish_run(
     app: &AppHandle,
+    run_id: u32,
     profile_id: &str,
     ended: Option<activation::Activation>,
     finished: Box<dyn FnOnce(Option<String>) + Send>,
 ) {
-    crate::manager::bench_finished();
+    crate::manager::bench_finished(run_id);
     let Some(ended) = ended else {
         finished(None);
         return;
@@ -638,7 +644,7 @@ fn begin_activate(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
-    crate::manager::bench_started(&profile.name);
+    crate::manager::bench_started(&profile.name, run_id);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -678,7 +684,14 @@ fn begin_activate(
                 let mut late = late.borrow_mut();
                 let reopened = result == ItemResult::Reused
                     && check().is_ok()
-                    && bring_back(&plan, item, platform, &SystemLauncher, apps::presence);
+                    && bring_back(
+                        &plan,
+                        item,
+                        platform,
+                        &SystemLauncher,
+                        apps::presence,
+                        &mut requested_apps,
+                    );
                 late.after_item(opens_windows(target, &result), check, report);
                 let fresh = reopened || result != ItemResult::Reused;
                 let (wait, patience) = if fresh {
@@ -686,19 +699,16 @@ fn begin_activate(
                 } else {
                     (Duration::ZERO, Duration::ZERO)
                 };
-                let placements = late.place(item, &result, wait, patience, check);
+                let placements =
+                    late.place_before_stopping(item, &result, (wait, patience), folder_ok, || {
+                        check().is_err()
+                    });
                 (result, placements)
             },
-            |cancelled, _| {
-                let mut late = late.borrow_mut();
-                if !cancelled {
-                    late.finish(check, report);
-                }
-                Settled::placed(late.results())
-            },
+            |_, _| Settled::placed(late.borrow_mut().settle(check, report)),
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
 }
@@ -757,22 +767,6 @@ fn keep_focus_visible<D: WindowAccess>(
     }
 }
 
-fn check_switch_placement(
-    activations: &Activations,
-    run_id: u32,
-    generation: u64,
-    check_folder: impl FnOnce() -> Result<(), String>,
-) -> Result<(), String> {
-    check_folder()?;
-    if activations.is_current_run(run_id, generation)
-        && activations.cancelling_run(run_id, generation)
-    {
-        Err(CANCELLED.into())
-    } else {
-        Ok(())
-    }
-}
-
 fn opens_windows(target: &Target, result: &ItemResult) -> bool {
     !matches!(target, Target::App { .. } | Target::Unavailable)
         && matches!(result, ItemResult::Completed | ItemResult::HandedOff)
@@ -784,6 +778,7 @@ fn bring_back<D: WindowAccess>(
     platform: Platform,
     launcher: &dyn crate::runtime::executor::Launcher,
     presence: impl FnOnce(&AppId) -> apps::Presence,
+    requested_apps: &mut Vec<AppId>,
 ) -> bool {
     let Target::App { app, .. } = item.targets.for_platform(platform) else {
         return false;
@@ -791,9 +786,13 @@ fn bring_back<D: WindowAccess>(
     if let LayoutPlan::Selected { desktop, .. } = plan {
         desktop.unhide_app(app);
     }
-    platform == Platform::Macos
+    let reopened = platform == Platform::Macos
         && lacks_a_window(plan, app, presence(app))
-        && crate::runtime::executor::run(item, platform, launcher).is_ok()
+        && crate::runtime::executor::run(item, platform, launcher).is_ok();
+    if reopened {
+        requested_apps.push(app.clone());
+    }
+    reopened
 }
 
 fn lacks_a_window<D: WindowAccess>(
@@ -853,7 +852,7 @@ fn begin_switch(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
-    crate::manager::bench_started(&profile.name);
+    crate::manager::bench_started(&profile.name, run_id);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -870,8 +869,6 @@ fn begin_switch(
         let focus_target = RefCell::new(None);
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
         let check = || run.check(folder_ok);
-        let placement_check =
-            || check_switch_placement(&ACTIVATIONS, run_id, generation, folder_ok);
         let report = |item: &str, placements: &[layout::PlacementResult]| {
             ACTIVATIONS.report_placements(run_id, generation, item, placements);
             announce_blocking(&app);
@@ -902,35 +899,32 @@ fn begin_switch(
                 let mut late = late.borrow_mut();
                 late.after_item(opens_windows(target, &result), check, report);
                 if matches!(result, ItemResult::HandedOff | ItemResult::AlreadyRequested) {
-                    let placements = late.place(
+                    let placements = late.place_before_stopping(
                         item,
                         &result,
-                        late::FIRST_WAIT,
-                        late::FINAL_WAIT,
-                        placement_check,
+                        (late::FIRST_WAIT, late::FINAL_WAIT),
+                        folder_ok,
+                        || check().is_err(),
                     );
                     return (result, placements);
                 }
                 let (placements, candidate) =
-                    switch_item_placements(&plan, item, platform, &result, false, placement_check);
+                    switch_item_placements(&plan, item, platform, &result, false, folder_ok);
                 kept.borrow_mut().extend(placements.iter().cloned());
                 prefer_in_view(&plan, &mut focus_target.borrow_mut(), candidate);
                 (result, placements)
             },
-            |cancelled, _| {
+            |_, _| {
                 let mut late = late.borrow_mut();
-                if !cancelled {
-                    late.finish(check, report);
-                }
                 let mut placements = kept.take();
-                placements.extend(late.results());
+                placements.extend(late.settle(check, report));
                 let mut focus = focus_target.take();
                 prefer_in_view(&plan, &mut focus, late.focus.take());
                 Settled { placements, focus }
             },
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
 }
@@ -1095,7 +1089,7 @@ async fn begin_restore(
         let reserved = hold_recipe(&plan, routing);
         announce_blocking(&app);
         (hooks.started)();
-        crate::manager::bench_started(&profile.name);
+        crate::manager::bench_started(&profile.name, run.id);
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
         let check = || run.check(folder_ok);
         let done = run.execute(
@@ -1107,7 +1101,7 @@ async fn begin_restore(
             |_, collected| Settled::placed(collected.to_vec()),
             || announce_blocking(&app),
         );
-        finish_run(&app, &profile.id, done, hooks.finished);
+        finish_run(&app, run.id, &profile.id, done, hooks.finished);
     }));
     started
         .recv()

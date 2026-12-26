@@ -128,6 +128,26 @@ impl<'a, D: WindowAccess> LatePlacements<'a, D> {
         self.items[index].results.clone()
     }
 
+    pub(super) fn place_before_stopping(
+        &mut self,
+        item: &Action,
+        result: &ItemResult,
+        (wait, patience): (Duration, Duration),
+        check: impl Fn() -> Result<(), String>,
+        stopping: impl FnOnce() -> bool,
+    ) -> Vec<PlacementResult> {
+        let placed = self.place(item, result, wait, patience, &check);
+        let Some(index) = self.items.iter().rposition(|late| late.id == item.id) else {
+            return placed;
+        };
+        if !stopping() {
+            return placed;
+        }
+        self.items[index].seeking.title_grace = Duration::ZERO;
+        self.attempt(index, Duration::ZERO, &check);
+        self.items[index].results.clone()
+    }
+
     fn attempt(
         &mut self,
         index: usize,
@@ -206,6 +226,31 @@ impl<'a, D: WindowAccess> LatePlacements<'a, D> {
                 report(&self.items[index].id, &self.items[index].results);
             }
         }
+    }
+
+    pub(super) fn settle(
+        &mut self,
+        check: impl Fn() -> Result<(), String>,
+        report: impl Fn(&str, &[PlacementResult]),
+    ) -> Vec<PlacementResult> {
+        self.finish(&check, &report);
+        if let Err(reason) = check() {
+            for item in self
+                .items
+                .iter_mut()
+                .filter(|item| !item.patience.is_zero())
+            {
+                let mut stopped = false;
+                for result in item.results.iter_mut().filter(|result| missing(result)) {
+                    *result = PlacementResult::skipped(reason.clone());
+                    stopped = true;
+                }
+                if stopped {
+                    report(&item.id, &item.results);
+                }
+            }
+        }
+        self.results()
     }
 
     pub(super) fn finish(

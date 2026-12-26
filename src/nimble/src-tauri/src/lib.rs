@@ -21,6 +21,8 @@ mod macos_ax;
 mod macos_windows;
 pub mod main_window;
 pub mod manager;
+mod motion;
+mod region;
 pub mod runtime;
 mod startup;
 mod statistics;
@@ -87,6 +89,7 @@ pub fn run() {
             background::on_second_launch(app, &args);
         }))
         .plugin(startup::state_before_windows(startup::open_runtime))
+        .plugin(region::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -99,6 +102,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             background::stay_in_background(app);
             appearance::start(app.handle());
+            #[cfg(target_os = "macos")]
+            motion::start(app.handle());
             runtime::start_watch(app.handle());
             let launch = background::launch(app.handle(), login_start);
             bar::start(app.handle());
@@ -108,6 +113,7 @@ pub fn run() {
             highlight::start(app.handle());
             background::on_first_launch(app.handle(), &args, login_start, launch);
             statistics::start(app.handle());
+            update::start(app.handle());
             #[cfg(target_os = "linux")]
             wayland::start(app.handle());
             #[cfg(feature = "desktop-tests")]
@@ -186,6 +192,7 @@ pub fn run() {
             appearance::set_text_scale,
             appearance::step_text_scale,
             appearance::theme,
+            motion::reduced_motion,
             appearance::set_theme,
             main_window::manage_nimble,
             main_window::set_manage_nimble,

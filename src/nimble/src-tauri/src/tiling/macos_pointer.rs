@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         mpsc,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use core_foundation::base::CFType;
@@ -36,6 +36,8 @@ use crate::runtime::action::Platform;
 
 const ESCAPE: i64 = 53;
 
+const ANSWER_WAIT: Duration = Duration::from_millis(100);
+
 /// How far smooth scrolling from a trackpad or a free-spinning wheel
 /// travels, in points, for one step.
 const POINTS_PER_STEP: f64 = 60.0;
@@ -59,7 +61,7 @@ const fn scroll_phase(phase: i64, momentum: i64) -> ScrollPhase {
 static FLAGS: AtomicU64 = AtomicU64::new(0);
 
 enum Event {
-    Press(Gesture, (i32, i32), Box<TilingConfig>),
+    Press(Gesture, (i32, i32), Box<TilingConfig>, mpsc::Sender<bool>),
     Motion((i32, i32), Modifiers),
     Release(Modifiers),
     Escape(Modifiers),
@@ -128,11 +130,12 @@ fn other_button(event: &core_graphics::event::CGEvent) -> Option<Trigger> {
 }
 
 /// Runs a wheel binding; whether the tap swallows the event.
-fn wheel(bindings: &RefCell<Bindings>, event: &core_graphics::event::CGEvent) -> bool {
+fn wheel(
+    bindings: &RefCell<Bindings>,
+    event: &core_graphics::event::CGEvent,
+    phase: ScrollPhase,
+) -> bool {
     let held = named_modifiers(event.get_flags().bits());
-    if held == Modifiers::default() {
-        return false;
-    }
     let smooth = event.get_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS) != 0;
     // macOS counts up and left as positive.
     let (vertical, horizontal) = if smooth {
@@ -148,17 +151,24 @@ fn wheel(bindings: &RefCell<Bindings>, event: &core_graphics::event::CGEvent) ->
             -event.get_integer_value_field(EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_2) as f64,
         )
     };
-    let runner = Live(Platform::Macos);
-    let mut bindings = bindings.borrow_mut();
-    if event.get_integer_value_field(MOMENTUM_PHASE) != 0 {
-        let up_down = bindings.momentum(&runner, held, true, vertical);
-        let sideways = bindings.momentum(&runner, held, false, horizontal);
-        return up_down || sideways;
+    bindings.borrow_mut().scroll(
+        &Live(Platform::Macos),
+        held,
+        (vertical, horizontal),
+        phase,
+        smooth,
+        Instant::now(),
+    )
+}
+
+fn finds_window(wait: Duration, ask: impl FnOnce(mpsc::Sender<bool>)) -> bool {
+    let (sender, answer) = mpsc::channel();
+    ask(sender);
+    match answer.recv_timeout(wait) {
+        Ok(found) => found,
+        Err(mpsc::RecvTimeoutError::Timeout) => true,
+        Err(mpsc::RecvTimeoutError::Disconnected) => false,
     }
-    let now = Instant::now();
-    let up_down = bindings.wheel(&runner, held, true, vertical, smooth, now);
-    let sideways = bindings.wheel(&runner, held, false, horizontal, smooth, now);
-    up_down || sideways
 }
 
 fn tap(sender: &mpsc::Sender<Event>) {
@@ -203,7 +213,7 @@ fn tap(sender: &mpsc::Sender<Event>) {
                             event.get_integer_value_field(MOMENTUM_PHASE),
                         );
                         return if super::macos_touch::swallows_scroll(phase)
-                            || wheel(&bindings, event)
+                            || wheel(&bindings, event, phase)
                         {
                             CallbackResult::Drop
                         } else {
@@ -265,8 +275,14 @@ fn tap(sender: &mpsc::Sender<Event>) {
                         else {
                             return click(button);
                         };
+                        if !finds_window(ANSWER_WAIT, |answer| {
+                            let press = Event::Press(gesture, at, Box::new(config), answer);
+                            let _ = sender.send(press);
+                        }) {
+                            return CallbackResult::Keep;
+                        }
                         pressed.set(Some(button));
-                        send(Event::Press(gesture, at, Box::new(config)))
+                        CallbackResult::Drop
                     }
                     (
                         CGEventType::LeftMouseDown | CGEventType::RightMouseDown,
@@ -319,12 +335,13 @@ fn follow(mut events: Events<Event>) {
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         };
         match event {
-            Event::Press(gesture, at, settings) => {
+            Event::Press(gesture, at, settings, answer) => {
                 config = *settings;
                 drag.cancel(&Windows, &Ax);
                 if let Some((window, _)) = super::macos::window_at(at) {
                     drag.press(&Ax, gesture, WindowHandle::new(window), at);
                 }
+                let _ = answer.send(drag.active());
                 pointer::set_dragging(drag.active());
             }
             Event::Motion(at, held) => drag.motion(&Windows, &Ax, at, || {
@@ -344,5 +361,25 @@ fn follow(mut events: Events<Event>) {
                 pointer::set_dragging(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_with_the_move_key_is_taken_only_when_a_window_is_there_to_drag() {
+        let answers = |found: bool| {
+            finds_window(Duration::from_secs(5), |answer| {
+                std::thread::spawn(move || answer.send(found));
+            })
+        };
+        assert!(answers(true));
+        assert!(!answers(false));
+        assert!(!finds_window(Duration::from_secs(5), drop));
+
+        let mut asked = None;
+        assert!(finds_window(Duration::ZERO, |answer| asked = Some(answer)));
     }
 }

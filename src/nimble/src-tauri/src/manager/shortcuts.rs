@@ -95,15 +95,6 @@ fn add_workspace_layer(out: &mut Bindings, config: &ShortcutConfig) {
     }
 }
 
-fn names_cycle_layout(config: &ShortcutConfig) -> bool {
-    let named = |text: &str| Action::parse(text.trim()) == Some(Action::CycleLayout);
-    config
-        .direct
-        .values()
-        .any(|value| matches!(value, ShortcutValue::Command(text) if named(text)))
-        || config.service.values().any(|text| named(text))
-}
-
 pub(super) fn matching(config: &ShortcutConfig) -> Result<impl FnMut() -> usize + use<>, String> {
     let mut keys = Shortcuts {
         registered: bindings(config, false)?,
@@ -134,7 +125,6 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
     } else {
         None
     };
-    let cycles = cycle_key.is_some() && names_cycle_layout(config);
     let mut out = Bindings::new();
     if service {
         let escape = parse("Escape")?;
@@ -167,16 +157,7 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
         if !service && key.mods.is_empty() {
             return Err(format!("Direct shortcut {chord} needs a modifier."));
         }
-        let mut binding = binding?;
-        if cycle_key == Some(key)
-            && !cycles
-            && matches!(
-                binding,
-                Binding::Window(Action::Layout | Action::ChooseLayout)
-            )
-        {
-            binding = Binding::Window(Action::CycleLayout);
-        }
+        let binding = binding?;
         if !service && suppressed(config, key, &binding) {
             continue;
         }
@@ -220,8 +201,8 @@ pub(super) fn configured_keys(config: &ShortcutConfig) -> BTreeSet<u32> {
 }
 
 /// The direct key that really runs Choose Workspace layout, as written in the
-/// configuration, or nothing when none does (a key the system keeps, or one
-/// turned into Cycle layout on macOS, does not count).
+/// configuration, or nothing when none does (a key the system keeps does not
+/// count).
 pub(super) fn choose_layout_chord(config: &ShortcutConfig) -> Option<String> {
     let active = bindings(config, false).ok()?;
     config.direct.iter().find_map(|(chord, value)| {
@@ -378,7 +359,21 @@ impl Registrar for tauri::AppHandle {
                     event.state() == ShortcutState::Pressed,
                 ));
             })
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        {
+            let sender = tx.clone();
+            let press = move || {
+                let _ = sender.send(Event::Key(key.id(), true));
+                let _ = sender.send(Event::Key(key.id(), false));
+            };
+            crate::leader::shortcut::set_secure_window_key(
+                self,
+                key,
+                Some(std::sync::Arc::new(press)),
+            );
+        }
+        Ok(())
     }
     #[cfg(target_os = "linux")]
     fn unregister(&self, key: Shortcut) -> Result<(), String> {
@@ -391,7 +386,10 @@ impl Registrar for tauri::AppHandle {
     fn unregister(&self, key: Shortcut) -> Result<(), String> {
         self.global_shortcut()
             .unregister(key)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        crate::leader::shortcut::set_secure_window_key(self, key, None);
+        Ok(())
     }
     fn portal(&self) -> bool {
         on_wayland()
@@ -1292,12 +1290,7 @@ mod tests {
         assert_eq!(choose_layout_chord(&config).as_deref(), Some("Alt+Shift+T"));
         assert_eq!(choose_layout_chord(&direct(serde_json::json!({}))), None);
         let alt_t = direct(serde_json::json!({"Alt+T": "choose-layout"}));
-        let expected = (!cfg!(target_os = "macos")).then_some("Alt+T");
-        assert_eq!(choose_layout_chord(&alt_t).as_deref(), expected);
-        let cycled = direct(serde_json::json!({
-            "Alt+T": "choose-layout", "Alt+Shift+L": "cycle-layout"
-        }));
-        assert_eq!(choose_layout_chord(&cycled).as_deref(), Some("Alt+T"));
+        assert_eq!(choose_layout_chord(&alt_t).as_deref(), Some("Alt+T"));
     }
 
     fn toggles(keys: &Bindings) -> Vec<String> {
@@ -1345,8 +1338,7 @@ mod tests {
     fn option_t_cycles_once_per_press_and_keeps_unrelated_bindings() {
         let key = parse("Alt+T").unwrap();
         let cycle = Binding::Window(Action::CycleLayout);
-        let config =
-            direct(serde_json::json!({"Option+T": "toggle-layout", "Alt+Y": "toggle-layout"}));
+        let config = direct(serde_json::json!({"Alt+Y": "toggle-layout"}));
         let active = bindings(&config, false).unwrap();
         assert_eq!(active[&key.id()].1, cycle);
         assert_eq!(
@@ -1553,15 +1545,23 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn option_t_keeps_its_own_layout_command_when_another_key_cycles() {
-        let config = direct(serde_json::json!({
-            "Alt+T": "toggle-layout", "Alt+Slash": "cycle-layout"
-        }));
-        let active = bindings(&config, false).unwrap();
-        assert_eq!(
-            active[&parse("Alt+T").unwrap().id()].1,
-            Binding::Window(Action::Layout)
-        );
+    fn option_t_runs_the_layout_command_it_was_given() {
+        for (command, action) in [
+            ("toggle-layout", Action::Layout),
+            ("choose-layout", Action::ChooseLayout),
+        ] {
+            let active =
+                bindings(&direct(serde_json::json!({"Option+T": command})), false).unwrap();
+            assert_eq!(
+                active[&parse("Alt+T").unwrap().id()].1,
+                Binding::Window(action)
+            );
+            assert!(
+                active
+                    .values()
+                    .all(|(_, binding)| *binding != Binding::Window(Action::CycleLayout))
+            );
+        }
     }
 
     #[test]

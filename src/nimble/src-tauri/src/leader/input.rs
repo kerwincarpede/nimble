@@ -88,6 +88,7 @@ impl Rules {
 pub struct NativeInput {
     rules: Arc<Mutex<Rules>>,
     capability: Arc<Mutex<Capability>>,
+    caps_recorder: Arc<std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     desktop_menu: Arc<desktop::DesktopMenu>,
     #[cfg(target_os = "macos")]
@@ -554,6 +555,24 @@ impl Driver {
                 .get(&Code::CapsLock)
                 .filter(|trigger| trigger.mode == TriggerMode::Tap)
         };
+        if rules.paused
+            && hyper_key
+            && !down
+            && config.key == super::hyper::HyperKey::CapsLock
+            && gate.end_solo()
+        {
+            let generation = rules.cancelled;
+            drop(rules);
+            if let Some(record) = self.input.caps_recorder.get() {
+                record();
+            }
+            return (
+                HyperResponse::Consume {
+                    tap: HyperTap::None,
+                },
+                generation,
+            );
+        }
         (
             gate.decide_at(hyper_key, down, repeat, binding, config, Instant::now()),
             rules.cancelled,
@@ -586,6 +605,10 @@ impl Driver {
 
 pub fn start(app: &AppHandle) {
     let input = app.state::<LeaderState>().native.clone();
+    let on_caps_lock = app.clone();
+    let _ = input.caps_recorder.set(Box::new(move || {
+        let _ = on_caps_lock.emit(super::CAPS_LOCK_EVENT, ());
+    }));
     let on_activate = app.clone();
     let on_change = app.clone();
     let on_choose = app.clone();
@@ -950,6 +973,15 @@ impl InputGate {
     }
 
     #[cfg(target_os = "macos")]
+    fn resume(&mut self, is_down: impl Fn(u32) -> bool) -> bool {
+        self.down.retain(|&key| is_down(key));
+        self.reconcile_taken(&is_down);
+        self.pending
+            .take_if(|pending| !is_down(pending.key))
+            .is_some()
+    }
+
+    #[cfg(target_os = "macos")]
     fn reconcile_taken(&mut self, is_down: impl Fn(u32) -> bool) {
         self.swallowed.retain(|&key| is_down(key));
         self.holding.take_if(|holding| !is_down(holding.key));
@@ -1148,6 +1180,15 @@ impl HyperGate {
             }
         };
         HyperResponse::Consume { tap }
+    }
+
+    fn end_solo(&mut self) -> bool {
+        let solo = self.held && !self.chorded && !self.stale;
+        if solo {
+            self.held = false;
+            self.pressed_at = None;
+        }
+        solo
     }
 
     #[cfg(any(test, target_os = "macos", target_os = "linux"))]
@@ -2229,6 +2270,68 @@ mod tests {
     }
 
     #[test]
+    fn caps_lock_on_its_own_reaches_the_recorder_while_it_is_the_hyper_key() {
+        let driver = Driver {
+            input: NativeInput::default(),
+            activate: Arc::new(|_, _, _| {}),
+            choose: Arc::new(|_, _, _| {}),
+            notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
+            #[cfg(target_os = "macos")]
+            secure_input: Arc::new(|_| {}),
+        };
+        let taps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = taps.clone();
+        assert!(
+            driver
+                .input
+                .caps_recorder
+                .set(Box::new(move || {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }))
+                .is_ok()
+        );
+        let recorded = || taps.load(std::sync::atomic::Ordering::SeqCst);
+        let caps = HyperRuntime {
+            key: super::super::hyper::HyperKey::CapsLock,
+            quick_press: super::super::hyper::QuickPress::Escape,
+            ..default_hyper()
+        };
+        driver.input.set_hyper(Some(caps));
+        let mut gate = HyperGate::default();
+        let mut press = |keys: &[(bool, bool)]| {
+            keys.iter().fold(None, |_, &(hyper_key, down)| {
+                Some(
+                    driver
+                        .hyper_event(&mut gate, hyper_key, down, false, None)
+                        .0,
+                )
+            })
+        };
+        let quiet = Some(HyperResponse::Consume {
+            tap: HyperTap::None,
+        });
+        press(&[(true, true), (true, false)]);
+        assert_eq!(recorded(), 0);
+
+        driver.input.pause(true);
+        assert_eq!(press(&[(true, true), (true, false)]), quiet);
+        assert_eq!(recorded(), 1);
+        press(&[(true, true), (false, true), (false, false), (true, false)]);
+        assert_eq!(recorded(), 1);
+
+        driver.input.set_hyper(Some(HyperRuntime {
+            key: super::super::hyper::HyperKey::RightOption,
+            ..caps
+        }));
+        press(&[(true, true), (true, false)]);
+        assert_eq!(recorded(), 1);
+    }
+
+    #[test]
     fn native_input_driver_tracks_capabilities_pause_and_menu_state() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -2395,6 +2498,27 @@ mod tests {
         assert_eq!(decide(&mut gate, typing(1, false, 'w')), Pass);
         assert_eq!(lock(&chosen).len(), 2);
         assert_eq!(decide(&mut gate, right_command(true)), Defer);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_leader_held_while_macos_pauses_capture_still_opens() {
+        let tap = trigger(TriggerMode::Tap);
+        let at = Instant::now();
+        let mut gate = InputGate::default();
+        gate.decide(key(0, true), Some(&tap), at);
+        assert!(!gate.resume(|held| held == 0));
+        assert_eq!(
+            gate.decide(key(0, false), Some(&tap), at).open,
+            Some(tap.path.clone())
+        );
+
+        gate.decide(key(0, true), Some(&tap), at);
+        assert!(gate.resume(|_| false));
+        assert_eq!(
+            gate.decide(typing(9, true, 'x'), None, at).decision,
+            Decision::Pass
+        );
     }
 
     #[test]

@@ -37,6 +37,16 @@ export function cutPlace(code: string): string {
   return /^[0-9]$/.test(place) ? `Digit${place}` : place;
 }
 
+let characters: NonNullable<KeyLayout["characters"]> = {};
+
+export function rememberCharacters(typed: KeyLayout["characters"] = {}) {
+  characters = typed;
+}
+
+export function characterOf(code: string, shifted: boolean): string | null {
+  return characters[code.replace(/^(Key|Digit)/, "")]?.[shifted ? 1 : 0] || null;
+}
+
 let recordedKeys: KeyLayout["recorded"] = {};
 let typedKeys: NonNullable<KeyLayout["typed"]> = {};
 

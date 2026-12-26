@@ -12,6 +12,8 @@ export function stable(value: unknown): string {
   );
 }
 
+const CHANGED_OUTSIDE = "changed outside Nimble";
+
 export interface Leaders {
   config: LeaderConfig | null;
   saved: LeaderConfig | null;
@@ -54,12 +56,15 @@ export function useLeaderStore(): Leaders {
   const hasEdits = useCallback(() => !!configRef.current && configRef.current !== savedRef.current, []);
 
   const keepEdits = useCallback((loaded: LoadedConfig) => {
-    if (loaded.revision === revision.current) return;
+    const known = loaded.revision === revision.current;
     setRecoveredFrom(loaded.recoveredFrom);
-    if (stable(loaded.config) === stable(savedRef.current)) {
-      revision.current = loaded.revision;
-      setError(null);
-    } else setChangedOutside(true);
+    if (stable(loaded.config) !== stable(savedRef.current)) {
+      if (!known) setChangedOutside(true);
+      return;
+    }
+    revision.current = loaded.revision;
+    setChangedOutside(false);
+    setError((current) => (known && !current?.includes(CHANGED_OUTSIDE) ? current : null));
   }, []);
 
   const reload = useCallback(() => {
@@ -99,17 +104,20 @@ export function useLeaderStore(): Leaders {
   }, [reload, refreshStatus]);
   usePageEvent(TRIGGER_STATUS_EVENT, refreshStatus);
   const catchUp = useCallback((now: string | undefined) => {
-    if (!revision.current || now === revision.current) return;
+    if (revision.current ? now === revision.current && !changedOutside : !error) return;
     if (hasEdits()) follow();
     else reload();
-  }, [follow, hasEdits, reload]);
+  }, [changedOutside, error, follow, hasEdits, reload]);
   useConfigReload((change) => {
     if (change) {
       catchUp(change.revision);
       return;
     }
     refreshStatus();
-    if (!revision.current) return;
+    if (!revision.current) {
+      catchUp(undefined);
+      return;
+    }
     runtime({ kind: "revision" }).then(catchUp).catch(() => {});
   }, { focus: true });
 
@@ -129,7 +137,7 @@ export function useLeaderStore(): Leaders {
     } catch (reason) {
       const message = String(reason);
       setError(message);
-      if (message.includes("changed outside Nimble")) setChangedOutside(true);
+      if (message.includes(CHANGED_OUTSIDE)) setChangedOutside(true);
       return false;
     } finally {
       setSaving(false);

@@ -1009,6 +1009,41 @@ pub(super) fn focus(
     .map_err(|error| error.to_string())
 }
 
+pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {
+    let handle = app.clone();
+    let from = from.to_owned();
+    on_main(app, move || {
+        if keyboard::holder().as_ref() != Some(&from) {
+            return Ok(false);
+        }
+        let next = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .keyboard_sibling(&from, forward);
+        let taken = next.filter(|label| {
+            desktop(|desktop| {
+                let taken = desktop
+                    .bars
+                    .get(label)
+                    .is_some_and(|bar| keyboard::take(&bar.window, label, bar.xid));
+                if taken && let Some(bar) = desktop.bars.get(&from) {
+                    keyboard::end(&bar.window, &from);
+                }
+                taken
+            })
+        });
+        let Some(label) = taken else {
+            return Ok(false);
+        };
+        handle
+            .emit_to(label, super::FOCUS_EVENT, registry::pass_start(forward))
+            .map_err(|error| error.to_string())?;
+        Ok(true)
+    })?
+}
+
 fn display_in_use() -> Option<String> {
     let window = with_connection(Connected::active_bounds)?;
     watch::view()?

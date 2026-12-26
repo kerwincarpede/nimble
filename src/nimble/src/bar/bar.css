@@ -667,7 +667,7 @@
    over its surface. */
 .bar-preset[data-finish="segments"] .bar-preset-zone,
 .bar-preset[data-finish="segments"] .bar-preset-zone > .bar-cap { gap: 0; }
-.bar-preset[data-finish="segments"] .bar-preset-zone > * {
+.bar-preset[data-finish="segments"] .bar-preset-zone > :where(:not(:empty)) {
   padding-inline: 12px;
   align-self: stretch;
   display: flex;

@@ -53,10 +53,11 @@ interface Options {
   outside?: LeaderConfig;
   recoveredFrom?: string | null;
   unsaved?: boolean;
+  error?: string | null;
   live?: WorkspaceSnapshot;
 }
 
-function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live }: Options = {}) {
+function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live, error = null }: Options = {}) {
   const calls = mockCommands({
     leader_request: () => null,
     ...(live && { live_workspace_request: ({ request }) => request.kind === "status" ? live.status : live }),
@@ -67,6 +68,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
     },
   });
   const edits = vi.fn<(next: LeaderConfig) => void>();
+  const reload = vi.fn();
   const workspaces: Workspaces = { snapshot: null, profiles, error: null, save: { state: "saved" }, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {}, hiddenRun: null, hideRun: () => {} };
 
   function Harness() {
@@ -79,7 +81,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
       dirty: !!draft && draft !== base,
       saving: false,
       changedOutside: false,
-      error: null,
+      error,
       recoveredFrom,
       edit: (next) => {
         setDraft(next);
@@ -87,7 +89,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
       },
       save: async () => true,
       discard: () => setDraft(base),
-      reload: () => {},
+      reload,
     };
     return (
       <HostContext.Provider value={host}>
@@ -112,8 +114,16 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
 
   render(<Harness />);
   const latest = () => edits.mock.lastCall?.[0].leaders ?? [];
-  return { calls, edits, latest };
+  return { calls, edits, latest, reload };
 }
+
+it("says why the leaders could not be opened and tries again", async () => {
+  const user = userEvent.setup();
+  const { reload } = show({ config: null, error: "settings.toml: line 4, column 9: unknown variant `press`" });
+  expect(screen.getByText(/unknown variant `press`/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(reload).toHaveBeenCalledOnce();
+});
 
 it("explains a refused shortcut on the leader that uses it", () => {
   const other: Leader = { ...code, trigger: { ...code.trigger, key: "Control+Alt+KeyK" } };

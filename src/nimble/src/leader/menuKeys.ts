@@ -56,6 +56,7 @@ export function menuKeyOf(
   if (event.code && NUMPAD.has(event.code)) return event.code;
   const { key } = event;
   if (key === " ") return "Space";
+  if (key === "Help" && platform === "macos") return "Insert";
   if (NAMED.has(key) || key === "Escape" || key === "Backspace") return key;
   if ([...key].length !== 1 || !key.trim()) return null;
   if (platform !== "macos" && event.getModifierState?.("CapsLock")) {
@@ -122,7 +123,8 @@ export function keyText(key: string, platform: Platform): string {
 export function keyCap(key: string, platform: Platform = "macos"): string {
   if ([...key].length !== 1) return keyText(key, platform);
   if (key.toUpperCase() === key && key.toLowerCase() !== key) return `⇧${key}`;
-  return key.toUpperCase();
+  const capital = key.toUpperCase();
+  return [...capital].length === 1 ? capital : key;
 }
 
 const SPOKEN: Record<string, string> = {

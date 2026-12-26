@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { Icon } from "../app/icons";
 import { hasMenuBar, useHost } from "../app/platform";
-import type { BarSettingsRequest, BarSettingsStatus } from "../bar/api";
+import type { BarDisplayStatus, BarSettingsRequest, BarSettingsStatus } from "../bar/api";
+
+const LEAST_MENU_BAR = 22;
+
+function reachesTop({ bars, using }: BarDisplayStatus) {
+  return bars.length ? bars.some(({ frame: [, top] }) => top < LEAST_MENU_BAR) : using.side !== "bottom";
+}
 
 export default function MenuBarNotice({ status, save, onChanged }: {
   status: BarSettingsStatus;
@@ -11,7 +17,7 @@ export default function MenuBarNotice({ status, save, onChanged }: {
   const host = useHost();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(false);
-  const covered = status.enabled && !status.menuBarAutoHide;
+  const covered = status.enabled && !status.menuBarAutoHide && status.displays.some(reachesTop);
   if (!hasMenuBar(host) || (!covered && (status.enabled || !status.menuBarHiddenByNimble))) return null;
   const set = async (hideMenuBar: boolean) => {
     if (busy) return;

@@ -436,6 +436,8 @@ impl DeskCommand {
 pub(super) const RESIZE_STEP: f64 = 50.0;
 pub(super) const LEAVES_SCROLLING: &str =
     "This shortcut switches between Tiles and Accordion. Choose one of them first.";
+pub(super) const ROTATES_GROUPS: &str = "Rotate split works in Split and in groups in Tiles.";
+pub(super) const SWITCHES_STACK: &str = "In Main and stack, this shortcut switches the stack. Focus a window in a stack of two or more.";
 pub(super) const NOTHING_THERE: &str = "No tiled window in that direction.";
 pub(super) const NO_ZONE_THERE: &str = "No zone in that direction.";
 
@@ -800,11 +802,15 @@ impl Container {
                 *self = super::split::spiral(&ids, area, gap);
             }
             Flatten => {
-                self.children.clear();
-                for (w, _) in frames {
-                    self.insert(w);
-                }
+                let order: Vec<WindowId> = frames.iter().map(|(w, _)| *w).collect();
+                self.arrange_again(&order);
                 self.mode = Mode::Tiles;
+            }
+            RotateSplit
+                if self.mode == Mode::MainAndStack
+                    && self.children.iter().any(|c| c.node == Node::Window(id)) =>
+            {
+                return Err(ROTATES_GROUPS.into());
             }
             RotateSplit => super::split::rotate(self, id, area)?,
             MakeMain | MoreInMain | FewerInMain => {
@@ -812,6 +818,9 @@ impl Container {
             }
             Layout => {
                 let (p, _, _) = self.parent_of(id, orientation).unwrap();
+                if p.mode == Mode::MainAndStack {
+                    return Err(SWITCHES_STACK.into());
+                }
                 p.toggle_mode();
             }
             Grow | Shrink => {

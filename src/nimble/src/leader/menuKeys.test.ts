@@ -30,6 +30,12 @@ describe("menuKeyOf", () => {
     expect(menuKeyOf({ key: "Delete" })).toBe("Delete");
   });
 
+  it("knows Insert by the name macOS gives it", () => {
+    expect(menuKeyOf({ key: "Help", code: "Help" }, "macos")).toBe("Insert");
+    expect(menuKeyOf({ key: "Help", code: "Help" }, "linux")).toBeNull();
+    expect(menuKeyOf({ key: "Insert", code: "Insert" }, "windows")).toBe("Insert");
+  });
+
   it("passes Escape and Backspace through for the menu, and ignores modifiers and dead keys", () => {
     expect(menuKeyOf({ key: "Escape", code: "Escape" })).toBe("Escape");
     expect(menuKeyOf({ key: "Backspace", code: "Backspace" })).toBe("Backspace");
@@ -67,6 +73,8 @@ describe("key legends", () => {
     expect(keyCap(";")).toBe(";");
     expect(keyCap("F5")).toBe("F5");
     expect(keyCap("Numpad5", "windows")).toBe("Num 5");
+    expect(keyCap("ö")).toBe("Ö");
+    expect(keyCap("ß")).toBe("ß");
   });
 
   it("prints named keys as each platform does", () => {

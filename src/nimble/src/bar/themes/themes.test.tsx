@@ -329,6 +329,32 @@ describe("Workspace bar themes", () => {
     expect(themeTokensWith("ember", { light: { accent: "#612233", onAccent: "#ffeedd" } })["--theme-light-on-accent"]).toBe("#ffeedd");
   });
 
+  it.each([
+    ["#fb0", "#000"],
+    ["#114f", "#fff"],
+    ["#14145acc", "#fff"],
+    ["rgb(20 20 90)", "#fff"],
+    ["rgba(255, 176, 0, 0.9)", "#000"],
+    ["rgb(100% 90% 20%)", "#000"],
+    ["hsl(240 60% 20%)", "#fff"],
+    ["hsl(-300deg 100% 50%)", "#000"],
+    ["oklch(0.8 0.17 75)", "#000"],
+    ["oklch(30% 0.12 0.75turn)", "#fff"],
+    ["oklab(0.9 none 0.1)", "#000"],
+    ["OKLAB(0.25 0 -0.1)", "#fff"],
+  ])("chooses text that reads on the accent %s", (accent, ink) => {
+    for (const appearance of ["dark", "light"] as const) {
+      expect(themeTokensWith("ember", { [appearance]: { accent } })[`--theme-${appearance}-on-accent`]).toBe(ink);
+    }
+  });
+
+  it("keeps the theme's own text colour over an accent it can't read", () => {
+    const own = themeTokensWith("ember", {})["--theme-dark-on-accent"];
+    for (const accent of ["#ffb00", "rgb(1 2)", "rgb(a b c)"]) {
+      expect(themeTokensWith("ember", { dark: { accent } })["--theme-dark-on-accent"]).toBe(own);
+    }
+  });
+
   it("takes a theme file's colours and panel blur over the theme's, and ignores what it cannot use", () => {
     const stored = {
       ...themed("ember", "top").display.preset!,

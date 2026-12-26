@@ -20,7 +20,7 @@ import { isPortrait } from "./zones/geometry";
 function CycleCard({ tiling, disabled, save }: { tiling: TilingSettings; disabled: boolean; save: SetupProps["save"] }) {
   const { platform } = useHost();
   const included = layoutsInCycle(tiling);
-  const chord = chordsFor(tiling, { kind: "window", command: "cycle-layout" }, platform)[0] ?? (defaultCycleActive(tiling, platform) ? DEFAULT_CYCLE_LAYOUT : undefined);
+  const chord = chordsFor(tiling, { kind: "window", command: "cycle-layout" })[0] ?? (defaultCycleActive(tiling, platform) ? DEFAULT_CYCLE_LAYOUT : undefined);
   return (
     <Card id="ws-cycle" title="Cycle layouts" className="wp-cycle-card"
       tools={chord && <kbd className="kc xs">{keyLabel(chord, platform)}</kbd>}>

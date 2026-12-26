@@ -18,11 +18,14 @@ const SIDE_NAMES: Record<Exclude<MainSide, "auto">, string> = { left: "left", ri
 
 const SAMPLE_WINDOWS = 4;
 
-export function MainAndStackPreview({ width, height, name, settings }: { width: number; height: number; name: string; settings: MainAndStack }) {
+export function MainAndStackPreview({ width, height, bounds, name, settings }: {
+  width: number; height: number; bounds?: { width: number; height: number }; name: string; settings: MainAndStack;
+}) {
   const gap = Math.max(width, height) / 100;
   const area = { x: gap, y: gap, width: width - gap * 2, height: height - gap * 2 };
-  const frames = mainAndStackFrames(area, settings, SAMPLE_WINDOWS, gap);
-  const side = resolveSide(settings.side, width, height);
+  const whole = bounds ?? { width, height };
+  const side = resolveSide(settings.side, whole.width, whole.height);
+  const frames = mainAndStackFrames(area, { ...settings, side }, SAMPLE_WINDOWS, gap);
   const where = side === "centre" ? "in the centre" : `on the ${SIDE_NAMES[side]}`;
   const auto = settings.side === "auto" ? "Auto puts the main window" : "The main window is";
   return (
@@ -45,7 +48,7 @@ export default function MainAndStackDialog({ snapshot, disabled, save, onClose }
   const shown = displays.find((display) => display.primary) ?? displays[0];
   const [shape, setShape] = useState<Shape>(shown?.workArea ? "display" : "ultrawide");
   const sample = shape === "display" && shown?.workArea
-    ? { width: shown.workArea.width, height: shown.workArea.height, name: shown.name }
+    ? { width: shown.workArea.width, height: shown.workArea.height, bounds: shown.bounds, name: shown.name }
     : SHAPES[shape === "display" ? "ultrawide" : shape];
   const change = (next: Partial<MainAndStack>) => void save((current) => saveMainAndStack(current, next));
   return (

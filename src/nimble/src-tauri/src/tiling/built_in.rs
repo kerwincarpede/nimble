@@ -47,6 +47,10 @@ impl WindowTraits {
     pub fn is_unknown(&self) -> bool {
         *self == UNKNOWN_TRAITS
     }
+
+    pub fn never_tiles(&self) -> bool {
+        self.fixed_size && Platform::current() == Platform::Macos
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]

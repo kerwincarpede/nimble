@@ -291,6 +291,27 @@ describe("Configure GitHub", () => {
     expect(screen.getByText("No repositories yet")).toBeInTheDocument();
   });
 
+  it("ignores the answer for a name you have since corrected", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: [], intervalMinutes: 5 } });
+    const answers: Record<string, (found: { name: string; problem: "notFound" | null }) => void> = {};
+    const calls = setup(({ repository }) => new Promise((resolve) => { answers[repository] = resolve; }));
+    render(<GithubChoices />);
+    await user.click(screen.getByRole("button", { name: "Add repository" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repository" });
+    const input = within(dialog).getByRole("textbox", { name: "Repository" });
+    await user.type(input, "northwind/relay{Enter}");
+    await user.clear(input);
+    await user.type(input, "northwind/lens{Enter}");
+    await act(async () => answers["northwind/relay"]({ name: "northwind/relay", problem: null }));
+    expect(saved(calls)).toEqual([]);
+    expect(within(dialog).getByRole("button", { name: "Add repository" })).toBeDisabled();
+    await act(async () => answers["northwind/lens"]({ name: "northwind/lens", problem: null }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("northwind/lens")).toBeInTheDocument();
+    expect(screen.queryByText("northwind/relay")).not.toBeInTheDocument();
+  });
+
   it("adds a pasted link after one check and refuses bad, missing, forbidden and repeated ones", async () => {
     const user = userEvent.setup();
     resetSettings({ github: { repositories: ["northwind/relay"], intervalMinutes: 5 } });

@@ -217,6 +217,57 @@ describe("useLeaderStore", () => {
     expect(saved).toBe(true);
   });
 
+  it.each(["rev-1", "rev-3"])("saves edits again once an outside change is undone, as %s", async (undone) => {
+    let revision = "rev-1";
+    let name = "Main";
+    const { result, requests } = await loadedStore({
+      load: () => ({ config: config(name), revision, recoveredFrom: null }),
+      save: () => {
+        if (revision === "rev-2") throw new Error("The configuration changed outside Nimble. Reload it before saving.");
+        return { revision: "rev-4" };
+      },
+    });
+    act(() => result.current.edit(config("Mine")));
+    revision = "rev-2";
+    name = "Outside";
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision }));
+    await waitFor(() => expect(result.current.changedOutside).toBe(true));
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(result.current.error).toContain("changed outside Nimble");
+
+    revision = undone;
+    name = "Main";
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision }));
+    await waitFor(() => expect(result.current.changedOutside).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.config).toEqual(config("Mine"));
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(requests()).toContainEqual({ kind: "saveConfig", config: config("Mine"), basedOn: undone });
+    expect(result.current.dirty).toBe(false);
+  });
+
+  it.each(["a configuration change", "a focus"])("loads after a first load that failed, on %s", async (cause) => {
+    let broken = true;
+    const { result } = start({
+      load: () => {
+        if (broken) throw new Error("settings.toml: line 4, column 9: unknown variant `press`");
+        return { config: config("Main"), revision: "rev-1", recoveredFrom: null };
+      },
+    });
+    await waitFor(() => expect(result.current.error).toContain("press"));
+    broken = false;
+    await act(async () => {
+      if (cause === "a focus") window.dispatchEvent(new Event("focus"));
+      else await emit(CONFIG_CHANGED_EVENT, { revision: "rev-1" });
+    });
+    await waitFor(() => expect(result.current.config).toEqual(config("Main")));
+    expect(result.current.error).toBeNull();
+  });
+
   it("does not flag its own save's announcement as an outside change", async () => {
     let revision = "rev-1";
     let name = "Main";

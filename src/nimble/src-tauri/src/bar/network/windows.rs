@@ -139,6 +139,7 @@ impl Native {
             interface: format!("{adapter:?}"),
             received: row.InOctets,
             sent: row.OutOctets,
+            wraps_at: None,
         })
     }
 }

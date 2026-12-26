@@ -12,9 +12,10 @@ import { runsCompositorCommand, useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
 import { runtime } from "../runtime/api";
 import { TargetFields } from "../runtime/TargetFields";
+import { usePageEvent } from "../runtime/usePageEvent";
 import { blankTarget, type Permissions } from "../runtime/types";
 import type { Profile } from "../workspace/api";
-import { leader as request } from "./api";
+import { CAPS_LOCK_EVENT, leader as request } from "./api";
 import { useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
 import { targetLabel } from "./targetLabel";
@@ -84,7 +85,9 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     if (!listening) return;
     event.preventDefault();
     event.stopPropagation();
-    if (stillHeld(event)) return;
+    if (!stillHeld(event)) take(event);
+  };
+  const take = (event: Parameters<typeof recordedKey>[0]) => {
     if (event.code === "Escape") {
       setListening(false);
       setMessage(null);
@@ -107,6 +110,8 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     setMessage(null);
     setListening(false);
   };
+
+  usePageEvent(CAPS_LOCK_EVENT, () => take({ code: "CapsLock", key: "CapsLock", keyCode: 20, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }), listening);
 
   const error = leaderError(status, leader.id);
   const setMode = (mode: TriggerMode) => {

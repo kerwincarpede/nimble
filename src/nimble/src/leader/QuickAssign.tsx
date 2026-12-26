@@ -4,14 +4,16 @@ import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { appItem, LETTERS, opens } from "../onboarding/setup";
 import { AppTile } from "../runtime/TargetFields";
-import { workspace, type InstalledApp } from "../workspace/api";
-import { useInstalledApps } from "../workspace/apps";
+import { workspace, type InstalledApp, type OpenWindow } from "../workspace/api";
+import { appMatches, hasOpenWindow, useInstalledApps } from "../workspace/apps";
 import { plural } from "../workspace/profile";
 import { labelOf } from "./keymap";
 import { keyCap, latinKeyOf, letterPlace } from "./menuKeys";
 import LeaderCaps from "./LeaderCaps";
 import { suggestKey } from "./triggers";
 import type { Leader, MenuItem } from "./types";
+import { useHeldKeys } from "./useHeldKeys";
+import { undoItems } from "./undo";
 import "../live-workspaces/keyStyles.css";
 
 function Key({ letter }: { letter: string }) {
@@ -21,13 +23,15 @@ function Key({ letter }: { letter: string }) {
 export default function QuickAssign({ leader, onItems, onClose }: { leader: Leader; onItems: (items: MenuItem[]) => void; onClose: () => void }) {
   const { platform } = useHost();
   const installed = useInstalledApps();
-  const [running, setRunning] = useState<Set<string>>(new Set());
+  const [windows, setWindows] = useState<OpenWindow[]>([]);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [chosen, setChosen] = useState<InstalledApp | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const [said, setSaid] = useState<{ text: ReactNode; before: MenuItem[] | null } | null>(null);
+  const [said, setSaid] = useState<{ text: ReactNode; made: { before: MenuItem[]; after: MenuItem[] } | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const stillHeld = useHeldKeys(platform);
+  const spent = useRef(true);
   const { items } = leader;
   const at = (letter: string) => items.find((item) => item.key === letter) ?? items.find((item) => item.key.toLowerCase() === letter);
   const keyOf = (app: InstalledApp) => items.find((item) => opens(item, app))?.key ?? null;
@@ -37,11 +41,10 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
     return key && LETTERS.includes(key) ? key : null;
   };
   useEffect(() => {
-    workspace({ kind: "openWindows" }).then(({ windows }) => setRunning(new Set(windows.map((window) => window.appName)))).catch(() => {});
+    workspace({ kind: "openWindows" }).then(({ windows }) => setWindows(windows)).catch(() => {});
   }, []);
-  const wanted = query.trim().toLowerCase();
-  const found = (installed ?? []).filter(({ name }) => name.toLowerCase().includes(wanted))
-    .sort((a, b) => Number(running.has(b.name)) - Number(running.has(a.name)));
+  const found = (installed ?? []).filter((app) => appMatches(app, query))
+    .sort((a, b) => Number(hasOpenWindow(b, windows)) - Number(hasOpenWindow(a, windows)));
   const row = Math.min(cursor, Math.max(0, found.length - 1));
   useEffect(() => {
     document.getElementById(`quick-${row}`)?.scrollIntoView?.({ block: "nearest" });
@@ -61,7 +64,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
     input.current?.focus();
   };
   const commit = (next: MenuItem[], text: ReactNode) => {
-    setSaid({ text, before: items });
+    setSaid({ text, made: { before: items, after: next } });
     onItems(next);
     setQuery("");
     setCursor(0);
@@ -93,15 +96,22 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   const swap = () => {
     if (pending && chosen && spare) replaceWith(pending, chosen, spare);
   };
+  const undone = said?.made ? undoItems(items, said.made.before, said.made.after) : null;
   const undo = () => {
-    if (!said?.before) return;
-    onItems(said.before);
-    setSaid({ text: "Undone.", before: null });
+    if (!undone) return;
+    onItems(undone);
+    setSaid({ text: "Undone.", made: null });
     search();
   };
   const use = chosen ? pending ?? spareFor(chosen.name) : null;
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!stillHeld(event)) spent.current = !!chosen || event.key === "Enter";
+    else if (spent.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!chosen) {
       if (event.target !== input.current) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -144,7 +154,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
     const key = keyOf(chosen);
     message = <div className="quick-said"><span>Press a letter for <b>{chosen.name}</b>.{key && <> Now <kbd className="kc xs">{keyCap(key, platform)}</kbd>.</>}</span>
       {key ? <button type="button" className="btn sm" onClick={() => remove(chosen)}>Remove key</button> : <button type="button" className="btn sm ghost" onClick={search}>Cancel</button>}</div>;
-  } else if (said) message = <div className="quick-said"><span>{said.text}</span>{said.before && <button type="button" className="btn sm" onClick={undo}>Undo</button>}</div>;
+  } else if (said) message = <div className="quick-said"><span>{said.text}</span>{undone && <button type="button" className="btn sm" onClick={undo}>Undo</button>}</div>;
   else if (!free.length) message = <p className="notice warn"><span>Every letter is taken. Select an app to replace an assignment.</span></p>;
 
   return (
@@ -176,7 +186,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
               <button key={JSON.stringify(app.app)} id={`quick-${index}`} type="button" role="option" tabIndex={-1} aria-selected={chosen ? app === chosen : index === row} onClick={() => choose(app)}>
                 <AppTile name={app.name} app={app.app} size={28} />
                 <span className="ob-app-name">{app.name}</span>
-                {running.has(app.name) && <small><i className="run-dot" aria-hidden="true" /> Running</small>}
+                {hasOpenWindow(app, windows) && <small><i className="run-dot" aria-hidden="true" /> Running</small>}
                 {key && <kbd className="kc sm signal">{keyCap(key, platform)}</kbd>}
               </button>
             );

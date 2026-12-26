@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../../../app/icons";
 import { moveRadio } from "../../../app/radioGroup";
 import { useToast } from "../../../app/toast";
@@ -79,7 +79,7 @@ export default function FocusLooks({ look, defaults, highlight, onLook, onHighli
   const deleted = removed && !presets.some(({ name }) => name.toLowerCase() === removed.preset.name.toLowerCase()) ? removed : null;
   const own = choice === null ? look : tuned && currentChoice(tuned, defaults, presets) === null ? tuned : null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const target = focusNext.current;
     if (target === null) return;
     const chips = [...(group.current?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])];

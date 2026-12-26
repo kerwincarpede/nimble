@@ -1,4 +1,4 @@
-import { ENGLISH_DATES } from "../../app/format";
+import { ENGLISH_DATES, time } from "../../app/format";
 import type { Platform } from "../../runtime/types";
 import type { AiBalance, AiLimit, AiProvider, AiSummary, AiWarning } from "./api";
 
@@ -55,13 +55,13 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 export function runsOutText(at: number, now: Date = new Date()): string {
   const when = new Date(at * 1000);
   if (sameDay(when, now)) {
-    return `at ${when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+    return `at ${time(when)}`;
   }
   return `on ${when.toLocaleDateString(ENGLISH_DATES, { weekday: "long" })}`;
 }
 
 export function nextCheckText(at: number): string {
-  return `Next check at ${new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`;
+  return `Next check at ${time(new Date(at * 1000))}.`;
 }
 
 export function warningText(warning: AiWarning, now: Date = new Date()): string {
@@ -92,7 +92,7 @@ export function balanceText(balance: AiBalance): string {
 
 /** A clock time such as "11:20" for a Unix time in seconds. */
 export function clockText(at: number): string {
-  return new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return time(new Date(at * 1000));
 }
 
 export function resetAtText(at: number, now: Date = new Date()): string {
@@ -141,13 +141,16 @@ export function shownLimit(provider: AiProvider): AiLimit | null {
 
 export const qualifiedName = (limit: AiLimit) => limit.group ? `${limit.group} · ${limit.name}` : limit.name;
 
-/** The shown limit's own pace: behind only when that limit is, and its run-out only when the warning is for it. */
+/** A limit's own pace: behind only when that limit is, and its run-out only when the warning is for it. */
+export function limitPace({ warning }: AiProvider, limit: AiLimit): { behind: number | null; runsOutAt: number | null } {
+  const runsOutAt = warning && limit.behind && warning.limit === qualifiedName(limit) ? warning.runsOutAt : null;
+  return { behind: limit.behind && limit.behind > 0 ? limit.behind : null, runsOutAt };
+}
+
+/** The pace of the limit a reading shows. */
 export function shownPace(provider: AiProvider): { limit: AiLimit; behind: number | null; runsOutAt: number | null } | null {
   const limit = shownLimit(provider);
-  if (!limit) return null;
-  const warning = provider.warning;
-  const runsOutAt = warning && limit.behind && warning.limit === qualifiedName(limit) ? warning.runsOutAt : null;
-  return { limit, behind: limit.behind && limit.behind > 0 ? limit.behind : null, runsOutAt };
+  return limit && { limit, ...limitPace(provider, limit) };
 }
 
 export type AccountState = "live" | "stale" | "waiting" | "signin" | "error" | "none";
@@ -166,12 +169,14 @@ export const shortAccountName = (name: string) => name.split(" · ")[0];
 
 export interface Closest { provider: AiProvider; limit: AiLimit }
 
-/** The lowest balance across accounts: the one the bar hints its reset for. */
+/** The limit with the least left across every account. When limits tie, the one the bar shows wins. */
 export function closestLimit(providers: AiProvider[] | null | undefined): Closest | null {
   let best: Closest | null = null;
   for (const provider of providers ?? []) {
-    const limit = shownLimit(provider);
-    if (limit && (best === null || limit.remaining < best.limit.remaining)) best = { provider, limit };
+    const shown = shownLimit(provider);
+    for (const limit of shown ? [shown, ...provider.limits] : []) {
+      if (best === null || limit.remaining < best.limit.remaining) best = { provider, limit };
+    }
   }
   return best;
 }

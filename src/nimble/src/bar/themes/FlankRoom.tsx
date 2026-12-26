@@ -1,13 +1,10 @@
 import { memo } from "react";
 import type { BarState } from "../api";
 import { limitSlots, SLOT_LIMIT, splitSlots, type WorkspaceSlot } from "../workspaces";
-import { flankRoom, GIVES, type FlankSide, type Given } from "./flankFit";
+import { BEFORE_WORKSPACES, flankRoom, GIVES, type FlankSide } from "./flankFit";
 import { useRoom } from "./useRoom";
+import { without } from "./widgetRoom";
 
-const WIDGETS: Partial<Record<Given, string>> = {
-  teams: ".bar-teams", github: ".bar-github", bluetooth: ".bar-bluetooth", network: ".bar-network", volume: ".bar-device-volume",
-  ai: ".bar-ai-reading", memory: ".bar-system-memory", cpu: ".bar-system-cpu", battery: ".bar-device-battery", frontApp: ".bar-front-app",
-};
 const FIGURES = ".bar-preset-flank, .bar-device-date, .bar-system-value, .bar-ai-value, .bar-device-widget > span:not([class])";
 const HOLDS = ".bar-preset-flank, .bar-preset-island, .bar-preset-zone";
 const EDGE = 8;
@@ -16,6 +13,7 @@ const SLEEVE_SLOT = 30;
 const USUAL_SLOT = 30;
 const USUAL_COUNT = 40;
 const DIGIT = 8;
+const YIELDED = `[data-without~="${GIVES[BEFORE_WORKSPACES - 1]}"]`;
 
 const px = (value: string) => Number.parseFloat(value) || 0;
 const total = (numbers: number[]) => numbers.reduce((sum, number) => sum + number, 0);
@@ -74,6 +72,15 @@ function countWidth({ counts }: SlotWidths, hidden: number, rail: boolean) {
   return counts.get(digits) ?? width + (digits - measured) * DIGIT;
 }
 
+function failureWidth(cap: HTMLElement, own = widthIn(cap), style = getComputedStyle(cap)) {
+  const least = Math.min(own, px(style.minWidth) || own);
+  const error = cap.querySelector<HTMLElement>(".bar-error");
+  const text = cap.querySelector<HTMLElement>(".bar-error-text");
+  if (!error || !text || cap.closest(YIELDED)) return least;
+  const most = px(getComputedStyle(error).maxWidth) || Infinity;
+  return Math.max(least, own - error.offsetWidth + Math.min(most, error.offsetWidth - text.offsetWidth + text.scrollWidth));
+}
+
 function natural(element: HTMLElement): number {
   if (!element.offsetWidth) return 0;
   const style = getComputedStyle(element);
@@ -83,7 +90,7 @@ function natural(element: HTMLElement): number {
   }
   const own = widthIn(element, style);
   const margins = element.dataset.beside === undefined ? px(style.marginLeft) + px(style.marginRight) : 0;
-  if (element.matches(".bar-error-cap")) return Math.min(own, px(style.minWidth) || own) + margins;
+  if (element.matches(".bar-error-cap")) return failureWidth(element, own, style) + margins;
   const app = element.querySelector<HTMLElement>(":scope > .bar-front-app");
   const name = app?.querySelector<HTMLElement>(".bar-front-app-name:not(.visually-hidden)");
   if (!app || !name || style.flexShrink === "0") return own + (app && style.flexShrink !== "0" ? 0 : margins);
@@ -100,6 +107,16 @@ function roomOf(zone: HTMLElement) {
   const room = widthIn(zone);
   zone.style.width = width;
   return room;
+}
+
+function fullWidth(surface: HTMLElement) {
+  const failure = surface.querySelector<HTMLElement>(".bar-error-cap");
+  surface.style.maxWidth = "none";
+  if (failure) failure.style.width = `${failureWidth(failure)}px`;
+  const width = widthIn(surface);
+  surface.style.removeProperty("max-width");
+  failure?.style.removeProperty("width");
+  return width;
 }
 
 interface Side {
@@ -167,7 +184,7 @@ function sidesOf(bar: HTMLElement, slots: WorkspaceSlot[], widths: SlotWidths): 
     if (!notched) {
       const zones = [...surface.querySelectorAll<HTMLElement>(":scope > .bar-preset-zone")];
       const room = () => bar.offsetWidth - 2 * EDGE;
-      const width = () => widthIn(surface);
+      const width = () => fullWidth(surface);
       return [{ zones, room, width, workspaces: all, roomy: () => width() <= room() }];
     }
     const style = getComputedStyle(surface);
@@ -201,17 +218,7 @@ function sidesOf(bar: HTMLElement, slots: WorkspaceSlot[], widths: SlotWidths): 
 }
 
 function give(zones: HTMLElement[], count: number) {
-  const given = GIVES.slice(0, count);
-  for (const zone of zones) {
-    if (given.length) {
-      const names = given.join(" ");
-      if (zone.dataset.without !== names) zone.dataset.without = names;
-    } else delete zone.dataset.without;
-    const gone = given.flatMap((name) => WIDGETS[name] ?? []).join();
-    for (const cap of zone.querySelectorAll<HTMLElement>(":scope > .bar-cap:not(.bar-preset-workspaces, .bar-error-cap)")) {
-      cap.toggleAttribute("data-spent", Boolean(gone) && cap.childElementCount > 0 && [...cap.children].every((widget) => widget.matches(gone)));
-    }
-  }
+  for (const zone of zones) without(zone, GIVES.slice(0, count));
 }
 
 function contentsOf({ zones }: Side) {

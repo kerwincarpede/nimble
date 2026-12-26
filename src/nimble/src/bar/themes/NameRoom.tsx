@@ -1,7 +1,9 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { nameRoom, type Dropped, type NameSide, type NamedSlot } from "./nameFit";
+import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
+import { fitWidgets, forgetWidgets } from "./widgetRoom";
 
 const VALUES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > span, .bar-device-volume > span";
 const HOT = ".bar-system-reading[data-level] > .bar-system-value";
@@ -92,7 +94,7 @@ function noticeSpan(bar: HTMLElement): { need: number; room: number } | null {
   const body = bar.querySelector<HTMLElement>(":scope > .bar-notice[data-style=\"bar\"] .bar-notice-body");
   const label = body?.querySelector<HTMLElement>(".bar-notice-label");
   if (!body || !label) return null;
-  const words = Math.min(LONGEST_NOTICE, label.scrollWidth + 1);
+  const words = Math.min(LONGEST_NOTICE, noticeWords(label));
   const readings = [...bar.querySelectorAll<HTMLElement>(".bar-cap:not(.bar-preset-workspaces, :empty)")].map((cap) => cap.getBoundingClientRect());
   const box = bar.getBoundingClientRect();
   if (bar.dataset.notch !== undefined) {
@@ -176,7 +178,7 @@ function holdCalm(bar: HTMLElement) {
   bar.dataset.held = "";
 }
 
-function fit(bar: HTMLElement) {
+function fitNames(bar: HTMLElement) {
   if (bar.classList.contains("bar-rail")) {
     fitRail(bar);
     return;
@@ -203,7 +205,12 @@ function fit(bar: HTMLElement) {
   settle(bar);
 }
 
+function fit(bar: HTMLElement) {
+  fitWidgets(bar, () => fitNames(bar));
+}
+
 function clear(bar: HTMLElement) {
+  forgetWidgets(bar);
   for (const name of ["close", "fitted", "held"]) delete bar.dataset[name];
   for (const zone of zonesOf(bar)) for (const name of ["names", "dropped", "least"]) delete zone.dataset[name];
   for (const name of ["--folio-lead", "--folio-front", "--folio-notice", ...HELD]) bar.style.removeProperty(name);

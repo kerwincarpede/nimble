@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { MenuItem } from "../leader/types";
 import { setToggle, toggleState } from "./keyBindings";
 import { applyStyle, HYPER, NO_LAYOUT, planStyle, type StyleChoice, type StyleContext } from "./keyStyles";
-import { resetKeys, withShortcutsOf } from "./resetKeys";
+import { resetKeys, undoShortcuts } from "./resetKeys";
 import type { TilingSettings } from "./tiling";
 
 const where: StyleContext = { platform: "macos", layout: NO_LAYOUT, portal: false, workspaces: ["Code", "Mail"], labels: ["1", "2"], leaderKeys: [] };
 const vim: StyleChoice = { style: "vim", modifier: "Alt" };
-const styled = (choice = vim, context = where) => applyStyle(null, planStyle(choice, context), context);
+const styled = (choice = vim, context = where) => applyStyle(null, planStyle(choice, context));
 const defaults = styled();
 const tools = (key: string): MenuItem => ({ type: "submenu", key, label: `Tools ${key}`, items: [] });
 const withKeys = (direct: NonNullable<TilingSettings["shortcuts"]>["direct"], items: MenuItem[] = []): TilingSettings => ({
@@ -66,9 +66,9 @@ describe("resetting keys", () => {
   });
 
   it("puts Same key again back to Stay", () => {
-    const back = setToggle(defaults, true, "macos");
-    expect(toggleState(back, "macos")).toBe("back");
-    expect(toggleState(resetKeys(back, where).settings, "macos")).toBe("stay");
+    const back = setToggle(defaults, true);
+    expect(toggleState(back)).toBe("back");
+    expect(toggleState(resetKeys(back, where).settings)).toBe("stay");
   });
 
   it("keeps the style and modifier in use, and falls back to the default style for the layout", () => {
@@ -80,7 +80,17 @@ describe("resetting keys", () => {
 
   it("restores only the keys when it is undone", () => {
     const before = withKeys({ "Alt+G": "flatten" }, [tools("w")]);
-    const after: TilingSettings = { ...resetKeys(before, where).settings, layout: "accordion" };
-    expect(withShortcutsOf(after, before)).toEqual({ ...before, layout: "accordion" });
+    const after = resetKeys(before, where).settings;
+    expect(undoShortcuts({ ...after, layout: "accordion" }, { before, after })).toEqual({ ...before, layout: "accordion" });
+  });
+
+  it("never puts back a key that something added since already uses", () => {
+    const before = withKeys({ "Alt+Shift+G": "flatten", "Alt+Y": "close-others" }, [tools("w")]);
+    const after = withKeys({}, [tools("q")]);
+    const direct = undoShortcuts({ shortcuts: { ...after.shortcuts, direct: { "Alt+W": "balance" } } }, { before, after });
+    expect(direct.shortcuts).toMatchObject({ direct: { "Alt+W": "balance", "Alt+Y": "close-others" }, workspaceLayer: { items: [tools("q")] } });
+    const action = undoShortcuts(withKeys({}, [tools("q"), tools("y")]), { before, after });
+    expect(action.shortcuts?.direct).not.toHaveProperty("Alt+Y");
+    expect(action.shortcuts?.workspaceLayer?.items).toEqual([tools("q"), tools("y")]);
   });
 });

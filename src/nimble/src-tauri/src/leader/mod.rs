@@ -6,7 +6,7 @@ pub mod panel;
 pub mod portal;
 pub mod shortcut;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
-mod toggle;
+pub(crate) mod toggle;
 pub mod workspace_layer;
 
 use std::collections::HashMap;
@@ -28,6 +28,7 @@ use model::{Leader, LeaderConfig, LeaderTrigger, MenuItem};
 pub const OVERLAY: &str = "overlay";
 pub const ACTIVATE_EVENT: &str = "leader://activate";
 pub const TRIGGER_STATUS_EVENT: &str = "leader://trigger-status";
+pub const CAPS_LOCK_EVENT: &str = "leader://caps-lock";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const NATIVE_INPUT_EVENT: &str = "leader://native-input";
 pub const ERROR_EVENT: &str = "leader://error";
@@ -177,6 +178,7 @@ pub struct LeaderState {
     update: Mutex<()>,
     retrying: std::sync::atomic::AtomicBool,
     reported: Mutex<Option<Instant>>,
+    waiting_report: Mutex<Option<String>>,
     showings: std::sync::atomic::AtomicU64,
     fading: std::sync::atomic::AtomicU64,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -464,6 +466,12 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
         tauri::async_runtime::spawn(async move {
             let exit = Exit::starting(&app, 0);
             if let Err(error) = run_item(&app, item, menu, &exit).await {
+                let own_menu_open = matches!(menu, CutMenu::Focused)
+                    && exit.shown(&app)
+                    && app.state::<LeaderState>().native.menu_is_open();
+                if own_menu_open {
+                    dismiss(&app);
+                }
                 show_error(&app, &error);
             }
         });
@@ -603,6 +611,18 @@ impl Exit {
         }
     }
 
+    async fn hide_now<R: Runtime>(&self, app: &AppHandle<R>) {
+        let (exit, handle) = (self.clone(), app.clone());
+        let (hidden, mut received) = tauri::async_runtime::channel(1);
+        let _ = app.run_on_main_thread(move || {
+            if exit.shown(&handle) {
+                hide_menu(&handle);
+            }
+            let _ = hidden.try_send(());
+        });
+        let _ = received.recv().await;
+    }
+
     fn remaining(&self) -> Duration {
         self.ends.saturating_duration_since(Instant::now())
     }
@@ -732,6 +752,13 @@ async fn run_menu_item(
         .as_ref()
         .and_then(|_| toggle::opens_on_app(&action, Platform::current()));
     let (menu, foreground) = menu.claim(app, exit).await?;
+    let runs_a_command = matches!(
+        action.targets.for_platform(Platform::current()),
+        runtime::action::Target::Command { .. }
+    );
+    if runs_a_command && exit.released() {
+        exit.hide_now(app).await;
+    }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = foreground;
     if let Close::BeforeAction { settle } = close_order(menu, input::session()) {
@@ -930,13 +957,13 @@ fn sync_secure_input<R: Runtime>(app: &AppHandle<R>, runtime: Option<input::Hype
         );
         (triggers, bindings.recording.is_some())
     };
-    let entries = match runtime {
-        Some(rt) if rt.secure_input && !recording => {
-            shortcut::secure_hyper_bindings(&triggers, rt.include_shift)
-        }
-        _ => Vec::new(),
-    };
-    shortcut::sync_secure_hotkeys(app, entries);
+    let include_shift = runtime
+        .filter(|runtime| runtime.secure_input && !recording)
+        .map(|runtime| runtime.include_shift);
+    let entries = include_shift
+        .map(|include_shift| shortcut::secure_hyper_bindings(&triggers, include_shift))
+        .unwrap_or_default();
+    shortcut::sync_secure_hotkeys(app, entries, include_shift);
 }
 
 fn present_menu<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[String]) {
@@ -1134,6 +1161,19 @@ fn hide_menu<R: Runtime>(app: &AppHandle<R>) {
             let _ = app.hide();
         }
     }
+    let waiting = lock(&app.state::<LeaderState>().waiting_report).take();
+    if let Some(message) = waiting {
+        show_error(app, &message);
+    }
+}
+
+fn waits_for_menu(state: &LeaderState, message: &str) -> bool {
+    let mut waiting = lock(&state.waiting_report);
+    let waits = state.native.menu_is_open() && lock(&state.reported).is_none();
+    if waits {
+        *waiting = Some(message.to_owned());
+    }
+    waits
 }
 
 async fn dismiss_capture(app: &AppHandle, id: u64, leaving: Exit) -> Result<usize, String> {
@@ -1613,6 +1653,9 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
             Duration::from_millis(500),
             Duration::from_millis(10),
         );
+        if waits_for_menu(&app.state::<LeaderState>(), &message) {
+            return;
+        }
         if matches!(
             input::session(),
             input::Session::Windows | input::Session::X11
@@ -2594,6 +2637,57 @@ mod tests {
         let started = Instant::now();
         wait_for_close(app, &exit, Duration::ZERO);
         assert!(started.elapsed() < CLOSE_LIMIT);
+    }
+
+    #[test]
+    fn an_error_waits_for_the_open_menu_to_close() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let state = app.state::<LeaderState>();
+        assert!(!waits_for_menu(&state, "early"));
+        state.native.menu(true);
+        assert!(waits_for_menu(&state, "first"));
+        assert!(waits_for_menu(&state, "The command exited with code 1."));
+        assert_eq!(
+            lock(&state.waiting_report).as_deref(),
+            Some("The command exited with code 1.")
+        );
+        dismiss_now(app);
+        assert_eq!(*lock(&state.waiting_report), None);
+        assert!(!waits_for_menu(&state, "late"));
+
+        state.native.menu(true);
+        *lock(&state.reported) = Some(Instant::now());
+        assert!(!waits_for_menu(
+            &state,
+            "a newer error replaces the one shown"
+        ));
+    }
+
+    #[test]
+    fn a_command_hides_its_fading_menu_at_once_but_not_the_next_menu() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let state = app.state::<LeaderState>();
+        let hides = |exit: &Exit| {
+            *lock(&state.waiting_report) = Some("shown once the menu hides".into());
+            tauri::async_runtime::block_on(exit.hide_now(app));
+            lock(&state.waiting_report).is_none()
+        };
+        let exit = Exit::starting(app, 400);
+        assert!(hides(&exit));
+        assert!(!exit.remaining().is_zero());
+
+        state
+            .showings
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(!hides(&exit));
     }
 
     #[test]

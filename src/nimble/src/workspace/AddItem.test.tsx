@@ -46,7 +46,7 @@ describe("AddMenu", () => {
       "An appOpens it, then puts its window in place.",
       "A folderOpens it in Finder or the app you choose for folders.",
       "A websiteOpens an address in your browser, or the app that owns it.",
-      "A commandRuns it in your login shell.",
+      "A commandRuns it with sh.",
     ]);
     await user.click(screen.getByRole("menuitem", { name: /website/ }));
     expect(onChoose).toHaveBeenCalledWith("url");
@@ -129,9 +129,9 @@ describe("Adder", () => {
     backend();
     const onAdd = vi.fn();
     render(<Adder kind="app" taken={[SLACK]} onAdd={onAdd} onClose={() => {}} />);
-    const list = screen.getByRole("list", { name: "Installed apps" });
-    expect(await within(list).findByRole("button", { name: /Slack/ })).toBeDisabled();
-    await user.click(within(list).getByRole("button", { name: /Figma/ }));
+    const list = screen.getByRole("listbox", { name: "Installed apps" });
+    expect(await within(list).findByRole("option", { name: /Slack/ })).toBeDisabled();
+    await user.click(within(list).getByRole("option", { name: /Figma/ }));
     expect(onAdd).toHaveBeenCalledWith({
       id: "1-2-3-4-5",
       label: "Figma",

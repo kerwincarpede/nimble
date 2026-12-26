@@ -142,6 +142,8 @@ mod endpoint;
 pub(crate) use endpoint::wait_until_listening;
 #[cfg(any(test, target_os = "macos"))]
 mod focus;
+#[cfg(any(test, target_os = "macos"))]
+mod hand_over;
 mod hooks;
 #[cfg_attr(windows, path = "install_windows.rs")]
 mod install;
@@ -5106,16 +5108,20 @@ pub(crate) fn bar_changed() {
     }
 }
 
-pub(crate) fn bench_started(name: &str) {
+pub(crate) fn bench_started(name: &str, run: u32) {
     if let Some(manager) = MANAGER.get() {
         let screens = manager.state.lock().unwrap().screens().to_vec();
-        manager.tiler.lock().unwrap().begin_bench(name, &screens);
+        manager
+            .tiler
+            .lock()
+            .unwrap()
+            .begin_bench(name, run, &screens);
     }
 }
 
-pub(crate) fn bench_finished() {
+pub(crate) fn bench_finished(run: u32) {
     if let Some(mut tiler) = MANAGER.get().and_then(|manager| manager.tiler.lock().ok()) {
-        tiler.end_bench();
+        tiler.end_bench(run);
     }
 }
 
@@ -7546,6 +7552,8 @@ mod tests {
         hidden_apps: std::collections::BTreeSet<crate::tiling::WindowId>,
         resizes:
             std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
+        tab: Option<(crate::tiling::WindowId, crate::tiling::isolation::Identity)>,
+        tab_changes: Vec<crate::tiling::isolation::TabChange>,
     }
 
     struct IsolatedFake(Arc<Mutex<IsolatedDesktopState>>);
@@ -7791,6 +7799,18 @@ mod tests {
             if state.unavailable.contains(&id) || state.hidden_or_protected.contains(&id) {
                 return Err(key.refusal("Protected, stale or ambiguous identity."));
             }
+            let tab = state.motion.tab.as_ref();
+            let id = match tab.filter(|(_, tab)| tab == key) {
+                Some((id, _)) => {
+                    return Ok(state
+                        .windows
+                        .iter()
+                        .find(|w| w.id == *id)
+                        .map(|w| (w.id, w.frame)));
+                }
+                None if tab.is_some_and(|(changed, _)| *changed == id) => return Ok(None),
+                None => id,
+            };
             Ok(state.windows.iter().find(|w| w.id == id).and_then(|w| {
                 let bundle = w.bundle_id.as_deref().unwrap_or("org.nimble.App");
                 (Self::identity(id, bundle) == *key).then_some((id, w.frame))
@@ -7815,6 +7835,14 @@ mod tests {
                 state.hidden_or_protected.insert(u64::from(key.number));
             }
             found
+        }
+
+        fn tab_changes(&self) -> Vec<crate::tiling::isolation::TabChange> {
+            self.0.lock().unwrap().motion.tab_changes.clone()
+        }
+
+        fn tab_changes_saved(&mut self) {
+            self.0.lock().unwrap().motion.tab_changes.clear();
         }
 
         fn isolation_window_visible(
@@ -8743,6 +8771,42 @@ mod tests {
         assert!(!journey.parked(2));
         assert_eq!(journey.workspace(), "1");
         assert!(journey.manager.state.lock().unwrap().tiling());
+    }
+
+    #[test]
+    fn a_hidden_window_whose_tab_changes_returns_to_its_own_workspace() {
+        let journey = FocusJourney::start();
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            let before = IsolatedFake::identity(2, "com.example.Browser");
+            let now = crate::tiling::isolation::Identity {
+                number: 92,
+                ..before.clone()
+            };
+            desktop.motion.tab = Some((2, now.clone()));
+            desktop.motion.tab_changes = vec![(before, now)];
+        }
+        journey.tick();
+        assert!(
+            journey
+                .desktop
+                .lock()
+                .unwrap()
+                .motion
+                .tab_changes
+                .is_empty()
+        );
+        assert!(journey.parked(2));
+        let saved = std::fs::read_to_string(journey._dir.path().join("recovery.json")).unwrap();
+        assert!(saved.contains("\"number\":92") && !saved.contains("\"number\":2,"));
+        assert_eq!(journey.workspace(), "1");
+
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        assert!(!journey.parked(2) && journey.parked(1));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
     }
 
     #[test]

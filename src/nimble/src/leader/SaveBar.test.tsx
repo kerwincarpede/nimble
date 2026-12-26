@@ -232,6 +232,19 @@ describe("SaveBar with autosave on", () => {
     expect(within(leaders().getByRole("status")).getByText("leaders.toml", { selector: "code" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["The configuration is not valid: /Users/me/.config/nimble/settings.toml: TOML parse error at line 20, column 10.", "settings.toml"],
+    ["The configuration is not valid: C:\\Users\\me\\dotfiles\\my keys.toml: line 3, column 9: unknown variant `left`.", "my keys.toml"],
+    ["The configuration is not valid.", "the configuration"],
+  ])("names the file that has the mistake: %s", async (problem, file) => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    start(() => {
+      throw new Error(`${problem} Fix it in your editor; Nimble saves nothing to it until then.`);
+    }, [{ ...loaded("Main", "rev-1"), recoveredFrom: problem }]);
+    await rename(user, "Code");
+    await waitFor(() => expect(saveState()).toHaveTextContent(`Not saved: fix ${file} in your editor first.`));
+  });
+
   it("offers Reload by the status after the file changed outside Nimble", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { requests } = start(() => {

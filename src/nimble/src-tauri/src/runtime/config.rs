@@ -7,12 +7,15 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
+use toml_edit::visit_mut::VisitMut;
+use toml_edit::{ArrayOfTables, DocumentMut, Formatted, Item, Table};
 
 use super::action::fnv1a;
 use crate::bar::bar_presets;
 
 mod includes;
+
+pub(super) use includes::watched_paths;
 
 #[cfg(test)]
 pub(crate) use includes::{UpgradeMoment, during_upgrade};
@@ -94,6 +97,7 @@ pub struct ConfigSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
     Io(String),
+    ReadOnly(String),
     Invalid(String),
     Conflict { on_disk: String },
     UnknownNamespace(String),
@@ -125,7 +129,7 @@ impl std::fmt::Display for ConfigError {
                 f,
                 "{problem} Fix it in your editor; Nimble saves nothing to it until then."
             ),
-            Self::NotUpgraded(reason) => f.write_str(reason),
+            Self::ReadOnly(reason) | Self::NotUpgraded(reason) => f.write_str(reason),
         }
     }
 }
@@ -445,7 +449,38 @@ pub fn render(
         &join(name, namespaces, before.as_ref())?,
         1,
     );
-    Ok(document.to_string())
+    Ok(document_text(document, existing.unwrap_or_default()))
+}
+
+struct EscapeLineFeeds;
+
+impl VisitMut for EscapeLineFeeds {
+    fn visit_string_mut(&mut self, node: &mut Formatted<String>) {
+        if !node.display_repr().replace("\r\n", "").contains('\n') {
+            return;
+        }
+        let escaped = Value::from(node.value().as_str())
+            .to_string()
+            .replace('\u{7f}', "\\u007F");
+        if let Ok(toml_edit::Value::String(mut line)) = escaped.parse() {
+            *line.decor_mut() = node.decor().clone();
+            *node = line;
+        }
+    }
+}
+
+fn document_text(mut document: DocumentMut, original: &str) -> String {
+    let windows = original
+        .split_once('\n')
+        .is_some_and(|(first, _)| first.ends_with('\r'));
+    if !windows {
+        return document.to_string();
+    }
+    EscapeLineFeeds.visit_document_mut(&mut document);
+    document
+        .to_string()
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n")
 }
 
 fn merge_table(table: &mut Table, fields: &toml::Table, depth: usize) {
@@ -530,17 +565,152 @@ fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
                 table.insert(key, new_value(field));
             }
         }
-    } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value)
-        && array.len() == values.len()
-    {
-        for (entry, value) in array.iter_mut().zip(values) {
-            merge_value(entry, value);
-        }
+    } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value) {
+        merge_array(array, values);
     } else if plain_value(old).as_ref() != Some(value) {
         let mut replacement = new_value(value);
         *replacement.decor_mut() = old.decor().clone();
         *old = replacement;
     }
+}
+
+struct ArrayEntry {
+    lead: String,
+    value: toml_edit::Value,
+    beside: String,
+}
+
+fn raw_text(raw: Option<&toml_edit::RawString>) -> &str {
+    raw.and_then(toml_edit::RawString::as_str)
+        .unwrap_or_default()
+}
+
+fn rest_of_line(text: &str) -> (&str, &str) {
+    match text.find('\n') {
+        Some(end) => text.split_at(end),
+        None => ("", text),
+    }
+}
+
+fn row_name(value: &toml::Value) -> Option<(&str, &toml::Value)> {
+    let row = value.as_table()?;
+    ["id", "name"]
+        .into_iter()
+        .find_map(|key| Some((key, row.get(key)?)))
+}
+
+fn match_entries(old: &[Option<toml::Value>], values: &[toml::Value]) -> Vec<Option<usize>> {
+    let mut used = vec![false; old.len()];
+    let mut found = vec![None; values.len()];
+    let mut pair = |same: &dyn Fn(usize, usize) -> bool| {
+        for (new, found) in found.iter_mut().enumerate() {
+            if found.is_none()
+                && let Some(entry) = (0..old.len()).find(|&entry| !used[entry] && same(entry, new))
+            {
+                used[entry] = true;
+                *found = Some(entry);
+            }
+        }
+    };
+    let equal = |entry: usize, new: usize| old[entry].as_ref() == Some(&values[new]);
+    pair(&|entry, new| entry == new && equal(entry, new));
+    pair(&equal);
+    pair(&|entry, new| {
+        row_name(&values[new])
+            .is_some_and(|name| old[entry].as_ref().and_then(row_name) == Some(name))
+    });
+    if old.len() == values.len() {
+        pair(&|entry, new| entry == new);
+    }
+    found
+}
+
+fn merge_array(array: &mut toml_edit::Array, values: &[toml::Value]) {
+    let plain: Vec<_> = array.iter().map(plain_value).collect();
+    let found = match_entries(&plain, values);
+    if array.len() == values.len() && found.iter().enumerate().all(|(i, at)| *at == Some(i)) {
+        for (entry, value) in array.iter_mut().zip(values) {
+            merge_value(entry, value);
+        }
+        return;
+    }
+    let mut opening = String::new();
+    let mut old: Vec<ArrayEntry> = Vec::new();
+    for value in array.iter() {
+        let prefix = raw_text(value.decor().prefix());
+        let (beside, lead) = rest_of_line(prefix);
+        old.last_mut()
+            .map_or(&mut opening, |entry| &mut entry.beside)
+            .push_str(beside);
+        old.push(ArrayEntry {
+            lead: lead.to_owned(),
+            value: value.clone(),
+            beside: String::new(),
+        });
+    }
+    let mut ending = String::new();
+    if let Some(last) = old.last_mut().filter(|_| !array.trailing_comma()) {
+        ending.push_str(raw_text(last.value.decor().suffix()));
+        last.value.decor_mut().set_suffix("");
+    }
+    ending.push_str(raw_text(Some(array.trailing())));
+    let (beside, closing) = rest_of_line(&ending);
+    old.last_mut()
+        .map_or(&mut opening, |entry| &mut entry.beside)
+        .push_str(beside);
+    let first_lead = old.first().map(|entry| entry.lead.clone());
+    let line = old
+        .iter()
+        .map(|entry| entry.lead.as_str())
+        .chain([closing])
+        .find(|lead| lead.contains('\n'))
+        .map(|lead| {
+            let indent = lead.rsplit('\n').next().unwrap_or_default();
+            let indent = if old.is_empty() { "  " } else { indent };
+            format!("\n{indent}")
+        });
+    let mut old: Vec<_> = old.into_iter().map(Some).collect();
+    let mut entries: Vec<ArrayEntry> = Vec::new();
+    for (value, at) in values.iter().zip(found) {
+        let mut entry = match at.and_then(|at| old[at].take()) {
+            Some(mut entry) => {
+                merge_value(&mut entry.value, value);
+                entry
+            }
+            None => ArrayEntry {
+                lead: line.clone().unwrap_or_else(|| " ".to_owned()),
+                value: new_value(value),
+                beside: String::new(),
+            },
+        };
+        if !entry.lead.contains('\n') {
+            entry.lead = match (&line, entries.last()) {
+                (Some(line), Some(last)) if last.beside.contains('#') => line.clone(),
+                (_, None) => first_lead.clone().unwrap_or_default(),
+                (_, Some(_)) if entry.lead.is_empty() => " ".to_owned(),
+                _ => entry.lead,
+            };
+        }
+        entries.push(entry);
+    }
+    let comma = array.trailing_comma() && !entries.is_empty();
+    array.clear();
+    let mut beside = opening;
+    for mut entry in entries {
+        entry
+            .value
+            .decor_mut()
+            .set_prefix(format!("{beside}{}", entry.lead));
+        beside = entry.beside;
+        array.push_formatted(entry.value);
+    }
+    let line_end = if beside.contains('#') && !closing.contains('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    array.set_trailing(format!("{beside}{line_end}{closing}"));
+    array.set_trailing_comma(comma);
 }
 
 fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize) {
@@ -1037,24 +1207,81 @@ fn write_guard() -> MutexGuard<'static, ()> {
     WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The same file is named through a linked folder in one place and by its real
+/// path in another.
+fn real_path(file: &Path) -> PathBuf {
+    fs::canonicalize(file).unwrap_or_else(|_| {
+        file.parent()
+            .and_then(|folder| fs::canonicalize(folder).ok())
+            .zip(file.file_name())
+            .map_or_else(|| file.to_path_buf(), |(folder, name)| folder.join(name))
+    })
+}
+
 pub fn note_seen(file: &Path, revision: &str) {
     LAST_WRITTEN
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert(file.to_path_buf(), revision.to_owned());
+        .insert(real_path(file), revision.to_owned());
 }
 
 pub fn last_written(file: &Path) -> Option<String> {
     LAST_WRITTEN
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .get(file)
+        .get(&real_path(file))
         .cloned()
 }
 pub(super) static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn note_disk_change() {
     WRITE_GENERATION.fetch_add(1, Ordering::Release);
+}
+
+#[cfg(target_os = "macos")]
+fn locked_in_finder(path: &Path) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    fs::metadata(path)
+        .is_ok_and(|metadata| metadata.st_flags() & (libc::UF_IMMUTABLE | libc::SF_IMMUTABLE) != 0)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn locked_in_finder(_path: &Path) -> bool {
+    false
+}
+
+fn read_only(target: &Path, label: &str) -> ConfigError {
+    if locked_in_finder(target) {
+        return ConfigError::ReadOnly(format!(
+            "{label} is locked. Unlock it in Finder, then try again."
+        ));
+    }
+    if let Some(folder) = target.parent().filter(|folder| locked_in_finder(folder)) {
+        return ConfigError::ReadOnly(format!(
+            "The folder {} is locked. Unlock it in Finder, then try again.",
+            shown(folder)
+        ));
+    }
+    ConfigError::ReadOnly(format!(
+        "{label} can't be written. Check that it and its folder aren't read-only."
+    ))
+}
+
+fn check_file_writable(target: &Path, label: &str) -> Result<(), ConfigError> {
+    let Ok(metadata) = fs::metadata(target) else {
+        return Ok(());
+    };
+    let refused = metadata.permissions().readonly()
+        || (cfg!(unix) && fs::OpenOptions::new().write(true).open(target).is_err());
+    if refused {
+        Err(read_only(target, label))
+    } else {
+        Ok(())
+    }
+}
+
+fn check_link_writable(path: &Path) -> Result<(), ConfigError> {
+    check_file_writable(&resolve_link(path)?, &shown(path))
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
@@ -1071,12 +1298,16 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
         std::process::id()
     ));
     let written = fs::File::create(&temporary).and_then(|mut file| {
+        #[cfg(unix)]
+        if let Ok(replaced) = fs::metadata(path) {
+            file.set_permissions(replaced.permissions())?;
+        }
         file.write_all(bytes)?;
         file.sync_all()
     });
     let result = written
         .and_then(|()| fs::rename(&temporary, path))
-        .map_err(io);
+        .map_err(|error| ConfigError::Io(format!("{}: {error}", shown(path))));
     if result.is_ok() {
         note_disk_change();
     } else {
@@ -1904,17 +2135,10 @@ impl ConfigStore {
 
     fn check_writable(&self, data: &Path, writes: &[WorkspaceWrite]) -> Result<(), ConfigError> {
         for write in writes {
-            let refused = || {
-                ConfigError::Io(format!(
-                    "{} can't be written. Check that it and its folder aren't read-only.",
-                    write.label()
-                ))
-            };
             let target = resolve_link(&self.workspace_path(write, data)?)?;
-            #[cfg(windows)]
-            if fs::metadata(&target).is_ok_and(|metadata| metadata.permissions().readonly()) {
-                return Err(refused());
-            }
+            let label = write.label();
+            let refused = || read_only(&target, &label);
+            check_file_writable(&target, &label)?;
             let folder = target.parent().unwrap_or(Path::new("."));
             fs::create_dir_all(folder).map_err(|_| refused())?;
             let probe = folder.join(format!(
@@ -2144,11 +2368,11 @@ fn align_workspace_tables(text: String, desks: Option<&Value>) -> String {
         *tables = place_workspace_tables(entries);
         return if named.is_empty() {
             *item = toml_edit::value(toml_edit::Array::new());
-            doc.to_string()
+            document_text(doc, &text)
         } else {
             let values = to_toml(&Value::Array(named.clone())).expect("named rows are TOML");
             merge_item(item, &values, 2);
-            doc.to_string()
+            document_text(doc, &text)
         };
     }
     if let Some(array) = item.as_array_mut() {
@@ -2172,7 +2396,7 @@ fn align_workspace_tables(text: String, desks: Option<&Value>) -> String {
                 array.push(new_value(&fields));
             }
         }
-        return doc.to_string();
+        return document_text(doc, &text);
     }
     text
 }
@@ -2241,6 +2465,81 @@ pub fn write_location(app_config: &Path, folder: &Path) -> Result<(), ConfigErro
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn list_after(text: &str, values: Value) -> String {
+        let mut document = text.parse::<DocumentMut>().unwrap();
+        let fields = to_toml(&json!({ "list": values })).unwrap();
+        merge_table(document.as_table_mut(), fields.as_table().unwrap(), 1);
+        let written = document.to_string();
+        assert_eq!(
+            toml::from_str::<toml::Table>(&written).unwrap(),
+            *fields.as_table().unwrap(),
+            "{written}"
+        );
+        written
+    }
+
+    #[test]
+    fn changing_a_list_keeps_the_layout_and_comments_of_its_other_entries() {
+        let list =
+            "list = [ # Work\n  # the API\n  \"o/api\",\n  \"o/web\", # the site\n\n  # last\n]\n";
+        assert_eq!(
+            list_after(list, json!(["o/api", "o/web", "o/new"])),
+            "list = [ # Work\n  # the API\n  \"o/api\",\n  \"o/web\", # the site\n  \"o/new\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/web"])),
+            "list = [ # Work\n  \"o/web\", # the site\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/api"])),
+            "list = [ # Work\n  # the API\n  \"o/api\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/web", "o/api"])),
+            "list = [ # Work\n  \"o/web\", # the site\n  # the API\n  \"o/api\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!([])),
+            "list = [ # Work\n\n  # last\n]\n"
+        );
+    }
+
+    #[test]
+    fn changing_a_list_leaves_every_way_of_writing_it_valid() {
+        for (before, values, after) in [
+            ("[]", json!(["a"]), "[\"a\"]"),
+            ("[\"a\"]", json!(["a", "b"]), "[\"a\", \"b\"]"),
+            ("[\"a\", \"b\"]", json!(["b", "c"]), "[\"b\", \"c\"]"),
+            ("[ \"a\", \"b\" ]", json!(["b"]), "[ \"b\" ]"),
+            (
+                "[\n  \"a\", # one\n  \"b\" # two\n]",
+                json!(["a", "b", "c"]),
+                "[\n  \"a\", # one\n  \"b\", # two\n  \"c\"\n]",
+            ),
+            (
+                "[\n  \"a\", # one\n  \"b\"]",
+                json!(["a"]),
+                "[\n  \"a\" # one\n]",
+            ),
+            ("[ # none\n  \"a\"]", json!([]), "[ # none\n]"),
+            (
+                "[\n  # \"o/example\",\n]",
+                json!(["a"]),
+                "[\n  \"a\"\n  # \"o/example\",\n]",
+            ),
+            (
+                "[\n  { id = \"x\", n = 1 }, # x\n  { id = \"y\", n = 1 }, # y\n]",
+                json!([{ "id": "y", "n": 2 }]),
+                "[\n  { id = \"y\", n = 2 }, # y\n]",
+            ),
+        ] {
+            assert_eq!(
+                list_after(&format!("list = {before}\n"), values),
+                format!("list = {after}\n")
+            );
+        }
+    }
 
     fn store() -> (tempfile::TempDir, ConfigStore) {
         let dir = tempfile::tempdir().unwrap();
@@ -2560,6 +2859,67 @@ mod tests {
         assert!(error.contains("tiling.toml can't be written"), "{error}");
         assert!(!store.has_workspace_edit());
         assert_eq!(holds(&store, local.path(), &intent), [Holds::Before; 4]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_keeps_a_private_file_private_and_refuses_a_read_only_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, store) = store();
+        write_text(
+            &store,
+            "settings",
+            "version = 2\n[settings]\ntextScale = 100\n",
+        );
+        let local = tempfile::tempdir().unwrap();
+        for store in [store, ConfigStore::new(dir.path()).with_local(local.path())] {
+            let file = store.file("settings");
+            let mode = |mode| {
+                fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
+            };
+            let held = || fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            let save = |theme: &str| super::super::settings::save(&store, "theme", json!(theme));
+            mode(0o600);
+            save("dark").unwrap();
+            assert_eq!(held(), 0o600);
+            let before = fs::read(&file).unwrap();
+            mode(0o444);
+            let error = save("light").unwrap_err().to_string();
+            assert!(error.contains("settings.toml can't be written"), "{error}");
+            assert_eq!(held(), 0o444);
+            assert_eq!(fs::read(&file).unwrap(), before);
+            mode(0o644);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_locked_in_finder_is_named_with_how_to_unlock_it() {
+        let (_dir, store) = store();
+        write_text(
+            &store,
+            "settings",
+            "version = 2\n[settings]\ntextScale = 100\n",
+        );
+        let file = store.file("settings");
+        let flags = |flags: &str| {
+            assert!(
+                std::process::Command::new("/usr/bin/chflags")
+                    .arg(flags)
+                    .arg(&file)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        flags("uchg");
+        let saved = super::super::settings::save(&store, "theme", json!("dark"));
+        flags("nouchg");
+        let error = saved.unwrap_err().to_string();
+        assert!(
+            error.ends_with("settings.toml is locked. Unlock it in Finder, then try again."),
+            "{error}"
+        );
     }
 
     #[test]

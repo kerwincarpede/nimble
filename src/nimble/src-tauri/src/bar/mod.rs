@@ -4,6 +4,7 @@ mod appbar;
 pub(crate) mod bar_presets;
 pub(crate) mod bench;
 pub(crate) mod bluetooth;
+mod colour;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
@@ -241,6 +242,8 @@ pub(crate) struct Display {
     /// The bar draws a notch at the top of this display, which has none.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     drawn_notch: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    more_bars: bool,
     /// The number widgets whose % numbers are hidden; left out while every
     /// one shows them.
     #[serde(skip_serializing_if = "Vec::is_empty")]

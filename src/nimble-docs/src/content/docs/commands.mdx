@@ -13,7 +13,7 @@ Nimble sets up the `nimble` command for you. Open a new terminal after you insta
 - **Linux:** the `.deb` and `.rpm` put `nimble` in `/usr/bin`. The AppImage sets it up the first time it starts.
 - **Windows:** Nimble adds its folder to your user `PATH` the first time it starts. Use `nimble`, which runs the bundled `nimble.com` console command. From a graphical hotkey tool, call `nimble.exe` to avoid a console flash.
 
-On macOS and Linux, Nimble links the command at `~/.local/bin/nimble`. If `~/.local/bin` isn't on your `PATH` yet, it adds a line to your shell's startup file: `~/.zshenv` for zsh, `~/.bashrc` for bash (and `~/.bash_profile` on a Mac), `~/.config/fish/conf.d/nimble.fish` for fish, or `~/.profile` for any other shell. It leaves anything else already at `~/.local/bin/nimble` alone.
+On macOS and Linux, Nimble links the command at `~/.local/bin/nimble`. Unless your shell's startup file already puts `~/.local/bin` on your `PATH`, it adds a line there, which does nothing when the folder is on it already: `~/.zshenv` for zsh, `~/.bashrc` for bash (and `~/.bash_profile` on a Mac), `~/.config/fish/conf.d/nimble.fish` for fish, or `~/.profile` for any other shell. If the file can't be changed, Nimble still makes the link, and `install-cli` names the file. It leaves another program at `~/.local/bin/nimble` alone, but `install-cli` and `uninstall-cli` replace or remove a broken link or one to another copy of Nimble.
 
 If `nimble` isn't found, run the app's own command with `install-cli`, for example `/Applications/Nimble.app/Contents/MacOS/nimble install-cli`, or `nimble.exe install-cli` on Windows. `nimble uninstall-cli` removes the link, the `PATH` line and the `PATH` entry, and Nimble doesn't set the command up again until you run `install-cli`. If you installed a package that provides the command, remove it through the package manager.
 
@@ -67,7 +67,7 @@ The command talks to the running app on your computer only, through a Unix socke
 
 Run `nimble quit` to quit Nimble, the same as **Quit Nimble** in its menu bar or system tray menu. Nimble brings your windows back before it stops, as described in [Quit and reopen](/nimble/workspaces/#quit-and-reopen). It prints `{"version":1,"quitting":true}`.
 
-`nimble --leader` opens your first leader's menu, and starts Nimble first if it isn't running. Give it to a desktop shortcut when your desktop can't pass keys to Nimble, such as [Wayland without a shortcuts portal](/nimble/leader-cuts/#wayland-shortcuts).
+`nimble --leader` opens your first leader's menu, and starts Nimble first if it isn't running. On macOS, Nimble then starts as it does from Applications, with its own permissions rather than the terminal's. Give it to a desktop shortcut when your desktop can't pass keys to Nimble, such as [Wayland without a shortcuts portal](/nimble/leader-cuts/#wayland-shortcuts).
 
 ## Manage windows
 

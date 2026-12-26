@@ -1,6 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use super::safe_link;
 use crate::bar::ai_usage::providers::reset::timestamp;
 
 pub(super) const HISTORY: usize = 10;
@@ -12,7 +13,8 @@ defaultBranchRef { name target { ... on Commit { history(first: 10) { nodes { oi
 statusCheckRollup { state contexts(first: 30) { pageInfo { hasNextPage } nodes { \
 ... on CheckRun { name conclusion completedAt url checkSuite { workflowRun { url workflow { name } } } } \
 ... on StatusContext { context state createdAt targetUrl } } } } \
-checkSuites(first: 20) { nodes { status workflowRun { databaseId } } } } } } } } \
+checkSuites(first: 20) { nodes { status conclusion updatedAt \
+workflowRun { url workflow { name } } } } } } } } } \
 pullRequests(states: [OPEN], first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount \
 pageInfo { hasNextPage } nodes { number url isDraft viewerDidAuthor statusCheckRollup { state } \
 reviewRequests(first: 20) { pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } } } } \
@@ -143,6 +145,28 @@ fn text(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn failed_suites(commit: &Value) -> Vec<&Value> {
+    let ended = |conclusions: &[&str]| -> Vec<&Value> {
+        commit["checkSuites"]["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|suite| {
+                !suite["workflowRun"].is_null()
+                    && suite["conclusion"]
+                        .as_str()
+                        .is_some_and(|conclusion| conclusions.contains(&conclusion))
+            })
+            .collect()
+    };
+    let failed = ended(&["FAILURE", "TIMED_OUT", "STARTUP_FAILURE"]);
+    if failed.is_empty() {
+        ended(&["CANCELLED"])
+    } else {
+        failed
+    }
+}
+
 fn failed_context(context: &Value) -> bool {
     matches!(
         context["conclusion"].as_str().or(context["state"].as_str()),
@@ -151,7 +175,8 @@ fn failed_context(context: &Value) -> bool {
 }
 
 fn failed_at(commit: &Value) -> Option<i64> {
-    commit["statusCheckRollup"]["contexts"]["nodes"]
+    let contexts = &commit["statusCheckRollup"]["contexts"];
+    contexts["nodes"]
         .as_array()?
         .iter()
         .filter(|context| failed_context(context))
@@ -159,24 +184,47 @@ fn failed_at(commit: &Value) -> Option<i64> {
             timestamp(&context["completedAt"]).or_else(|| timestamp(&context["createdAt"]))
         })
         .min()
+        .or_else(|| {
+            more(contexts).then(|| {
+                failed_suites(commit)
+                    .into_iter()
+                    .filter_map(|suite| timestamp(&suite["updatedAt"]))
+                    .min()
+            })?
+        })
+}
+
+fn workflow(run: &Value) -> Option<Failing> {
+    Some(Failing {
+        name: Some(text(&run["workflow"]["name"])?),
+        url: text(&run["url"]),
+    })
 }
 
 fn failing(head: &Value) -> Option<Failing> {
-    let contexts = head["statusCheckRollup"]["contexts"]["nodes"].as_array()?;
-    let failed: Vec<&Value> = contexts.iter().filter(|c| failed_context(c)).collect();
-    let run = failed.iter().find_map(|context| {
-        let run = &context["checkSuite"]["workflowRun"];
-        Some(Failing {
-            name: Some(text(&run["workflow"]["name"])?),
-            url: text(&run["url"]),
+    let contexts = &head["statusCheckRollup"]["contexts"];
+    let failed: Vec<&Value> = contexts["nodes"]
+        .as_array()?
+        .iter()
+        .filter(|context| failed_context(context))
+        .collect();
+    if failed.is_empty() && more(contexts) {
+        return failed_suites(head)
+            .into_iter()
+            .find_map(|suite| workflow(&suite["workflowRun"]));
+    }
+    failed
+        .iter()
+        .find_map(|context| workflow(&context["checkSuite"]["workflowRun"]))
+        .or_else(|| {
+            failed.first().map(|context| Failing {
+                name: text(&context["name"]).or_else(|| text(&context["context"])),
+                url: [&context["url"], &context["targetUrl"], &head["url"]]
+                    .into_iter()
+                    .filter_map(text)
+                    .find(|url| safe_link(url)),
+            })
         })
-    });
-    run.or_else(|| {
-        failed.first().map(|context| Failing {
-            name: text(&context["name"]).or_else(|| text(&context["context"])),
-            url: text(&context["url"]).or_else(|| text(&context["targetUrl"])),
-        })
-    })
 }
 
 /// Whether a workflow run for the commit is queued or running. GitHub leaves the
@@ -272,8 +320,11 @@ pub(super) fn card(repository: &Value, login: Option<&str>) -> Option<Card> {
                 Some(Commit {
                     oid: text(&commit["oid"])?,
                     url: text(&commit["url"])?,
-                    check: check(&commit["statusCheckRollup"]["state"])
-                        .or(building(commit).then_some(Check::Running)),
+                    check: match check(&commit["statusCheckRollup"]["state"]) {
+                        Some(Check::Failed) => Some(Check::Failed),
+                        _ if building(commit) => Some(Check::Running),
+                        check => check,
+                    },
                 })
             })
             .collect(),
@@ -489,6 +540,79 @@ pub(super) mod tests {
         assert!(card.broken_at_least);
         assert_eq!(card.failing.unwrap().name.as_deref(), Some("ci/jenkins"));
         assert!(card.reviews.is_empty(), "no login, no reviews");
+    }
+
+    #[test]
+    fn a_failure_past_the_first_checks_comes_from_its_workflow_run() {
+        let passed = json!({"pageInfo": {"hasNextPage": true}, "nodes": [{
+            "name": "lint", "conclusion": "SUCCESS", "completedAt": "2026-12-16T06:00:00Z"}]});
+        let suite = |conclusion: &str, at: &str, name: &str| {
+            json!({"status": "COMPLETED", "conclusion": conclusion, "updatedAt": at,
+                   "workflowRun": {"url": format!("https://github.com/o/r/actions/runs/{name}"),
+                                   "workflow": {"name": name}}})
+        };
+        let mut head = commit("c1", Some("FAILURE"), passed);
+        head["checkSuites"] = json!({"nodes": [
+            {"status": "COMPLETED", "conclusion": "FAILURE", "updatedAt": "2026-12-16T05:00:00Z",
+             "workflowRun": null},
+            suite("SUCCESS", "2026-12-16T06:00:00Z", "docs"),
+            suite("CANCELLED", "2026-12-16T06:30:00Z", "superseded"),
+            suite("FAILURE", "2026-12-16T07:00:00Z", "desktop")
+        ]});
+        let card = card(
+            &repository(vec![head], json!({"totalCount": 0, "nodes": []})),
+            None,
+        )
+        .unwrap();
+        assert_eq!(card.broken_since, timestamp(&json!("2026-12-16T07:00:00Z")));
+        assert_eq!(
+            card.failing,
+            Some(Failing {
+                name: Some("desktop".into()),
+                url: Some("https://github.com/o/r/actions/runs/desktop".into())
+            })
+        );
+    }
+
+    #[test]
+    fn a_failure_reported_from_outside_github_links_to_its_commit() {
+        let status = json!({"pageInfo": {"hasNextPage": false}, "nodes": [{
+            "context": "ci/jenkins", "state": "FAILURE", "createdAt": "2026-12-16T07:00:00Z",
+            "targetUrl": "https://ci.example.com/1"}]});
+        let head = commit("c1", Some("FAILURE"), status);
+        let card = card(
+            &repository(vec![head], json!({"totalCount": 0, "nodes": []})),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            card.failing,
+            Some(Failing {
+                name: Some("ci/jenkins".into()),
+                url: Some("https://github.com/o/r/commit/c1".into())
+            })
+        );
+    }
+
+    #[test]
+    fn a_pass_counts_as_running_while_another_workflow_waits() {
+        let mut waiting = commit("c2", Some("SUCCESS"), json!({"nodes": []}));
+        waiting["checkSuites"] = suites(&[("COMPLETED", true), ("PENDING", true)]);
+        let mut done = commit("c1", Some("SUCCESS"), json!({"nodes": []}));
+        done["checkSuites"] = suites(&[("COMPLETED", true)]);
+        let card = card(
+            &repository(vec![waiting, done], json!({"totalCount": 0, "nodes": []})),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            card.commits
+                .iter()
+                .map(|commit| commit.check)
+                .collect::<Vec<_>>(),
+            [Some(Check::Passed), Some(Check::Running)]
+        );
+        assert!(card.building);
     }
 
     #[test]

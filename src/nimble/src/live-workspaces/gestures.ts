@@ -51,7 +51,7 @@ export const GESTURE_COMMANDS: { value: string; label: string }[] = [
   { value: "workspace-next", label: "Next Workspace" },
   { value: "workspace-previous", label: "Previous Workspace" },
   { value: OVERVIEW, label: "Workspaces overview" },
-  ...WINDOW_COMMANDS.map((command) => ({ value: command as string, label: WINDOW_NAMES[command] })),
+  ...WINDOW_COMMANDS.filter((command) => command !== OVERVIEW).map((command) => ({ value: command as string, label: WINDOW_NAMES[command] })),
   { value: GESTURE_OFF, label: "Off" },
 ];
 

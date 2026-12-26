@@ -13,6 +13,8 @@ pub struct KeyLayout {
     pub recorded: BTreeMap<&'static str, Option<&'static str>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub cut_places: CutPlaces,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub characters: BTreeMap<&'static str, [String; 2]>,
     #[cfg(target_os = "linux")]
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub typed: BTreeMap<&'static str, Vec<crate::wayland_keys::TypedKey>>,
@@ -410,6 +412,15 @@ pub(crate) mod macos {
             gnome: false,
             recorded: Default::default(),
             cut_places: cut_places_on(layout),
+            characters: named_keys()
+                .filter_map(|name| {
+                    let key = code(name)?;
+                    Some((
+                        name,
+                        [0, SHIFT].map(|modifiers| typed(layout, key, modifiers)),
+                    ))
+                })
+                .collect(),
         }
     }
 
@@ -526,6 +537,7 @@ mod windows_keys {
             gnome: false,
             recorded: Default::default(),
             cut_places: Default::default(),
+            characters: Default::default(),
             #[cfg(target_os = "linux")]
             typed: Default::default(),
         }
@@ -659,6 +671,8 @@ mod tests {
         use super::macos::{named_layout, read};
         let us = read(&named_layout("ABC"));
         assert!(us.cut_places.is_empty());
+        assert_eq!(us.characters["S"], ["s", "S"]);
+        assert_eq!(us.characters["1"], ["1", "!"]);
         assert_eq!(us.labels["Q"], "Q");
 
         let french = read(&named_layout("French"));
@@ -669,6 +683,8 @@ mod tests {
             assert_eq!(french.cut_places[name], place);
         }
         assert!(!french.cut_places.contains_key("1"));
+        assert_eq!(french.characters["Q"], ["a", "A"]);
+        assert_eq!(french.characters["1"], ["&", "1"]);
         assert!(!french.cut_places.contains_key("E"));
 
         let dvorak = read(&named_layout("Dvorak"));

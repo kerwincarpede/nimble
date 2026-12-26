@@ -438,6 +438,20 @@ describe("Workspaces", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Keys" })).toHaveTextContent("⌥T switches"));
   });
 
+  it("restores the wheel, mouse button and swipe bindings of a removed Workspace on Undo", async () => {
+    const user = userEvent.setup();
+    const gestures = { "Alt+Button4": "workspace-switch mail", "Alt+WheelUp": "workspace-next", Swipe4Up: "workspace-send-and-follow Mail", "Alt+Button5": { run: "say Mail" } };
+    const { calls } = backend([first, { ...second, id: "mail" }], { tiling: { gestures } });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Mail");
+    await user.click(button("More actions for Mail"));
+    await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    await user.click(button("Remove Mail"));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.map(({ payload }) => (payload as { request?: { kind?: string; value?: unknown } } | undefined)?.request)
+      .filter((request) => request?.kind === "saveNamespace").pop()?.value).toEqual({ gestures: { ...gestures, "Alt+Button4": "workspace-switch Mail" } }));
+  });
+
   it("restores every key of a removed Workspace on Undo, however it was set", async () => {
     const user = userEvent.setup();
     const { calls } = backend([first, { ...second, id: "mail" }], {
@@ -802,7 +816,7 @@ describe("Workspaces", () => {
 
     await user.click(within(enterSec).getByRole("button", { name: "Add action" }));
     await user.click(within(enterSec).getByRole("menuitem", { name: "Open an app" }));
-    await user.click(await within(enterSec).findByRole("button", { name: /Spotify/ }));
+    await user.click(await within(enterSec).findByRole("option", { name: /Spotify/ }));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "addAction", name: "Mail", trigger: "enter", action: { app: "com.spotify.client", label: "Spotify" },
     }));

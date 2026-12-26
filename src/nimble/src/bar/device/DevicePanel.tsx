@@ -1,7 +1,9 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { number } from "../../app/format";
 import { keyLabel } from "../../app/keys";
 import { useHost } from "../../app/platform";
-import { audioOutputs, batteryHealth, batteryHistory, setAudioOutput, type DeviceAudio,type DeviceBatteryHealth, type DeviceBatterySample, type DeviceOutputChoice } from "./api";
+import { audioOutputs, audioOutputsEvent, batteryHealth, batteryHistory, setAudioOutput, type DeviceAudio,type DeviceBatteryHealth, type DeviceBatterySample, type DeviceOutputChoice } from "./api";
 import { historyBars } from "./batteryHistory";
 import { batteryPower } from "./batteryPower";
 import { BatteryIcon, SpeakerIcon } from "./DeviceWidget";
@@ -116,7 +118,7 @@ function BatteryDetails() {
       value: capacity == null ? null : `${capacity}%`,
       extra: capacity == null ? null : <span className="bar-device-mini" aria-hidden="true"><i style={{ width: `${capacity}%`, "--v": capacity } as CSSProperties} /></span>,
     },
-    { name: "Cycle count", value: health?.cycleCount == null ? null : health.cycleCount.toLocaleString() },
+    { name: "Cycle count", value: health?.cycleCount == null ? null : number(health.cycleCount) },
     {
       name: "Condition",
       value: health?.condition ? conditionLabel[health.condition] : null,
@@ -210,8 +212,19 @@ function OutputPicker({ current }: { current: number | null }) {
   const [failure, setFailure] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    audioOutputs().then((next) => { if (live) setOutputs(next); }, () => { if (live) setOutputs([]); });
-    return () => { live = false; };
+    let latest = 0;
+    const read = () => {
+      const asked = ++latest;
+      const show = (next: DeviceOutputChoice[]) => { if (live && asked === latest) setOutputs(next); };
+      audioOutputs().then(show, () => show([]));
+    };
+    const window = getCurrentWindow();
+    const listening = window.listen(audioOutputsEvent(window.label), read);
+    void listening.then(read, read);
+    return () => {
+      live = false;
+      void listening.then((unlisten) => unlisten()).catch(() => {});
+    };
   }, [current]);
   const said = failure && <p className="bar-device-error" role="alert">{failure}</p>;
   if (!outputs || outputs.length < 2) return said;

@@ -114,20 +114,20 @@ describe("key styles", () => {
 
   it("keeps the user's own key on a label's letter and moves label keys between styles", () => {
     const where = context("macos", { workspaces: ["Code", "Mail"], labels: ["M", "2"] });
-    const start = applyStyle({ shortcuts: { direct: { "Alt+M": "more-in-main" } } }, planStyle(pick("vim"), where, { shortcuts: { direct: { "Alt+M": "more-in-main" } } }), where);
+    const start = applyStyle({ shortcuts: { direct: { "Alt+M": "more-in-main" } } }, planStyle(pick("vim"), where, { shortcuts: { direct: { "Alt+M": "more-in-main" } } }));
     expect(start.shortcuts?.direct).toMatchObject({ "Alt+M": "more-in-main", "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code" });
     const current = currentStyle(start, where);
     expect(current).toEqual(pick("vim"));
-    const hyper = applyStyle(start, planStyle(pick("vim", HYPER), where, start, current), where);
+    const hyper = applyStyle(start, planStyle(pick("vim", HYPER), where, start, current));
     const switches = Object.entries(hyper.shortcuts?.direct ?? {}).filter(([, value]) => value === "workspace-switch Code").map(([chord]) => chord);
     expect(switches).toEqual(["Control+Alt+Super+M"]);
   });
 
   it("keeps a Workspace key on a letter that is no label, which may be the user's own", () => {
     const where = context("macos", { workspaces: ["Code"], labels: ["M"] });
-    const start = applyStyle(null, planStyle(pick("vim"), where), where);
+    const start = applyStyle(null, planStyle(pick("vim"), where));
     const own = { shortcuts: { ...start.shortcuts, direct: { ...start.shortcuts?.direct, "Alt+G": "workspace-switch Code" } } };
-    const hyper = applyStyle(own, planStyle(pick("vim", HYPER), where, own, pick("vim")), where);
+    const hyper = applyStyle(own, planStyle(pick("vim", HYPER), where, own, pick("vim")));
     expect(hyper.shortcuts?.direct).toMatchObject({ "Alt+G": "workspace-switch Code", "Control+Alt+Super+M": "workspace-switch Code" });
   });
 
@@ -316,12 +316,12 @@ describe("changing key style", () => {
   const where = context("macos");
   const vim = pick("vim");
   const scrolling = pick("scrolling");
-  const saved = () => applyStyle(null, planStyle(vim, where), where);
+  const saved = () => applyStyle(null, planStyle(vim, where));
 
   it("recognises the saved style and its modifier", () => {
     expect(currentStyle(saved(), where)).toEqual(vim);
     const hyper = pick("vim", HYPER);
-    expect(currentStyle(applyStyle(null, planStyle(hyper, where), where), where)).toEqual(hyper);
+    expect(currentStyle(applyStyle(null, planStyle(hyper, where)), where)).toEqual(hyper);
     expect(currentStyle({ shortcuts: { direct: { "Alt+G": "balance" } } }, where)).toBeNull();
     expect(currentStyle(null, where)).toBeNull();
   });
@@ -334,7 +334,7 @@ describe("changing key style", () => {
     expect(changes.kept.map((key) => key.command)).toContain("focus right");
     expect(changes.added.map((key) => key.command)).toContain("column cycle-width");
     expect(changes.removed.map((key) => key.command)).toContain("toggle-layout");
-    const next = applyStyle(settings, plan, where);
+    const next = applyStyle(settings, plan);
     expect(next.shortcuts?.direct?.["Alt+V"]).toBeUndefined();
     expect(next.shortcuts?.service).toMatchObject({ H: "join left", K: "join up", T: "layout tiles" });
     expect(currentStyle(next, where)).toEqual(scrolling);
@@ -342,10 +342,10 @@ describe("changing key style", () => {
   });
 
   it("keeps Same key again on Go back when the style changes", () => {
-    const settings = setToggle(saved(), true, "macos");
-    expect(toggleState(settings, "macos")).toBe("back");
-    const next = applyStyle(settings, planStyle(scrolling, where, settings, vim), where);
-    expect(toggleState(next, "macos")).toBe("back");
+    const settings = setToggle(saved(), true);
+    expect(toggleState(settings)).toBe("back");
+    const next = applyStyle(settings, planStyle(scrolling, where, settings, vim));
+    expect(toggleState(next)).toBe("back");
     expect(currentStyle(next, where)).toEqual(scrolling);
   });
 
@@ -353,11 +353,11 @@ describe("changing key style", () => {
     const settings = { ...saved(), shortcuts: { ...saved().shortcuts, direct: { ...saved().shortcuts?.direct, "Alt+R": { run: "echo hi" }, "Alt+G": "flatten" } } };
     const kept = planStyle(scrolling, where, settings, vim);
     expect(kept.clashes).toEqual([{ id: chordId("Alt+R"), chord: "Alt+R", label: "Cycle widths", own: "Run echo hi" }]);
-    expect(applyStyle(settings, kept, where).shortcuts?.direct).toMatchObject({ "Alt+R": { run: "echo hi" }, "Alt+G": "flatten" });
+    expect(applyStyle(settings, kept).shortcuts?.direct).toMatchObject({ "Alt+R": { run: "echo hi" }, "Alt+G": "flatten" });
     const given = planStyle(scrolling, where, settings, vim, new Set([chordId("Alt+R")]));
     const moved = given.clashes[0].movedTo;
     expect(moved).toBe("Alt+Shift+R");
-    const direct = applyStyle(settings, given, where).shortcuts?.direct ?? {};
+    const direct = applyStyle(settings, given).shortcuts?.direct ?? {};
     expect(direct["Alt+R"]).toBe("column cycle-width");
     expect(direct[moved ?? ""]).toEqual({ run: "echo hi" });
   });
@@ -366,7 +366,7 @@ describe("changing key style", () => {
     const german = context("linux", { layout: REAL["x11-de"] });
     expect(REAL["x11-de"].places.Equal).toBe(REAL["x11-de"].places["0"]);
     const settings: TilingSettings = { shortcuts: { direct: { "Alt+0": { run: "echo a" }, "Alt+Equal": { run: "echo b" } }, service: {} } };
-    const own = (given?: ReadonlySet<string>) => Object.values(applyStyle(settings, planStyle(vim, german, settings, null, given), german).shortcuts?.direct ?? {});
+    const own = (given?: ReadonlySet<string>) => Object.values(applyStyle(settings, planStyle(vim, german, settings, null, given)).shortcuts?.direct ?? {});
     const plan = planStyle(vim, german, settings);
     expect(own()).toEqual(expect.arrayContaining([{ run: "echo a" }, { run: "echo b" }]));
     expect(own(new Set(plan.clashes.map(({ id }) => id)))).toEqual(expect.arrayContaining([{ run: "echo a" }, { run: "echo b" }]));
@@ -380,7 +380,7 @@ describe("changing key style", () => {
     const service = (each: { group: string; command: string }[]) => each.filter(({ group }) => group === "Service mode").map(({ command }) => command);
     expect(service(changes.kept)).toEqual(expect.arrayContaining(["toggle-float", "layout tiles", "join right"]));
     expect(service(changes.replaced)).toEqual([]);
-    expect(applyStyle(settings, plan, where).shortcuts?.service).toMatchObject({ X: "toggle-float", K: "join up" });
+    expect(applyStyle(settings, plan).shortcuts?.service).toMatchObject({ X: "toggle-float", K: "join up" });
     const bare: TilingSettings = { shortcuts: { direct: base.shortcuts?.direct, service: { X: "toggle-float" } } };
     expect(service(compareKeys(boundNow(bare, vim, where), planStyle(vim, where, bare, vim).bound).added)).toContain("layout tiles");
     expect(service(compareKeys(boundNow(settings, vim, where), planStyle(pick("snap", "Control+Alt"), where, settings, vim).bound).removed)).toContain("layout tiles");
@@ -392,15 +392,15 @@ describe("changing key style", () => {
     const plan = planStyle(scrolling, where, settings, vim);
     const id = "service h";
     expect(plan.clashes).toEqual([{ id, chord: "H", label: "Join group left", own: "Floats or tiles the window", service: true }]);
-    expect(applyStyle(settings, plan, where).shortcuts?.service).toMatchObject({ H: "toggle-float" });
+    expect(applyStyle(settings, plan).shortcuts?.service).toMatchObject({ H: "toggle-float" });
     const given = planStyle(scrolling, where, settings, vim, new Set([id]));
     const moved = given.clashes[0].movedTo ?? "";
-    expect(applyStyle(settings, given, where).shortcuts?.service).toMatchObject({ H: "join left", [moved]: "toggle-float" });
+    expect(applyStyle(settings, given).shortcuts?.service).toMatchObject({ H: "join left", [moved]: "toggle-float" });
     expect(given.bound.filter(({ group, chord }) => group === "Service mode" && chord === moved)).toHaveLength(1);
   });
 
   it("turns the Workspace shortcut layer back on when the style needs its keys", () => {
     const off = { shortcuts: { workspaceLayer: { enabled: false } } };
-    expect(applyStyle(off, planStyle(vim, where, off), where).shortcuts?.workspaceLayer?.enabled).toBe(true);
+    expect(applyStyle(off, planStyle(vim, where, off)).shortcuts?.workspaceLayer?.enabled).toBe(true);
   });
 });

@@ -787,6 +787,7 @@ fn highlight_rasterize(criterion: &mut Criterion) {
         fill: None,
         label: String::new(),
         serial: 1,
+        corner_radius: None,
     };
     let (width, height) = (832, 632);
     let mut buffer = vec![0u8; width * height * 4];

@@ -3,5 +3,5 @@
   "identifier": "zone-overlay",
   "description": "Zone editing on a connected display",
   "windows": ["zone-overlay-*"],
-  "permissions": []
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

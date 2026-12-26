@@ -34,12 +34,16 @@ export function focusOn(id: string) {
 }
 
 export function hasUnfinishedWork(): boolean {
-  return !!document.querySelector('.ws-page :is([role="dialog"], [data-unfinished])');
+  return hasStartedWork() || !!document.querySelector('.ws-page [role="dialog"]');
 }
 
-export function leaveOpenPage(): boolean {
+export function hasStartedWork(): boolean {
+  return !!document.querySelector("[data-unfinished]");
+}
+
+export function leaveOpenPage(page = ".wp-main"): boolean {
   const focused = document.activeElement;
-  if (!(focused instanceof HTMLElement) || !focused.closest(".wp-main")) return false;
+  if (!(focused instanceof HTMLElement) || !focused.closest(page)) return false;
   focused.blur();
   return true;
 }

@@ -2,12 +2,14 @@ import { listen } from "@tauri-apps/api/event";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
+import { characterOf } from "../app/keys";
+import { useReducedMotion } from "../app/motion";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, leader as request } from "./api";
-import { keyCap, latinKeyOf, letterPlace, menuKeyOf } from "./menuKeys";
+import { isReservedKey, keyCap, latinKeyOf, letterPlace, menuKeyOf } from "./menuKeys";
 import { boundsOf, changeMenu, closeMenu, leaveMs, leavingFor, openMenu, resizing, revealHelp, shake, stopResize, themeCurve, type Bounds, type Leaving } from "./menuMotion";
 import { placePanel } from "./menuPlace";
-import { DEFAULT_MENU_SETTINGS, effectiveMotion, menuDress, type MenuLook, type MenuSettings } from "./menuSettings";
+import { DEFAULT_MENU_SETTINGS, menuDress, type MenuLook, type MenuSettings } from "./menuSettings";
 import { breadcrumbs, isModifierKey, itemsAt, step } from "./navigation";
 import PairsPanel from "./PairsPanel";
 import { leaderName, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
@@ -36,7 +38,7 @@ const MISS_MS = 1600;
 const FAILED_MS = 4200;
 
 export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS, look = null, capture, initialError, nativeInput, consume, nativeGlass = false }: Props) {
-  const motion = effectiveMotion(settings.motion);
+  const motion = useReducedMotion() ? "off" : settings.motion;
   const stillHeld = useHeldKeys(platform);
   const [path, setPath] = useState<string[]>(() => initialPath ?? []);
   const [helpShown, setHelpShown] = useState(false);
@@ -203,7 +205,11 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     event.preventDefault();
     if (stillHeld(event)) return;
     const key = isModifierKey(event.key) ? null : menuKeyOf(event, platform);
-    if (key) press(key, latinKeyOf(key, letterPlace(event.code), event.shiftKey));
+    const plain = platform === "macos" && event.altKey ? characterOf(event.code, event.shiftKey) : null;
+    const latin = (typed: string) => latinKeyOf(typed, letterPlace(event.code), event.shiftKey);
+    const has = (wanted: string | null) => items.some((item) => item.key === wanted);
+    if (plain && !has(key) && (has(plain) || has(latin(plain)) || isReservedKey(plain))) press(plain, latin(plain));
+    else if (key) press(key, plain ? null : latin(key));
   };
 
   const items = itemsAt(leader.items, path) ?? [];

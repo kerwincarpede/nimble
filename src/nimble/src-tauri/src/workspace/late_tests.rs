@@ -21,6 +21,7 @@ struct Scripted {
     kinds: Vec<(u32, WindowKind)>,
     parked: Vec<u32>,
     refused: Vec<u32>,
+    connected: RefCell<Option<Vec<Display>>>,
 }
 
 impl WindowAccess for Scripted {
@@ -59,6 +60,9 @@ impl WindowAccess for Scripted {
     }
     fn hidden_by_nimble(&self, window: &u32) -> bool {
         self.parked.contains(window)
+    }
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.connected.borrow().clone()
     }
     fn unhide_app(&self, _: &AppId) {
         self.log.borrow_mut().push("unhide".into());
@@ -1120,11 +1124,20 @@ fn launch_shows_a_hidden_app_and_reopens_one_whose_windows_are_closed_or_unknown
         &[],
     );
     let opened = Opened::default();
+    let requested = RefCell::new(Vec::new());
     let back = |plan: &LayoutPlan<'_, BenchDesktop<Scripted>>, platform, presence| {
-        bring_back(plan, &code, platform, &opened, |_| presence)
+        bring_back(
+            plan,
+            &code,
+            platform,
+            &opened,
+            |_| presence,
+            &mut requested.borrow_mut(),
+        )
     };
     assert!(!back(&hidden, Platform::Macos, IN_DOCK));
     assert_eq!(log(&hidden), ["unhide"]);
+    assert!(requested.borrow().is_empty());
     assert!(opened.0.borrow().is_empty());
 
     let on_screen = apps::Presence {
@@ -1134,9 +1147,11 @@ fn launch_shows_a_hidden_app_and_reopens_one_whose_windows_are_closed_or_unknown
     let menu_bar_only = apps::Presence::default();
     let closed = plan(Scripted::default(), &[]);
     assert!(back(&closed, Platform::Macos, IN_DOCK));
+    assert_eq!(requested.take(), [code_app()]);
     assert_eq!(opened.0.take(), reopened);
     assert!(!back(&closed, Platform::Macos, menu_bar_only));
     assert!(!back(&closed, Platform::Linux, IN_DOCK));
+    assert!(requested.borrow().is_empty());
 
     for unknown in [
         LayoutPlan::None,
@@ -1254,4 +1269,250 @@ fn switch_brings_the_first_window_you_can_see_to_the_front() {
     assert_eq!(front(all(&[1], &[2]), &slots), Some(3));
     assert_eq!(front(all(&[1, 2, 3], &[]), &slots), Some(1));
     assert_eq!(front(all(&[1], &[2]), &[]), Some(3));
+}
+
+#[test]
+fn a_title_with_a_space_at_either_end_still_finds_its_window() {
+    let mut slots = [slot("code", None)];
+    slots[0].title = "Notes ".into();
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "Notes ".into()), (2, "Other".into())]),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let (_, placed) = restore_existing_item(&plan, &item("code", None), Platform::Macos, || Ok(()));
+    assert_eq!(log(&plan), ["place 1"], "{placed:?}");
+}
+
+fn code_app() -> AppId {
+    AppId::BundleId {
+        id: "com.microsoft.VSCode".into(),
+    }
+}
+
+#[test]
+fn the_home_folders_window_is_found_by_the_folders_real_name() {
+    let home = crate::runtime::executor::in_home("~");
+    let name = home.file_name().unwrap().to_string_lossy().into_owned();
+    for folder in ["~", "~/"] {
+        let slots = [slot("code", None)];
+        let plan = plan(
+            Scripted {
+                windows: RefCell::new(vec![(1, format!("notes.md — {name}"))]),
+                ..Default::default()
+            },
+            &slots,
+        );
+        assert!(folder_is_open(&plan, &code_app(), folder));
+        let code = item("code", Some(folder));
+        let (_, placed) = restore_existing_item(&plan, &code, Platform::Macos, || Ok(()));
+        assert_eq!(log(&plan), ["place 1"], "{placed:?}");
+    }
+}
+
+#[test]
+fn a_second_item_for_an_app_the_run_has_opened_waits_for_its_own_window() {
+    let mail = item("mail", None);
+    let docs = item("docs", None);
+    let run = |running: bool, requested: &mut Vec<AppId>, item: &Action, switch: bool| {
+        let opened = Opened::default();
+        let result = if switch {
+            execute_switch_action(
+                item,
+                Platform::Macos,
+                &opened,
+                |_| running,
+                || Ok(()),
+                requested,
+                &[],
+            )
+        } else {
+            execute_action(
+                item,
+                Platform::Macos,
+                &opened,
+                |_| running,
+                || Ok(()),
+                requested,
+            )
+        };
+        (result, opened.0.borrow().len())
+    };
+    for switch in [false, true] {
+        let mut requested = Vec::new();
+        assert_eq!(
+            run(false, &mut requested, &mail, switch),
+            (ItemResult::HandedOff, 1)
+        );
+        assert_eq!(
+            run(true, &mut requested, &docs, switch),
+            (ItemResult::AlreadyRequested, 0)
+        );
+        assert_eq!(
+            run(true, &mut Vec::new(), &docs, switch),
+            (ItemResult::Reused, 0)
+        );
+    }
+}
+
+#[test]
+fn a_window_that_opens_after_its_display_is_unplugged_goes_to_a_connected_one() {
+    let slots = [slot("code", None)];
+    let plan = plan(
+        Scripted {
+            arrives: RefCell::new(Some((3, 7, "nimble".into()))),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let LayoutPlan::Selected {
+        desktop, displays, ..
+    } = &plan
+    else {
+        unreachable!()
+    };
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    let mut laptop = displays[0].clone();
+    laptop.id = "laptop".into();
+    laptop.name = "Laptop".into();
+    *desktop.desktop.connected.borrow_mut() = Some(vec![laptop]);
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(
+        late.results(),
+        [PlacementResult::Fallback {
+            message: "Preferred display unavailable. Window restored on Laptop.".into()
+        }]
+    );
+}
+
+fn stopped_while_opening(
+    mode: WorkspaceMode,
+    title: &str,
+    windows: Vec<(u32, String)>,
+) -> (Vec<String>, Value) {
+    let mut slots = [slot("code", None)];
+    slots[0].title = title.into();
+    let mut plan = plan(
+        Scripted {
+            windows: RefCell::new(windows),
+            ..Default::default()
+        },
+        &slots,
+    );
+    if let LayoutPlan::Selected { lone, .. } = &mut plan {
+        lone.insert("code-slot".into());
+    }
+    let mut profile = bench(None, None);
+    profile.items.push(item("next", None));
+    let activations = Activations::default();
+    let (progress, generation) = match mode {
+        WorkspaceMode::Switch => activations.start_switch_run(&profile),
+        _ => activations.start_activate_run(&profile),
+    }
+    .unwrap();
+    let run = Run {
+        activations: &activations,
+        profile: &profile,
+        mode,
+        id: progress.id,
+        generation,
+    };
+    let folder_ok = || Ok(());
+    let check = || run.check(folder_ok);
+    let report = |id: &str, placements: &[PlacementResult]| {
+        activations.report_placements(run.id, generation, id, placements);
+    };
+    let late = RefCell::new(LatePlacements::new(&plan, Platform::Macos, POLL));
+    let done = run
+        .execute(
+            &plan,
+            &profile.items,
+            None::<()>,
+            folder_ok,
+            |item| {
+                activations.cancel(run.id);
+                let result = ItemResult::HandedOff;
+                let placements = late.borrow_mut().place_before_stopping(
+                    item,
+                    &result,
+                    (Duration::ZERO, PATIENT),
+                    folder_ok,
+                    || check().is_err(),
+                );
+                (result, placements)
+            },
+            |_, _| Settled::placed(late.borrow_mut().settle(check, report)),
+            || {},
+        )
+        .unwrap();
+    (log(&plan), json!(done))
+}
+
+#[test]
+fn stop_lets_the_app_being_opened_reach_its_place_or_says_the_run_was_stopped() {
+    for mode in [WorkspaceMode::Activate, WorkspaceMode::Switch] {
+        let (log, done) = stopped_while_opening(mode, "", vec![(1, "nimble".into())]);
+        assert_eq!(log, ["place 1"]);
+        assert_eq!(done["state"], "cancelled");
+        assert_eq!(done["items"][0]["placements"][0]["state"], "restored");
+        assert_eq!(done["items"][1]["result"]["state"], "cancelled");
+
+        let (log, done) = stopped_while_opening(mode, "", Vec::new());
+        assert!(log.is_empty());
+        assert_eq!(done["items"][0]["placements"][0]["message"], CANCELLED);
+    }
+}
+
+#[test]
+fn stop_places_the_only_window_of_the_app_being_opened_even_under_another_title() {
+    for mode in [WorkspaceMode::Activate, WorkspaceMode::Switch] {
+        let (log, done) = stopped_while_opening(mode, "Inbox", vec![(1, "Drafts".into())]);
+        assert_eq!(log, ["place 1"], "{done}");
+        assert_eq!(done["items"][0]["placements"][0]["state"], "restored");
+    }
+}
+
+#[test]
+fn an_only_window_under_another_title_goes_to_a_connected_display() {
+    let mut slots = [slot("code", None)];
+    slots[0].title = "Inbox".into();
+    let mut plan = plan(renamed(&[(1, "Drafts")], Vec::new()), &slots);
+    if let LayoutPlan::Selected {
+        desktop,
+        displays,
+        lone,
+        ..
+    } = &mut plan
+    {
+        lone.insert("code-slot".into());
+        let mut laptop = displays[0].clone();
+        laptop.id = "laptop".into();
+        laptop.name = "Laptop".into();
+        *desktop.desktop.connected.borrow_mut() = Some(vec![laptop]);
+    }
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.settle = Duration::from_millis(5);
+    late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    let settled = late.settle(|| Ok(()), |_, _| {});
+    assert_eq!(
+        settled,
+        [PlacementResult::Fallback {
+            message: "Preferred display unavailable. Window restored on Laptop.".into()
+        }]
+    );
 }

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { unavailableTargets, type Platform } from "../runtime/types";
+import { rememberCharacters } from "../app/keys";
 import { applyCss } from "../test/css";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { ACTIVATE_EVENT, ERROR_EVENT } from "./api";
@@ -56,6 +57,7 @@ const pathShown = () => screen.queryByRole("navigation", { name: "Menu path" });
 describe("Overlay", () => {
   beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
   afterEach(() => {
+    rememberCharacters();
     vi.useRealTimers();
   });
 
@@ -284,6 +286,27 @@ describe("Overlay", () => {
     const { menu, requests } = open(leaderWith("always", { items: [slack, { ...slack, key: "S" }] }), { platform });
     fireEvent.keyDown(menu, { key, code: "KeyS", shiftKey, modifierCapsLock: true });
     expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: [expected], leaveMs: 180 }]);
+  });
+
+  it("runs a cut while the Option key of its leader is still down on macOS", async () => {
+    rememberCharacters({ S: ["s", "S"], E: ["e", "E"], L: ["l", "L"], X: ["x", "X"], Slash: ["/", "?"] });
+    const on = (key: string): MenuItem => ({ ...slack, key } as MenuItem);
+    const leader = leaderWith("always", { items: [on("s"), on("e"), on("l"), on("@")] });
+    const pressed = (key: string, code: string, platform: Platform = "macos") => {
+      const { menu, requests, unmount } = open(leader, { platform });
+      fireEvent.keyDown(menu, { key, code, altKey: true });
+      const said = screen.getByRole("status").textContent;
+      unmount();
+      return (requests() as { keys: string[] }[])[0]?.keys ?? said;
+    };
+    expect(pressed("ß", "KeyS")).toEqual(["s"]);
+    expect(pressed("Dead", "KeyE")).toEqual(["e"]);
+    expect(pressed("@", "KeyL")).toEqual(["@"]);
+    expect(pressed("≈", "KeyX")).toBe("No key for ≈");
+    expect(pressed("ß", "KeyS", "windows")).toBe("No key for ß");
+    rememberCharacters({ S: ["ы", "Ы"], R: ["p", "P"] });
+    expect(pressed("ß", "KeyS")).toEqual(["s"]);
+    expect(pressed("π", "KeyR")).toBe("No key for Π");
   });
 
   it("runs items on named keys, telling numpad digits from the top row", async () => {

@@ -328,12 +328,20 @@ pub(super) fn start(driver: Driver) {
                 run(&driver);
             }
             driver.capability(
-            false,
-            Some("Allow Nimble in Accessibility and Input Monitoring in System Settings to capture taps and holds.".into()),
-        );
+                false,
+                Some(stopped(crate::runtime::permissions::can_filter_keys()).into()),
+            );
             std::thread::sleep(Duration::from_secs(3));
         }
     });
+}
+
+fn stopped(allowed: bool) -> &'static str {
+    if allowed {
+        "macOS did not start key capture. Nimble tries again every few seconds."
+    } else {
+        "Allow Nimble in Accessibility and Input Monitoring in System Settings to capture taps and holds."
+    }
 }
 
 fn code(key: u16) -> Option<Code> {
@@ -450,196 +458,223 @@ fn run(driver: &Driver) {
             .flatten()
     };
     let disabled = Cell::new(false);
-    let _ = CGEventTap::with_enabled(
-        CGEventTapLocation::HID,
-        CGEventTapPlacement::HeadInsertEventTap,
-        CGEventTapOptions::Default,
-        vec![
-            CGEventType::KeyDown,
-            CGEventType::KeyUp,
-            CGEventType::FlagsChanged,
-        ],
-        |proxy, event_type, event| {
-            if matches!(
-                event_type,
-                CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput
-            ) {
-                disabled.set(true);
-                return CallbackResult::Keep;
-            }
-            let flags = event.get_flags();
-            if matches!(event_type, CGEventType::FlagsChanged)
-                && let Some(register) = secure.modifiers_changed(flags.bits())
-            {
-                (driver.secure_input)(register);
-            }
-            let key = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
-            let down = match event_type {
-                CGEventType::KeyDown => true,
-                CGEventType::FlagsChanged => modifier_down(key, flags),
-                _ => false,
-            };
-            if !accepts(
-                key,
-                event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA),
-                event.get_integer_value_field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID),
-            ) {
-                return CallbackResult::Keep;
-            }
-            let repeat = event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0;
-            if let Some(config) = driver.hyper_config() {
-                let is_flags = matches!(event_type, CGEventType::FlagsChanged);
-                let is_hyper_key = if config.secure_input {
-                    is_flags && key == KeyCode::RIGHT_CONTROL
-                } else {
-                    !is_flags && key == HYPER_KEY
-                };
-                if is_hyper_key || !is_flags {
-                    let held = hyper.borrow().held;
-                    if held && !is_hyper_key && down && !repeat {
-                        let still_down = if config.secure_input {
-                            flags.bits() & RIGHT_CONTROL_FLAG != 0
-                        } else {
-                            key_is_down(u32::from(HYPER_KEY))
-                        };
-                        hyper.borrow_mut().reconcile_held(still_down);
-                    }
-                    let (hyper_response, generation) = driver.hyper_event(
-                        &mut hyper.borrow_mut(),
-                        is_hyper_key,
-                        down,
-                        repeat,
-                        None,
-                    );
-                    match hyper_response {
-                        HyperResponse::Pass => {}
-                        HyperResponse::Consume { tap } => {
-                            match tap {
-                                HyperTap::None => {}
-                                HyperTap::OpenLeader(path) => driver.open(Some(path), generation),
-                                HyperTap::SendEscape => send_escape(proxy),
-                                HyperTap::ToggleCapsLock => super::super::hyper::toggle_caps_lock(),
-                            }
-                            return CallbackResult::Drop;
-                        }
-                        HyperResponse::Chord {
-                            include_shift,
-                            strip_right_control,
-                        } => event.set_flags(apply_hyper_flags(
-                            flags,
-                            include_shift,
-                            strip_right_control,
-                        )),
-                    }
-                }
-            }
-            let flags = event.get_flags();
-            if let Some(press) = given_back() {
-                replay(proxy, &press);
-            }
-            if down && !repeat {
-                let current = u32::from(key);
-                let mut gate = gate.borrow_mut();
-                gate.reconcile_down(|held| held != current && key_is_down(held));
-                gate.reconcile_taken(|held| {
-                    held != current && (right_modifier(held) || key_is_down(held))
-                });
-            }
-            let reads_text = gate
-                .borrow()
-                .reads_text(matches!(event_type, CGEventType::KeyDown), repeat);
-            let typed = if reads_text {
-                typed(event)
+    let on_event = |proxy, event_type, event: &CGEvent| {
+        if matches!(
+            event_type,
+            CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput
+        ) {
+            disabled.set(true);
+            return CallbackResult::Keep;
+        }
+        let flags = event.get_flags();
+        if matches!(event_type, CGEventType::FlagsChanged)
+            && let Some(register) = secure.modifiers_changed(flags.bits())
+        {
+            (driver.secure_input)(register);
+        }
+        let key = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
+        let down = match event_type {
+            CGEventType::KeyDown => true,
+            CGEventType::FlagsChanged => modifier_down(key, flags),
+            _ => false,
+        };
+        if !accepts(
+            key,
+            event.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA),
+            event.get_integer_value_field(EventField::EVENT_SOURCE_UNIX_PROCESS_ID),
+        ) {
+            return CallbackResult::Keep;
+        }
+        let repeat = event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0;
+        if let Some(config) = driver.hyper_config() {
+            let is_flags = matches!(event_type, CGEventType::FlagsChanged);
+            let is_hyper_key = if config.secure_input {
+                is_flags && key == KeyCode::RIGHT_CONTROL
             } else {
-                Typed::default()
+                !is_flags && key == HYPER_KEY
             };
-            let leader = code(key);
-            let (response, generation) = driver.event(
-                &mut gate.borrow_mut(),
-                KeyEvent {
-                    key: u32::from(key),
-                    kind: kind(&event_type, key),
-                    code: leader,
-                    down,
-                    repeat,
-                    injected: false,
-                    modified: modified(key, flags)
-                        || (leader.is_some() && down && !repeat && button_is_down()),
-                    text: typed.text,
-                    modified_text: typed.modified_text,
-                },
-            );
-            driver.open(response.open, generation);
-            let press = gate.borrow().update_deferred(
-                response.decision,
-                &mut deferred.borrow_mut(),
-                || event.clone(),
-            );
-            pointer.set(match response.decision {
-                Decision::Defer => Some(PointerCount::read()),
-                _ => pointer.get().filter(|_| gate.borrow().pending.is_some()),
-            });
-            match response.decision {
-                Decision::Pass => CallbackResult::Keep,
-                Decision::Consume | Decision::Defer => CallbackResult::Drop,
-                Decision::Replay => {
-                    if let Some(press) = press {
-                        press.set_flags(with_shift(press.get_flags(), flags));
-                        replay(proxy, &press);
-                    }
-                    replay(proxy, event);
-                    CallbackResult::Drop
-                }
-            }
-        },
-        || {
-            let _waker = RunLoopGuard::attach(&driver.input);
-            driver.capability(true, None);
-            let mut next_secure: Option<Instant> = None;
-            while !disabled.get() {
-                let now = Instant::now();
-                let watch_secure = driver
-                    .hyper_config()
-                    .is_some_and(|config| config.secure_input);
-                if !watch_secure || next_secure.is_none_or(|at| now >= at) {
-                    let active = watch_secure && unsafe { IsSecureEventInputEnabled() };
-                    let flags = if active {
-                        unsafe { CGEventSourceFlagsState(KEY_STATE) }
+            if is_hyper_key || !is_flags {
+                let held = hyper.borrow().held;
+                if held && !is_hyper_key && down && !repeat {
+                    let still_down = if config.secure_input {
+                        flags.bits() & RIGHT_CONTROL_FLAG != 0
                     } else {
-                        0
+                        key_is_down(u32::from(HYPER_KEY))
                     };
-                    if let Some(register) = secure.change(active, flags) {
-                        (driver.secure_input)(register);
+                    hyper.borrow_mut().reconcile_held(still_down);
+                }
+                let (hyper_response, generation) =
+                    driver.hyper_event(&mut hyper.borrow_mut(), is_hyper_key, down, repeat, None);
+                match hyper_response {
+                    HyperResponse::Pass => {}
+                    HyperResponse::Consume { tap } => {
+                        match tap {
+                            HyperTap::None => {}
+                            HyperTap::OpenLeader(path) => driver.open(Some(path), generation),
+                            HyperTap::SendEscape => send_escape(proxy),
+                            HyperTap::ToggleCapsLock => super::super::hyper::toggle_caps_lock(),
+                        }
+                        return CallbackResult::Drop;
                     }
-                    next_secure = watch_secure.then(|| Instant::now() + SECURE_INPUT_POLL);
+                    HyperResponse::Chord {
+                        include_shift,
+                        strip_right_control,
+                    } => event.set_flags(apply_hyper_flags(
+                        flags,
+                        include_shift,
+                        strip_right_control,
+                    )),
                 }
-                let now = Instant::now();
-                let coasted = pointer
-                    .get()
-                    .filter(|_| gate.borrow().opening().is_some())
-                    .and_then(|count| count.coasts_for())
-                    .map(|left| now + left);
-                let hold_deadline = [gate.borrow().next_deadline(), coasted]
-                    .into_iter()
-                    .flatten()
-                    .min();
-                let wait = next_wait(now, hold_deadline, next_secure);
-                if !wait.is_zero() {
-                    unsafe {
-                        CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait.as_secs_f64(), 1);
-                    }
-                }
-                if let Some(press) = given_back() {
-                    press.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
-                    press.post(CGEventTapLocation::Session);
-                }
-                driver.tick(&mut gate.borrow_mut());
             }
-            if let Some(register) = secure.change(false, 0) {
+        }
+        let flags = event.get_flags();
+        if let Some(press) = given_back() {
+            replay(proxy, &press);
+        }
+        if down && !repeat {
+            let current = u32::from(key);
+            let mut gate = gate.borrow_mut();
+            gate.reconcile_down(|held| held != current && key_is_down(held));
+            gate.reconcile_taken(|held| {
+                held != current && (right_modifier(held) || key_is_down(held))
+            });
+        }
+        let reads_text = gate
+            .borrow()
+            .reads_text(matches!(event_type, CGEventType::KeyDown), repeat);
+        let typed = if reads_text {
+            typed(event)
+        } else {
+            Typed::default()
+        };
+        let leader = code(key);
+        let (response, generation) = driver.event(
+            &mut gate.borrow_mut(),
+            KeyEvent {
+                key: u32::from(key),
+                kind: kind(&event_type, key),
+                code: leader,
+                down,
+                repeat,
+                injected: false,
+                modified: modified(key, flags)
+                    || (leader.is_some() && down && !repeat && button_is_down()),
+                text: typed.text,
+                modified_text: typed.modified_text,
+            },
+        );
+        driver.open(response.open, generation);
+        let press =
+            gate.borrow()
+                .update_deferred(response.decision, &mut deferred.borrow_mut(), || {
+                    event.clone()
+                });
+        pointer.set(match response.decision {
+            Decision::Defer => Some(PointerCount::read()),
+            _ => pointer.get().filter(|_| gate.borrow().pending.is_some()),
+        });
+        match response.decision {
+            Decision::Pass => CallbackResult::Keep,
+            Decision::Consume | Decision::Defer => CallbackResult::Drop,
+            Decision::Replay => {
+                if let Some(press) = press {
+                    press.set_flags(with_shift(press.get_flags(), flags));
+                    replay(proxy, &press);
+                }
+                replay(proxy, event);
+                CallbackResult::Drop
+            }
+        }
+    };
+    let tap = unsafe {
+        CGEventTap::new_unchecked(
+            CGEventTapLocation::HID,
+            CGEventTapPlacement::HeadInsertEventTap,
+            CGEventTapOptions::Default,
+            vec![
+                CGEventType::KeyDown,
+                CGEventType::KeyUp,
+                CGEventType::FlagsChanged,
+            ],
+            on_event,
+        )
+    };
+    let Ok(tap) = tap else {
+        return;
+    };
+    let Ok(source) = tap.mach_port().create_runloop_source(0) else {
+        return;
+    };
+    cf::CFRunLoop::get_current().add_source(&source, unsafe { cf::kCFRunLoopCommonModes });
+    tap.enable();
+    let _waker = RunLoopGuard::attach(&driver.input);
+    driver.capability(true, None);
+    let mut next_secure: Option<Instant> = None;
+    loop {
+        if disabled.take() {
+            if !crate::runtime::permissions::can_filter_keys() {
+                break;
+            }
+            let flags = unsafe { CGEventSourceFlagsState(KEY_STATE) };
+            let is_down = |key| {
+                key_is_down(key) || modifier_down(key as u16, CGEventFlags::from_bits_retain(flags))
+            };
+            if gate.borrow_mut().resume(is_down) {
+                *deferred.borrow_mut() = None;
+            }
+            let secure_input = driver
+                .hyper_config()
+                .is_some_and(|config| config.secure_input);
+            hyper
+                .borrow_mut()
+                .reconcile_held(is_down(u32::from(if secure_input {
+                    KeyCode::RIGHT_CONTROL
+                } else {
+                    HYPER_KEY
+                })));
+            tap.enable();
+        }
+        let now = Instant::now();
+        let watch_secure = driver
+            .hyper_config()
+            .is_some_and(|config| config.secure_input);
+        if !watch_secure || next_secure.is_none_or(|at| now >= at) {
+            let active = watch_secure && unsafe { IsSecureEventInputEnabled() };
+            let flags = if active {
+                unsafe { CGEventSourceFlagsState(KEY_STATE) }
+            } else {
+                0
+            };
+            if let Some(register) = secure.change(active, flags) {
                 (driver.secure_input)(register);
             }
-        },
-    );
+            next_secure = watch_secure.then(|| Instant::now() + SECURE_INPUT_POLL);
+        }
+        let now = Instant::now();
+        let coasted = pointer
+            .get()
+            .filter(|_| gate.borrow().opening().is_some())
+            .and_then(|count| count.coasts_for())
+            .map(|left| now + left);
+        let hold_deadline = [gate.borrow().next_deadline(), coasted]
+            .into_iter()
+            .flatten()
+            .min();
+        let wait = next_wait(now, hold_deadline, next_secure);
+        if !wait.is_zero() {
+            unsafe {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait.as_secs_f64(), 1);
+            }
+        }
+        if let Some(press) = given_back() {
+            press.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
+            press.post(CGEventTapLocation::Session);
+        }
+        driver.tick(&mut gate.borrow_mut());
+    }
+    if let Some(register) = secure.change(false, 0) {
+        (driver.secure_input)(register);
+    }
 }
 
 #[cfg(test)]

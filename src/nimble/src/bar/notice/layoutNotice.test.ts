@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choiceWidth, markerAt, miniClip, noticeLayouts, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { choiceWidth, markerAt, miniClip, noticeLayouts, noticeMiddle, noticeShape, noticeTiming, noticeWords, type NoticeSpace } from "./layoutNotice";
 
 const notched: NoticeSpace = { cameraWidth: 180, cameraHeight: 32, centre: { width: 374, bottom: 32, numbers: 374 }, black: true, corner: 12, flare: 10 };
 const flat: NoticeSpace = { cameraWidth: 0, cameraHeight: 0, centre: { width: 180, bottom: 32, numbers: 180 }, black: true, corner: 12, flare: 10 };
@@ -85,4 +85,20 @@ it("draws each tiny window on its 32 by 21 display, with the right one in Scroll
 it("follows the bar's speed", () => {
   expect(noticeTiming(1.5)).toEqual({ open: 281, close: 210 });
   expect(noticeTiming(1).open).toBeLessThan(noticeTiming(1.5).open);
+});
+
+it("counts the part of a long app name that an ellipsis hides", () => {
+  const card = document.createElement("div");
+  card.innerHTML = '<span class="bar-notice-label"><span>Visual Studio Code</span><small>went to Research</small></span>';
+  const label = card.querySelector<HTMLElement>("span")!;
+  const size = (part: Element, shown: number, whole: number) => {
+    Object.defineProperty(part, "clientWidth", { value: shown });
+    Object.defineProperty(part, "scrollWidth", { value: whole });
+  };
+  size(label, 220, 220);
+  size(label.children[0], 112, 176);
+  size(label.children[1], 108, 108);
+  expect(noticeWords(label)).toBe(221);
+  card.dataset.sent = "";
+  expect(noticeWords(label)).toBe(285);
 });

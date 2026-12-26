@@ -49,6 +49,8 @@ export interface WorkspaceDisplay {
   formerName?: string;
   builtIn?: boolean;
   resolution?: [number, number] | null;
+  /** The whole display, with the space the menu bar, Dock or panels take. */
+  bounds?: DisplayRect;
 }
 
 export interface Displays {
@@ -83,6 +85,7 @@ export interface Profile {
 
 export interface InstalledApp {
   name: string;
+  fileName?: string;
   app: AppId;
 }
 
@@ -235,6 +238,7 @@ export interface Activation {
   state: ActivationState;
   items: ItemProgress[];
   layout?: LayoutOutcome | null;
+  earlierFailures?: Record<string, Record<string, string>>;
   inBar?: boolean;
 }
 

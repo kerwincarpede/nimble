@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
-import { reducedMotion } from "../app/motion";
+import { useReducedMotion } from "../app/motion";
 import "./dropzone.css";
 
 import { DROPZONE_STATE_EVENT, dropzoneState, type DropZoneState, type ZonePreview } from "./api";
@@ -35,6 +35,7 @@ function ownLabel(): string | null {
 
 export default function DropZoneWindow() {
   const [state, setState] = useState<DropZoneState | null>(null);
+  const still = useReducedMotion();
 
   useEffect(() => {
     document.documentElement.classList.add("dropzone-window");
@@ -69,7 +70,7 @@ export default function DropZoneWindow() {
         key={`${rect.x},${rect.y},${rect.width},${rect.height}`}
         data-testid="dropzone"
         data-kind={state.swap ? "swap" : "insert"}
-        className={reducedMotion() ? "dz-zone dz-still" : "dz-zone"}
+        className={still ? "dz-zone dz-still" : "dz-zone"}
         style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
       >
         <span className="dz-target-label">{state.swap ? "Swap windows" : "Insert window"}</span>

@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
@@ -14,6 +15,7 @@ import { NO_LAYOUT } from "../live-workspaces/keyStyles";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
 import { resetSettings } from "../runtime/settingStore";
+import { CAPS_LOCK_EVENT } from "./api";
 import { ItemSettings, LeaderSettings } from "./Inspector";
 import type { Leader, LeaderStatus, MenuItem } from "./types";
 import { physicalMenuKey } from "./workspaceLayerModel";
@@ -545,6 +547,26 @@ describe("LeaderSettings", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("records Caps Lock while it is the Hyper key, or says why not", async () => {
+    const user = userEvent.setup();
+    backend();
+    const hyper = { supported: true, enabled: true, active: true, error: null };
+    const { onChange } = showLeader({ status: { ...status, hyper } });
+    await listen(user);
+    await act(() => emit(CAPS_LOCK_EVENT));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...main, trigger: { ...main.trigger, key: "CapsLock" } });
+    expect(bigKey()).toHaveAccessibleName(/Main leader key/);
+    await act(() => emit(CAPS_LOCK_EVENT));
+    expect(onChange).toHaveBeenCalledOnce();
+
+    cleanup();
+    const quick = showLeader({ status: { ...status, hyper: { ...hyper, quickPress: "escape" } } });
+    await listen(user);
+    await act(() => emit(CAPS_LOCK_EVENT));
+    expect(screen.getByRole("alert")).toHaveTextContent("set Quick Press to Does Nothing");
+    expect(quick.onChange).not.toHaveBeenCalled();
+  });
+
   it("offers Caps Lock for Tap once Caps Lock as Hyper is on", async () => {
     const user = userEvent.setup();
     backend();
@@ -691,7 +713,7 @@ describe("ItemSettings", () => {
     const item: MenuItem = { ...slack, action: { ...slack.action, label: "Open app", targets: { ...unavailableTargets(), linux: { type: "app", app: { kind: "desktopId", id: "" } } } } };
     const { onChange } = showItem({ item });
     await user.click(screen.getByRole("button", { name: /Choose from your apps/ }));
-    await user.click(await screen.findByRole("button", { name: "1Password" }));
+    await user.click(await screen.findByRole("option", { name: "1Password" }));
     await replaceText(user, screen.getByLabelText("Desktop entry ID on Linux (this computer)"), app.id);
     expect(onChange.mock.calls).toHaveLength(2);
     for (const [next] of onChange.mock.calls) expect(next).toMatchObject({ autoLabel: true, action: { label: "1Password" } });

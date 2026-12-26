@@ -433,6 +433,10 @@ impl WindowAccess for Desktop {
         read_kind(window).unwrap_or(WindowKind::Other)
     }
 
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.displays().ok()
+    }
+
     fn unhide_app(&self, app: &AppId) {
         if let AppId::BundleId { id } = app {
             crate::tiling::macos::unhide_app(id);

@@ -44,6 +44,8 @@ export const ACTIVATE_EVENT = "leader://activate";
 
 export const TRIGGER_STATUS_EVENT = "leader://trigger-status";
 
+export const CAPS_LOCK_EVENT = "leader://caps-lock";
+
 export const MENU_SETTINGS_EVENT = "leader://menu-settings";
 
 export const MENU_LOOK_EVENT = "leader://menu-look";

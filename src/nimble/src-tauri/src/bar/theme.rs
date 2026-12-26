@@ -4,6 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use super::bar_presets::{self, Catalogue, Edge, Entry};
+use super::colour::solid_hex;
 use super::palettes::{self, Colours, Palette};
 use super::preset::Preset;
 use super::styles::{self, Style};
@@ -238,9 +239,9 @@ impl ThemeSettings {
                     original: &str| {
             hex(own)
                 .or_else(|| palette.and_then(hex))
-                .or_else(|| file.and_then(hex))
-                .unwrap_or(original)
-                .to_owned()
+                .map(str::to_owned)
+                .or_else(|| solid_hex(file?.get("accent")?))
+                .unwrap_or_else(|| original.to_owned())
         };
         Accent {
             dark: pick(
@@ -408,6 +409,26 @@ mod tests {
             "#ecedef",
             "a palette stays with its theme"
         );
+    }
+
+    #[test]
+    fn the_focus_mark_takes_a_theme_file_s_accent_however_it_is_written() {
+        let accent = |written: &str| {
+            let mut files = files();
+            for entry in &mut files.presets {
+                entry
+                    .preset
+                    .style
+                    .dark
+                    .insert("accent".into(), written.into());
+            }
+            let theme: ThemeSettings = change(json!({ "id": "dusk" }));
+            theme.accent(&theme.source(&files)).dark
+        };
+        assert_eq!(accent("#ffb000"), "#ffb000");
+        assert_eq!(accent("rgb(255 176 0)"), "#ffb000");
+        assert_eq!(accent("#fb0"), "#ffbb00");
+        assert_eq!(accent("tomato"), "#f4a259");
     }
 
     #[test]

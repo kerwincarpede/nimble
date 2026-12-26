@@ -244,6 +244,7 @@ fn focused(window: &Window) -> Focused {
         full_screen: window.fullscreen,
         pid: u32::try_from(window.pid).unwrap_or_default(),
         window: window.id,
+        corner_radius: None,
     }
 }
 

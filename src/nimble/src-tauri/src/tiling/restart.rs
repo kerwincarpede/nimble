@@ -42,6 +42,8 @@ pub(crate) struct Snapshot {
     scrolling_amounts: BTreeMap<String, Peek>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     main_areas: BTreeMap<String, super::main_stack::MainArea>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    main_shapes: BTreeMap<String, super::main_stack::Shape>,
     pub(crate) selected: BTreeMap<String, String>,
     pub(crate) current: String,
 }
@@ -194,6 +196,17 @@ impl Tiler {
             workspace_modes: engine.workspace_modes.clone(),
             scrolling_amounts: engine.strips.peeks.clone(),
             main_areas: engine.main_areas.clone(),
+            main_shapes: engine
+                .main_shapes
+                .iter()
+                .filter(|(key, _)| {
+                    engine
+                        .trees
+                        .get(*key)
+                        .is_some_and(|tree| tree.mode == Mode::MainAndStack)
+                })
+                .map(|(key, shape)| (key.clone(), shape.clone()))
+                .collect(),
             selected: desks.selected,
             current: current.into(),
         };
@@ -310,6 +323,7 @@ impl Snapshot {
         rename_key(&mut self.workspace_modes, old, new);
         rename_key(&mut self.scrolling_amounts, old, new);
         rename_key(&mut self.main_areas, old, new);
+        rename_key(&mut self.main_shapes, old, new);
         rename_values(self.selected.values_mut(), old, new);
         rename_values([&mut self.current], old, new);
         rename_values(
@@ -375,6 +389,7 @@ impl Snapshot {
             .collect();
         engine.strips.peeks = self.scrolling_amounts;
         engine.release_zone_floats_left_behind(screens, config);
+        let mut main_shapes = self.main_shapes;
         for (key, mut tree) in self.trees {
             let desk = engine.desks.is_desk(&key);
             if !desk
@@ -383,6 +398,7 @@ impl Snapshot {
             {
                 continue;
             }
+            let mut renumbered = BTreeMap::new();
             remap(&mut tree, &mut |old| {
                 let window = *tiles.get(&old)?;
                 let member = engine.desks.members.get(&window.id);
@@ -411,9 +427,14 @@ impl Snapshot {
                 if self.fullscreen.get(&key) == Some(&old) {
                     engine.fullscreen.insert(key.clone(), window.id);
                 }
+                renumbered.insert(old, window.id);
                 Some(window.id)
             });
             if !tree.children.is_empty() {
+                if let Some(mut shape) = main_shapes.remove(&key) {
+                    shape.renumber(&renumbered);
+                    engine.main_shapes.insert(key.clone(), shape);
+                }
                 if let Some(mode) = self.layouts.get(&key) {
                     engine.tree_layouts.insert(key.clone(), *mode);
                 }
@@ -836,6 +857,57 @@ mod tests {
         for data in [b"{".as_slice(), br#"{"version":2,"windows":{},"trees":{},"layouts":{},"fullscreen":{},"focus":{},"selected":{},"current":""}"#] {
             std::fs::write(&path,data).unwrap();
             assert!(Restart::open(path.clone()).pending.is_none());
+        }
+    }
+
+    #[test]
+    fn the_main_window_stays_main_after_a_restart_without_a_stack_or_on_another_side() {
+        let screens = [Screen {
+            work_area: Rect {
+                x: 0,
+                y: 0,
+                width: 3000,
+                height: 1000,
+            },
+            ..display()[0].clone()
+        }];
+        let config = |side: &str| {
+            TilingConfig::from_namespace(Some(&serde_json::json!({
+                "layout": "main-and-stack", "mainAndStack": {"side": side}
+            })))
+            .unwrap()
+        };
+        let tick = Command::Tick { active: true };
+        let all = [(1, 10, 100), (2, 20, 100), (3, 30, 100)];
+        for (before, after, closed) in [
+            ("centre", "centre", Some(3)),
+            ("centre", "centre", Some(2)),
+            ("centre", "left", None),
+            ("left", "right", None),
+            ("centre", "right", None),
+            ("right", "top", Some(2)),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("layout.json");
+            let mut old = Tiler::new(Box::new(Session(all.to_vec())));
+            old.restart = Restart::open(path.clone());
+            old.run(tick, &screens, &config(before)).unwrap();
+            assert_eq!(old.engine.main_shapes["screen"].main, [1]);
+            old.save_restart(&screens, DeskView::default(), "").unwrap();
+
+            let left = all
+                .iter()
+                .filter(|(id, _, _)| Some(*id) != closed)
+                .map(|(id, number, started)| (id + 10, *number, *started))
+                .collect();
+            let mut new = Tiler::new(Box::new(Session(left)));
+            new.restart = Restart::open(path);
+            new.run(tick, &screens, &config(after)).unwrap();
+            assert_eq!(
+                new.engine.main_shapes["screen"].main,
+                [11],
+                "{before} to {after} without {closed:?}"
+            );
         }
     }
 }

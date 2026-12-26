@@ -221,6 +221,7 @@ pub fn run_background(
 }
 
 pub const MISSING_FOLDER: &str = "The folder could not be found or opened.";
+const NOT_INSTALLED: &str = "The app isn’t installed.";
 
 pub fn in_home(folder: &str) -> PathBuf {
     home_folder().map_or_else(|| folder.into(), |home| under_home(folder, &home).into())
@@ -261,8 +262,19 @@ fn run_with(
             launcher
                 .spawn_detached(&program, &args)
                 .map(|()| RunOutcome::HandedOff)
-                .map_err(RunError::Failed)
+                .map_err(|error| RunError::Failed(gone(other).map_or(error, str::to_owned)))
         }
+    }
+}
+
+fn gone(target: &Target) -> Option<&'static str> {
+    match target {
+        Target::App { app, .. } => {
+            (crate::workspace::check_apps(std::slice::from_ref(app)).first() == Some(&false))
+                .then_some(NOT_INSTALLED)
+        }
+        Target::Folder { path } => (!in_home(path).exists()).then_some(MISSING_FOLDER),
+        _ => None,
     }
 }
 
@@ -1265,6 +1277,46 @@ pub(crate) mod tests {
         assert!(exit_problem("gtk-launch", 1).starts_with("no app has that desktop entry ID"));
         let ok = ["-c".to_string(), "exit 0".to_string()];
         assert!(spawn_watched("sh", &ok, Duration::from_secs(2)).is_ok());
+    }
+
+    struct RefusingLauncher;
+
+    impl Launcher for RefusingLauncher {
+        fn spawn_detached(&self, program: &str, _: &[String]) -> Result<(), String> {
+            Err(exit_problem(program, 1))
+        }
+    }
+
+    #[test]
+    fn an_app_or_folder_that_is_gone_is_named_instead_of_an_exit_code() {
+        let refused = |target: Target| {
+            let mut action = action(Target::Unavailable);
+            action.targets.macos = target;
+            run(&action, Platform::Macos, &RefusingLauncher)
+                .unwrap_err()
+                .to_string()
+        };
+        let app = |id: &str| Target::App {
+            app: AppId::BundleId { id: id.into() },
+            folder: None,
+            args: Vec::new(),
+        };
+        assert_eq!(
+            refused(app("app.nimble.never-installed")),
+            "The action could not start: The app isn’t installed."
+        );
+        let gone = std::env::temp_dir().join("nimble-folder-that-is-gone");
+        assert_eq!(
+            refused(Target::Folder {
+                path: gone.display().to_string()
+            }),
+            "The action could not start: The folder could not be found or opened."
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            refused(app("com.apple.finder")),
+            "The action could not start: open exited with code 1"
+        );
     }
 
     #[test]

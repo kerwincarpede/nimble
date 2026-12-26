@@ -157,7 +157,7 @@ ignore = ["com.example.videos"]
 | `hideInFullScreen` | `true` or `false`. **Hide in full screen** | `true` |
 | `hideWhileMoving` | `true` or `false`. **Hide while moving** | `false` |
 | `ignore` | A list of apps. **Skip these apps** | `[]` |
-| `presets` | Your saved looks: a `name` and any of the keys in the table above | `[]` |
+| `presets` | Your saved looks: a `name` of up to 32 characters and any of the keys in the table above. A look with a longer name, a name already in use, or the name `Frame` or `Aura` stays in the file, but isn't offered. | `[]` |
 
 <span id="layout-changes-in-the-bar"></span>
 
@@ -521,9 +521,9 @@ manage = "tile"
 | `titleRegex` | Windows whose title matches this [Rust regular expression](https://docs.rs/regex/latest/regex/#syntax) |
 | `kind` | `"normal"`, `"dialog"` or `"fixed-size"` windows |
 
-Nimble checks a window's title when it opens and while it changes in the first 2 seconds, so a later title change, such as a new browser tab, doesn't move it. Nimble leaves dialogs alone unless a `"float"` rule matches them; then they float on their Workspace and hide and return with it.
+Nimble checks a window's title when it opens and while it changes in the first 2 seconds, so a later title change, such as a new browser tab, doesn't move it. Nimble leaves dialogs alone unless a `"float"` rule matches them; then they float on their Workspace and hide and return with it. On macOS, the same goes for windows that can't be resized: only a `"float"` rule that names their title or `"fixed-size"` brings them in, and Nimble moves them but never tiles or resizes them.
 
-A rule matches a window only when everything it names matches. Without an app, it matches every app's windows on its `platform`, or on every system when it has none. A rule with a title beats one with a kind, which beats one that names only the app; among equal rules, `"exclude"` wins, and otherwise the first one listed. A rule with a pattern that doesn't compile, an unknown `kind`, a misspelt key, or nothing to match shows as a problem on the **App rules** page, and Nimble skips it.
+A rule matches a window when any one of the app identifiers it names matches, such as `bundleId` or `appName`, and every `title`, `titleRegex` and `kind` it names matches too. A second identifier makes a rule match more apps, not fewer. Without an app, it matches every app's windows on its `platform`, or on every system when it has none. A rule with a title beats one with a kind, which beats one that names only the app; among equal rules, `"exclude"` wins, and otherwise the first one listed. A rule with a pattern that doesn't compile, an unknown `kind`, a misspelt key, or nothing to match shows as a problem on the **App rules** page, and Nimble skips it.
 
 ### Send and size windows
 
@@ -635,7 +635,7 @@ Each runs a shell command when the Workspace or the focused window changes. See 
 
 These keys work while Nimble manages windows and isn't paused. `snap …`, `show-keys` and `toggle-nimble` work at any time.
 
-On a Mac, two keys are set up for you unless you use them for something else: `Alt+Backquote` runs `toggle-nimble` until another key does, and `Alt+T` runs `cycle-layout` until another key does. A key on `Alt+T` set to `toggle-layout` or `choose-layout` cycles the layout instead, unless another key already runs `cycle-layout`.
+On a Mac, two keys are set up for you unless you use them for something else: `Alt+Backquote` runs `toggle-nimble` until another key does, and `Alt+T` runs `cycle-layout` until another key does.
 
 Windows and Linux keep `Alt+Tab`, `Alt+F4` and `Alt+Space` for themselves, and Windows keeps every combination with the Windows key. Nimble skips those and says so in **Workspaces → Keys**.
 
@@ -719,7 +719,7 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 | `{ type = "bench", run = "back" }` | **Previous Bench**, or `run = "reapply"` to rearrange the current one |
 | `{ type = "submenu" }` | A menu with nothing in it yet |
 
-Each takes a `label`, which the `type = …` entries need. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
+Each takes a `label`. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
 
 ## Benches
 

@@ -17,7 +17,7 @@ Paste this into Terminal:
 curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh
 ```
 
-It downloads the latest Stable Nimble for your computer, installs it and opens it. It needs `curl`, `tar`, and `jq` or `python3`.
+It downloads the latest Stable Nimble for your computer, installs it and opens it. It needs `curl` and `tar`, and on Linux `jq` or `python3`.
 
 - **macOS:** Nimble goes into **Applications**, ready to open without the "Apple could not verify" prompt. Nimble runs on Macs with Apple silicon (M1 or later).
 - **Linux:** the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) is installed with your package manager, which asks for your password. On other distributions, without `sudo`, or when the package can't be installed, the AppImage goes into `~/.local/bin` and Nimble appears in your app menu.
@@ -114,11 +114,13 @@ Open Nimble and [set it up](/nimble/setup/). It keeps itself up to date: see [Up
 
 ## Uninstall
 
-Quit Nimble first, from the menu bar or tray menu or with `nimble quit`. On GNOME, choose **Remove** for the extension in **Settings → Permissions** before you uninstall, so your windows go back where they were. On a Mac, if Nimble hid your menu bar, turn off the Workspace bar in **Workspaces → Themes** and choose **Show the menu bar** first. If you added the `nimble` command with the one-command install, `nimble uninstall-cli` takes it off your `PATH`.
+On macOS and Linux, first turn off **Start at login** in **Settings → General**, because removing the app leaves its login entry behind. If you used the one-command install, the `.dmg` or an AppImage, also run `nimble uninstall-cli`, which removes the `nimble` command and its `PATH` line.
+
+Then quit Nimble, from the menu bar or tray menu or with `nimble quit`. On GNOME, choose **Remove** for the extension in **Settings → Permissions** before you uninstall, so your windows go back where they were. On a Mac, if Nimble hid your menu bar, turn off the Workspace bar in **Workspaces → Themes** and choose **Show the menu bar** first.
 
 - **Windows:** uninstall Nimble from **Settings → Apps** in Windows, which also removes its **Start at login** entry and takes `nimble` off your `PATH`. To remove its saved state and logs too, delete `%LOCALAPPDATA%\com.kerwincarpede.nimble` and `%APPDATA%\com.kerwincarpede.nimble`.
-- **macOS**, with the one command or the `.dmg`: drag **Nimble** from **Applications** to the Bin.
-- **Homebrew:** `brew uninstall --cask nimble`. Add `--zap` to remove its saved state too.
+- **macOS**, with the one command or the `.dmg`: drag **Nimble** from **Applications** to the Bin. To remove its saved state and logs too, delete `~/Library/Application Support/com.kerwincarpede.nimble`. If you already deleted the app, delete `~/Library/LaunchAgents/Nimble.plist` and `~/.local/bin/nimble`, and take the lines Nimble added out of your shell's [startup file](/nimble/commands/#set-up-the-command).
+- **Homebrew:** `brew uninstall --cask nimble`. Add `--zap` to remove its saved state and its **Start at login** entry too.
 - **`.deb`:** `sudo apt remove nimble`
 - **`.rpm`:** `sudo dnf remove nimble`, or `sudo zypper remove nimble`
 - **AppImage:** delete the AppImage, which the one command puts at `~/.local/bin/Nimble.AppImage`. Also delete `~/.local/share/applications/nimble.desktop` and the icon, `~/.local/share/icons/hicolor/128x128/apps/nimble.png`.

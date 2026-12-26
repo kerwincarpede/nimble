@@ -1,7 +1,9 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { placeMessage, stopRoom, type Gave, type MessagePlace, type StopFit, type StopSide } from "./stopFit";
+import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
+import { fitWidgets, forgetWidgets } from "./widgetRoom";
 
 const READINGS = ":scope > .bar-cap:not(.bar-preset-workspaces, .bar-error-cap, :empty)";
 const SQUEEZABLE = ".bar-system-reading, .bar-device-widget, .bar-ai-reading, .bar-device-cup";
@@ -123,6 +125,7 @@ function writeFit({ element }: Pick<Zone, "element">, { gave, squeeze }: StopFit
 }
 
 function clear(bar: HTMLElement) {
+  forgetWidgets(bar);
   for (const zone of bar.querySelectorAll<HTMLElement>(".bar-preset-zone")) writeFit({ element: zone }, { gave: [], squeeze: 0 });
   for (const surface of bar.querySelectorAll<HTMLElement>(".bar-preset-surface")) set(surface, "--transit-squeeze", null);
   for (const name of ["alert", "lean"]) mark(bar, name, null);
@@ -183,7 +186,7 @@ function placeNotice(bar: HTMLElement, step: boolean, reach: Reach): (MessagePla
   const body = label?.closest<HTMLElement>(".bar-notice-body");
   if (!label || !body) return null;
   const { start, end, camera, stations } = reach;
-  const words = step ? label.scrollWidth + 1 : Math.min(NOTICE_LABEL, label.scrollWidth + 1);
+  const words = step ? noticeWords(label) : Math.min(NOTICE_LABEL, noticeWords(label));
   if (camera) {
     const place = placeMessage(NOTICE_LINE + words, { left: camera.left - start - LEAD - CLEAR, right: end - camera.right - LEAD - CLEAR }, reach.spare);
     mark(bar, "lean", place.side === "left" ? "left" : null);
@@ -209,7 +212,7 @@ interface Shown {
   notice: LayoutNotice | null;
 }
 
-function fit(bar: HTMLElement, { state, notice }: Shown) {
+function fitStops(bar: HTMLElement, { state, notice }: Shown) {
   const surface = bar.querySelector<HTMLElement>(".bar-preset-surface");
   if (!surface?.offsetWidth) return;
   const upright = bar.classList.contains("bar-rail");
@@ -295,6 +298,10 @@ function fit(bar: HTMLElement, { state, notice }: Shown) {
   zones.forEach((zone, index) => writeFit(zone, fits[index], appGone && zone.element.classList.contains("bar-preset-start")));
   set(surface, "--transit-squeeze", upright && fits[0]?.squeeze ? `${fits[0].squeeze}px` : null);
   set(bar, "--transit-pinch", found.pinch ? `${found.pinch}px` : null);
+}
+
+function fit(bar: HTMLElement, shown: Shown) {
+  fitWidgets(bar, () => fitStops(bar, shown));
 }
 
 export const StopRoom = memo(function StopRoom(shown: Shown) {

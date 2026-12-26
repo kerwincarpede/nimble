@@ -191,16 +191,17 @@ pub fn expand(leader: &str, chord: &str, mut entry: Map<String, Json>) -> Map<St
             entry.insert("action".into(), Json::Object(action));
         }
     }
-    if entry.get("type").and_then(Json::as_str) == Some("action")
+    let key = || Json::String(chord.rsplit(' ').next().unwrap_or(chord).to_owned());
+    let kind = entry.get("type").and_then(Json::as_str);
+    if matches!(kind, Some("workspace" | "bench")) {
+        entry.entry("label").or_insert_with(key);
+    } else if kind == Some("action")
         && let Some(Json::Object(action)) = entry.get_mut("action")
     {
         action
             .entry("id")
             .or_insert_with(|| Json::String(generated_id(leader, chord)));
-        if !action.contains_key("label") {
-            let label = chord.rsplit(' ').next().unwrap_or(chord).to_owned();
-            action.insert("label".into(), Json::String(label));
-        }
+        action.entry("label").or_insert_with(key);
     }
     entry
 }
@@ -562,6 +563,26 @@ mod tests {
         let b = &written["leaders"]["main"]["keys"]["b"];
         assert_eq!(b["action"]["label"].as_str(), Some("Example"));
         assert_eq!(b["action"]["id"].as_str(), Some("main:b"));
+    }
+
+    #[test]
+    fn a_bench_entry_without_a_label_shows_its_key() {
+        let text = "[leaders.main]\nname = \"Main\"\n[leaders.main.keys]\n\"w b\" = { type = \"bench\", run = \"back\" }\nd = { type = \"workspace\", profileId = \"desk\" }\ne = { type = \"submenu\" }\n";
+        let root: Table = toml::from_str(text).unwrap();
+        let namespace = from_file(root.clone());
+        let items = &namespace["leaders"][0]["items"];
+        assert_eq!(items[0]["items"][0]["label"], "b");
+        assert_eq!(items[1]["label"], "d");
+        assert_eq!(items[2]["label"], "e");
+        let config = crate::leader::read_config(Some(&namespace)).unwrap();
+        assert!(config.validate().is_ok());
+        let written = to_file(&namespace, Some(&root));
+        for key in ["w b", "d"] {
+            assert_eq!(
+                written["leaders"]["main"]["keys"][key],
+                root["leaders"]["main"]["keys"][key]
+            );
+        }
     }
 
     #[test]

@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde_json::Value;
 
 use super::transport::Machine;
@@ -9,10 +11,16 @@ pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
         .as_ref()
         .and_then(|home| std::fs::read(home.join(".claude/.credentials.json")).ok())
         .and_then(|file| serde_json::from_slice::<Value>(&file).ok());
-    let credentials = match saved.filter(|value| token(value).is_some()) {
-        Some(saved) => saved,
-        None => system_login(machine)?,
+    let credentials = match (machine.claude_keychain)(machine) {
+        Ok(login) if token(&login).is_some() => login,
+        missing => match saved.filter(|value| token(value).is_some()) {
+            Some(saved) => saved,
+            None => missing?,
+        },
     };
+    if waits_for_claude_code(&credentials) {
+        return Err(Error::Renew);
+    }
     let usage = (machine.fetch)(
         "https://api.anthropic.com/api/oauth/usage",
         token(&credentials).ok_or(Error::SignIn)?,
@@ -27,7 +35,7 @@ pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
 }
 
 #[cfg(target_os = "macos")]
-fn system_login(machine: &Machine) -> Result<Value, Error> {
+pub(super) fn system_login(machine: &Machine) -> Result<Value, Error> {
     let bytes = super::transport::capture(
         machine.command("/usr/bin/security")?.args([
             "find-generic-password",
@@ -41,8 +49,22 @@ fn system_login(machine: &Machine) -> Result<Value, Error> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn system_login(_: &Machine) -> Result<Value, Error> {
+pub(super) fn system_login(_: &Machine) -> Result<Value, Error> {
     Err(Error::SignIn)
+}
+
+fn waits_for_claude_code(credentials: &Value) -> bool {
+    let login = &credentials["claudeAiOauth"];
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    login["expiresAt"]
+        .as_u64()
+        .is_some_and(|at| u128::from(at) <= now)
+        && login["refreshToken"]
+            .as_str()
+            .is_some_and(|token| !token.trim().is_empty())
 }
 
 fn token(credentials: &Value) -> Option<&str> {

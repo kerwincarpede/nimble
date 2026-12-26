@@ -569,7 +569,7 @@ export function placeFromWindows(
     const window = windows.find((candidate) => !candidate.excluded
       && !used.has(candidate.id)
       && (placement.title.trim() ? sameAppIdentity(candidate.app, target.app) : showsItem(candidate, target))
-      && (!placement.title.trim() || candidate.title === placement.title.trim())) ?? only;
+      && (!placement.title.trim() || candidate.title.trim() === placement.title.trim())) ?? only;
     if (!window) return placement;
     used.add(window.id);
     placed += 1;
