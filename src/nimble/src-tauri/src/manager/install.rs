@@ -31,9 +31,11 @@ fn set_link(link: &Path, target: &Path, install: bool) -> io::Result<()> {
         }
     }
     match fs::read_link(link) {
-        Ok(existing) if existing == target => {
-            if !install {
-                fs::remove_file(link)?
+        Ok(existing) if existing == target && install => Ok(()),
+        Ok(existing) if existing == target || links_to_nimble(link) => {
+            fs::remove_file(link)?;
+            if install {
+                symlink(target, link)?;
             }
             Ok(())
         }
@@ -46,6 +48,26 @@ fn set_link(link: &Path, target: &Path, install: bool) -> io::Result<()> {
             ),
         )),
     }
+}
+
+fn links_to_nimble(link: &Path) -> bool {
+    let program = match fs::canonicalize(link) {
+        Ok(program) => program,
+        Err(err) => return err.kind() == io::ErrorKind::NotFound,
+    };
+    let name = program.file_name().unwrap_or_default().to_string_lossy();
+    if name.ends_with(".AppImage") {
+        return name.starts_with("Nimble");
+    }
+    program
+        .parent()
+        .filter(|folder| folder.ends_with("Contents/MacOS"))
+        .and_then(Path::parent)
+        .and_then(|contents| fs::read(contents.join("Info.plist")).ok())
+        .is_some_and(|info| {
+            String::from_utf8_lossy(&info)
+                .contains(&format!("<string>{}</string>", cli_choice::IDENTIFIER))
+        })
 }
 
 /// The startup files to change for a login shell, relative to the home
@@ -82,10 +104,26 @@ fn login_shell() -> String {
         })
 }
 
+fn puts_folder_on_path(line: &str) -> bool {
+    let line = line.trim_start();
+    !line.starts_with('#')
+        && line
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|word| word.eq_ignore_ascii_case("path"))
+        && line.split("/.local/bin").skip(1).any(|rest| {
+            rest.chars().next().is_none_or(|next| {
+                matches!(next, ':' | '"' | '\'' | ')' | ';') || next.is_whitespace()
+            })
+        })
+}
+
 /// The startup file's text with Nimble's PATH line added, or `None` when it
-/// already has it.
+/// already puts the folder on PATH.
 fn with_path_line(text: &str) -> Option<String> {
-    if text.lines().any(|line| line == MARKER) {
+    if text
+        .lines()
+        .any(|line| line == MARKER || puts_folder_on_path(line))
+    {
         return None;
     }
     let separator = match text {
@@ -150,10 +188,23 @@ fn change_profile(home: &Path, relative: &str, install: bool) -> io::Result<bool
     }
 }
 
-/// Adds or removes Nimble's PATH line in each startup file of `shell`, and
-/// returns the files it changed.
-fn change_profiles(home: &Path, shell: &str, install: bool) -> io::Result<Vec<PathBuf>> {
-    let mut changed = Vec::new();
+#[derive(Default)]
+struct ProfileChanges {
+    changed: Vec<PathBuf>,
+    refused: Vec<String>,
+}
+
+impl ProfileChanges {
+    fn result(&self) -> Result<(), String> {
+        if self.refused.is_empty() {
+            Ok(())
+        } else {
+            Err(self.refused.join("\n"))
+        }
+    }
+}
+
+fn change_profiles(home: &Path, shell: &str, install: bool) -> ProfileChanges {
     // Remove from every shell's files, in case the login shell has changed.
     let files = if install {
         profiles(home, shell)
@@ -167,12 +218,22 @@ fn change_profiles(home: &Path, shell: &str, install: bool) -> io::Result<Vec<Pa
             FISH_FILE,
         ]
     };
+    let mut changes = ProfileChanges::default();
     for relative in files {
-        if change_profile(home, relative, install)? {
-            changed.push(home.join(relative));
+        let path = home.join(relative);
+        match change_profile(home, relative, install) {
+            Ok(true) => changes.changed.push(path),
+            Ok(false) => {}
+            Err(err) => changes
+                .refused
+                .push(format!("Couldn't change {}: {err}", path.display())),
         }
     }
-    Ok(changed)
+    changes
+}
+
+fn on_path(folder: &Path, path: Option<&std::ffi::OsStr>) -> bool {
+    path.is_some_and(|path| env::split_paths(path).any(|entry| entry == folder))
 }
 
 fn home() -> Result<PathBuf, String> {
@@ -208,25 +269,36 @@ pub(super) fn change(install: bool) -> Result<(), String> {
     }
     set_link(&link, &target, install).map_err(|err| err.to_string())?;
     let shell = login_shell();
-    let changed = change_profiles(&home, &shell, install).map_err(|err| err.to_string())?;
+    let changes = change_profiles(&home, &shell, install);
     cli_choice::remember(&home, install);
     if install {
+        let folder = link.parent().unwrap();
         println!("Installed {}.", link.display());
-        if changed.is_empty() {
+        if let Err(refused) = changes.result()
+            && !on_path(folder, env::var_os("PATH").as_deref())
+        {
+            return Err(format!(
+                "{refused}\nAdd {} to PATH yourself to use nimble.",
+                folder.display()
+            ));
+        }
+        if changes.changed.is_empty() {
             println!("Open a new terminal if nimble isn't found.");
         } else {
-            let files: Vec<_> = changed
+            let files: Vec<_> = changes
+                .changed
                 .iter()
                 .map(|path| path.display().to_string())
                 .collect();
             println!(
                 "Added {} to PATH in {}. Open a new terminal to use nimble.",
-                link.parent().unwrap().display(),
+                folder.display(),
                 files.join(" and ")
             );
         }
+        return Ok(());
     }
-    Ok(())
+    changes.result()
 }
 
 /// Whether Nimble may set up the command for an app at `target` by itself:
@@ -252,21 +324,24 @@ fn sets_up_by_itself(target: &Path, appimage: bool) -> bool {
 /// Sets up the command once, the first time an installed Nimble starts:
 /// links it unless something already sits at `~/.local/bin/nimble`, and adds
 /// that folder to the login shell's PATH.
-fn set_up_once(home: &Path, target: &Path, shell: &str) -> io::Result<bool> {
+fn set_up_once(home: &Path, target: &Path, shell: &str) -> Result<bool, String> {
     if cli_choice::removed(home) {
         return Ok(false);
     }
     let link = home.join(".local/bin/nimble");
     match fs::symlink_metadata(&link) {
         // A link to an app that has since moved or been deleted.
-        Ok(meta) if meta.file_type().is_symlink() && !link.exists() => fs::remove_file(&link)?,
+        Ok(meta) if meta.file_type().is_symlink() && !link.exists() => {
+            fs::remove_file(&link).map_err(|err| err.to_string())?
+        }
         Ok(_) => return Ok(false),
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err),
+        Err(err) => return Err(err.to_string()),
     }
     // The PATH line goes first: once the link exists, Nimble won't try again.
-    change_profiles(home, shell, true)?;
-    set_link(&link, target, true)?;
+    let changes = change_profiles(home, shell, true);
+    set_link(&link, target, true).map_err(|err| err.to_string())?;
+    changes.result()?;
     Ok(true)
 }
 
@@ -377,7 +452,7 @@ mod tests {
         assert_eq!(fs::read_to_string(home.join(".zshenv")).unwrap(), zshenv);
 
         set_link(&link, &target, false).unwrap();
-        change_profiles(home, "/bin/zsh", false).unwrap();
+        change_profiles(home, "/bin/zsh", false).result().unwrap();
         cli_choice::remember(home, false);
         assert_eq!(
             fs::read_to_string(home.join(".zshenv")).unwrap(),
@@ -385,6 +460,101 @@ mod tests {
         );
         assert!(!set_up_once(home, &target, "/bin/zsh").unwrap());
         assert!(fs::symlink_metadata(&link).is_err());
+    }
+
+    #[test]
+    fn a_startup_file_that_cannot_change_is_named_and_the_command_is_still_linked() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let target = home.join("Nimble.AppImage");
+        fs::write(&target, "app").unwrap();
+        let zshenv = home.join(".zshenv");
+        fs::create_dir(&zshenv).unwrap();
+
+        let refused = set_up_once(home, &target, "/bin/zsh").unwrap_err();
+        assert!(refused.contains(&zshenv.display().to_string()), "{refused}");
+        assert_eq!(
+            fs::read_link(home.join(".local/bin/nimble")).unwrap(),
+            target
+        );
+        let folder = home.join(".local/bin");
+        let path = env::join_paths([Path::new("/usr/bin"), &folder]).unwrap();
+        assert!(on_path(&folder, Some(&path)));
+        assert!(!on_path(&folder, Some("/usr/bin".as_ref())));
+    }
+
+    #[test]
+    fn a_startup_file_that_already_puts_the_folder_on_path_is_left_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        for line in [
+            r#"export PATH="$HOME/.local/bin:$PATH""#,
+            "path=(~/.local/bin $path)",
+            r#"PATH=$PATH:$HOME/.local/bin"#,
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let home = home.path();
+            let target = home.join("Nimble.AppImage");
+            fs::write(&target, "app").unwrap();
+            let zshenv = home.join(".zshenv");
+            fs::write(&zshenv, line).unwrap();
+            fs::set_permissions(&zshenv, fs::Permissions::from_mode(0o444)).unwrap();
+            assert_eq!(set_up_once(home, &target, "/bin/zsh"), Ok(true), "{line}");
+            assert_eq!(fs::read_to_string(&zshenv).unwrap(), line);
+        }
+        for line in [
+            r#"# export PATH="$HOME/.local/bin:$PATH""#,
+            r#"export TOOL_PATH="$HOME/.local/bin/tool""#,
+            r#"export PIPX_PATH="$HOME/.local/bin""#,
+            "alias tool=~/.local/bin/tool",
+        ] {
+            assert!(with_path_line(line).is_some(), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_link_to_a_moved_or_other_nimble_is_replaced_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let link = dir.join("bin/nimble");
+        fs::create_dir(link.parent().unwrap()).unwrap();
+        let target = dir.join("new/Nimble.app/Contents/MacOS/nimble");
+        let bundle = |name: &str, identifier: &str| {
+            let contents = dir.join(name).join("Contents");
+            fs::create_dir_all(contents.join("MacOS")).unwrap();
+            fs::write(
+                contents.join("Info.plist"),
+                format!("<key>CFBundleIdentifier</key><string>{identifier}</string>"),
+            )
+            .unwrap();
+            let program = contents.join("MacOS/nimble");
+            fs::write(&program, "app").unwrap();
+            program
+        };
+        let appimage = dir.join("Nimble_0.4.0.AppImage");
+        fs::write(&appimage, "app").unwrap();
+        for old in [
+            dir.join("moved/Nimble.app/Contents/MacOS/nimble"),
+            bundle("Old Nimble.app", "com.kerwincarpede.nimble"),
+            appimage,
+        ] {
+            symlink(&old, &link).unwrap();
+            set_link(&link, &target, true).unwrap();
+            assert_eq!(fs::read_link(&link).unwrap(), target);
+            fs::remove_file(&link).unwrap();
+            symlink(&old, &link).unwrap();
+            set_link(&link, &target, false).unwrap();
+            assert!(fs::symlink_metadata(&link).is_err());
+        }
+        let nim = dir.join("nim/bin/nimble");
+        fs::create_dir_all(nim.parent().unwrap()).unwrap();
+        fs::write(&nim, "package manager").unwrap();
+        for other in [nim, bundle("Other.app", "org.example.nimble")] {
+            symlink(&other, &link).unwrap();
+            assert!(set_link(&link, &target, true).is_err());
+            assert!(set_link(&link, &target, false).is_err());
+            assert_eq!(fs::read_link(&link).unwrap(), other);
+            fs::remove_file(&link).unwrap();
+        }
     }
 
     #[test]
