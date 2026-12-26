@@ -6,7 +6,10 @@ use std::{
 };
 
 use x11rb::{
-    protocol::xproto::{KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyPressEvent, Screen, Setup},
+    protocol::xproto::{
+        KEY_PRESS_EVENT, KEY_RELEASE_EVENT, KeyPressEvent, MAPPING_NOTIFY_EVENT, Mapping,
+        MappingNotifyEvent, Screen, Setup,
+    },
     rust_connection::{DefaultStream, RustConnection},
 };
 
@@ -27,7 +30,7 @@ struct Client {
 pub struct FakeServer {
     client: Arc<Mutex<Client>>,
     grabbed: Arc<Mutex<Vec<(u8, u16)>>>,
-    symbols: &'static [u32],
+    symbols: Arc<Mutex<&'static [u32]>>,
 }
 
 impl FakeServer {
@@ -53,15 +56,17 @@ impl FakeServer {
                 handled: 0,
             })),
             grabbed: Arc::default(),
-            symbols,
+            symbols: Arc::new(Mutex::new(symbols)),
         };
         let (client, grabbed) = (server.client.clone(), server.grabbed.clone());
-        std::thread::spawn(move || serve(ours, &client, &grabbed, symbols, &taken));
+        let symbols = server.symbols.clone();
+        std::thread::spawn(move || serve(ours, &client, &grabbed, &symbols, &taken));
         (server, connection)
     }
 
     pub fn keycode(&self, symbol: u32) -> u8 {
-        let index = self.symbols.iter().position(|&one| one == symbol).unwrap();
+        let symbols = *self.symbols.lock().unwrap();
+        let index = symbols.iter().position(|&one| one == symbol).unwrap();
         FIRST_KEYCODE + index as u8
     }
 
@@ -69,6 +74,19 @@ impl FakeServer {
         let mut grabbed = self.grabbed.lock().unwrap().clone();
         grabbed.sort_unstable();
         grabbed
+    }
+
+    pub fn remap(&self, symbols: &'static [u32]) {
+        *self.symbols.lock().unwrap() = symbols;
+        let mut client = self.client.lock().unwrap();
+        let event = MappingNotifyEvent {
+            response_type: MAPPING_NOTIFY_EVENT,
+            sequence: client.handled,
+            request: Mapping::KEYBOARD,
+            first_keycode: FIRST_KEYCODE,
+            count: symbols.len() as u8,
+        };
+        client.stream.write_all(&<[u8; 32]>::from(event)).unwrap();
     }
 
     pub fn key(&self, keycode: u8, state: u16, down: bool) {
@@ -100,7 +118,7 @@ fn serve(
     mut requests: UnixStream,
     client: &Mutex<Client>,
     grabbed: &Mutex<Vec<(u8, u16)>>,
-    symbols: &[u32],
+    symbols: &Mutex<&'static [u32]>,
     taken: &[(u8, u16)],
 ) {
     let mut header = [0; 4];
@@ -114,6 +132,7 @@ fn serve(
         reply[2..4].copy_from_slice(&client.handled.to_ne_bytes());
         match header[0] {
             GET_KEYBOARD_MAPPING => {
+                let symbols = *symbols.lock().unwrap();
                 reply[0] = 1;
                 reply[1] = 1;
                 reply[4..8].copy_from_slice(&(symbols.len() as u32).to_ne_bytes());
