@@ -341,15 +341,29 @@ pub fn activate<R: Runtime>(app: &AppHandle<R>) {
     let live = bindings.live.clone();
     drop(bindings);
     if let Some(live) = live {
-        present_first(app, live);
+        open_first(app, Ok(live));
     } else {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Ok(live) = load_config(&app) {
-                present_first(&app, live);
-            }
+            let live = load_config(&app);
+            open_first(&app, live);
         });
     }
+}
+
+fn open_first<R: Runtime>(app: &AppHandle<R>, live: Result<Snapshot, String>) {
+    match first_menu(live) {
+        Ok((live, path)) => present_menu(app, live, &path),
+        Err(error) => show_error(app, &error),
+    }
+}
+
+fn first_menu(live: Result<Snapshot, String>) -> Result<(Snapshot, Vec<String>), String> {
+    let live = live?;
+    let path = live
+        .first()
+        .ok_or("You have no leaders yet. Add one on the Leader Cuts page.")?;
+    Ok((live, path))
 }
 
 impl LeaderState {
@@ -852,12 +866,6 @@ fn sync_secure_input<R: Runtime>(app: &AppHandle<R>, runtime: Option<input::Hype
         _ => Vec::new(),
     };
     shortcut::sync_secure_hotkeys(app, entries);
-}
-
-fn present_first<R: Runtime>(app: &AppHandle<R>, live: Snapshot) {
-    if let Some(path) = live.first() {
-        present_menu(app, live, &path);
-    }
 }
 
 fn present_menu<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[String]) {
@@ -2011,6 +2019,24 @@ mod tests {
             },
             revision: "rev-1".into(),
         }
+    }
+
+    #[test]
+    fn opening_the_first_leader_says_why_when_it_cannot() {
+        let (_, path) = first_menu(Ok(two_leaders())).unwrap();
+        assert_eq!(path, ["main"]);
+        let mut empty = two_leaders();
+        empty.config.leaders.clear();
+        assert_eq!(
+            first_menu(Ok(empty)).err().as_deref(),
+            Some("You have no leaders yet. Add one on the Leader Cuts page.")
+        );
+        assert_eq!(
+            first_menu(Err("settings.toml is damaged.".into()))
+                .err()
+                .as_deref(),
+            Some("settings.toml is damaged.")
+        );
     }
 
     #[test]
