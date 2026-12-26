@@ -193,7 +193,10 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onSele
       return <div key={zone.id} data-zone={zone.id} style={positionStyle(frame, screen)}
         className={`zone-region${pressed ? " selected" : ""}${marked.includes(zone.id) ? " marked" : ""}`}>
         <button className="zone-badge" type="button" data-zone={zone.id} aria-label={`Zone ${index + 1}, ${frame.width} by ${frame.height} points`}
-          aria-pressed={pressed} onClick={(event) => onSelect(zone.id, event.shiftKey)} onKeyDown={(event) => keyZone(event, zone)}>
+          aria-pressed={pressed} onClick={(event) => {
+            event.currentTarget.focus();
+            onSelect(zone.id, event.shiftKey);
+          }} onKeyDown={(event) => keyZone(event, zone)}>
           <strong>{index + 1}</strong><span className={Math.min(frame.width, frame.height) < WARN_SIZE ? "small-zone" : ""}>{frame.width} × {frame.height} pt</span>
         </button>
       </div>;
