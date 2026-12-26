@@ -1775,6 +1775,18 @@ mod tests {
     fn the_keyboard_goes_to_the_bar_of_the_display_that_shows_the_workspaces() {
         let mut registry = Registry {
             panels: BTreeMap::from([panel("a", true, 32)]),
+            workspaces: Workspaces {
+                managing: true,
+                rows: vec![Workspace {
+                    name: "1".into(),
+                    label: "1".into(),
+                    display_id: Some("a".into()),
+                    focused: true,
+                    showing: true,
+                    windows: 1,
+                }],
+                ..Workspaces::default()
+            },
             ..Registry::default()
         };
         with_a_second_bar(&mut registry);

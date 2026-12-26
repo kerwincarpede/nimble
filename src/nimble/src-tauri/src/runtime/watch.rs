@@ -250,6 +250,9 @@ fn start_includes(
                 let returned = result.is_none();
                 let earlier = std::mem::replace(&mut themes, ThemeFiles::find(&folder));
                 let themes_moved = earlier != themes;
+                if themes_moved {
+                    watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes));
+                }
                 if themes_moved
                     || result
                         .as_ref()
@@ -257,9 +260,6 @@ fn start_includes(
                         .is_some_and(|batch| themes.touched(batch, &folder))
                 {
                     reload_presets(&store, &changed);
-                }
-                if themes_moved {
-                    watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes));
                 }
                 let affected = match result {
                     Some(Ok(DebouncedEventBatch::Events(events))) => events
