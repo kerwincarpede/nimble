@@ -92,11 +92,13 @@
 .bench-screen-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; font-size: 11.5px; color: var(--ink-2); text-align: center; }
 .bench-stand.monitor { width: 20%; height: 9px; margin: 0 auto; border-bottom: 3px solid var(--ink-3); border-radius: 0 0 2px 2px; background: linear-gradient(90deg, transparent 38%, var(--line-2) 38% 62%, transparent 62%); }
 .bench-stand.laptop { width: 112%; height: 5px; margin-left: -6%; border-radius: 0 0 6px 6px; background: var(--line-2); }
-.bench-display figcaption { display: flex; align-items: center; justify-content: center; gap: 2px 6px; min-height: 24px; margin-top: 7px; font-size: 12px; white-space: nowrap; }
-.bench-display figcaption b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.bench-display figcaption > span { font: 11px var(--mono); color: var(--ink-2); }
-.bench-display figcaption > span.away { color: var(--warn); }
-.bench-display figcaption > .i { flex: none; width: 13px; height: 13px; }
+.bench-display figcaption { display: flex; align-items: center; justify-content: center; gap: 0 6px; min-height: 24px; margin-top: 7px; font-size: 12px; line-height: 24px; white-space: nowrap; }
+.bench-display figcaption:has(> .bench-resolution) { flex-wrap: wrap; height: 24px; overflow: hidden; }
+.bench-display-name { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; max-width: 100%; }
+.bench-display-name b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.bench-display-name .i { flex: none; width: 13px; height: 13px; }
+.bench-display figcaption > :is(.away, .bench-resolution) { font: 11px/24px var(--mono); color: var(--ink-2); }
+.bench-display figcaption > .away { color: var(--warn); }
 .bench-display.gone .bench-screen { border-style: dashed; border-color: var(--ink-3); background: transparent; }
 .bench-display.gone .bench-window { opacity: 0.6; }
 .bench-display.gone .bench-stand { opacity: 0.4; }
@@ -277,7 +279,7 @@
 }
 @container bench-centre (max-width: 560px) {
   .bench-section-head { flex-wrap: wrap; align-items: flex-start; }
-  .bench-display figcaption > :is(.i, span:not(.away)) { display: none; }
+  .bench-display :is(.bench-display-name .i, .bench-resolution) { display: none; }
 }
 @container bench-centre (max-width: 510px) {
   .wi-title, .wi-scroll, .bench-run-area { padding-inline: 14px; }
