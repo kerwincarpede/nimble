@@ -1039,6 +1039,32 @@ fn only_an_app_with_one_place_in_the_setup_counts_as_lone() {
 }
 
 #[test]
+fn switch_passes_over_a_minimised_window_within_one_app() {
+    let titled = |id: &str| Placement {
+        id: id.into(),
+        title: id.into(),
+        ..slot("code", None)
+    };
+    let slots = [titled("Draft"), titled("Notes")];
+    let plan = plan(
+        renamed(
+            &[(1, "Draft"), (2, "Notes")],
+            vec![(1, WindowKind::Minimised)],
+        ),
+        &slots,
+    );
+    let (_, focus) = switch_item_placements(
+        &plan,
+        &item("code", None),
+        Platform::Macos,
+        &ItemResult::Reused,
+        false,
+        || Ok(()),
+    );
+    assert_eq!(focus.map(|(_, window)| window), Some(2));
+}
+
+#[test]
 fn a_running_app_with_only_a_fixed_window_is_not_waited_for() {
     let slots = [slot("code", None)];
     let plan = plan(
