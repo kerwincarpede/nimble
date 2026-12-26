@@ -402,7 +402,8 @@ fn code(key: u32) -> Option<Code> {
 
 fn kind(vk: u32) -> KeyKind {
     match vk {
-        0xa0..=0xa5 | 0x5b | 0x5c => KeyKind::Modifier,
+        0xa0 | 0xa1 => KeyKind::Shift,
+        0xa2..=0xa5 | 0x5b | 0x5c => KeyKind::Modifier,
         _ => KeyKind::Key,
     }
 }

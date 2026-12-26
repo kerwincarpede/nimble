@@ -14,6 +14,7 @@ use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, Key
 const REPLAY_TAG: i64 = 0x4749_4d42;
 const LEFT_CONTROL_FLAG: u64 = 0x01;
 const LEFT_SHIFT_FLAG: u64 = 0x02;
+const RIGHT_SHIFT_FLAG: u64 = 0x04;
 const LEFT_COMMAND_FLAG: u64 = 0x08;
 const RIGHT_COMMAND_FLAG: u64 = 0x10;
 const LEFT_OPTION_FLAG: u64 = 0x20;
@@ -264,7 +265,7 @@ fn modifier_down(key: u16, flags: CGEventFlags) -> bool {
         KeyCode::COMMAND => LEFT_COMMAND_FLAG,
         KeyCode::RIGHT_COMMAND => RIGHT_COMMAND_FLAG,
         KeyCode::SHIFT => LEFT_SHIFT_FLAG,
-        KeyCode::RIGHT_SHIFT => 0x04,
+        KeyCode::RIGHT_SHIFT => RIGHT_SHIFT_FLAG,
         KeyCode::OPTION => LEFT_OPTION_FLAG,
         KeyCode::RIGHT_OPTION => 0x40,
         KeyCode::CONTROL => LEFT_CONTROL_FLAG,
@@ -273,6 +274,19 @@ fn modifier_down(key: u16, flags: CGEventFlags) -> bool {
         _ => 0,
     };
     flags.bits() & flag != 0
+}
+
+fn kind(event_type: &CGEventType, key: u16) -> KeyKind {
+    match (event_type, key) {
+        (CGEventType::FlagsChanged, KeyCode::SHIFT | KeyCode::RIGHT_SHIFT) => KeyKind::Shift,
+        (CGEventType::FlagsChanged, _) => KeyKind::Modifier,
+        _ => KeyKind::Key,
+    }
+}
+
+fn with_shift(press: CGEventFlags, now: CGEventFlags) -> CGEventFlags {
+    let shift = CGEventFlags::CGEventFlagShift.bits() | LEFT_SHIFT_FLAG | RIGHT_SHIFT_FLAG;
+    CGEventFlags::from_bits_retain(press.bits() | (now.bits() & shift))
 }
 
 fn modified(key: u16, flags: CGEventFlags) -> bool {
@@ -410,11 +424,7 @@ fn run(driver: &Driver) {
                 &mut gate.borrow_mut(),
                 KeyEvent {
                     key: u32::from(key),
-                    kind: if matches!(event_type, CGEventType::FlagsChanged) {
-                        KeyKind::Modifier
-                    } else {
-                        KeyKind::Key
-                    },
+                    kind: kind(&event_type, key),
                     code: code(key),
                     down,
                     repeat,
@@ -434,6 +444,7 @@ fn run(driver: &Driver) {
                 Decision::Consume | Decision::Defer => CallbackResult::Drop,
                 Decision::Replay => {
                     if let Some(press) = press {
+                        press.set_flags(with_shift(press.get_flags(), flags));
                         replay(proxy, &press);
                     }
                     replay(proxy, event);
@@ -560,6 +571,27 @@ mod tests {
         assert_ne!(chord.bits() & LEFT_CONTROL_FLAG, 0);
         assert!(chord.contains(CGEventFlags::CGEventFlagCommand));
         assert_eq!(code(HYPER_KEY), None);
+    }
+
+    #[test]
+    fn a_replayed_leader_press_keeps_the_shift_pressed_after_it() {
+        let command = CGEventFlags::from_bits_retain(
+            CGEventFlags::CGEventFlagCommand.bits() | RIGHT_COMMAND_FLAG,
+        );
+        let shift =
+            CGEventFlags::from_bits_retain(CGEventFlags::CGEventFlagShift.bits() | LEFT_SHIFT_FLAG);
+        let option = CGEventFlags::CGEventFlagAlternate;
+        assert_eq!(with_shift(command, command), command);
+        assert_eq!(with_shift(command, shift | option), command | shift);
+        assert_eq!(
+            kind(&CGEventType::FlagsChanged, KeyCode::RIGHT_SHIFT),
+            KeyKind::Shift
+        );
+        assert_eq!(
+            kind(&CGEventType::FlagsChanged, KeyCode::OPTION),
+            KeyKind::Modifier
+        );
+        assert_eq!(kind(&CGEventType::KeyDown, KeyCode::ANSI_A), KeyKind::Key);
     }
 
     #[test]

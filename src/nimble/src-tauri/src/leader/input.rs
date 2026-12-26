@@ -664,6 +664,7 @@ pub fn start(app: &AppHandle) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum KeyKind {
     Key,
+    Shift,
     Modifier,
 }
 
@@ -709,6 +710,7 @@ struct Pending {
     deadline: Option<Instant>,
     opens_on_tap: bool,
     types: bool,
+    shifted: bool,
     path: Vec<String>,
 }
 
@@ -815,7 +817,7 @@ impl InputGate {
                 self.chosen = Some(holding.choose(menus, key));
                 return Consume.into();
             }
-            if holding.in_menu && fresh {
+            if holding.in_menu && fresh && event.kind != KeyKind::Shift {
                 holding.yielded = true;
             }
         }
@@ -842,7 +844,7 @@ impl InputGate {
             }
             return Consume.into();
         }
-        if let Some(pending) = &self.pending {
+        if let Some(pending) = &mut self.pending {
             if pending.key == event.key {
                 if event.down {
                     return Consume.into();
@@ -850,7 +852,8 @@ impl InputGate {
                 let Some(pending) = self.pending.take() else {
                     return Pass.into();
                 };
-                return if pending.opens_on_tap || pending.held_long_enough(now) {
+                let opens = pending.opens_on_tap || pending.held_long_enough(now);
+                return if opens && !pending.shifted {
                     Response {
                         decision: Consume,
                         open: Some(pending.path),
@@ -858,6 +861,17 @@ impl InputGate {
                 } else {
                     Replay.into()
                 };
+            }
+            if event.kind == KeyKind::Shift && !pending.types {
+                if event.down {
+                    pending.shifted = true;
+                    pending.deadline = None;
+                    return Pass.into();
+                }
+                if pending.shifted {
+                    self.pending = None;
+                    return Replay.into();
+                }
             }
             if event.down && !repeat {
                 if pending.takes_cuts(now)
@@ -891,6 +905,7 @@ impl InputGate {
                 deadline,
                 opens_on_tap: modifier,
                 types: binding.on_typing_key(),
+                shifted: false,
                 path: binding.path.clone(),
             });
             return Defer.into();
@@ -1312,6 +1327,60 @@ mod tests {
             let response = gate.decide_with(typing(13, true, 'w'), Some(&hold), &menus, now);
             assert_eq!(response, Decision::Consume.into(), "{name}");
             assert_eq!(gate.chosen, Some((hold.path.clone(), "w".into())), "{name}");
+        }
+    }
+
+    #[test]
+    fn shift_picks_the_capital_cut_while_the_leader_is_held() {
+        use Decision::{Consume, Defer, Pass, Replay};
+        let start = Instant::now();
+        let late = start + Duration::from_secs(1);
+        let shift = |down| KeyEvent {
+            kind: KeyKind::Shift,
+            ..key(56, down)
+        };
+        for mode in [TriggerMode::Tap, TriggerMode::Hold] {
+            let leader = LeaderTrigger {
+                mode,
+                ..held_right_command()
+            };
+            let menus = [(
+                leader.path.clone(),
+                ["1".into(), "a".into(), "A".into()].into(),
+            )]
+            .into();
+            let mut gate = InputGate::default();
+            let mut decide = |event, binding, expected| {
+                let response = gate.decide_with(event, binding, &menus, start);
+                assert_eq!(response, Response::from(expected), "{mode:?} {event:?}");
+                gate.chosen.take().map(|(_, key)| key)
+            };
+            decide(right_command(true), Some(&leader), Defer);
+            decide(shift(true), None, Pass);
+            let capital = decide(typing(1, true, 'A'), None, Consume);
+            assert_eq!(capital.as_deref(), Some("A"));
+            decide(typing(1, false, 'A'), None, Consume);
+            decide(shift(false), None, Pass);
+            let digit = decide(typing(18, true, '1'), None, Consume);
+            assert_eq!(digit.as_deref(), Some("1"));
+            decide(right_command(false), None, Consume);
+            decide(typing(18, false, '1'), None, Consume);
+
+            decide(right_command(true), Some(&leader), Defer);
+            decide(shift(true), None, Pass);
+            assert!(gate.expire(late).is_none());
+            let up = gate.decide_with(right_command(false), None, &menus, late);
+            assert_eq!(up, Replay.into());
+            gate.decide_with(shift(false), None, &menus, late);
+
+            let mut decide = |event| {
+                gate.decide_with(event, Some(&leader), &menus, late)
+                    .decision
+            };
+            assert_eq!(decide(right_command(true)), Defer);
+            assert_eq!(decide(shift(true)), Pass);
+            assert_eq!(decide(shift(false)), Replay);
+            assert_eq!(decide(right_command(false)), Pass);
         }
     }
 
@@ -1845,12 +1914,18 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
-    fn menu_driver(chosen: Arc<Mutex<Vec<(Vec<String>, String)>>>) -> Driver {
+    type Chosen = Arc<Mutex<Vec<(Vec<String>, String)>>>;
+
+    #[cfg(target_os = "macos")]
+    fn menu_driver(chosen: Chosen) -> Driver {
         let input = NativeInput::default();
         input.set_chords(
             [
                 (vec!["a".into()], ["w".into(), "g".into()].into()),
-                (vec!["a".into(), "g".into()], ["n".into()].into()),
+                (
+                    vec!["a".into(), "g".into()],
+                    ["n".into(), "N".into()].into(),
+                ),
             ]
             .into(),
         );
@@ -1897,6 +1972,16 @@ mod tests {
                 assert_eq!(decide(typing(code, true, text)), Consume, "{text}");
                 assert_eq!(decide(typing(code, false, text)), Consume, "{text}");
             }
+            let shift = |down| KeyEvent {
+                kind: KeyKind::Shift,
+                ..key(56, down)
+            };
+            assert_eq!(decide(typing(2, true, 'g')), Consume);
+            assert_eq!(decide(typing(2, false, 'g')), Consume);
+            assert_eq!(decide(shift(true)), Pass);
+            assert_eq!(decide(typing(4, true, 'N')), Consume);
+            assert_eq!(decide(typing(4, false, 'N')), Consume);
+            assert_eq!(decide(shift(false)), Pass);
             assert_eq!(decide(typing(2, true, 'g')), Consume);
             assert_eq!(decide(typing(2, false, 'g')), Consume);
             assert_eq!(decide(typing(9, true, 'x')), Pass);
@@ -1916,6 +2001,8 @@ mod tests {
                     (vec!["a".to_owned(), "g".to_owned()], "n".to_owned()),
                     (root(), "w".to_owned()),
                     (root(), "g".to_owned()),
+                    (vec!["a".to_owned(), "g".to_owned()], "N".to_owned()),
+                    (root(), "g".to_owned()),
                     (root(), "w".to_owned()),
                 ]
             );
@@ -1934,7 +2021,7 @@ mod tests {
             ..typing(1, true, 'w')
         };
         let shift = |down| KeyEvent {
-            kind: KeyKind::Modifier,
+            kind: KeyKind::Shift,
             ..key(56, down)
         };
         driver.input.menu(true);

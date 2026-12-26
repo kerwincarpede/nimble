@@ -523,6 +523,7 @@ impl Keyboard {
 
     fn kind(&self, key: u8) -> KeyKind {
         match self.modifier_masks.get(&key) {
+            Some(mask) if mask & u16::from(ModMask::SHIFT) != 0 => KeyKind::Shift,
             Some(_) => KeyKind::Modifier,
             None => KeyKind::Key,
         }
@@ -1308,12 +1309,12 @@ fn install_hyper(
     }
 }
 
-fn holds_back(gate: &InputGate, down: bool) -> bool {
-    !down
-        && gate
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.opens_on_tap)
+fn holds_back(gate: &InputGate, kind: KeyKind, down: bool) -> bool {
+    let shift = kind == KeyKind::Shift;
+    match &gate.pending {
+        Some(pending) => (!down && pending.opens_on_tap) || (shift && pending.shifted),
+        None => shift && gate.holding.is_some(),
+    }
 }
 
 fn take_consumed(gate: &mut InputGate, trigger: u8) -> Vec<u8> {
@@ -1794,11 +1795,12 @@ fn run(driver: &Driver) -> Result<()> {
             } else {
                 None
             };
+            let kind = keyboard.kind(event.detail);
             let (response, generation) = driver.event(
                 &mut gate,
                 KeyEvent {
                     key: u32::from(event.detail),
-                    kind: keyboard.kind(event.detail),
+                    kind,
                     code: code.filter(|code| *code != Code::CapsLock),
                     down,
                     repeat: false,
@@ -1839,7 +1841,7 @@ fn run(driver: &Driver) -> Result<()> {
                     }
                 }
                 Decision::Pass if event.response_type & 0x80 != 0 => {}
-                Decision::Pass if original.is_some() && holds_back(&gate, down) => {
+                Decision::Pass if original.is_some() && holds_back(&gate, kind, down) => {
                     lifted.push(Edge {
                         key: event.detail,
                         down,
@@ -2954,7 +2956,7 @@ mod tests {
         };
         let pass = gate.decide(event(lifted.detail, false), None, now);
         assert_eq!(pass.decision, Decision::Pass);
-        assert!(holds_back(&gate, false));
+        assert!(holds_back(&gate, KeyKind::Key, false));
         keyboard
             .connection
             .allow_events(Allow::SYNC_KEYBOARD, lifted.time)
@@ -3004,6 +3006,45 @@ mod tests {
             ]
         );
         keyboard.ungrab(super_r).unwrap();
+    }
+
+    #[test]
+    fn shift_waits_with_a_held_leader_so_a_capital_cut_can_follow() {
+        let leader = crate::leader::model::LeaderTrigger {
+            key: "MetaRight".into(),
+            mode: crate::leader::model::TriggerMode::Tap,
+            path: vec!["main".into()],
+            hold_ms: 300,
+        };
+        let menus = [(leader.path.clone(), ["A".into()].into())].into();
+        let event = |key, kind, down, text| KeyEvent {
+            key,
+            kind,
+            code: None,
+            down,
+            repeat: false,
+            injected: false,
+            modified: false,
+            text,
+        };
+        let mut gate = InputGate::default();
+        let mut decide = |event, binding| {
+            let response = gate.decide_with(event, binding, &menus, Instant::now());
+            (
+                response.decision,
+                holds_back(&gate, event.kind, event.down),
+                gate.chosen.take().map(|(_, key)| key),
+            )
+        };
+        let shift = |down| event(50, KeyKind::Shift, down, None);
+        decide(event(134, KeyKind::Modifier, true, None), Some(&leader));
+        assert_eq!(decide(shift(true), None), (Decision::Pass, true, None));
+        let letter = decide(event(38, KeyKind::Key, true, Some('A')), None);
+        assert_eq!(letter, (Decision::Consume, false, Some("A".into())));
+        decide(event(38, KeyKind::Key, false, None), None);
+        assert_eq!(decide(shift(false), None), (Decision::Pass, true, None));
+        let other = decide(event(39, KeyKind::Key, true, Some('s')), None);
+        assert_eq!(other, (Decision::Pass, false, None));
     }
 
     #[test]
