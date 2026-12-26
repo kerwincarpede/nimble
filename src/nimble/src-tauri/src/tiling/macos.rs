@@ -170,18 +170,21 @@ fn front_window_of(
     })
 }
 
-fn held_by(
-    front: Option<&Listed>,
-    nimble: i64,
-    managed: impl Fn(&Listed) -> bool,
-) -> super::pointer::Holds {
+fn held_by(front: Option<&Listed>, nimble: i64) -> super::pointer::Holds {
     super::pointer::Holds {
         surface: front.is_some_and(|window| {
             window.layer.is_some_and(|layer| layer != 0) || window.owner == Some(nimble)
         }),
-        covered: front.is_some_and(|window| !managed(window)),
         ..Default::default()
     }
+}
+
+fn covers_tile(
+    front: Option<&Listed>,
+    managed: impl FnOnce(&Listed) -> bool,
+    clicks_reach_tile: impl FnOnce() -> bool,
+) -> bool {
+    front.is_some_and(|window| !managed(window)) && !clicks_reach_tile()
 }
 
 fn may_be_managed(window: &Listed, known: impl IntoIterator<Item = (i32, Option<u32>)>) -> bool {
@@ -437,6 +440,14 @@ fn front_windows() -> Option<Vec<FrontWindow>> {
         (int(&layer) == Some(0)).then(|| (int(&owner), int(&number)))
     });
     Some(windows.collect())
+}
+
+pub(crate) fn has_window_on_screen(pid: i32) -> bool {
+    front_windows().is_none_or(|windows| {
+        windows
+            .iter()
+            .any(|(owner, _)| *owner == Some(i64::from(pid)))
+    })
 }
 
 pub(crate) fn front_window_visible(pid: i32) -> bool {
@@ -2667,14 +2678,19 @@ impl Desktop for AxDesktop {
         key_pressed_lately()
     }
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
-        held_by(
+        held_by(front_under(at).as_ref(), i64::from(std::process::id()))
+    }
+    fn covered(&self, at: (i32, i32), id: WindowId) -> bool {
+        covers_tile(
             front_under(at).as_ref(),
-            i64::from(std::process::id()),
             |window| {
-                may_be_managed(
-                    window,
-                    self.known.values().map(|known| (known.pid, known.number)),
-                )
+                let known = self.known.values().map(|known| (known.pid, known.number));
+                may_be_managed(window, known)
+            },
+            || {
+                window_at(at).is_some_and(|(window, _)| {
+                    matching_window(self.known.values(), &window) == Some(id)
+                })
             },
         )
     }
@@ -3267,7 +3283,7 @@ mod tests {
             let front = front_window_of(windows, NIMBLE, |number| {
                 [HIGHLIGHT, PREVIEW].contains(&number)
             });
-            held_by(front.as_ref(), NIMBLE, |_| true).surface
+            held_by(front.as_ref(), NIMBLE).surface
         };
         let pointer = || listed(2_147_483_630, 1, 5);
         let highlight = || listed(3, NIMBLE, HIGHLIGHT);
@@ -3292,13 +3308,15 @@ mod tests {
     fn a_window_nimble_does_not_manage_keeps_focus_from_the_tile_behind_it() {
         const NIMBLE: i64 = 10;
         let known = [(20, Some(200)), (30, None)];
-        let covered = |windows: Vec<Listed>| {
+        let covers = |windows: Vec<Listed>, clicks_reach_tile: bool| {
             let front = front_window_of(windows, NIMBLE, |_| false);
-            held_by(front.as_ref(), NIMBLE, |window| {
-                may_be_managed(window, known)
-            })
-            .covered
+            covers_tile(
+                front.as_ref(),
+                |window| may_be_managed(window, known),
+                || clicks_reach_tile,
+            )
         };
+        let covered = |windows| covers(windows, false);
         let tile = || listed(0, 20, 200);
         let about_window = || listed(0, 20, 201);
         let calculator = || listed(0, 40, 400);
@@ -3311,6 +3329,10 @@ mod tests {
         assert!(covered(vec![about_window(), tile()]));
         assert!(covered(vec![calculator(), tile()]));
         assert!(!covered(vec![tile(), calculator()]));
+        assert!(
+            !covers(vec![calculator(), tile()], true),
+            "a dimming window that takes no clicks"
+        );
         assert!(!covered(vec![invisible(), tile()]));
         assert!(!covered(vec![not_numbered_yet()]));
         assert!(!covered(vec![]));
@@ -3866,6 +3888,21 @@ mod tests {
             here,
         );
         assert_eq!(ids, [2], "a window opened somewhere else");
+
+        let parked = Rect {
+            x: 5000,
+            ..Tabbed::TILE
+        };
+        let mut hidden = Tabbed::new();
+        let hide = |app: &mut Tabbed, window, behind: &[&'static str]| {
+            app.read(&[(window, parked)], &[window], behind, here)
+        };
+        assert_eq!(hide(&mut hidden, "first tab", &["second tab"]), [1]);
+        assert_eq!(
+            hide(&mut hidden, "second tab", &[]),
+            [2],
+            "recovery still names the first tab's window"
+        );
 
         let ids = Tabbed::new().read(
             &[("other window", Tabbed::TILE)],

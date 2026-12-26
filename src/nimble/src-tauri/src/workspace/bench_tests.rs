@@ -119,6 +119,7 @@ fn plan(
         }],
         placements: slots,
         ambiguous: Default::default(),
+        lone: Default::default(),
         exact_topology: true,
         tiling: Default::default(),
     }
@@ -542,6 +543,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         displays: vec![display.clone()],
         placements: &placements,
         ambiguous: Default::default(),
+        lone: Default::default(),
         exact_topology: true,
         tiling: Box::new(mac_tiling.clone()),
     };
@@ -592,6 +594,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         displays: vec![display.clone()],
         placements: &[],
         ambiguous: Default::default(),
+        lone: Default::default(),
         exact_topology: true,
         tiling: Box::new(mac_tiling.clone()),
     };
@@ -687,6 +690,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         displays: vec![display.clone()],
         placements: &placements,
         ambiguous: Default::default(),
+        lone: Default::default(),
         exact_topology: true,
         tiling: Box::default(),
     };
@@ -810,6 +814,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         displays: vec![display],
         placements: &cross_slots,
         ambiguous: Default::default(),
+        lone: Default::default(),
         exact_topology: true,
         tiling: Box::new(mac_tiling),
     };

@@ -114,6 +114,22 @@ pub(super) fn is_helper(name: &str) -> bool {
     .any(|word| name.contains(word))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Presence {
+    pub(super) in_dock: bool,
+    pub(super) on_screen: bool,
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn presence(app: &AppId) -> Presence {
+    macos::presence(app)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn presence(_app: &AppId) -> Presence {
+    Presence::default()
+}
+
 pub(super) fn is_running(app: &AppId) -> bool {
     match app {
         #[cfg(target_os = "macos")]

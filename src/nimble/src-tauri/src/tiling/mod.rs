@@ -2560,7 +2560,7 @@ impl Engine {
                     .main_shapes
                     .get(&*key)
                     .cloned()
-                    .or_else(|| main_stack::infer(tree, side, settings.stack, *area));
+                    .or_else(|| main_stack::infer(tree, side, settings.stack, *area, *inner));
                 let windows = tree.windows().len();
                 let count = main.count.clamp(1, windows.saturating_sub(1).max(1));
                 // A changed Stack setting rebuilds the stack; a style chosen
@@ -2574,9 +2574,7 @@ impl Engine {
                     })
                     .and_then(|shape| {
                         let index = main_stack::main_index(tree, shape)?;
-                        let areas = (shape.area, *area);
-                        (!main_stack::crowding_changes(tree, index, side, areas, *inner))
-                            .then_some((index, shape.share, shape.area == *area))
+                        Some((index, shape.share, shape.area == *area))
                     });
                 if let Some((index, arranged, same_area)) = kept {
                     // Only the main size is the layout's: a gap from the
@@ -2590,11 +2588,13 @@ impl Engine {
                         main_stack::set_share(tree, index, size);
                     }
                     if let Some(shape) = shape {
+                        let room = main_stack::fit_stacks(tree, index, &shape, *area, *inner);
                         self.main_shapes.insert(
                             key.to_string(),
                             main_stack::Shape {
                                 area: *area,
                                 share: main_stack::share(tree, index),
+                                room,
                                 main: main_stack::main_area(tree, &shape)
                                     .map_or(shape.main.clone(), |(_, main)| main),
                                 windows: tree.windows(),
@@ -2615,7 +2615,7 @@ impl Engine {
                         *area,
                         *inner,
                     );
-                    match main_stack::infer(tree, side, settings.stack, *area) {
+                    match main_stack::infer(tree, side, settings.stack, *area, *inner) {
                         Some(shape) => self.main_shapes.insert(key.to_string(), shape),
                         None => self.main_shapes.remove(&*key),
                     };
@@ -3414,6 +3414,9 @@ pub trait Desktop: Send {
     /// crossing waits.
     fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
         pointer::Holds::default()
+    }
+    fn covered(&self, _at: (i32, i32), _id: WindowId) -> bool {
+        false
     }
     fn reports_release(&self) -> bool {
         false
@@ -4406,9 +4409,11 @@ impl Tiler {
             button: holds.button || button.unwrap_or_else(|| self.desktop.button_down()),
             key: holds.key || seen.key,
             surface: holds.surface || seen.surface,
-            covered: holds.covered || seen.covered,
         };
-        let id = self.hover.due(config.wait(), holds, focused, now)?;
+        let at = self.hover.at();
+        let desktop = &self.desktop;
+        let covers = |id| at.is_some_and(|at| desktop.covered(at, id));
+        let id = self.hover.due(config.wait(), holds, covers, focused, now)?;
         self.pointer.pointer_caused(now);
         if let Err(error) = self.desktop.focus(id) {
             eprintln!("Nimble could not focus the window under the pointer. {error}");
@@ -8508,6 +8513,55 @@ mod tests {
         assert!(tiler.engine.trees["A"].has_accordion());
         settle_history(&mut tiler, &screens, &config);
         assert!(!tiler.engine.trees["A"].has_accordion());
+    }
+
+    #[test]
+    fn a_crowded_stack_goes_back_to_tiles_when_a_window_closes() {
+        let config = main_and_stack(60);
+        for grows in [false, true] {
+            let (state, mut tiler, _) = navigation_on(&config, rect(0, 0, 1000, 860));
+            let display = |height| [screen("A", "Built-in", rect(0, 0, 1000, height), true)];
+            let fourth = window(4, "Editor", rect(40, 10, 300, 300));
+            state.lock().unwrap().windows.push(fourth);
+            settle_history(&mut tiler, &display(860), &config);
+            assert!(tiler.engine.trees["A"].has_accordion());
+            state.lock().unwrap().windows.pop();
+            settle_history(&mut tiler, &display(if grows { 900 } else { 860 }), &config);
+            assert!(!tiler.engine.trees["A"].has_accordion(), "{grows}");
+        }
+    }
+
+    #[test]
+    fn a_stack_style_chosen_by_hand_stays_through_a_shortage_of_room() {
+        use actions::Action;
+        for style in ["tiles", "accordion"] {
+            for shrink_first in [false, true] {
+                let config: TilingConfig = serde_json::from_value(serde_json::json!({
+                    "inner": 0, "outer": 0, "layout": "main-and-stack",
+                    "mainAndStack": {"stack": style},
+                }))
+                .unwrap();
+                let (state, mut tiler, tall) = navigation_on(&config, rect(0, 0, 1000, 900));
+                let short = [screen("A", "Built-in", rect(0, 0, 1000, 560), true)];
+                state.lock().unwrap().focused = 2;
+                let now = if shrink_first { &short } else { &tall };
+                settle_history(&mut tiler, now, &config);
+                let before = tiler.engine.trees["A"].has_accordion();
+                tiler.action(Action::Layout, now, &config).unwrap();
+                settle_history(&mut tiler, now, &config);
+                assert_eq!(tiler.engine.trees["A"].has_accordion(), !before);
+                if style == "tiles" && shrink_first {
+                    tiler.action(Action::Layout, now, &config).unwrap();
+                }
+                settle_history(&mut tiler, &short, &config);
+                settle_history(&mut tiler, &tall, &config);
+                assert_eq!(
+                    tiler.engine.trees["A"].has_accordion(),
+                    style == "tiles",
+                    "{style} {shrink_first}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -13646,7 +13700,7 @@ mod tests {
         let area = rect(0, 0, 1600, 900);
         for (layout, action, minimised_first) in [
             (tree::Mode::Tiles, Action::Join(Direction::Left), vec![1, 4]),
-            (tree::Mode::Split, Action::RotateSplit, vec![4]),
+            (tree::Mode::Split, Action::RotateSplit, vec![1, 4]),
             (
                 tree::Mode::Scrolling,
                 Action::Column(Column::TakeIn),
@@ -13700,11 +13754,18 @@ mod tests {
                 );
 
                 scenario.windows.push(all[away as usize - 1].clone());
-                assert_eq!(
-                    settled(&mut scenario).windows(),
-                    [1, 2, 3, 4],
-                    "{layout:?} {away}"
-                );
+                let mut all_back = settled(&mut scenario);
+                assert_eq!(all_back.windows(), [1, 2, 3, 4], "{layout:?} {away}");
+                if (layout, away) != (tree::Mode::Split, 4) {
+                    let own = tree::Node::Window(away);
+                    let at = all_back.children.iter().position(|c| c.node == own);
+                    let at = at.unwrap_or_else(|| panic!("{layout:?} {away}: {all_back:?}"));
+                    all_back.children.remove(at);
+                    assert!(
+                        all_back.same_groups(&grouped, tree::Orientation::Horizontal),
+                        "{layout:?} {away}: {all_back:?} not {grouped:?}"
+                    );
+                }
             }
         }
     }
@@ -15266,9 +15327,16 @@ mod tests {
         assert_eq!(hover(&mut tiler, 900), Some(2));
     }
 
+    #[derive(Clone, Copy, PartialEq)]
+    enum Over {
+        Nothing,
+        Menu,
+        Dialog,
+    }
+
     struct Held {
         desktop: Pointing,
-        holds: Arc<Mutex<pointer::Holds>>,
+        holds: Arc<Mutex<Over>>,
     }
 
     impl Desktop for Held {
@@ -15288,14 +15356,20 @@ mod tests {
             self.desktop.pointer()
         }
         fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
-            *self.holds.lock().unwrap()
+            pointer::Holds {
+                surface: *self.holds.lock().unwrap() == Over::Menu,
+                ..pointer::Holds::default()
+            }
+        }
+        fn covered(&self, _at: (i32, i32), _id: WindowId) -> bool {
+            *self.holds.lock().unwrap() == Over::Dialog
         }
     }
 
-    fn crossing_held_for(held: pointer::Holds, until: u64) -> (Option<WindowId>, WindowId) {
+    fn crossing_held_for(held: Over, until: u64) -> (Option<WindowId>, WindowId) {
         let (mut tiler, focused, _) = pointing(true);
         let pointer = Arc::new(Mutex::new((10, 10)));
-        let holds = Arc::new(Mutex::new(pointer::Holds::default()));
+        let holds = Arc::new(Mutex::new(Over::Nothing));
         tiler.desktop = Box::new(Held {
             desktop: Pointing {
                 windows: vec![
@@ -15331,7 +15405,7 @@ mod tests {
         *holds.lock().unwrap() = held;
         let followed = (1..=40).map(|check| check * 25).find_map(|after| {
             if after >= until {
-                *holds.lock().unwrap() = pointer::Holds::default();
+                *holds.lock().unwrap() = Over::Nothing;
             }
             hover(after)
         });
@@ -15341,13 +15415,9 @@ mod tests {
 
     #[test]
     fn a_pointer_at_rest_still_brings_focus_after_something_covers_it_for_a_moment() {
-        let covered = pointer::Holds {
-            covered: true,
-            ..pointer::Holds::default()
-        };
-        assert_eq!(crossing_held_for(covered, 50), (Some(2), 2));
+        assert_eq!(crossing_held_for(Over::Dialog, 50), (Some(2), 2));
         assert_eq!(
-            crossing_held_for(covered, 500),
+            crossing_held_for(Over::Dialog, 500),
             (None, 1),
             "a dialog that closes under the pointer leaves focus alone"
         );
@@ -15355,11 +15425,7 @@ mod tests {
 
     #[test]
     fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
-        let menu = pointer::Holds {
-            surface: true,
-            ..pointer::Holds::default()
-        };
-        assert_eq!(crossing_held_for(menu, 50), (None, 1));
+        assert_eq!(crossing_held_for(Over::Menu, 50), (None, 1));
     }
 
     #[test]

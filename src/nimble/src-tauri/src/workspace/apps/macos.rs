@@ -7,14 +7,14 @@ use objc2::{
     rc::{Retained, autoreleasepool},
     runtime::AnyObject,
 };
-use objc2_app_kit::NSWorkspace;
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{
     NSArray, NSBundle, NSDictionary, NSLocale, NSMutableDictionary, NSString, NSURL,
 };
 
 use crate::runtime::action::AppId;
 
-use super::{InstalledApp, app_bundles, bundle_name};
+use super::{InstalledApp, Presence, app_bundles, bundle_name};
 
 const FINDER: &str = "/System/Library/CoreServices/Finder.app";
 const NAME_KEYS: [&str; 3] = [
@@ -22,6 +22,26 @@ const NAME_KEYS: [&str; 3] = [
     "CFBundleDisplayName",
     "CFBundleName",
 ];
+
+pub(super) fn presence(app: &AppId) -> Presence {
+    let AppId::BundleId { id } = app else {
+        return Presence::default();
+    };
+    autoreleasepool(|_| {
+        let pids: Vec<i32> =
+            NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id))
+                .iter()
+                .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+                .map(|app| app.processIdentifier())
+                .collect();
+        Presence {
+            in_dock: !pids.is_empty(),
+            on_screen: pids
+                .iter()
+                .any(|pid| crate::tiling::macos::has_window_on_screen(*pid)),
+        }
+    })
+}
 
 fn search_folders() -> Vec<PathBuf> {
     let mut folders = vec![
