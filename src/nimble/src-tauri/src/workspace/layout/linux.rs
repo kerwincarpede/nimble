@@ -160,6 +160,10 @@ impl WindowAccess for Desktop {
         managed::capture(&managed_handle(*window))
     }
 
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.displays().ok()
+    }
+
     fn hidden_by_nimble(&self, (window, _): &Self::Handle) -> bool {
         hidden_by_nimble(*window)
     }

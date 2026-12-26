@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -1021,6 +1022,9 @@ pub(super) trait WindowAccess {
         WindowKind::Main
     }
     fn unhide_app(&self, _app: &AppId) {}
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        None
+    }
     fn app_identity(&self, _app: &AppId) -> WindowIdentity {
         WindowIdentity::default()
     }
@@ -1056,6 +1060,9 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     }
     fn unhide_app(&self, app: &AppId) {
         self.desktop.unhide_app(app);
+    }
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.desktop.connected_displays()
     }
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         self.desktop.select_desk(desk)
@@ -1383,6 +1390,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                 thread::sleep(poll.min(remaining));
             }
         };
+        let connected = OnceCell::new();
         let results: Vec<PlacementResult> = placements
             .iter()
             .map(|placement| {
@@ -1409,8 +1417,16 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     ) {
                         return Ok(PlacementResult::skipped(EXCLUDED_PLACEMENT));
                     }
-                    let (display, fallback) = target_display(&displays, placement, window.frame)
-                        .ok_or("No display work area is available.")?;
+                    let (display, fallback) = target_display(
+                        connected.get_or_init(|| {
+                            desktop
+                                .connected_displays()
+                                .unwrap_or_else(|| displays.clone())
+                        }),
+                        placement,
+                        window.frame,
+                    )
+                    .ok_or("No display work area is available.")?;
                     check()?;
                     let desk_note = desktop.place_slot(
                         &window.handle,

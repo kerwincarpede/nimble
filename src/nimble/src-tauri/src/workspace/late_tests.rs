@@ -21,6 +21,7 @@ struct Scripted {
     kinds: Vec<(u32, WindowKind)>,
     parked: Vec<u32>,
     refused: Vec<u32>,
+    connected: RefCell<Option<Vec<Display>>>,
 }
 
 impl WindowAccess for Scripted {
@@ -59,6 +60,9 @@ impl WindowAccess for Scripted {
     }
     fn hidden_by_nimble(&self, window: &u32) -> bool {
         self.parked.contains(window)
+    }
+    fn connected_displays(&self) -> Option<Vec<Display>> {
+        self.connected.borrow().clone()
     }
     fn unhide_app(&self, _: &AppId) {
         self.log.borrow_mut().push("unhide".into());
@@ -1121,4 +1125,41 @@ fn a_second_item_for_an_app_the_run_has_opened_waits_for_its_own_window() {
             (ItemResult::Reused, 0)
         );
     }
+}
+
+#[test]
+fn a_window_that_opens_after_its_display_is_unplugged_goes_to_a_connected_one() {
+    let slots = [slot("code", None)];
+    let plan = plan(
+        Scripted {
+            arrives: RefCell::new(Some((3, 7, "nimble".into()))),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let LayoutPlan::Selected {
+        desktop, displays, ..
+    } = &plan
+    else {
+        unreachable!()
+    };
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    let mut laptop = displays[0].clone();
+    laptop.id = "laptop".into();
+    laptop.name = "Laptop".into();
+    *desktop.desktop.connected.borrow_mut() = Some(vec![laptop]);
+    late.finish(|| Ok(()), |_, _| {});
+    assert_eq!(
+        late.results(),
+        [PlacementResult::Fallback {
+            message: "Preferred display unavailable. Window restored on Laptop.".into()
+        }]
+    );
 }
