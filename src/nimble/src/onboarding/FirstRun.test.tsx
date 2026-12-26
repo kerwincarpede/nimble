@@ -1029,3 +1029,36 @@ describe("FirstRun", () => {
     expect(state.opened).toEqual([state.leaders.leaders[0].id]);
   });
 });
+
+describe("counting Workspaces", () => {
+  beforeEach(() => localStorage.clear());
+
+  const nameWorkspaces = async (user: ReturnType<typeof userEvent.setup>) => {
+    backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await heading("How should windows open?");
+    await user.keyboard("{Enter}");
+    await heading("Choose a key style");
+    await user.keyboard("{Enter}");
+    await heading("Name your Workspaces");
+  };
+
+  it("drops the duplicate name message when that Workspace is removed", async () => {
+    const user = userEvent.setup();
+    await nameWorkspaces(user);
+    const last = screen.getByRole("textbox", { name: "Workspace 4" });
+    await user.clear(last);
+    await user.type(last, "1{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("different name");
+    await user.click(screen.getByRole("button", { name: "Remove a Workspace" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("announces one Workspace in the singular", async () => {
+    const user = userEvent.setup();
+    await nameWorkspaces(user);
+    for (let left = 4; left > 1; left -= 1) await user.click(screen.getByRole("button", { name: "Remove a Workspace" }));
+    expect(screen.getByRole("status", { name: "1 Workspace" })).toBeVisible();
+  });
+});

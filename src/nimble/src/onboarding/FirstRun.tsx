@@ -42,6 +42,7 @@ import { useStatistics, type Statistics } from "../statistics/useStatistics";
 import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
 import { setupSteps, SKIP_NOTES, skipWorkspacesNote, STEP_LABELS, type Route, type StepId } from "./steps";
 import { neededFor, unmet, useMacAccess, useNeeds } from "./useNeeds";
+import { plural } from "../workspace/profile";
 import "../live-workspaces/keyStyles.css";
 import "./onboarding.css";
 
@@ -313,16 +314,17 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     </>;
   } else if (step === "workspaces") {
     const count = draft.names.length;
-    const rename = (at: number, name: string) => {
+    const nameThem = (names: string[]) => {
       setProblem(null);
-      setDraft({ ...draft, names: draft.names.map((old, index) => (index === at ? name : old)) });
+      setDraft({ ...draft, names });
     };
+    const rename = (at: number, name: string) => nameThem(draft.names.map((old, index) => (index === at ? name : old)));
     body = <>
       <div className="ob-pair">{heading("Name your Workspaces", "Group windows by project. Keep the numbers or type a name.")}
         <div className="ob-count">
-          <button type="button" className="btn" aria-label="Remove a Workspace" disabled={count === 1} onClick={() => setDraft({ ...draft, names: draft.names.slice(0, -1) })}>−</button>
-          <b role="status" aria-label={`${count} Workspaces`}>{count}</b>
-          <button type="button" className="btn" aria-label="Add a Workspace" disabled={count >= 9} onClick={() => setDraft({ ...draft, names: [...draft.names, String(count + 1)] })}>+</button>
+          <button type="button" className="btn" aria-label="Remove a Workspace" disabled={count === 1} onClick={() => nameThem(draft.names.slice(0, -1))}>−</button>
+          <b role="status" aria-label={plural(count, "Workspace")}>{count}</b>
+          <button type="button" className="btn" aria-label="Add a Workspace" disabled={count >= 9} onClick={() => nameThem([...draft.names, String(count + 1)])}>+</button>
         </div></div>
       <ol className="ob-names">{draft.names.map((name, at) => {
         const key = choice && joinChord(choice.modifier, String(at + 1));
