@@ -7899,6 +7899,40 @@ mod tests {
     }
 
     #[test]
+    fn a_centred_main_window_keeps_its_size_when_a_whole_side_closes() {
+        for (count, closed) in [(3, vec![2]), (3, vec![3]), (5, vec![2, 4])] {
+            let mut scenario = Scenario::new(
+                vec![screen("A", "Wide", rect(0, 0, 3000, 1000), true)],
+                (1..=count)
+                    .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                    .collect(),
+                main_and_stack(60),
+            );
+            scenario.step();
+            assert_eq!(scenario.step().1[&1], rect(600, 0, 1800, 1000));
+
+            scenario.windows.retain(|w| !closed.contains(&w.id));
+            scenario.step();
+            let (moves, frames) = scenario.step();
+            assert!(moves.is_empty());
+            if count == 3 {
+                assert_eq!(frames[&1], rect(0, 0, 1800, 1000), "closed {closed:?}");
+            } else {
+                assert_eq!(frames[&1], rect(600, 0, 1800, 1000));
+                assert_eq!(frames[&3], rect(0, 0, 600, 1000));
+                assert_eq!(frames[&5], rect(2400, 0, 600, 1000));
+            }
+
+            scenario
+                .windows
+                .push(window(9, "Editor", rect(10, 10, 300, 300)));
+            scenario.step();
+            assert_eq!(scenario.step().1[&1], rect(600, 0, 1800, 1000));
+            assert_eq!(scenario.engine.main_areas["A"].size, None);
+        }
+    }
+
+    #[test]
     fn moving_from_an_ultrawide_to_a_laptop_keeps_the_main_window_and_size() {
         let wide = [screen("A", "Wide", rect(0, 0, 3000, 1000), true)];
         let laptop = [screen("A", "Wide", rect(0, 0, 1600, 1000), true)];

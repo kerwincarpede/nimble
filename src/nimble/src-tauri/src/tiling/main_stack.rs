@@ -208,6 +208,7 @@ pub struct Shape {
     pub side: Side,
     pub stack: StackStyle,
     pub share: f64,
+    pub branches: usize,
     pub main: Vec<WindowId>,
     pub windows: Vec<WindowId>,
 }
@@ -233,7 +234,10 @@ fn main_slot(side: Side, children: usize) -> Option<usize> {
 /// window that joined, left or moved without a swap changes the shape.
 pub fn main_area(tree: &Container, shape: &Shape) -> Option<(usize, Vec<WindowId>)> {
     tree.orientation?;
-    let index = main_slot(shape.side, tree.children.len())?;
+    if tree.children.len() != shape.branches {
+        return None;
+    }
+    let index = main_slot(shape.side, shape.branches)?;
     let main = branch(&tree.children[index].node);
     let same = sorted(main.clone()) == sorted(shape.main.clone());
     let swapped =
@@ -257,6 +261,7 @@ pub fn infer(tree: &Container, side: Side, stack: StackStyle, area: Rect) -> Opt
         side,
         stack,
         share: share(tree, index),
+        branches: tree.children.len(),
         main: branch(&tree.children[index].node),
         windows: tree.windows(),
     })
