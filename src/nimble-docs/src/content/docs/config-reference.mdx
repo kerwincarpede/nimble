@@ -719,7 +719,7 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 | `{ type = "bench", run = "back" }` | **Previous Bench**, or `run = "reapply"` to rearrange the current one |
 | `{ type = "submenu" }` | A menu with nothing in it yet |
 
-Each takes a `label`, which the `type = …` entries need. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
+Each takes a `label`. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
 
 ## Benches
 
