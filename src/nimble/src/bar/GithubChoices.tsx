@@ -77,6 +77,7 @@ export function GithubChoices() {
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const save = (change: Partial<GithubSettings>) => {
     setProblem(null);
     return saveSetting("github", { ...githubSettings(setting("github")), ...change }).then(() => true, (error: unknown) => {
@@ -89,6 +90,10 @@ export function GithubChoices() {
     const [name] = next.splice(at, 1);
     next.splice(at + step, 0, name);
     void save({ repositories: next });
+    requestAnimationFrame(() => {
+      const [up, down] = list.current?.children[at + step]?.querySelectorAll("button") ?? [];
+      (step < 0 ? [up, down] : [down, up]).find((button) => button && !button.disabled)?.focus();
+    });
   };
   const remove = (at: number) => {
     const name = repositories[at];
@@ -118,7 +123,7 @@ export function GithubChoices() {
           options={GITHUB_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
       </RowSplit>
       <h3>Repositories</h3>
-      {repositories.length > 0 ? <ul className="github-repositories" aria-label="Repositories">
+      {repositories.length > 0 ? <ul ref={list} className="github-repositories" aria-label="Repositories">
         {repositories.map((name, at) => (
           <RowSplit key={name} as="li" title={<span className="github-repo-name"><Octicon name="repo" />{name}</span>}>
             <span className="ws-actions">
