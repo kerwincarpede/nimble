@@ -2,6 +2,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { decimal, ENGLISH_DATES } from "./format";
 
+export const CHECK_DUE_EVENT = "update://check-due";
+
 export type UpdateChannel = "stable" | "edge";
 
 export function updateChannel(): Promise<UpdateChannel> {

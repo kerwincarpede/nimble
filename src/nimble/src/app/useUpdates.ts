@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useConfigReload } from "../runtime/usePageEvent";
+import { useConfigReload, usePageEvent } from "../runtime/usePageEvent";
 import { appInfo } from "./api";
 import {
+  CHECK_DUE_EVENT,
   checkForUpdate,
   installUpdate,
   setUpdateChannel,
@@ -10,8 +11,6 @@ import {
   type InstallProgress,
   type UpdateChannel,
 } from "./updates";
-
-export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 export const CHANNEL_LOCKED = "You can change the channel when the update finishes installing.";
 
@@ -75,12 +74,12 @@ export function useUpdates(): Updates {
     appInfo().then((info) => setVersion(info.version)).catch(() => {});
     updateChannel().then(setChannelState).catch(() => setChannelState("stable"));
     void settle();
-    const timer = window.setInterval(() => void run(), CHECK_EVERY_MS);
     return () => {
-      window.clearInterval(timer);
       checks.current++;
     };
-  }, [run, settle]);
+  }, [settle]);
+
+  usePageEvent(CHECK_DUE_EVENT, () => void run());
 
   const setChannel = useCallback(async (next: UpdateChannel) => {
     if (busy.current) throw CHANNEL_LOCKED;

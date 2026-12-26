@@ -3,8 +3,8 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
-import type { InstallProgress, UpdateInfo } from "./updates";
-import { CHANNEL_LOCKED, CHECK_EVERY_MS, channelName, useUpdates } from "./useUpdates";
+import { CHECK_DUE_EVENT, type InstallProgress, type UpdateInfo } from "./updates";
+import { CHANNEL_LOCKED, channelName, useUpdates } from "./useUpdates";
 
 const offer = (version: string): UpdateInfo => ({ current: "0.4.0", version, date: null, changes: [] });
 
@@ -40,7 +40,7 @@ describe("useUpdates", () => {
     expect(result.current.dialog).toBe(false);
   });
 
-  it("checks again every six hours, never opening the dialog", async () => {
+  it("checks again when Nimble says a check is due, not on a page timer macOS suspends, and never opens the dialog", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let found = "0.5.0";
     const calls = backend(() => found);
@@ -48,8 +48,10 @@ describe("useUpdates", () => {
     await waitFor(() => expect(result.current.available?.info.version).toBe("0.5.0"));
     found = "0.6.0";
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS);
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     });
+    expect(checks(calls)).toBe(1);
+    await act(() => emit(CHECK_DUE_EVENT));
     expect(checks(calls)).toBe(2);
     await waitFor(() => expect(result.current.available?.info.version).toBe("0.6.0"));
     expect(result.current.dialog).toBe(false);
