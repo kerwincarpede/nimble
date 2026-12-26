@@ -434,6 +434,10 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             std::env::var_os("HOME").as_deref(),
         ),
     );
+    #[cfg(target_os = "macos")]
+    if lacks_text_encoding(|name| std::env::var_os(name), &spec.env) {
+        command.env("LC_CTYPE", "UTF-8");
+    }
     for var in &spec.env {
         command.env(&var.name, &var.value);
     }
@@ -505,6 +509,17 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         stdout: out,
         stderr: err,
         truncated: out_cut || err_cut,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn lacks_text_encoding(
+    inherited: impl Fn(&str) -> Option<std::ffi::OsString>,
+    own: &[super::action::EnvVar],
+) -> bool {
+    !["LC_ALL", "LC_CTYPE", "LANG"].iter().any(|name| {
+        inherited(name).is_some_and(|value| !value.is_empty())
+            || own.iter().any(|var| var.name == *name)
     })
 }
 
@@ -1058,6 +1073,49 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         assert!(survived.exists(), "its first line of output ended it");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding() {
+        const CHILD: &str = "NIMBLE_TEST_TEXT_ENCODING";
+        if std::env::var_os(CHILD).is_some() {
+            let encoding = |env: Vec<crate::runtime::action::EnvVar>| {
+                let spec = CommandSpec {
+                    env,
+                    max_output_bytes: 64,
+                    ..shell("locale charmap")
+                };
+                let Ok(RunOutcome::Exited { stdout, .. }) = run_command(&spec, Platform::Macos)
+                else {
+                    panic!("the command did not run");
+                };
+                stdout.trim().to_owned()
+            };
+            assert_eq!(encoding(Vec::new()), "UTF-8");
+            let own = crate::runtime::action::EnvVar {
+                name: "LANG".into(),
+                value: "en_US.ISO8859-1".into(),
+            };
+            assert_eq!(encoding(vec![own]), "ISO8859-1");
+            return;
+        }
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runtime::executor::tests::a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding",
+            ])
+            .env(CHILD, "1")
+            .env_remove("LC_ALL")
+            .env_remove("LC_CTYPE")
+            .env_remove("LANG")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
     }
 
     #[cfg(unix)]
