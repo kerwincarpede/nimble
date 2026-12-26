@@ -66,15 +66,12 @@ impl State {
             .map(|account| account.id.clone())
             .collect();
         self.untracked.append(&mut self.readings);
-        self.accounts = tracked
-            .iter()
-            .map(|account| {
-                (
-                    account.id.clone(),
-                    (account.provider, account.profile.is_some()),
-                )
-            })
-            .collect();
+        self.accounts.extend(tracked.iter().map(|account| {
+            (
+                account.id.clone(),
+                (account.provider, account.profile.is_some()),
+            )
+        }));
         for account in tracked {
             let id = account.provider.id();
             let mut reading = self
@@ -106,9 +103,12 @@ impl State {
         result: Result<Reading, Error>,
         now: i64,
     ) -> Changes {
-        let (Some(provider), Some(&(id, managed))) =
-            (self.readings.get_mut(account), self.accounts.get(account))
-        else {
+        let (Some(provider), Some(&(id, managed))) = (
+            self.readings
+                .get_mut(account)
+                .or_else(|| self.untracked.get_mut(account)),
+            self.accounts.get(account),
+        ) else {
             return Changes::default();
         };
         provider.sign_in = matches!(result, Err(Error::SignIn));
@@ -175,7 +175,11 @@ impl State {
     }
 
     pub(super) fn set_retry(&mut self, id: &str, at: Option<i64>, now: i64) -> Changes {
-        let Some(provider) = self.readings.get_mut(id) else {
+        let Some(provider) = self
+            .readings
+            .get_mut(id)
+            .or_else(|| self.untracked.get_mut(id))
+        else {
             return Changes::default();
         };
         if provider.retry_at == at {
