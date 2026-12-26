@@ -42,7 +42,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
   const [base, setBase] = useState(saved);
   if (base !== saved) {
     setBase(saved);
-    setDraft(saved);
+    if (draft.trim() === base.trim()) setDraft(saved);
   }
   const [ran, setRan] = useState<HookResult | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);

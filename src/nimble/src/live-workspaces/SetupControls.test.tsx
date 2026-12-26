@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
@@ -62,4 +62,35 @@ it("tries a number again on Enter after its save failed", async () => {
   await user.keyboard("{Enter}");
   await user.tab();
   expect(save.mock.calls).toEqual([[50], [50]]);
+});
+
+it("keeps what is typed while the last save finishes, then saves that", async () => {
+  const user = userEvent.setup();
+  const onCommit = vi.fn();
+  const gap = (value: number) => <NumberField label="Outer gap" value={value} onCommit={onCommit} />;
+  const { rerender } = render(gap(8));
+  const input = screen.getByRole("spinbutton", { name: "Outer gap" });
+  await user.clear(input);
+  await user.type(input, "1{Enter}2");
+  act(() => rerender(gap(1)));
+  expect(input).toHaveValue(12);
+  await user.tab();
+  expect(onCommit.mock.calls).toEqual([[1], [12]]);
+  act(() => rerender(gap(12)));
+  act(() => rerender(gap(30)));
+  expect(input).toHaveValue(30);
+});
+
+it("shows the saved number once a rejected one is left behind", async () => {
+  const user = userEvent.setup();
+  const gap = (value: number) => <NumberField label="Outer gap" value={value} onCommit={vi.fn()} />;
+  const { rerender } = render(gap(8));
+  const input = screen.getByRole("spinbutton", { name: "Outer gap" });
+  await user.clear(input);
+  await user.type(input, "9999");
+  await user.tab();
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  act(() => rerender(gap(20)));
+  expect(input).toHaveValue(20);
+  expect(input).not.toHaveAttribute("aria-invalid");
 });
