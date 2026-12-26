@@ -90,6 +90,14 @@ export function clockText(at: number): string {
   return new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+export function resetAtText(at: number, now: Date = new Date()): string {
+  const when = new Date(at * 1000);
+  if (sameDay(when, now)) return clockText(at);
+  const soon = at * 1000 - now.getTime() < 6 * 24 * 3_600_000;
+  const day = when.toLocaleDateString(ENGLISH_DATES, soon ? { weekday: "short" } : { day: "numeric", month: "short" });
+  return soon ? `${day} ${clockText(at)}` : day;
+}
+
 /** The compact reset used in the bar, such as "2h 10m", "42m" or "3d 4h". */
 export function shortResetText(minutes: number | null): string | null {
   const long = resetsInText(minutes);

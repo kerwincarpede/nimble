@@ -76,6 +76,23 @@ it("warns when a limit is behind pace and says when it runs out before the reset
   expect(screen.getByText("Even pace")).toBeInTheDocument();
 });
 
+it("puts the pace note under the limit it is about when two are equally behind", async () => {
+  mockCommands({
+    ai_usage: () => usage({
+      providers: [provider({
+        limits: [
+          limit({ name: "5-hour", remaining: 58, pace: 70, behind: 12, resetsInMinutes: 130 }),
+          limit({ name: "Weekly", remaining: 40, pace: 52, behind: 12, resetsInMinutes: 4560 }),
+        ],
+        warning: { limit: "Weekly", behind: 12, runsOutAt: null },
+      })],
+    }),
+  });
+  panel();
+  const weekly = await screen.findByRole("img", { name: "Weekly: 40% left, 12% behind pace" });
+  expect(weekly.closest("li")?.nextElementSibling).toBe(screen.getByRole("note"));
+});
+
 it("shows no pace warning while every limit keeps pace", async () => {
   mockCommands({ ai_usage: () => usage({ providers: [provider({ limits: [limit({ remaining: 80, pace: 50 })] })] }) });
   panel();
