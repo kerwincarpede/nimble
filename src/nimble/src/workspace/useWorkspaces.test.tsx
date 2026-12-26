@@ -92,6 +92,24 @@ describe("useWorkspaceStore", () => {
     expect(saves()).toEqual([]);
   });
 
+  it("saves quick changes to a Bench beside one that needs fixing", async () => {
+    const damaged = { ...profile("bad", "Bad"), disabledItems: ["missing"] };
+    const fresh = (request: SaveRequest) => structuredClone(echo(request));
+    const pending: (() => void)[] = [];
+    const { result, saves } = await loadedStore({
+      load: () => snapshot([profile("desk", "Desk"), damaged], "rev-1"),
+      save: (request) => new Promise((resolve) => pending.push(() => resolve(fresh(request)))),
+    });
+    act(() => result.current.change(rename("One")));
+    act(() => result.current.change(rename("Two")));
+    for (const count of [1, 2]) {
+      await waitFor(() => expect(saves()).toHaveLength(count));
+      await act(async () => pending.shift()?.());
+    }
+    await waitFor(() => expect(result.current.save).toEqual({ state: "saved" }));
+    expect(names(saves()[1].config)).toEqual(["Two", "Bad"]);
+  });
+
   it("saves changes one at a time, each on the revision the last produced", async () => {
     const pending: { request: SaveRequest; finish: () => void }[] = [];
     const { result, saves } = await loadedStore({
