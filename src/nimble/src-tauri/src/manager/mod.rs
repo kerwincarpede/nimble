@@ -1536,8 +1536,7 @@ impl Manager {
         tiler: &mut Tiler,
         screens: &[Screen],
     ) -> Option<Topology> {
-        let active =
-            state.ownership() == Ownership::Manager && !state.paused && state.desk_error.is_none();
+        let active = state.ownership() == Ownership::Manager && !state.paused;
         let topology = active.then(|| tiler.desktop().isolation_topology());
         if state
             .isolation
@@ -1805,13 +1804,13 @@ impl Manager {
             let screens = state.screens().to_vec();
             match config {
                 Ok(config) => {
-                    let changed_config = config != state.desks.config
-                        || state.desk_error.is_some()
-                        || state.workspace_edit_pending;
+                    let changed_config =
+                        config != state.desks.config || state.workspace_edit_pending;
                     state.workspace_edit_pending = false;
-                    changed |= changed_config;
+                    changed |= changed_config || state.desk_error.is_some();
                     if changed_config {
                         state.isolation.reset_gate();
+                        state.rehide = Rehide::Waiting;
                     }
                     state.reselect_current |= state.desks.replace_config(config, &screens);
                     state.desk_error = None;
@@ -11208,6 +11207,15 @@ mod tests {
             }
         }
 
+        fn settle(&self) {
+            for _ in 0..3 {
+                std::thread::sleep(std::time::Duration::from_millis(520));
+                self.manager.refresh();
+                self.manager
+                    .tile(&mut rider_config(false), || Ok(rider_config(false)));
+            }
+        }
+
         fn edit(&self, edit: editor::Edit) -> Result<String, String> {
             let store = self.runtime.store();
             editor::commit(
@@ -11246,6 +11254,60 @@ mod tests {
             observed_win(1, "com.mitchellh.ghostty", "Ghostty", 10, 40, 300, 300),
             observed_win(2, "com.apple.Safari", "Safari", 400, 40, 300, 300),
         ]
+    }
+
+    fn three_workspaces_with_a_window_hidden_on_the_last() -> EditorSetup {
+        let setup = EditorSetup::new(
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code', display = 'HISENSE' }, \
+             { name = 'Chat', display = 'HISENSE' }, { name = 'Mail', display = 'HISENSE' }]\n",
+            two_windows(),
+        );
+        setup.settle();
+        setup.desktop.lock().unwrap().focused = Some(2);
+        setup.settle();
+        setup
+            .manager
+            .desk_command(DeskVerb::Send, Some("Mail"), false)
+            .unwrap();
+        setup.settle();
+        assert!(!setup.parked(1) && setup.parked(2));
+        setup
+    }
+
+    #[test]
+    fn a_mistake_in_the_configuration_file_keeps_hiding_the_other_workspaces() {
+        let setup = three_workspaces_with_a_window_hidden_on_the_last();
+        let good = setup.tiling();
+        let write = |text: &str| {
+            std::fs::write(setup.runtime.store().file("tiling"), text).unwrap();
+            setup.settle();
+        };
+        write(&format!("{good}broken = [\n"));
+        assert!(!snapshot(&setup.manager)["workspaceError"].is_null());
+        assert!(!setup.parked(1) && setup.parked(2));
+
+        let switch = |name| {
+            setup
+                .manager
+                .desk_command(DeskVerb::Switch, Some(name), false)
+                .unwrap();
+            setup.settle();
+        };
+        switch("Mail");
+        assert!(setup.parked(1) && !setup.parked(2));
+        switch("Code");
+        assert!(!setup.parked(1) && setup.parked(2));
+
+        write(&good);
+        assert!(snapshot(&setup.manager)["workspaceError"].is_null());
+        assert!(!setup.parked(1) && setup.parked(2));
+
+        write(&good.replace("'Chat'", "'Talk'"));
+        assert_eq!(setup.names(), ["Code", "Talk", "Mail"]);
+        assert!(
+            !setup.parked(1) && setup.parked(2),
+            "a changed Workspace leaves the others hidden"
+        );
     }
 
     #[test]
