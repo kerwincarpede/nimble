@@ -224,12 +224,9 @@ fn read(text: &str) -> Result<Option<BarPreset>, String> {
     }
 }
 
-/// The bar presets in `presets/`, sorted by file name. Subfolders are ignored, and a file that cannot be used is
-/// reported instead of failing the rest.
-pub fn load(config_folder: &Path) -> Catalogue {
-    let mut catalogue = Catalogue::default();
+pub fn files(config_folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder(config_folder)) else {
-        return catalogue;
+        return Vec::new();
     };
     let mut files = entries
         .filter_map(Result::ok)
@@ -237,7 +234,14 @@ pub fn load(config_folder: &Path) -> Catalogue {
         .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "toml"))
         .collect::<Vec<_>>();
     files.sort();
-    for path in files {
+    files
+}
+
+/// The bar presets in `presets/`, sorted by file name. Subfolders are ignored, and a file that cannot be used is
+/// reported instead of failing the rest.
+pub fn load(config_folder: &Path) -> Catalogue {
+    let mut catalogue = Catalogue::default();
+    for path in files(config_folder) {
         let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
             continue;
         };

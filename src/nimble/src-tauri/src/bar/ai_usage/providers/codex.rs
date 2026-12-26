@@ -140,8 +140,10 @@ pub(in super::super) struct Identity {
     pub plan: Option<String>,
 }
 
+pub(in super::super) const LOGIN_FILE: &str = "auth.json";
+
 pub(in super::super) fn identity(home: &Path) -> Result<Identity, Error> {
-    let bytes = std::fs::read(home.join("auth.json")).map_err(|_| Error::SignIn)?;
+    let bytes = std::fs::read(home.join(LOGIN_FILE)).map_err(|_| Error::SignIn)?;
     let login: Value = serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse)?;
     let tokens = &login["tokens"];
     if !tokens.is_object() {

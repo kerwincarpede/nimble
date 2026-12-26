@@ -9,6 +9,7 @@ use super::*;
 pub(super) const ROOT: &str = "settings.toml";
 pub(super) const VERSION: i64 = 2;
 const LAST_GOOD: &str = "configuration";
+const LAST_GOOD_ASIDE: &str = "configuration-before-upgrade";
 const LIMIT: usize = 8 * 1024 * 1024;
 const MAX_FILES: usize = 128;
 const MAX_DEPTH: usize = 32;
@@ -309,6 +310,12 @@ fn set(table: &mut toml::Table, at: &[String], value: Option<toml::Value>) {
     }
 }
 
+fn holds_nothing(value: &toml::Value) -> bool {
+    value
+        .as_table()
+        .is_some_and(|table| table.values().all(holds_nothing))
+}
+
 fn merge(
     merged: &mut toml::Table,
     incoming: &toml::Table,
@@ -497,7 +504,20 @@ impl Graph {
                 ));
             }
         }
+        self.drop_emptied_leaders();
         self.parts()
+    }
+
+    fn drop_emptied_leaders(&mut self) {
+        for source in &self.sources {
+            if source.mount.len() < 2 || source.mount[0] != "leaders" {
+                continue;
+            }
+            let leader = &source.mount[..2];
+            if get(&self.merged, leader).is_some_and(holds_nothing) {
+                set(Arc::make_mut(&mut self.merged), leader, None);
+            }
+        }
     }
 
     fn visit(
@@ -662,11 +682,9 @@ impl Graph {
     fn owner(&self, path: &[String], exists: bool) -> usize {
         let start = if exists { path.len() } else { path.len() - 1 };
         for len in (1..=start).rev() {
-            let mut owners = self
-                .sources
-                .iter()
-                .enumerate()
-                .filter(|(_, source)| source.owns(&path[..len]));
+            let mut owners = self.sources.iter().enumerate().filter(|(_, source)| {
+                path[..len].starts_with(&source.mount) && source.owns(&path[..len])
+            });
             if let Some((owner, _)) = owners.next() {
                 return if owners.next().is_none() { owner } else { 0 };
             }
@@ -1018,7 +1036,7 @@ impl Graph {
         root: &Path,
         mut expected: toml::Table,
     ) -> Result<(), ConfigError> {
-        if writes.is_empty() {
+        if writes.is_empty() && *self.merged == expected {
             return Ok(());
         }
         let mut candidate = Graph::default();
@@ -1216,6 +1234,9 @@ impl ConfigStore {
     pub(crate) fn upgrade_configuration(&self) -> Result<(), ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.deleted() {
+            return self.restore_last_good();
+        }
         if self.uses_includes() {
             return Ok(());
         }
@@ -1277,6 +1298,56 @@ impl ConfigStore {
             return Err(error);
         }
         Ok(())
+    }
+
+    pub(crate) fn deleted(&self) -> bool {
+        self.last_good(LAST_GOOD).exists() && self.has_no_files()
+    }
+
+    pub(crate) fn holds_earlier_version(&self) -> bool {
+        let root = self.folder.join(ROOT);
+        self.last_good(LAST_GOOD).exists()
+            && read_disk(&root)
+                .and_then(|(_, bytes)| parsed(&root, &bytes))
+                .is_ok_and(|parsed| {
+                    parsed.include.is_none()
+                        && parsed
+                            .version
+                            .as_ref()
+                            .and_then(toml::Value::as_integer)
+                            .is_some_and(|version| version < VERSION)
+                })
+    }
+
+    pub(crate) fn set_last_good_aside(&self) -> Result<(), ConfigError> {
+        fs::rename(self.last_good(LAST_GOOD), self.last_good(LAST_GOOD_ASIDE)).map_err(io)
+    }
+
+    pub(crate) fn put_last_good_back(&self) {
+        let _ = fs::rename(self.last_good(LAST_GOOD_ASIDE), self.last_good(LAST_GOOD));
+    }
+
+    fn restore_last_good(&self) -> Result<(), ConfigError> {
+        let (backup, bytes) = read_disk(&self.last_good(LAST_GOOD))?;
+        Graph::default().read(&backup, &mut |_| Ok((backup.clone(), bytes.clone())))?;
+        let mut contents = format!("#:schema {}\n", self.include_schema()).into_bytes();
+        contents.extend(bytes);
+        fs::create_dir_all(&self.folder).map_err(io)?;
+        let root = self.folder.join(ROOT);
+        let mut file = match fs::File::create_new(&root) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+            Err(error) => return Err(io(error)),
+        };
+        note_seen(&root, &revision(Some(&contents)));
+        let written = file.write_all(&contents).and_then(|()| file.sync_all());
+        drop(file);
+        note_disk_change();
+        if let Err(error) = written {
+            let _ = fs::remove_file(&root);
+            return Err(io(error));
+        }
+        self.include_snapshot(true).map(drop)
     }
 
     fn restore_root(&self, root: &Path, written: &[u8], original: Option<&[u8]>) {
@@ -1447,7 +1518,7 @@ impl ConfigStore {
     }
 
     pub(super) fn relocate_included(&self, target: &Self) -> Result<(), ConfigError> {
-        if target.uses_includes() || !target.is_new() {
+        if !target.has_no_files() {
             return Ok(());
         }
         let (graph, parts) = self.included();
@@ -2137,5 +2208,155 @@ wmClass = "Gimp"
             changed_sections(&expected, &actual),
             "The upgrade would change the sections [leader], [tiling], so Nimble left the files as they are."
         );
+    }
+
+    #[test]
+    fn a_new_value_beside_a_deeper_include_is_saved_in_the_root_file() {
+        for (into, part, namespace, key) in [
+            (
+                "tiling.workspaces",
+                "[[named]]\nid = \"mail\"\nname = \"Mail\"\n",
+                "tiling",
+                "inner",
+            ),
+            (
+                "settings.bar",
+                "[theme]\nid = \"ember\"\n",
+                "settings",
+                "textScale",
+            ),
+        ] {
+            let (_dir, store) = fixture();
+            let root = format!(
+                "version = 2 # Keep\ninclude = [{{ path = \"parts/part.toml\", into = \"{into}\" }}]\n"
+            );
+            write(&store, ROOT, &root);
+            write(&store, "parts/part.toml", part);
+            store
+                .modify_namespace(namespace, |value| {
+                    value.get_or_insert_with(|| json!({}))[key] = json!(110);
+                })
+                .unwrap();
+            assert_eq!(
+                store.peek_namespace(namespace).unwrap().unwrap()[key],
+                110,
+                "{into}"
+            );
+            assert_eq!(
+                fs::read_to_string(store.folder.join(ROOT)).unwrap(),
+                format!("{root}\n[{namespace}]\n{key} = 110\n")
+            );
+            assert_eq!(
+                fs::read_to_string(store.folder.join("parts/part.toml")).unwrap(),
+                part
+            );
+        }
+    }
+
+    #[test]
+    fn one_save_can_change_a_deeper_include_and_the_section_around_it() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/spaces.toml\", into = \"tiling.workspaces\" }]\n",
+        );
+        write(
+            &store,
+            "parts/spaces.toml",
+            "[[named]]\nid = \"mail\"\nname = \"Mail\" # Keep\n",
+        );
+        let revision = store.current_revision().unwrap();
+        store
+            .edit_workspaces(
+                &revision,
+                &["tiling", "desks"],
+                store.local.as_deref().unwrap(),
+                |parts| {
+                    parts.insert("tiling".into(), json!({"inner": 6}));
+                    parts.get_mut("desks").unwrap()["named"][0]["name"] = json!("Post");
+                    Ok(())
+                },
+                || Ok(None),
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(store.folder.join("parts/spaces.toml")).unwrap(),
+            "[[named]]\nid = \"mail\"\nname = \"Post\" # Keep\n"
+        );
+        assert_eq!(store.peek_namespace("tiling").unwrap().unwrap()["inner"], 6);
+    }
+
+    #[test]
+    fn a_leader_with_its_own_included_file_can_be_removed() {
+        let (_dir, store) = fixture();
+        let leader = |name: &str, key: &str| {
+            format!(
+                "name = \"{name}\"\ntrigger = {{ key = \"{key}\", mode = \"tap\" }}\n[KEYS]\nc = {{ type = \"action\", action = {{ targets = {{ macos = {{ type = \"unavailable\" }}, windows = {{ type = \"unavailable\" }}, linux = {{ type = \"unavailable\" }} }} }} }}\n"
+            )
+        };
+        write(
+            &store,
+            ROOT,
+            &format!(
+                "version = 2\ninclude = [{{ path = \"parts/main.toml\", into = \"leaders.main\" }}]\n[leaders.apps]\n{}",
+                leader("Apps", "F10").replace("[KEYS]", "[leaders.apps.keys]")
+            ),
+        );
+        write(
+            &store,
+            "parts/main.toml",
+            &format!(
+                "# My leader\n{}",
+                leader("Main", "F9").replace("[KEYS]", "[keys]")
+            ),
+        );
+        let before = store.load().unwrap();
+        let mut leaders = before.document.namespaces["leader"].clone();
+        let rows = leaders["leaders"].as_array_mut().unwrap();
+        assert_eq!(rows.len(), 2);
+        rows.retain(|row| row["id"] != "main");
+        store
+            .save_namespace("leader", leaders.clone(), &before.revision)
+            .unwrap();
+
+        let after = store.load().unwrap();
+        assert_eq!(after.recovered_from, None);
+        assert_eq!(after.document.namespaces["leader"], leaders);
+        write(&store, ROOT, "version = [");
+        assert_eq!(store.load().unwrap().document, after.document);
+    }
+
+    #[test]
+    fn a_workspace_put_first_is_saved_when_its_section_is_split_around_the_list() {
+        for (above, below) in [
+            (
+                "[tiling.shortcuts.direct]\n\"Alt+1\" = \"workspace-switch mail\"\n",
+                "[tiling.shortcuts.service]\nf = \"float\"\n",
+            ),
+            (
+                "[settings]\ntheme = \"dark\"\n",
+                "[settings.menu]\nkeyboard = \"iso\"\n",
+            ),
+        ] {
+            let (_dir, store) = fixture();
+            let rows = "# Post\n[[tiling.workspaces.named]]\nid = \"mail\"\nname = \"Mail\"\n\n# Music\n[[tiling.workspaces.named]]\nid = \"play\"\nname = \"Play\"\n";
+            write(
+                &store,
+                ROOT,
+                &format!("version = 2\n\n{above}\n{rows}\n{below}"),
+            );
+            let mut desks = store.peek_namespace("desks").unwrap().unwrap();
+            desks["named"].as_array_mut().unwrap().insert(
+                0,
+                json!({"id": "code", "name": "Code", "enter": [{"url": "https://example.com"}]}),
+            );
+            store
+                .modify_namespace("desks", |value| *value = Some(desks.clone()))
+                .unwrap();
+            assert_eq!(store.peek_namespace("desks").unwrap(), Some(desks));
+            let saved = fs::read_to_string(store.folder.join(ROOT)).unwrap();
+            assert!(saved.ends_with(&format!("{rows}\n{below}")), "{saved}");
+        }
     }
 }

@@ -76,6 +76,14 @@ impl Schedule {
         }
     }
 
+    pub fn rest_before(&mut self, id: &str, now: Instant, seconds: u64) {
+        if let Some((_, entry)) = self.entries.get_mut(id)
+            && entry.resting_until.is_none()
+        {
+            entry.resting_until = Some(now + Duration::from_secs(seconds).min(backoff(3)));
+        }
+    }
+
     pub fn start(
         &mut self,
         trigger: Trigger,

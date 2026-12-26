@@ -11,7 +11,7 @@ Open **Settings → Configuration**. The **Folder** row shows the folder Nimble 
 
 - **Open in editor**, or **Open in VS Code** when you have it, opens `settings.toml`.
 - **Show in Finder** (**File Explorer** on Windows, **Files** on Linux) opens the folder, and **Open folder in VS Code** opens all of it.
-- **Change…** picks another folder. If it holds no configuration, Nimble copies your current setup into it. If it already holds one, Nimble uses that.
+- **Change…** picks another folder. If it holds no configuration, Nimble copies your current setup into it, with your [theme files](#theme-files). If it already holds one, Nimble uses that.
 
 You can also link the folder, or any file in it, to your dotfiles. While a Leader Cut or Workspace change isn't saved yet, **Change…**, **Open in editor** and both imports wait until you save or discard it.
 
@@ -61,6 +61,8 @@ The **Return reopened apps to their Workspace** switch is saved as [`returnReope
 Nimble watches `settings.toml` and every file it includes, and reloads them when they change.
 
 If you save a mistake, Nimble keeps running with the last version that worked and says what's wrong. It won't save any change from the app until you fix the file. See [Troubleshooting](/nimble/troubleshooting/#configuration).
+
+If you delete every configuration file, Nimble writes that last working version back to `settings.toml`, as one file without your comments, when it starts or reloads. To start again with the default settings, quit Nimble, then delete the configuration files and the `last-good` folder in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things).
 
 ### When an older configuration can't be upgraded
 

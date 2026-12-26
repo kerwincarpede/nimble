@@ -81,6 +81,21 @@ fn upgrade_folder(store: &ConfigStore, workspace_data: &Path) -> Result<(), Stri
         UpgradeStep::Recover,
         store.recover_workspace_edit().map(drop),
     )?;
+    if store.holds_earlier_version() {
+        step(UpgradeStep::Upgrade, store.set_last_good_aside())?;
+        let upgraded = upgrade_files(store, workspace_data);
+        if upgraded.is_err() {
+            store.put_last_good_back();
+        }
+        return upgraded;
+    }
+    upgrade_files(store, workspace_data)
+}
+
+fn upgrade_files(store: &ConfigStore, workspace_data: &Path) -> Result<(), String> {
+    let step = |step, result: Result<(), config::ConfigError>| {
+        result.map_err(|error| upgrade_reason(step, &error))
+    };
     if !store.uses_includes() {
         step(
             UpgradeStep::Seed,
@@ -230,11 +245,14 @@ impl RuntimeState {
         self.retry_pending.store(false, Ordering::Release);
     }
 
-    /// Upgrades a configuration that can't be saved to yet: one whose upgrade
-    /// failed, or one deleted with its last good copy while Nimble runs.
+    /// Upgrades or restores a configuration that can't be saved to yet: one
+    /// whose upgrade failed, or one deleted or replaced by an earlier version's
+    /// files while Nimble runs.
     pub(crate) fn retry_upgrade(&self) -> Option<Result<String, String>> {
         let current = self.lock();
-        current.check_upgraded().err()?;
+        if !current.deleted() && !current.holds_earlier_version() {
+            current.check_upgraded().err()?;
+        }
         Some(self.upgrade(&current))
     }
 
@@ -321,7 +339,7 @@ impl RuntimeState {
     fn relocate(&self, to: &std::path::Path) -> Result<ConfigSnapshot, String> {
         let mut inner = self.lock();
         let target = ConfigStore::new(to);
-        let copied_tiling = target.is_new()
+        let copied_tiling = target.has_no_files()
             && (inner.uses_includes() || std::fs::symlink_metadata(inner.file("tiling")).is_ok());
         let moved = inner.relocate(to).map_err(|e| e.to_string())?;
         crate::manager::editor::relocated(&inner, &moved, &self.workspace_data, copied_tiling);
@@ -1489,5 +1507,138 @@ mod tests {
             &default,
         );
         assert_eq!(reopened.store().folder(), elsewhere.path());
+    }
+
+    #[test]
+    fn a_deleted_configuration_comes_back_from_its_last_good_copy_and_saves() {
+        for while_running in [true, false] {
+            let opened = Opened::new(&[]);
+            let mut state = opened.open();
+            state.set_setting("theme", json!("dark")).unwrap();
+            state.set_setting("textScale", json!(120)).unwrap();
+            std::fs::remove_dir_all(&opened.folder).unwrap();
+            if while_running {
+                state.retry_upgrade().unwrap().unwrap();
+            } else {
+                state = opened.open();
+            }
+            let snapshot = state.store().load().unwrap();
+            assert_eq!(snapshot.recovered_from, None);
+            assert_eq!(snapshot.upgrade_error, None);
+            assert_eq!(state.setting("theme"), Some(json!("dark")));
+            state.set_setting("theme", json!("light")).unwrap();
+            assert_eq!(opened.open().setting("theme"), Some(json!("light")));
+            assert_eq!(state.setting("textScale"), Some(json!(120)));
+            assert!(state.retry_upgrade().is_none());
+        }
+    }
+
+    #[test]
+    fn a_missing_root_beside_other_configuration_files_is_left_to_the_user() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let state = opened.open();
+        std::fs::remove_file(opened.folder.join("settings.toml")).unwrap();
+        assert!(state.retry_upgrade().is_none());
+        assert!(!opened.folder.join("settings.toml").exists());
+        assert!(state.store().load().unwrap().recovered_from.is_some());
+    }
+
+    #[test]
+    fn changing_to_an_emptied_folder_used_before_copies_the_current_setup() {
+        let opened = Opened::new(&[]);
+        let state = opened.open();
+        state.set_setting("theme", json!("light")).unwrap();
+        let other = opened.home.path().join("other");
+        state.relocate(&other).unwrap();
+        state.relocate(&opened.folder).unwrap();
+        state.set_setting("theme", json!("dark")).unwrap();
+        std::fs::remove_dir_all(&other).unwrap();
+        std::fs::create_dir(&other).unwrap();
+
+        let moved = state.relocate(&other).unwrap();
+        assert_eq!(moved.recovered_from, None);
+        assert_eq!(moved.document.namespaces["settings"]["theme"], "dark");
+        state.set_setting("theme", json!("light")).unwrap();
+        assert!(
+            std::fs::read_to_string(other.join("settings.toml"))
+                .unwrap()
+                .contains("theme = \"light\"")
+        );
+    }
+
+    #[test]
+    fn files_from_an_earlier_version_put_back_are_upgraded_again() {
+        for while_running in [true, false] {
+            let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+            let mut state = opened.open();
+            state.set_setting("textScale", json!(90)).unwrap();
+            opened.write("settings", SETTINGS);
+            opened.write("tiling", &TILING.replace("inner = 8", "inner = 6"));
+            if while_running {
+                state.retry_upgrade().unwrap().unwrap();
+            } else {
+                state = opened.open();
+            }
+            let snapshot = state.store().load().unwrap();
+            assert_eq!(snapshot.recovered_from, None);
+            assert_eq!(snapshot.document.namespaces["tiling"]["inner"], 6);
+            assert_eq!(
+                snapshot.document.namespaces["desks"]["named"][0]["name"],
+                "Code"
+            );
+            assert_eq!(state.setting("textScale"), Some(json!(120)));
+            state.set_setting("textScale", json!(130)).unwrap();
+            assert!(state.retry_upgrade().is_none());
+        }
+    }
+
+    #[test]
+    fn earlier_files_that_cannot_be_upgraded_leave_the_last_working_setup_in_use() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        opened.open();
+        opened.write("settings", SETTINGS);
+        opened.write("tiling", "version = 1\n[hooks\n");
+        let before = opened.bytes();
+        let state = opened.open();
+        let snapshot = state.store().load().unwrap();
+        assert!(snapshot.upgrade_error.unwrap().contains("tiling.toml"));
+        assert_eq!(snapshot.document.namespaces["tiling"]["inner"], 8);
+        assert_eq!(opened.bytes(), before);
+        opened.write("tiling", TILING);
+        state.retry_upgrade().unwrap().unwrap();
+        state.set_setting("textScale", json!(130)).unwrap();
+    }
+
+    #[test]
+    fn changing_to_an_empty_folder_brings_the_theme_files_along() {
+        let opened = Opened::new(&[(
+            "settings",
+            "version = 2\n[settings.bar.theme]\nid = \"studio\"\n",
+        )]);
+        let presets = opened.folder.join("presets");
+        std::fs::create_dir_all(presets.join("drafts")).unwrap();
+        let studio = "# Mine\ntype = \"bar\"\nname = \"Studio\"\n";
+        std::fs::write(presets.join("studio.toml"), studio).unwrap();
+        std::fs::write(presets.join("notes.txt"), "not a theme").unwrap();
+        std::fs::write(presets.join("drafts/later.toml"), studio).unwrap();
+        let state = opened.open();
+
+        let empty = opened.home.path().join("empty");
+        std::fs::create_dir_all(empty.join("presets")).unwrap();
+        std::fs::write(empty.join("presets/theirs.toml"), "type = \"bar\"\n").unwrap();
+        state.relocate(&empty).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(empty.join("presets/studio.toml")).unwrap(),
+            studio
+        );
+        assert!(empty.join("presets/theirs.toml").exists());
+        assert!(!empty.join("presets/notes.txt").exists());
+        assert!(!empty.join("presets/drafts").exists());
+
+        let used = opened.home.path().join("used");
+        std::fs::create_dir_all(&used).unwrap();
+        std::fs::write(used.join("settings.toml"), "version = 2\n").unwrap();
+        state.relocate(&used).unwrap();
+        assert!(!used.join("presets").exists());
     }
 }
