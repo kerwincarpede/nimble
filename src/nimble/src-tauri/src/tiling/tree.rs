@@ -346,6 +346,24 @@ impl Container {
         })
     }
 
+    pub(super) fn same_groups(&self, other: &Self, inherited: Orientation) -> bool {
+        let own = self.orientation.unwrap_or(inherited);
+        self.mode == other.mode
+            && own == other.orientation.unwrap_or(inherited)
+            && self.children.len() == other.children.len()
+            && self
+                .children
+                .iter()
+                .zip(&other.children)
+                .all(|(child, twin)| match (&child.node, &twin.node) {
+                    (Node::Window(id), Node::Window(other)) => id == other,
+                    (Node::Container(group), Node::Container(other)) => {
+                        group.same_groups(other, own.opposite())
+                    }
+                    _ => false,
+                })
+    }
+
     pub(super) fn accordion_entered(&self, from: WindowId, to: WindowId) -> Option<Vec<WindowId>> {
         self.children.iter().find_map(|child| match &child.node {
             Node::Container(inner) if inner.holds(to) => {
@@ -380,6 +398,7 @@ pub struct Slot {
     orientation: Orientation,
     mode: Mode,
     after: bool,
+    nested: bool,
     share: f64,
 }
 
@@ -402,10 +421,16 @@ fn branch_windows(node: &Node) -> Vec<WindowId> {
 
 impl Container {
     pub fn slot_of(&self, id: WindowId, root: Orientation) -> Option<Slot> {
-        self.slot_in(id, root, root)
+        self.slot_in(id, root, root, None)
     }
 
-    fn slot_in(&self, id: WindowId, root: Orientation, inherited: Orientation) -> Option<Slot> {
+    fn slot_in(
+        &self,
+        id: WindowId,
+        root: Orientation,
+        inherited: Orientation,
+        parent: Option<Orientation>,
+    ) -> Option<Slot> {
         let own = self.orientation.unwrap_or(inherited);
         if let Some(index) = self
             .children
@@ -426,10 +451,11 @@ impl Container {
                 orientation: own,
                 mode: self.mode,
                 after,
+                nested: self.children.len() == 2 && parent == Some(own),
             });
         }
         self.children.iter().find_map(|child| match &child.node {
-            Node::Container(inner) => inner.slot_in(id, root, own.opposite()),
+            Node::Container(inner) => inner.slot_in(id, root, own.opposite(), Some(own)),
             Node::Window(_) => None,
         })
     }
@@ -446,7 +472,7 @@ impl Container {
             .iter()
             .position(|child| branch_windows(&child.node) == slot.branch)
         {
-            if own == slot.orientation {
+            if own == slot.orientation && !slot.nested {
                 let weight = slot.share * self.children.iter().map(|c| c.weight).sum::<f64>()
                     / self.children.len() as f64;
                 self.children.insert(
@@ -466,7 +492,7 @@ impl Container {
                     },
                     Child {
                         node: Node::Window(id),
-                        weight: 1.0,
+                        weight: slot.share,
                     },
                 ];
                 if !slot.after {

@@ -145,6 +145,13 @@ fn stack_mode(count: usize, length: i32, gap: i32, style: StackStyle, least: i32
     }
 }
 
+fn across_stack(side: Side, area: Rect, gap: InnerGaps) -> (i32, i32, i32) {
+    match side {
+        Side::Top | Side::Bottom => (area.width, gap.horizontal, LEAST_WIDTH),
+        _ => (area.height, gap.vertical, LEAST_HEIGHT),
+    }
+}
+
 /// Arranges `ids`, main windows first, with `count` of them in the main area.
 pub fn arrange(ids: &[WindowId], how: &Arrangement, area: Rect, gap: InnerGaps) -> Container {
     let side = how.side.resolve(area);
@@ -165,10 +172,7 @@ pub fn arrange(ids: &[WindowId], how: &Arrangement, area: Rect, gap: InnerGaps) 
     let count = how.count.clamp(1, ids.len() - 1);
     let (main, stack) = ids.split_at(count);
     let size = how.size.clamp(f64::from(LEAST_SIZE), f64::from(MOST_SIZE)) / 100.0;
-    let (length, gap_across, least) = match across {
-        Orientation::Vertical => (area.height, gap.vertical, LEAST_HEIGHT),
-        Orientation::Horizontal => (area.width, gap.horizontal, LEAST_WIDTH),
-    };
+    let (length, gap_across, least) = across_stack(side, area, gap);
     let main_node = group(main, across, Mode::Tiles);
     if side == Side::Centre && stack.len() > 1 {
         let left: Vec<_> = stack.iter().copied().step_by(2).collect();
@@ -208,6 +212,7 @@ pub struct Shape {
     pub side: Side,
     pub stack: StackStyle,
     pub share: f64,
+    pub branches: usize,
     pub main: Vec<WindowId>,
     pub windows: Vec<WindowId>,
 }
@@ -233,7 +238,10 @@ fn main_slot(side: Side, children: usize) -> Option<usize> {
 /// window that joined, left or moved without a swap changes the shape.
 pub fn main_area(tree: &Container, shape: &Shape) -> Option<(usize, Vec<WindowId>)> {
     tree.orientation?;
-    let index = main_slot(shape.side, tree.children.len())?;
+    if tree.children.len() != shape.branches {
+        return None;
+    }
+    let index = main_slot(shape.side, shape.branches)?;
     let main = branch(&tree.children[index].node);
     let same = sorted(main.clone()) == sorted(shape.main.clone());
     let swapped =
@@ -247,6 +255,29 @@ pub fn main_index(tree: &Container, shape: &Shape) -> Option<usize> {
     main_area(tree, shape).map(|(index, _)| index)
 }
 
+pub fn crowding_changes(
+    tree: &Container,
+    main: usize,
+    side: Side,
+    (from, to): (Rect, Rect),
+    gap: InnerGaps,
+) -> bool {
+    let crowded = |count: usize, area: Rect| {
+        let (length, gap, least) = across_stack(side, area, gap);
+        stack_mode(count, length, gap, StackStyle::Tiles, least) == Mode::Accordion
+    };
+    from != to
+        && tree
+            .children
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != main)
+            .any(|(_, child)| {
+                let count = branch(&child.node).len();
+                crowded(count, from) != crowded(count, to)
+            })
+}
+
 /// The shape a tree arranged with `side` (already resolved) and `stack`
 /// shows, also for a tree restored after a restart.
 pub fn infer(tree: &Container, side: Side, stack: StackStyle, area: Rect) -> Option<Shape> {
@@ -257,6 +288,7 @@ pub fn infer(tree: &Container, side: Side, stack: StackStyle, area: Rect) -> Opt
         side,
         stack,
         share: share(tree, index),
+        branches: tree.children.len(),
         main: branch(&tree.children[index].node),
         windows: tree.windows(),
     })

@@ -8,12 +8,14 @@
 
 use std::{
     cell::Cell,
+    os::fd::AsRawFd,
     sync::{Arc, Once},
     time::{Duration, Instant},
 };
 
 use x11rb::{
     connection::Connection,
+    errors::ConnectionError,
     protocol::{
         Event,
         xinput::{self, ConnectionExt as _, Device, XIEventMask},
@@ -363,6 +365,26 @@ fn keep_grab(conn: &RustConnection, root: u32) {
     }
 }
 
+fn next_event(
+    conn: &RustConnection,
+    wait: Option<Duration>,
+) -> Result<Option<Event>, ConnectionError> {
+    let Some(wait) = wait else {
+        return conn.wait_for_event().map(Some);
+    };
+    if let Some(event) = conn.poll_for_event()? {
+        return Ok(Some(event));
+    }
+    let mut socket = libc::pollfd {
+        fd: conn.stream().as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let wait = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
+    unsafe { libc::poll(&raw mut socket, 1, wait) };
+    conn.poll_for_event()
+}
+
 fn follow(conn: &RustConnection, surface: &X) {
     let mut drag = ModifierDrag::default();
     let mut config = TilingConfig::default();
@@ -374,8 +396,16 @@ fn follow(conn: &RustConnection, surface: &X) {
     loop {
         let event = match pending.take() {
             Some(event) => event,
-            None => match conn.wait_for_event() {
-                Ok(event) => event,
+            None => match next_event(conn, drag.key_check()) {
+                Ok(Some(event)) => event,
+                Ok(None) => {
+                    if let Some((_, held)) = surface.desktop.pointer() {
+                        drag.check_keys(&Windows, || {
+                            config.modifier_drag_keys(Platform::Linux, x11::modifiers(held))
+                        });
+                    }
+                    continue;
+                }
                 Err(_) => {
                     // The connection is gone, and the release with it.
                     drag.cancel(&Windows, surface);

@@ -140,6 +140,22 @@ impl Desk {
         })
     }
 
+    fn follow_the_zone_key(
+        &mut self,
+        name: &str,
+        from: (i32, i32),
+        to: (i32, i32),
+    ) -> Result<(), String> {
+        self.pick_up_at(name, from, to)?;
+        self.system.key("Control", true)?;
+        let shown = self.expect_preview("the zones show without a move", |preview| {
+            preview.is_some_and(|preview| preview["zones"]["selected"].is_number())
+        });
+        self.system.key("Control", false)?;
+        shown?;
+        self.expect_preview("the zones go without a move", |preview| preview.is_none())
+    }
+
     fn glide(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
         const STEPS: i32 = 14;
         for step in 1..=STEPS {
@@ -455,6 +471,23 @@ fn cancel(mut desk: Desk, key: &str) -> Result<(), String> {
     desk.system.button(false)?;
     desk.expect(
         "Escape puts the window back",
+        [(&dragged, left), (&other, right)],
+    )
+}
+
+pub fn zone_key_while_still() -> Result<(), String> {
+    let mut desk = Desk::open("pointer = { desktopMoveDragModifier = \"alt\" }\n", false)?;
+    #[cfg(target_os = "linux")]
+    desk.system.wait_for_the_alt_move_key()?;
+    let (left, right) = (desk.left, desk.right);
+    let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
+    desk.system.key("Alt", true)?;
+    let followed = desk.follow_the_zone_key(&dragged, centre(left), centre(right));
+    desk.system.button(false)?;
+    desk.system.key("Alt", false)?;
+    followed?;
+    desk.expect(
+        "letting go of the zone key while still puts the window back",
         [(&dragged, left), (&other, right)],
     )
 }
