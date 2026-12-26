@@ -21,6 +21,7 @@ use super::{
         restore_on_with_focus, select, summarize_placements,
     },
     profiles::Profile,
+    run::lands,
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -430,7 +431,7 @@ fn build_bench_progress(
             current_label,
             current_kind,
             current_icon: None,
-            landing_desk: meta.landing_desk.clone(),
+            landing_desk: meta.landing_desk.clone().filter(|_| lands(mode)),
             detail,
             detail_item,
             duration_ms,
@@ -2891,6 +2892,27 @@ mod tests {
             Some("WinOnly: unavailable on this platform")
         );
         assert_eq!(snap.detail_item.as_deref(), Some("WinOnly"));
+    }
+
+    #[test]
+    fn only_a_run_that_lands_names_its_landing_workspace() {
+        let mut bench = profile();
+        bench.landing_desk = Some("2".into());
+        for (mode, named) in [
+            (WorkspaceMode::Activate, true),
+            (WorkspaceMode::Switch, true),
+            (WorkspaceMode::Restore, false),
+        ] {
+            let activations = Activations::default();
+            match mode {
+                WorkspaceMode::Activate => activations.start_activate_run(&bench),
+                WorkspaceMode::Switch => activations.start_switch_run(&bench),
+                WorkspaceMode::Restore => activations.start_restore_run(&bench, &bench.items),
+            }
+            .unwrap();
+            let (progress, _) = activations.bench_snapshot().unwrap();
+            assert_eq!(progress.landing_desk.is_some(), named, "{mode:?}");
+        }
     }
 
     #[test]
