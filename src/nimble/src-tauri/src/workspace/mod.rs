@@ -676,7 +676,7 @@ fn begin_activate(
                 let mut late = late.borrow_mut();
                 let reopened = result == ItemResult::Reused
                     && check().is_ok()
-                    && bring_back(&plan, item, platform, &SystemLauncher);
+                    && bring_back(&plan, item, platform, &SystemLauncher, apps::presence);
                 late.after_item(opens_windows(target, &result), check, report);
                 let fresh = reopened || result != ItemResult::Reused;
                 let (wait, patience) = if fresh {
@@ -781,6 +781,7 @@ fn bring_back<D: WindowAccess>(
     item: &Action,
     platform: Platform,
     launcher: &dyn crate::runtime::executor::Launcher,
+    presence: impl FnOnce(&AppId) -> apps::Presence,
 ) -> bool {
     let Target::App { app, .. } = item.targets.for_platform(platform) else {
         return false;
@@ -788,21 +789,22 @@ fn bring_back<D: WindowAccess>(
     if let LayoutPlan::Selected { desktop, .. } = plan {
         desktop.unhide_app(app);
     }
-    may_have_no_window(plan, app, platform)
+    platform == Platform::Macos
+        && lacks_a_window(plan, app, presence(app))
         && crate::runtime::executor::run(item, platform, launcher).is_ok()
 }
 
-fn may_have_no_window<D: WindowAccess>(
+fn lacks_a_window<D: WindowAccess>(
     plan: &LayoutPlan<'_, D>,
     app: &AppId,
-    platform: Platform,
+    presence: apps::Presence,
 ) -> bool {
-    platform == Platform::Macos
+    presence.in_dock
         && match plan {
             LayoutPlan::Selected { desktop, .. } => {
                 desktop.windows(app).is_ok_and(|windows| windows.is_empty())
             }
-            _ => true,
+            _ => !presence.on_screen,
         }
 }
 
@@ -828,7 +830,7 @@ fn prefer_in_view<D: WindowAccess>(
 
 fn folder_is_open<D: WindowAccess>(plan: &LayoutPlan<'_, D>, app: &AppId, folder: &str) -> bool {
     let LayoutPlan::Selected { desktop, .. } = plan else {
-        return false;
+        return true;
     };
     desktop.windows(app).map_or(true, |windows| {
         windows

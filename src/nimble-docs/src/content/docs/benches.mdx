@@ -94,7 +94,7 @@ While a Bench runs, its progress shows under the buttons and on its row in the l
 ### How a run opens things
 
 - Items open one at a time, in the order you see. A failed item doesn't stop the rest.
-- An app that's already running isn't opened again. **Launch** still moves its window to its saved place. On macOS it also shows an app you hid, and reopens one that's running with no windows. On Windows, open an app that shows only in the notification area yourself.
+- An app that's already running isn't opened again. **Launch** still moves its window to its saved place. On macOS it also shows an app you hid, and reopens one that's running with no windows. Until you allow Nimble under **Accessibility**, it can't tell closed windows from minimised or hidden ones or ones on another Space, so **Launch** brings an app forward when none of its windows are on screen. It never reopens an app that has no Dock icon. On Windows, open an app that shows only in the notification area yourself.
 - On Windows, an app that installs each update in a new folder opens in its newest version, even if you added it before the update.
 - An app that opens a folder opens it again on every **Launch**. **Switch** skips it when a window already shows that folder in its title.
 - **Switch** opens apps behind your current window on macOS.

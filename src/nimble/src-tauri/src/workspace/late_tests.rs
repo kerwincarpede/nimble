@@ -194,6 +194,10 @@ fn bench(layout: Option<&str>, landing: Option<&str>) -> Profile {
     .unwrap()
 }
 
+const IN_DOCK: apps::Presence = apps::Presence {
+    in_dock: true,
+    on_screen: false,
+};
 const POLL: Duration = Duration::from_millis(1);
 const PATIENT: Duration = Duration::from_secs(5);
 
@@ -720,15 +724,14 @@ fn a_running_app_without_a_window_is_reopened_and_its_window_awaited() {
         },
         &slots,
     );
-    assert!(may_have_no_window(&empty, &app, Platform::Macos));
-    assert!(!may_have_no_window(&empty, &app, Platform::Linux));
+    assert!(lacks_a_window(&empty, &app, IN_DOCK));
     let mut late = LatePlacements::new(&empty, Platform::Macos, POLL);
     late.place(&code, &ItemResult::Reused, Duration::ZERO, PATIENT, || {
         Ok(())
     });
     late.finish(|| Ok(()), |_, _| {});
     assert_eq!(log(&empty), ["send 5 Dev"]);
-    assert!(!may_have_no_window(&empty, &app, Platform::Macos));
+    assert!(!lacks_a_window(&empty, &app, IN_DOCK));
 }
 
 #[test]
@@ -886,21 +889,33 @@ fn launch_shows_a_hidden_app_and_reopens_one_whose_windows_are_closed_or_unknown
         &[],
     );
     let opened = Opened::default();
-    assert!(!bring_back(&hidden, &code, Platform::Macos, &opened));
+    let back = |plan: &LayoutPlan<'_, BenchDesktop<Scripted>>, platform, presence| {
+        bring_back(plan, &code, platform, &opened, |_| presence)
+    };
+    assert!(!back(&hidden, Platform::Macos, IN_DOCK));
     assert_eq!(log(&hidden), ["unhide"]);
     assert!(opened.0.borrow().is_empty());
 
+    let on_screen = apps::Presence {
+        on_screen: true,
+        ..IN_DOCK
+    };
+    let menu_bar_only = apps::Presence::default();
     let closed = plan(Scripted::default(), &[]);
-    assert!(bring_back(&closed, &code, Platform::Macos, &opened));
+    assert!(back(&closed, Platform::Macos, IN_DOCK));
     assert_eq!(opened.0.take(), reopened);
+    assert!(!back(&closed, Platform::Macos, menu_bar_only));
+    assert!(!back(&closed, Platform::Linux, IN_DOCK));
 
     for unknown in [
-        LayoutPlan::<Scripted>::None,
+        LayoutPlan::None,
         LayoutPlan::Unavailable("Allow Nimble.".into()),
     ] {
-        assert!(bring_back(&unknown, &code, Platform::Macos, &opened));
+        assert!(back(&unknown, Platform::Macos, IN_DOCK));
         assert_eq!(opened.0.take(), reopened);
-        assert!(!bring_back(&unknown, &code, Platform::Linux, &opened));
+        assert!(!back(&unknown, Platform::Macos, on_screen));
+        assert!(!back(&unknown, Platform::Macos, menu_bar_only));
+        assert!(!back(&unknown, Platform::Linux, IN_DOCK));
     }
     assert!(opened.0.borrow().is_empty());
 }
@@ -946,7 +961,7 @@ fn a_bench_without_saved_places_still_reads_its_apps_windows() {
             Err("Allow Nimble in System Settings.".into())
         });
     assert!(matches!(denied, LayoutPlan::None));
-    assert!(!folder_is_open(&denied, &app, "/dev/nimble"));
+    assert!(folder_is_open(&denied, &app, "/dev/nimble"));
 
     let mut links = profile;
     links.items[0].targets.macos = Target::Url {
