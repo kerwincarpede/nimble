@@ -42,6 +42,7 @@ import { useStatistics, type Statistics } from "../statistics/useStatistics";
 import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
 import { setupSteps, SKIP_NOTES, skipWorkspacesNote, STEP_LABELS, type Route, type StepId } from "./steps";
 import { neededFor, unmet, useMacAccess, useNeeds } from "./useNeeds";
+import { plural } from "../workspace/profile";
 import "../live-workspaces/keyStyles.css";
 import "./onboarding.css";
 
@@ -148,20 +149,21 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     if (arrived) onSettled();
   }, [arrived, onSettled]);
 
-  const tiling = applied ? tilesLater() || !!snapshot?.status.enabled || snapshot?.status.ownership === "manager" : !!draft.tile;
-  const names = applied ? snapshot?.workspaces.map(({ name }) => name) ?? [] : draft.names.map((name, index) => name.trim() || String(index + 1));
+  const planned = route === "welcome" ? fresh() : draft;
+  const tiling = applied ? tilesLater() || !!snapshot?.status.enabled || snapshot?.status.ownership === "manager" : !!planned.tile;
+  const names = applied ? snapshot?.workspaces.map(({ name }) => name) ?? [] : planned.names.map((name, index) => name.trim() || String(index + 1));
   const hyperKey = status?.hyper?.key ? hyperKeyCap(status.hyper.key) : undefined;
   const context: StyleContext = {
     platform, layout, portal, hyperKey, workspaces: tiling ? names : [], labels: tiling ? workspaceLabels(applied ? snapshot?.workspaces ?? [] : names.map((name) => ({ name }))) : [],
-    leaderKeys: draft.trigger?.mode === "shortcut" ? [{ name: "Main", key: draft.trigger.key }] : [],
+    leaderKeys: planned.trigger?.mode === "shortcut" ? [{ name: "Main", key: planned.trigger.key }] : [],
   };
   const savedContext = { ...context, leaderKeys: snapshot?.leaderKeys ?? [] };
   const saved = applied ? currentStyle(snapshot?.tiling ?? null, savedContext) : null;
-  const choice = applied ? saved : draft.style === "none" ? null : { style: draft.style, modifier: draft.modifier };
+  const choice = applied ? saved : planned.style === "none" ? null : { style: planned.style, modifier: planned.modifier };
   const plan = choice ? planStyle(choice, applied ? savedContext : context, snapshot?.tiling ?? null, applied ? saved : currentStyle(snapshot?.tiling ?? null, savedContext)) : { bound: [], skipped: [], clashes: [] };
   const wants = applied
     ? { tile: tiling, style: choice?.style ?? "none" as const, modifier: choice?.modifier ?? "Alt" as const, trigger: main?.trigger.key ? main.trigger : null }
-    : { tile: !!draft.tile, style: draft.style, modifier: draft.modifier, trigger: draft.trigger };
+    : { tile: !!planned.tile, style: planned.style, modifier: planned.modifier, trigger: planned.trigger };
   const { needs, checked, check } = useNeeds(wants, applied);
   const expected = neededFor(wants, { platform, portal, gnome: extension.state !== "notNeeded" });
 
@@ -313,16 +315,17 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     </>;
   } else if (step === "workspaces") {
     const count = draft.names.length;
-    const rename = (at: number, name: string) => {
+    const nameThem = (names: string[]) => {
       setProblem(null);
-      setDraft({ ...draft, names: draft.names.map((old, index) => (index === at ? name : old)) });
+      setDraft({ ...draft, names });
     };
+    const rename = (at: number, name: string) => nameThem(draft.names.map((old, index) => (index === at ? name : old)));
     body = <>
       <div className="ob-pair">{heading("Name your Workspaces", "Group windows by project. Keep the numbers or type a name.")}
         <div className="ob-count">
-          <button type="button" className="btn" aria-label="Remove a Workspace" disabled={count === 1} onClick={() => setDraft({ ...draft, names: draft.names.slice(0, -1) })}>−</button>
-          <b role="status" aria-label={`${count} Workspaces`}>{count}</b>
-          <button type="button" className="btn" aria-label="Add a Workspace" disabled={count >= 9} onClick={() => setDraft({ ...draft, names: [...draft.names, String(count + 1)] })}>+</button>
+          <button type="button" className="btn" aria-label="Remove a Workspace" disabled={count === 1} onClick={() => nameThem(draft.names.slice(0, -1))}>−</button>
+          <b role="status" aria-label={plural(count, "Workspace")}>{count}</b>
+          <button type="button" className="btn" aria-label="Add a Workspace" disabled={count >= 9} onClick={() => nameThem([...draft.names, String(count + 1)])}>+</button>
         </div></div>
       <ol className="ob-names">{draft.names.map((name, at) => {
         const key = choice && joinChord(choice.modifier, String(at + 1));
@@ -379,7 +382,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     <button type="button" className="btn ink" data-autofocus aria-disabled={statistics.busy || undefined} onClick={() => void proceed()}>Continue {enter}</button>
   ) : <>
     <button type="button" className="btn ghost" disabled={busy} onClick={() => (index ? go(steps[index - 1]) : setRoute("welcome"))}><Icon name="back" />Back</button>
-    <small className="ob-skip-note">{step === "workspaces" ? skipWorkspacesNote(barHere, coversMenuBar) : SKIP_NOTES[step]}</small>
+    <small className="ob-skip-note">{step === "workspaces" ? skipWorkspacesNote(barHere, coversMenuBar, snapshot?.workspaces.length) : SKIP_NOTES[step]}</small>
     <button type="button" className="btn ghost" disabled={busy} onClick={skip}>Skip this step</button>
     <button type="button" className="btn ink" disabled={busy || (step === "apps" && !draft.trigger)} onClick={advance}>{steps[index + 1] === "statistics" ? "Finish" : "Continue"} {enter}</button>
   </>;
@@ -390,7 +393,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
       <Dialog title="Set up Nimble" page={welcome ? "plain" : "titled"} className="ob" onClose={() => { if (asked && !welcome) leave(); }} below={welcome ? undefined : rail} footer={welcome ? undefined : footer} onKeyDown={onKeyDown}
         headerActions={asked ? <button type="button" className="icon-btn" aria-label="Close" onClick={() => leave()}><Icon name="x" /></button>
           : <button type="button" className="btn ghost" disabled={busy} onClick={() => leave()}>Skip setup</button>}>
-        {welcome ? <Welcome draft={draft} context={context} limited={limited} bar={barHere} coversMenuBar={coversMenuBar} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.missing)} busy={busy} problem={said}
+        {welcome ? <Welcome draft={planned} context={context} limited={limited} bar={barHere} coversMenuBar={coversMenuBar} heading={heading} permissions={expected.length > 0 && (platform !== "macos" || access.missing)} busy={busy} problem={said}
           onQuick={() => void quick()} onCustom={customise} onSkip={() => leave()} /> : (
           <div className="dlg-body ob-body">
             <div key={step} className={`ob-pane${width}`} style={{ "--from": `${direction * 18}px` } as CSSProperties}>{body}{said}</div>

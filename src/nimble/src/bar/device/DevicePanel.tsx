@@ -212,12 +212,16 @@ function OutputPicker({ current }: { current: number | null }) {
     let live = true;
     audioOutputs().then((next) => { if (live) setOutputs(next); }, () => { if (live) setOutputs([]); });
     return () => { live = false; };
-  }, []);
-  if (!outputs || outputs.length < 2) return null;
+  }, [current]);
+  const said = failure && <p className="bar-device-error" role="alert">{failure}</p>;
+  if (!outputs || outputs.length < 2) return said;
   const choose = (id: number) => {
     if (id === current) return;
     setFailure(null);
-    setAudioOutput(id).catch((error: unknown) => setFailure(String(error)));
+    setAudioOutput(id).catch((error: unknown) => {
+      setFailure(String(error));
+      return audioOutputs().then(setOutputs, () => {});
+    });
   };
   return (
     <section className="bar-device-outputs" aria-label="Output devices">
@@ -233,7 +237,7 @@ function OutputPicker({ current }: { current: number | null }) {
           </li>
         ))}
       </ul>
-      {failure && <p className="bar-device-error" role="alert">{failure}</p>}
+      {said}
     </section>
   );
 }

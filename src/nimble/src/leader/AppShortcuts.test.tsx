@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -271,5 +271,23 @@ describe("AppShortcuts", () => {
     expect(screen.queryByRole("columnheader", { name: /Hyper/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Terminal, Hyper Key/ })).not.toBeInTheDocument();
     expect(rows()).toEqual(["Files", "Firefox", "Terminal"]);
+  });
+});
+
+describe("focus in App shortcuts", () => {
+  it("stays in the dialog after Undo", async () => {
+    const user = userEvent.setup();
+    show([leader("main", "Main", [])]);
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Main:/ }));
+    await user.keyboard("w");
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it("stays in the dialog after clearing a key", async () => {
+    const user = userEvent.setup();
+    show([leader("main", "Main", [appItem("t", TERMINAL, "linux")])]);
+    await user.click(await screen.findByRole("button", { name: "Clear Main key for Terminal" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
   });
 });

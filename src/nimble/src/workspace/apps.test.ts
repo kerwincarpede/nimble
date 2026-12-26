@@ -1,8 +1,9 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { mockCommands } from "../test/mockCommands";
 import type { InstalledApp } from "./api";
 import { APP_ID_HELP, forgetInstalledApps, initials, installedApps, manualAppId, tileTone, useInstalledApps } from "./apps";
+import { healthOf, useHealthChecks } from "./health";
 
 const apps: InstalledApp[] = [{ name: "Figma", app: { kind: "bundleId", id: "com.figma.Desktop" } }];
 
@@ -53,6 +54,40 @@ describe("useInstalledApps", () => {
     unmount();
     await installedApps();
     expect(result.current).toBeNull();
+  });
+});
+
+describe("coming back to Nimble", () => {
+  it("lists an app installed meanwhile, and keeps the list when it can't look again", async () => {
+    let answer: () => InstalledApp[] = () => [];
+    const calls = mockCommands({ workspace_request: () => answer() });
+    const { result } = renderHook(() => [useInstalledApps(), useInstalledApps()]);
+    await waitFor(() => expect(result.current).toEqual([[], []]));
+
+    const figma: InstalledApp = { name: "Figma", app: { kind: "bundleId", id: "com.figma.Desktop" } };
+    answer = () => [figma];
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(result.current).toEqual([[figma], [figma]]));
+    expect(calls).toHaveLength(2);
+    await expect(installedApps()).resolves.toEqual([figma]);
+
+    answer = () => { throw new Error("busy"); };
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(result.current).toEqual([[figma], [figma]]);
+  });
+
+  it("checks again whether a Bench's app is installed", async () => {
+    let installed = false;
+    mockCommands({ workspace_request: () => [installed] });
+    const target = { type: "app", app: { kind: "bundleId", id: "com.figma.Desktop" } } as const;
+    const off = { type: "unavailable" } as const;
+    const items = [{ id: "figma", label: "Figma", targets: { macos: target, windows: off, linux: off } }];
+    const { result } = renderHook(() => healthOf(items[0], "macos", useHealthChecks(items, "macos").installed));
+    await waitFor(() => expect(result.current.kind).toBe("missing"));
+    installed = true;
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(result.current.kind).toBe("ok"));
   });
 });
 

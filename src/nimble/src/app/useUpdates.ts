@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useConfigReload } from "../runtime/usePageEvent";
 import { appInfo } from "./api";
 import {
   checkForUpdate,
@@ -93,6 +94,16 @@ export function useUpdates(): Updates {
     setAvailable(null);
     await run();
   }, [run]);
+
+  useConfigReload(() => {
+    if (busy.current || switching.current) return;
+    void updateChannel().then((saved) => {
+      if (channel === null || saved === channel || busy.current || switching.current) return;
+      setChannelState(saved);
+      setAvailable(null);
+      return run();
+    }).catch(() => {});
+  });
 
   const check = useCallback(() => {
     setDialog(true);

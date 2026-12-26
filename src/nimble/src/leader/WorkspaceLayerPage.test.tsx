@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { resetSettings } from "../runtime/settingStore";
+import { useKeyClipboard } from "./clipboard";
 import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspaceLayerEditor";
 import { SHIFT_HOLD_MS } from "./useHeldShift";
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
@@ -107,6 +108,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     fireEvent.keyDown(inspector().getByRole("button", { name: "Press keys…" }), { code: "Digit2", key: "™", altKey: true });
     await waitFor(() => expect(recording).toEqual(["workspace:true", "leader:true", "workspace:false", "leader:false"]));
     expect(key(/^2, Switch to Mail/)).toBeVisible();
+    await waitFor(() => expect(inspector().getByRole("button", { name: /^Change shortcut/ })).toHaveFocus());
     await save(user);
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({
       "Alt+2": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back",
@@ -263,6 +265,21 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(key(/^4, Switch to Mail/)).toBeVisible();
   });
 
+  it("pastes a key copied in a leader after a Workspace key was copied", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    const leader = renderHook(() => useKeyClipboard());
+    await open();
+    await user.pointer({ keys: "[MouseRight]", target: key(/^4, Switch to Mail/) });
+    await menuItem(user, /^Copy/);
+    act(() => leader.result.current[1]({ type: "bench", key: "p", label: "Last Bench", run: "back" }));
+    await user.click(key(/^T, free/));
+    await menuItem(user, "Paste Last Bench");
+    await save(user);
+    await waitFor(() => expect(saves[0]?.shortcuts?.workspaceLayer?.items).toMatchObject([{ key: "t", type: "bench", label: "Last Bench" }]));
+    act(() => leader.result.current[1](null));
+  });
+
   it("asks before deleting a Workspace shortcut in the inspector and puts focus on the freed key after any delete", async () => {
     const user = userEvent.setup();
     backend();
@@ -373,6 +390,23 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(await screen.findByRole("heading", { name: "Keyboard map" })).toBeVisible();
     await user.click(key(/^4, Switch to Mail/));
     expect(inspector().getByRole("button", { name: "Does" })).toBeVisible();
+  });
+
+  it.each(["windows", "linux"] as const)("offers only the actions a Workspace shortcut runs on %s", async (platform) => {
+    const user = userEvent.setup();
+    backend(undefined, { management: true, automation: true });
+    const leader = renderHook(() => useKeyClipboard());
+    act(() => leader.result.current[1]({ type: "bench", key: "p", label: "Last Bench", run: "back" }));
+    await open(platform);
+    await user.click(key(/^T, free/));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Workspace or window action", "Cancel"]);
+    await menuItem(user, "Workspace or window action");
+    await user.click(inspector().getByRole("button", { name: "Does" }));
+    expect(screen.queryByRole("tab", { name: "Benches" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Open or run" }));
+    expect(screen.getByRole("button", { name: "Run shell command" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Open website" })).not.toBeInTheDocument();
+    act(() => leader.result.current[1](null));
   });
 
   it.each([["windows", "Win"], ["linux", "Super"]] as const)("names the Workspace keys as %s labels them", async (platform, meta) => {

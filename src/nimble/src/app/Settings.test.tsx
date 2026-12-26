@@ -182,7 +182,7 @@ function settings({ section = "general", platform = "linux", wayland = false, wa
   render(
     <HostContext.Provider value={host ?? { platform, wayland, waylandSession }}>
       <LeadersContext.Provider value={value}>
-        <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {} }}>
+        <WorkspacesContext.Provider value={{ snapshot: null, profiles: [], error: null, save: workspaceSave, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {}, hiddenRun: null, hideRun: () => {} }}>
           <ToastProvider>
             <Harness start={section} onClose={onClose} updates={updates} textSize={textSize} />
           </ToastProvider>
@@ -740,6 +740,23 @@ describe("Settings", () => {
       expect(await screen.findByText("Configuration exported")).toBeInTheDocument();
     });
 
+    it("drops an export's error once a later export works", async () => {
+      const user = userEvent.setup();
+      let writable = false;
+      backend({ exported: () => {
+        if (!writable) throw new Error("That folder is read-only.");
+        return true;
+      } });
+      settings({ section: "configuration" });
+      await screen.findByText("/home/me/.config/nimble");
+      await user.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("That folder is read-only.");
+      writable = true;
+      await user.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByText("Configuration exported")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("says why a configuration request failed", async () => {
       const user = userEvent.setup();
       backend({
@@ -999,6 +1016,27 @@ describe("Settings › Appearance", () => {
       expect(textSize.set).not.toHaveBeenCalled();
       fireEvent.pointerUp(slider);
       expect(textSize.set).toHaveBeenCalledWith(125);
+    });
+
+    it("follows a size changed elsewhere after the slider saved one, without saving the old one again", async () => {
+      themed();
+      const set = vi.fn(async (): Promise<string | null> => null);
+      function Panel() {
+        const [scale, setScale] = useState(110);
+        const textSize = { scale, set: (next: number) => set().then((problem) => { setScale(next); return problem; }), step: async () => null };
+        return <><Settings section="appearance" onSection={() => {}} onClose={() => {}} updates={updatesValue()} textSize={textSize} /><button type="button" onClick={() => setScale(110)}>Reset elsewhere</button></>;
+      }
+      render(<Panel />);
+      const slider = screen.getByRole("slider", { name: "Text size" });
+      fireEvent.change(slider, { target: { value: "120" } });
+      fireEvent.keyUp(slider);
+      await waitFor(() => expect(set).toHaveBeenCalledOnce());
+      await act(async () => {});
+      expect(slider).toHaveValue("120");
+      fireEvent.click(screen.getByText("Reset elsewhere"));
+      expect(slider).toHaveValue("110");
+      fireEvent.blur(slider);
+      expect(set).toHaveBeenCalledOnce();
     });
 
     it("clears the reason once a new size saves", async () => {

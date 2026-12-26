@@ -4,7 +4,7 @@ import type { TilingSettings } from "./tiling";
 
 export const SAVE_AFTER_MS = 600;
 
-export function NumberField({ label, accessibleName, value, placeholder, onCommit, disabled, optional = false, unit = "pt", hideLabel = false, bold = false, max = 5000 }: {
+export function NumberField({ label, accessibleName, value, placeholder, onCommit, disabled, optional = false, unit = "pt", hideLabel = false, bold = false, max = 5000, clamp }: {
   label: string;
   accessibleName?: string;
   value: number | undefined;
@@ -16,6 +16,7 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
   hideLabel?: boolean;
   bold?: boolean;
   max?: number;
+  clamp?: { min: number; max: number };
 }) {
   const shown = value === undefined ? "" : String(value);
   const [draft, setDraft] = useState(shown);
@@ -37,11 +38,17 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const commit = (input: HTMLInputElement, quietly = false) => {
     window.clearTimeout(timer.current);
-    const text = input.value.trim();
-    const number = text ? Number(text) : null;
+    let text = input.value.trim();
+    let number = text ? Number(text) : null;
     if (input.validity.badInput || (number === null ? !optional : !Number.isInteger(number) || number < 0 || number > max)) {
       if (!quietly) setInvalid(true);
       return;
+    }
+    if (clamp && number !== null && (number < clamp.min || number > clamp.max)) {
+      if (quietly) return;
+      number = Math.min(clamp.max, Math.max(clamp.min, number));
+      text = String(number);
+      setDraft(text);
     }
     setInvalid(false);
     const from = latest.current.shown;
@@ -57,6 +64,7 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
         aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}
         onChange={(event) => {
           const input = event.currentTarget;
+          sent.current = null;
           setDraft(input.value);
           setInvalid(false);
           window.clearTimeout(timer.current);
@@ -64,7 +72,10 @@ export function NumberField({ label, accessibleName, value, placeholder, onCommi
         }}
         onBlur={(event) => commit(event.currentTarget)}
         onKeyDown={(event) => {
-          if (event.key === "Enter") commit(event.currentTarget);
+          if (event.key === "Enter") {
+            sent.current = null;
+            commit(event.currentTarget);
+          }
           if (event.key === "Escape" && (draft !== shown || invalid)) {
             event.stopPropagation();
             window.clearTimeout(timer.current);
@@ -82,5 +93,6 @@ export interface SetupProps {
   snapshot: WorkspaceSnapshot;
   saveStatus: ReactNode;
   disabled: boolean;
+  saveError?: string | null;
   save: (update: (current: TilingSettings, snapshot: WorkspaceSnapshot) => TilingSettings, options?: { checkLeaderRevision: true }) => Promise<boolean>;
 }

@@ -97,6 +97,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
         case "load": return snapshot;
         case "status": return snapshot.status;
         case "edit":
+          if (fail) throw fail;
           edits.push(request.edit);
           if (request.edit.kind === "overlay") snapshot = { ...snapshot, overlay: request.edit.app };
           return snapshot;
@@ -362,6 +363,31 @@ describe("App rules", () => {
     expect(fake.changes).toEqual([{
       label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "useWorkspaceLayout", workspace: "chat", minWidth: 600,
     }]);
+    expect(screen.getByText("Rider: New windows open on Chat, at the sizes you set. "
+      + "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].")).toBeInTheDocument();
+    expect(screen.queryByText(/^Removed the rule/)).not.toBeInTheDocument();
+  });
+
+  it("starts afresh for another app after Back", async () => {
+    const user = userEvent.setup();
+    const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const fake = backend({ workspaces: [chat] });
+    const from = { appName: "Rider", title: "Plugin Settings", kind: "dialog" as const, placedBy: ["[[tiling.rules]] rule 1: floats it"] };
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><WorkspacesPage start={{ kind: "rules", from }} request={1} /></HostContext.Provider>);
+    const first = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.selectOptions(within(first).getByRole("combobox", { name: "Workspace" }), "Chat");
+    await user.click(within(first).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(first).getByRole("button", { name: "Back" }));
+    const picker = await screen.findByRole("dialog", { name: "Add rule" });
+    expect(within(picker).queryByText(/Rider window/)).not.toBeInTheDocument();
+    await user.click(await within(picker).findByRole("button", { name: /GarageBand/ }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for GarageBand" });
+    expect(within(rule).queryByRole("region", { name: "What placed this window" })).not.toBeInTheDocument();
+    expect(within(rule).getByRole("textbox", { name: "Window title" })).toHaveValue("");
+    expect(within(rule).getByRole("combobox", { name: "Window kind" })).toHaveValue("");
+    expect(within(rule).getByRole("combobox", { name: "Workspace" })).toHaveValue("");
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
+    expect(fake.changes).toEqual([]);
   });
 
   it("turns off where and how big for an excluded app, and saves none of it", async () => {
@@ -682,6 +708,29 @@ describe("App rules", () => {
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "org.whispr.Whispr" }]));
   });
 
+  it("keeps the overlay app and ID you typed when they can't be saved", async () => {
+    const user = userEvent.setup();
+    const fake = backend({ platform: "macos", float: [{ bundleId: "com.jetbrains.rider" }] });
+    await openRules(user);
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fake.fail("The disk is full");
+    await user.click(await screen.findByRole("button", { name: "Change app" }));
+    const app = screen.getByRole("textbox", { name: "Or enter its name or bundle ID" });
+    await replaceText(user, app, "org.whispr.Whispr");
+    await user.click(screen.getByRole("button", { name: "Use this app" }));
+    expect(await screen.findByText(/The disk is full/)).toBeVisible();
+    expect(app).toHaveValue("org.whispr.Whispr");
+    expect(app).toBeVisible();
+
+    await user.click(ruleButton("Rider"));
+    const id = screen.getByRole("textbox", { name: "Add another ID to Rider, such as a helper app" });
+    await replaceText(user, id, "com.jetbrains.helper");
+    await user.click(screen.getByRole("button", { name: "Add ID" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add ID" })).toBeEnabled());
+    expect(id).toHaveValue("com.jetbrains.helper");
+    expect(fake.changes).toEqual([]);
+  });
+
   it("queues rule saves with the other setup saves, so the next save builds on the new rules", async () => {
     const user = userEvent.setup();
     const fake = backend({ float: [{ bundleId: "com.jetbrains.rider" }] });
@@ -779,5 +828,19 @@ describe("App rules", () => {
     backend({ problem: "The file is broken." });
     await openRules(user);
     expect(await screen.findByRole("switch", { name: "Launchers" })).toBeDisabled();
+  });
+});
+
+describe("focus in Add rule", () => {
+  it("stays in the dialog after choosing an app, so Escape still closes it", async () => {
+    const user = userEvent.setup();
+    backend({ last: null });
+    await openRules(user);
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(await screen.findByRole("button", { name: /Calculator/ }));
+    const rule = await screen.findByRole("dialog", { name: /Rule for Calculator/ });
+    await waitFor(() => expect(rule).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

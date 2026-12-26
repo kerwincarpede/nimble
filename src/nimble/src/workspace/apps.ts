@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { keepUnchanged } from "../app/keepUnchanged";
 import { unquoted, type AppId, type Platform } from "../runtime/types";
 import { workspace, type InstalledApp } from "./api";
 
@@ -12,6 +13,20 @@ export function installedApps(): Promise<InstalledApp[]> {
   return cached;
 }
 
+let refreshing: Promise<InstalledApp[]> | null = null;
+
+function refreshInstalledApps(): Promise<InstalledApp[]> {
+  const before = cached;
+  refreshing ??= workspace({ kind: "apps" })
+    .then((apps) => {
+      cached = Promise.resolve(apps);
+      return apps;
+    })
+    .catch(() => before ?? [])
+    .finally(() => { refreshing = null; });
+  return refreshing;
+}
+
 export function forgetInstalledApps(): void {
   cached = null;
 }
@@ -20,9 +35,13 @@ export function useInstalledApps(): InstalledApp[] | null {
   const [apps, setApps] = useState<InstalledApp[] | null>(null);
   useEffect(() => {
     let current = true;
-    void installedApps().then((next) => current && setApps(next));
+    const show = (next: InstalledApp[]) => { if (current) setApps((before) => keepUnchanged(before, next)); };
+    const refresh = () => void refreshInstalledApps().then(show);
+    void installedApps().then(show);
+    window.addEventListener("focus", refresh);
     return () => {
       current = false;
+      window.removeEventListener("focus", refresh);
     };
   }, []);
   return apps;

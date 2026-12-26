@@ -174,7 +174,10 @@ export default function MenuSettingsSection() {
             <b>Save changes automatically</b>
             <p>Save Leader Cuts edits on their own, or turn this off to review and save them by hand.</p>
           </div>
-          <Switch label="Save changes automatically" checked={autosave} onChange={setAutosave} />
+          <Switch label="Save changes automatically" checked={autosave} onChange={(on) => {
+            setMessage(null);
+            setAutosave(on).catch((reason: unknown) => setMessage(String(reason)));
+          }} />
         </div>
       </section>
       {settings && settings.motion !== "off" && reducedMotion() && <p className="msg warn">Your system asks for less motion, so the menu appears at once.</p>}

@@ -68,6 +68,51 @@ describe("Dialog", () => {
     expect(open).toHaveFocus();
   });
 
+  it("wraps Tab at the end when the last control is a radio Tab doesn't stop on", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Behind</button>
+        <Dialog title="Channel" onClose={() => {}}>
+          <div role="radiogroup" aria-label="Channel">
+            <button type="button" role="radio" aria-checked>Stable</button>
+            <button type="button" role="radio" aria-checked={false} tabIndex={-1}>Edge</button>
+          </div>
+        </Dialog>
+      </>,
+    );
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "Stable" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("radio", { name: "Stable" })).toHaveFocus();
+  });
+
+  it("gives focus to the dialog underneath when the control that opened it is off for now", async () => {
+    const user = userEvent.setup();
+    function Stack() {
+      const [checking, setChecking] = useState(false);
+      return (
+        <>
+          <Dialog title="Settings" onClose={() => {}}>
+            <button type="button" disabled={checking} onClick={() => setChecking(true)}>Check now</button>
+          </Dialog>
+          {checking && <Checking />}
+        </>
+      );
+    }
+    function Checking() {
+      const [open, setOpen] = useState(true);
+      return open ? <Dialog title="Updates" top onClose={() => setOpen(false)}>Checking…</Dialog> : null;
+    }
+    render(<Stack />);
+    await user.click(screen.getByRole("button", { name: "Check now" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Updates" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("gives focus to the dialog underneath when the control that opened it is gone", async () => {
     const user = userEvent.setup();
     function Stack() {

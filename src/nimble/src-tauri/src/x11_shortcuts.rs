@@ -14,7 +14,8 @@ use x11rb::{
     errors::{ConnectionError, ReplyError},
     protocol::{
         ErrorKind, Event,
-        xproto::{ConnectionExt as _, GrabMode, ModMask, Window},
+        xkb::EventType,
+        xproto::{ConnectionExt as _, GetKeyboardMappingReply, GrabMode, ModMask, Window},
     },
     rust_connection::RustConnection,
 };
@@ -64,8 +65,14 @@ pub fn shortcuts() -> &'static Shortcuts {
     SHORTCUTS.get_or_init(|| {
         Shortcuts::start(|| {
             let (connection, root) = crate::x11_client::connect(None)?;
-            crate::leader::input::enable_detectable_repeat(&connection)
-                .map_err(|error| error.to_string())?;
+            if crate::leader::input::enable_detectable_repeat(&connection)
+                .map_err(|error| error.to_string())?
+            {
+                let _ = crate::leader::input::watch_keymap(
+                    &connection,
+                    EventType::MAP_NOTIFY | EventType::NEW_KEYBOARD_NOTIFY,
+                );
+            }
             Ok((connection, root))
         })
     })
@@ -139,7 +146,7 @@ fn refuse_all(requests: &Receiver<Request>, error: &str) {
 
 struct Grab {
     key: Shortcut,
-    keycode: u8,
+    keycode: Option<u8>,
     mods: u16,
     pressed: bool,
     on_key: OnKey,
@@ -179,7 +186,7 @@ impl Listener {
             Event::KeyPress(event) => {
                 let mods = u16::from(event.state) & x11_mods(Modifiers::all());
                 for grab in &mut self.grabs {
-                    if grab.keycode == event.detail && grab.mods == mods && !grab.pressed {
+                    if grab.keycode == Some(event.detail) && grab.mods == mods && !grab.pressed {
                         grab.pressed = true;
                         (grab.on_key)(true);
                     }
@@ -187,13 +194,47 @@ impl Listener {
             }
             Event::KeyRelease(event) => {
                 for grab in &mut self.grabs {
-                    if grab.keycode == event.detail && grab.pressed {
+                    if grab.keycode == Some(event.detail) && grab.pressed {
                         grab.pressed = false;
                         (grab.on_key)(false);
                     }
                 }
             }
+            Event::MappingNotify(_) | Event::XkbMapNotify(_) | Event::XkbNewKeyboardNotify(_) => {
+                self.follow_keymap()
+            }
             _ => {}
+        }
+    }
+
+    fn follow_keymap(&mut self) {
+        let Ok(symbols) = self.symbols() else {
+            return;
+        };
+        let mut moved = Vec::new();
+        for (index, grab) in self.grabs.iter().enumerate() {
+            let keycode = keysym(grab.key.key).and_then(|symbol| symbols.mapping().keycode(symbol));
+            if grab.keycode != keycode {
+                if let Some(old) = grab.keycode {
+                    self.ungrab(old, grab.mods);
+                }
+                moved.push((index, keycode));
+            }
+        }
+        for (index, keycode) in moved {
+            let mods = self.grabs[index].mods;
+            let taken = keycode.filter(|&keycode| {
+                let taken = self.grab(keycode, mods).is_ok();
+                if !taken {
+                    self.ungrab(keycode, mods);
+                }
+                taken
+            });
+            let grab = &mut self.grabs[index];
+            grab.keycode = taken;
+            if std::mem::take(&mut grab.pressed) {
+                (grab.on_key)(false);
+            }
         }
     }
 
@@ -214,14 +255,16 @@ impl Listener {
         let symbol = keysym(key.key)
             .ok_or_else(|| failed(format!("Unknown scancode for key: {}", key.key)))?;
         let keycode = self
-            .keycode(symbol)
+            .symbols()
             .map_err(|error| failed(error.to_string()))?
+            .mapping()
+            .keycode(symbol)
             .ok_or_else(|| failed(format!("Unable to find keycode for key: {}", key.key)))?;
         let mods = x11_mods(key.mods);
         if self
             .grabs
             .iter()
-            .any(|grab| grab.keycode == keycode && grab.mods == mods)
+            .any(|grab| grab.keycode == Some(keycode) && grab.mods == mods)
         {
             return Err(Refusal::InNimble(key));
         }
@@ -236,7 +279,7 @@ impl Listener {
         }
         self.grabs.push(Grab {
             key,
-            keycode,
+            keycode: Some(keycode),
             mods,
             pressed: false,
             on_key,
@@ -247,7 +290,9 @@ impl Listener {
     fn unregister(&mut self, key: Shortcut) {
         if let Some(index) = self.grabs.iter().position(|grab| grab.key == key) {
             let grab = self.grabs.swap_remove(index);
-            self.ungrab(grab.keycode, grab.mods);
+            if let Some(keycode) = grab.keycode {
+                self.ungrab(keycode, grab.mods);
+            }
         }
     }
 
@@ -276,19 +321,31 @@ impl Listener {
         }
     }
 
-    fn keycode(&self, symbol: u32) -> Result<Option<u8>, ReplyError> {
+    fn symbols(&self) -> Result<Symbols, ReplyError> {
         let setup = self.connection.setup();
         let (first, last) = (setup.min_keycode, setup.max_keycode);
-        let mapping = self
-            .connection
-            .get_keyboard_mapping(first, last - first + 1)?
-            .reply()?;
-        Ok(Mapping {
-            first_keycode: first,
-            keysyms: &mapping.keysyms,
-            columns: usize::from(mapping.keysyms_per_keycode),
+        Ok(Symbols {
+            first,
+            reply: self
+                .connection
+                .get_keyboard_mapping(first, last - first + 1)?
+                .reply()?,
+        })
+    }
+}
+
+struct Symbols {
+    first: u8,
+    reply: GetKeyboardMappingReply,
+}
+
+impl Symbols {
+    fn mapping(&self) -> Mapping<'_> {
+        Mapping {
+            first_keycode: self.first,
+            keysyms: &self.reply.keysyms,
+            columns: usize::from(self.reply.keysyms_per_keycode),
         }
-        .keycode(symbol))
     }
 }
 
@@ -474,6 +531,33 @@ mod tests {
         assert!(refused.to_string().starts_with("HotKey already registered"));
         listen(&shortcuts, "F1");
         assert_eq!(server.grabbed(), with_locks(server.keycode(0xffbe), 0));
+    }
+
+    #[test]
+    fn a_shortcut_follows_its_letter_to_another_key_when_the_layout_changes() {
+        let (server, shortcuts) = start(Vec::new());
+        let events = listen(&shortcuts, "Control+Alt+H");
+        let steady = listen(&shortcuts, "F1");
+        let old = server.keycode(0x48);
+        server.remap(&[0x48, 0x41, 0x4c, 0xffbe]);
+        let new = server.keycode(0x48);
+        assert_ne!(old, new);
+        listen(&shortcuts, "Control+Alt+L");
+        server.key(old, CONTROL_ALT, true);
+        server.key(new, CONTROL_ALT, true);
+        server.key(new, CONTROL_ALT, false);
+        assert!(events.recv_timeout(LONG).unwrap().1);
+        assert!(!events.recv_timeout(LONG).unwrap().1);
+        assert!(server.grabbed().contains(&(new, CONTROL_ALT)));
+        assert!(!server.grabbed().contains(&(old, CONTROL_ALT)));
+        server.key(server.keycode(0xffbe), 0, true);
+        assert!(steady.recv_timeout(LONG).unwrap().1);
+
+        server.remap(&[0x41, 0x4c, 0xffbe, 0x27]);
+        server.remap(SYMBOLS);
+        shortcuts.unregister(key("Control+Alt+L")).unwrap();
+        server.key(old, CONTROL_ALT, true);
+        assert!(events.recv_timeout(LONG).unwrap().1);
     }
 
     #[test]

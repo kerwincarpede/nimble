@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
@@ -78,7 +78,8 @@ it("refuses a subscription that is already tracked", async () => {
 it("cancels a browser sign-in that is still waiting", async () => {
   const user = userEvent.setup();
   resetSettings({ aiUsage: { accounts: [] } });
-  const calls = setup({ signIn: () => new Promise<AiConnected>(() => {}) });
+  let connect: (connected: AiConnected) => void = () => {};
+  const calls = setup({ signIn: () => new Promise<AiConnected>((resolve) => { connect = resolve; }) });
   render(<AiUsageChoices />);
   await user.click(screen.getByRole("button", { name: "Add account" }));
   await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
@@ -91,6 +92,7 @@ it("cancels a browser sign-in that is still waiting", async () => {
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   const started = calls.find(({ cmd }) => cmd === "ai_usage_sign_in")?.payload;
   expect(calls).toContainEqual({ cmd: "ai_usage_sign_in_cancel", payload: started });
+  await act(async () => connect(personal));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(saves(calls)).toEqual([]);
 });

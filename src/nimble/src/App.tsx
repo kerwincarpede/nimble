@@ -59,6 +59,7 @@ function TextSizeKeys({ macos, step }: { macos: boolean; step: (step: TextSizeSt
 function App() {
   const [host, setHost] = useState<Host>({ platform: "macos", wayland: false });
   const workspaces = useWorkspaceStore();
+  const { hideRun } = workspaces;
   const landed = useLanded();
   const leaders = useLeaderStore();
   const workspaceLayerDraft = useState<WorkspaceLayerDraft | null>(null);
@@ -119,7 +120,9 @@ function App() {
       const modifier = macos ? event.metaKey : event.ctrlKey;
       if (modifier && event.key === ",") {
         event.preventDefault();
-        if (!updateDialog) setSettings((current) => current ?? "general");
+        if (updateDialog) return;
+        setKeysOpen(false);
+        setSettings((current) => current ?? "general");
         return;
       }
     };
@@ -142,6 +145,11 @@ function App() {
     setPageRequest((count) => count + 1);
     go("live-workspaces");
   }, [go]);
+
+  const uncover = useCallback(() => {
+    setSettings(null);
+    setKeysOpen(false);
+  }, []);
 
   const settingUp = useRef(true);
   useEffect(() => {
@@ -175,11 +183,11 @@ function App() {
   useEffect(() => {
     const stop = listen<RuleSource>(RULE_FROM_WINDOW_EVENT, ({ payload }) => {
       if (hasUnfinishedWork()) return;
-      setSettings(null);
+      uncover();
       openPage({ kind: "rules", from: payload });
     }, { target: "main" });
     return () => void stop.then((unlisten) => unlisten()).catch(() => {});
-  }, [openPage]);
+  }, [openPage, uncover]);
 
   useEffect(() => {
     keysBlocked.current = setup !== null || asking;
@@ -194,19 +202,20 @@ function App() {
   useEffect(() => {
     if (!barShown) return;
     const stop = listen(BAR_OPEN_WORKSPACES_EVENT, () => {
-      setSettings(null);
+      uncover();
       go("live-workspaces");
     }, { target: "main" });
     const stopBenches = listen<string | null>(BAR_OPEN_BENCHES_EVENT, ({ payload }) => {
-      setSettings(null);
+      uncover();
       go("workspaces");
       if (payload) {
         focusBenchSeq.current += 1;
         setFocusBench({ id: payload, request: focusBenchSeq.current });
+        hideRun(null);
       }
     }, { target: "main" });
     const stopPage = listen<string | null>(BAR_OPEN_PAGE_EVENT, ({ payload }) => {
-      setSettings(null);
+      uncover();
       openPage({ kind: "widgets", open: payload === "github" ? "github" : "aiUsage" });
     }, { target: "main" });
     return () => {
@@ -214,7 +223,7 @@ function App() {
       void stopBenches.then((unlisten) => unlisten()).catch(() => {});
       void stopPage.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [go, openPage, barShown]);
+  }, [go, openPage, uncover, barShown, hideRun]);
   const shown: View = view;
 
   const openSettings = useCallback((section: SettingsSection = "general") => setSettings(section), []);
@@ -254,11 +263,11 @@ function App() {
                   else go(next);
                 }} />
               )}
-              {keysOpen && <LiveKeySheet onClose={() => setKeysOpen(false)} />}
               <SaveBar />
               {asking && !setup && <StatisticsPage onClose={() => setAsking(false)} />}
               {settings && <Settings section={settings} onSection={setSettings} onClose={() => setSettings(null)} updates={updates} textSize={textSize} />}
               {updates.dialog && <UpdateDialog updates={updates} />}
+              {keysOpen && <LiveKeySheet onClose={() => setKeysOpen(false)} />}
             </ToastProvider>
           </div>
           </OpenSetupContext.Provider>

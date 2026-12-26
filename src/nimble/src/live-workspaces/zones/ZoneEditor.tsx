@@ -41,14 +41,16 @@ function whose(level: ZoneLevel | null, displays: DisplayInfo[]) {
   return !level || (!level.workspace && !level.display) ? "the default" : `${levelName(level, displays)}’s`;
 }
 
-export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveDragKeys }: {
+export default function ZoneEditor({ target, snapshot, onClose, onApply, onReload, onSaveDragKeys }: {
   target: ZoneEditorTarget;
   snapshot: WorkspaceSnapshot;
   onClose: () => void;
   onApply: (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done?: string) => Promise<void>;
+  onReload?: () => void;
   onSaveDragKeys?: (keys: DragKeys) => Promise<boolean>;
 }) {
-  const [base] = useState(snapshot);
+  const [base, setBase] = useState(snapshot);
+  const [reload, setReload] = useState<"asked" | "applied" | "done" | null>(null);
   const { status } = snapshot;
   const { tiling, workspaces } = base;
   const connected = status.displays;
@@ -65,6 +67,15 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
   const [removed, setRemoved] = useState<string[]>([]);
   const savedKeys: DragKeys = { zoneDragModifier: tiling?.zoneDragModifier, desktopZoneDragModifier: tiling?.desktopZoneDragModifier };
   const [dragKeys, setDragKeys] = useState<DragKeys>(savedKeys);
+  if ((reload === "asked" || reload === "applied") && snapshot.revision !== base.revision) {
+    const now = snapshot.tiling;
+    if (reload === "asked") setDragKeys({
+      zoneDragModifier: dragKeys.zoneDragModifier === savedKeys.zoneDragModifier ? now?.zoneDragModifier : dragKeys.zoneDragModifier,
+      desktopZoneDragModifier: dragKeys.desktopZoneDragModifier === savedKeys.desktopZoneDragModifier ? now?.desktopZoneDragModifier : dragKeys.desktopZoneDragModifier,
+    });
+    setBase(snapshot);
+    setReload(reload === "asked" ? "done" : null);
+  }
   const draft = history.value;
   const { platform, wayland } = useHost();
   const [overlay, setOverlay] = useState<string | null>(null);
@@ -116,6 +127,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
     setChoices(null);
     setSaving(true);
     setError("");
+    setReload(null);
     try {
       if (zonesChanged || deleting.length) {
         const { update, undo } = zonesChanged ? prepareCommit(draft, answers, base, displays) : { update: { layouts: [], levels: [] }, undo: { layouts: [], levels: [] } };
@@ -125,7 +137,12 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
           ...undo, layouts: [...undo.layouts, ...deleting.map((layout) => ({ id: layout.id, value: layout }))],
         }, name, zonesChanged ? undefined : `Deleted ${joinNames(deleting.map((layout) => layout.name))}`);
       }
-      if (keysChanged && onSaveDragKeys) await onSaveDragKeys(dragKeys);
+      if (keysChanged && onSaveDragKeys && !(await onSaveDragKeys(dragKeys))) {
+        if (zonesChanged || deleting.length) setReload("applied");
+        setError("Nimble couldn’t save the key to hold while dragging. Choose Apply to try again.");
+        setSaving(false);
+        return;
+      }
       onClose();
     } catch (failure) {
       setError(String(failure));
@@ -225,7 +242,12 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
       <button type="button" className="icon-btn" aria-label="Undo" title="Undo" disabled={saving || !!question || !!overlay || !history.canUndo} onClick={history.undo}><Icon name="undo" /></button>
       <button type="button" className="icon-btn" aria-label="Redo" title="Redo" disabled={saving || !!question || !!overlay || !history.canRedo} onClick={history.redo}><Icon name="redo" /></button>
     </div>}
-    onKeyDown={(event) => { if (!saving && !question && !overlay) history.onKeyDown(event); }} onClose={close} scrimCloses={false}
+    onKeyDown={(event) => {
+      if (question && event.key === "Escape") {
+        event.preventDefault();
+        setChoices(null);
+      } else if (!saving && !question && !overlay) history.onKeyDown(event);
+    }} onClose={close} scrimCloses={false}
     footer={question ? <>
       <p className="zone-ask" role="status"><Icon name="info" />
         <span>{question.canChangeAll ? <>
@@ -240,7 +262,14 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
         Only {levelName(question.level, displays).replace(/^the default$/, "Default")}
       </button>
     </> : <>
-      {error && <p className="zone-ask zone-save-error" role="alert">{error}</p>}
+      {error && <p className="zone-ask zone-save-error" role="alert">{error}{error.includes("changed outside Nimble") && <>{" "}
+        <button type="button" className="btn sm" onClick={() => {
+          setError("");
+          setReload("asked");
+          onReload?.();
+        }}>Reload</button>
+      </>}</p>}
+      {reload === "done" && <p className="zone-ask" role="status"><Icon name="info" /><span>Reloaded. Your zone changes are still here, so you can apply them.</span></p>}
       {overlay && <p className="zone-ask" role="status"><Icon name="display" />
         <span>Editing on {displays.find(({ id }) => id === overlay)?.name ?? "the display"}. Finish there with Done, or press Esc to cancel.</span>
       </p>}

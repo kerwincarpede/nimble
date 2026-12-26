@@ -87,6 +87,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
     if (stillHeld(event)) return;
     if (event.code === "Escape") {
       setListening(false);
+      setMessage(null);
       return;
     }
     const key = recordedKey(event, trigger.mode, platform);
@@ -96,7 +97,7 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
         setMessage("Tap and Hold use one key on its own. Choose Shortcut for a combination.");
       } else if (trigger.mode === "shortcut") {
         if (/^(Shift|Control|Alt|Meta)/.test(event.code)) return;
-        setMessage(unusableKey(event, platform) ?? "Press the main key of the shortcut while holding any modifiers.");
+        setMessage(unusableKey(event, platform) ?? problem ?? "Press the main key of the shortcut while holding any modifiers.");
       } else {
         setMessage(problem || nativeKeyHelp(platform));
       }
@@ -322,16 +323,18 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const held = item.type === "submenu" ? countItems(item.items) : 0;
 
   const listen = () => {
+    setMessage(null);
     if (physicalKey) void readyToRecord(platform).then(() => setListening(true));
     else setListening(true);
   };
-  const recordKey = (event: KeyboardEvent) => {
+  const recordKey = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!listening) return;
     if (isModifierKey(event.key)) return;
     event.preventDefault();
     if (stillHeld(event)) return;
     if (event.key === "Escape") {
       setListening(false);
+      setMessage(null);
       return;
     }
     const unusable = physicalKey && unusableKey(event, platform);
@@ -340,9 +343,17 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
       setMessage(unusable || "Use a letter, number, symbol, F key, arrow or numpad key. Esc, ⌫ and ? are kept for every menu.");
       return;
     }
+    if (key !== item.key && siblings.some((sibling) => sibling.key === key)) {
+      setMessage(`Another item in this menu already uses “${keyText(key, platform)}”. Press a different key.`);
+      return;
+    }
     setMessage(null);
     setListening(false);
+    const inspector = event.currentTarget.closest("aside");
     onChange({ ...item, key });
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) inspector?.querySelector<HTMLElement>(".insp-key button")?.focus();
+    });
   };
 
   return (

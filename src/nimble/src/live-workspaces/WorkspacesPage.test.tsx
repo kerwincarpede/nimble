@@ -80,6 +80,7 @@ describe("Workspaces", () => {
     expect(await screen.findByText("Managing windows", { exact: false })).toBeVisible();
     await user.click(button("Pause"));
     expect(await screen.findByText("Paused", { exact: false })).toBeVisible();
+    await waitFor(() => expect(button("Resume")).toHaveFocus());
     await user.click(button("Resume"));
     const create = () => screen.getAllByRole("button", { name: "New Workspace" })[0];
     await waitFor(() => expect(create()).toBeEnabled());
@@ -149,6 +150,20 @@ describe("Workspaces", () => {
     expect((await menu()).getAllByRole("listitem")[1]).toHaveTextContent("⌥1");
   });
 
+  it("puts the keyboard on the page title after Reload clears an error", async () => {
+    const user = userEvent.setup();
+    const { reject } = backend([first, second]);
+    render(<WorkspacesPage />);
+    (await entry("Code")).focus();
+    reject("The disk is full");
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    const alert = await screen.findByRole("alert");
+    reject("");
+    await user.click(within(alert).getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.queryByText("The disk is full")).toBeNull());
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
   it("leaves focus alone after a reorder that moved nothing or wasn't saved", async () => {
     const user = userEvent.setup();
     const { edits, reject, replaceWorkspaces } = backend([first, second]);
@@ -173,14 +188,14 @@ describe("Workspaces", () => {
     await typeAndReload();
   });
 
-  it.each<{ name: string; overrides: Partial<WorkspaceSnapshot["status"]>; label: string }>([
+  it.each<{ name: string; overrides: Partial<WorkspaceSnapshot["status"]>; label: string; tiling?: WorkspaceSnapshot["tiling"] }>([
     { name: "keys another app holds", overrides: { shortcutError: "Cannot register alt+Digit7, alt+Digit8: taken" }, label: "Keys, 2 keys held by another app" },
     { name: "keys that are off", overrides: { shortcutError: "The shortcut service stopped." }, label: "Keys, Keys are off" },
     { name: "a window a rule hasn't released", overrides: { pendingExclusionReleases: [{ bundleId: "com.grabit.app", appName: "Grab-it", workspace: "Code", state: "blocked" }] }, label: "App rules, 1 window not released yet" },
-    { name: "a failed Event", overrides: { hooks: { focusChanged: { at: 1, ok: false, code: 127, message: "not found" } } }, label: "Events, 1 failed" },
+    { name: "a failed Event", tiling: { hooks: { focusChanged: "missing" } }, overrides: { hooks: { focusChanged: { at: 1, ok: false, code: 127, message: "not found" } } }, label: "Events, 1 failed" },
     { name: "failed Workspace actions", overrides: { actionResults: { Mail: { enter: [{ ok: false, message: "No app", atMs: 1 }], leave: [{ ok: false, message: "No app", atMs: 1 }] } } }, label: "Mail, Workspace 1 of 1, 2 actions failed" },
-  ])("marks the menu entry for $name", async ({ overrides, label }) => {
-    backend([{ ...second, displays: [] }], { status: { ...initial.status, ownership: "manager", enabled: true, ...overrides } });
+  ])("marks the menu entry for $name", async ({ overrides, label, tiling = null }) => {
+    backend([{ ...second, displays: [] }], { tiling, status: { ...initial.status, ownership: "manager", enabled: true, ...overrides } });
     render(<WorkspacesPage />);
     const marked = (await menu()).getByRole("button", { name: label });
     expect(within(marked).getByText(label.slice(label.lastIndexOf(", ") + 2))).toHaveClass("ws-warn");
@@ -204,6 +219,27 @@ describe("Workspaces", () => {
     expect(await screen.findByText("Saving…")).toBeVisible();
     finish();
     expect(await screen.findByText("Saved")).toBeVisible();
+  });
+
+  it("puts the keyboard back on a control that was off while its change saved", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const { edits } = backend([first, second], {}, new Promise<void>((resolve) => { finish = resolve; }));
+    render(<><WorkspacesPage /><button type="button">Outside</button></>);
+    await openWorkspace(user, "Code");
+    const layouts = within(await screen.findByRole("radiogroup", { name: "Layout for Code" }));
+    layouts.getByRole("radio", { name: "Accordion" }).focus();
+    await user.keyboard(" ");
+    const accordion = layouts.getByRole("radio", { name: "Accordion" });
+    await waitFor(() => expect(accordion).toBeDisabled());
+    act(() => {
+      button("Outside").focus();
+      button("Outside").blur();
+    });
+    expect(document.body).toHaveFocus();
+    finish();
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "layout", name: "Code", layout: "accordion" }));
+    await waitFor(() => expect(accordion).toHaveFocus());
   });
 
   it("reorders Workspaces by dragging in the menu", async () => {
@@ -402,6 +438,27 @@ describe("Workspaces", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Keys" })).toHaveTextContent("⌥T switches"));
   });
 
+  it("restores every key of a removed Workspace on Undo, however it was set", async () => {
+    const user = userEvent.setup();
+    const { calls } = backend([first, { ...second, id: "mail" }], {
+      tiling: { shortcuts: {
+        direct: { "Control+Alt+M": "workspace-switch --toggle mail", "Alt+Shift+M": "workspace-send Mail", "Alt+J": "cycle-layout" },
+        service: { M: "workspace-switch Mail" },
+      } },
+    });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Mail");
+    await user.click(button("More actions for Mail"));
+    await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    await user.click(button("Remove Mail"));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.map(({ payload }) => (payload as { request?: { kind?: string; value?: unknown } } | undefined)?.request)
+      .filter((request) => request?.kind === "saveNamespace").pop()?.value).toEqual({ shortcuts: {
+      direct: { "Control+Alt+M": "workspace-switch --toggle Mail", "Alt+Shift+M": "workspace-send Mail", "Alt+J": "cycle-layout" },
+      service: { M: "workspace-switch Mail" },
+    } }));
+  });
+
   it("counts only connected displays whose own layout differs from the shared one", async () => {
     const dell = { id: "dell-uuid", name: "DELL", primary: false, builtIn: false, workArea: { x: 100, y: 0, width: 100, height: 80 } };
     const tiling = (rules: { id?: string; name?: string; layout?: string }[]) => ({ layout: "tiles", displays: rules }) as unknown as WorkspaceSnapshot["tiling"];
@@ -545,6 +602,23 @@ describe("Workspaces", () => {
     expect(edits).toHaveBeenLastCalledWith({ kind: "remove", name: "Mail", target: null });
   });
 
+  it("drops the error from a removal once the windows came back", async () => {
+    const user = userEvent.setup();
+    const { reject } = backend([first, second], { status: { ...initial.status, ownership: "manager", enabled: true } });
+    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
+    await openWorkspace(user, "Code");
+    await user.click(await screen.findByRole("button", { name: "More actions for Code" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove…" }));
+    reject("Some windows did not come back.");
+    await user.click(button("Remove Code"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Some windows did not come back.");
+    reject("");
+    await user.click(dialog.getByRole("button", { name: "Bring all windows back" }));
+    await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+    expect(dialog.getByRole("button", { name: "Remove Code" })).toBeEnabled();
+  });
+
   it("folds the left panel into a remembered rail and puts focus on the replacement control", async () => {
     const user = userEvent.setup();
     backend([first]);
@@ -686,6 +760,7 @@ describe("Workspaces", () => {
     await waitFor(() => expect(edits).toHaveBeenCalledWith({
       kind: "reorderAction", name: "Mail", trigger: "enter", from: 1, to: 0,
     }));
+    await waitFor(() => expect(within(enterSec).getByLabelText(/Run a command, action 1 of 3/)).toHaveFocus());
 
     const items = within(enterSec).getAllByRole("listitem");
     const dataTransfer = { effectAllowed: "", setData: vi.fn() };
@@ -835,4 +910,73 @@ describe("Workspaces", () => {
       kind: "addAction", name: "Mail", trigger: "enter", action: { app: appId, label: "Tool" },
     });
   });
+});
+
+describe("leaving the Label field with a click", () => {
+  it("saves the label and still does what was clicked", async () => {
+    const user = userEvent.setup();
+    const { edits } = backend([first, second]);
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    await user.type(screen.getByRole("textbox", { name: "Label" }), "t");
+    await user.click(screen.getByRole("button", { name: "Blue" }));
+    await waitFor(() => expect(edits.mock.calls.map(([edit]) => edit.kind)).toEqual(["label", "color"]));
+  });
+
+  it("keeps what you type while the last label saves", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const { edits } = backend([first, second], {}, new Promise<void>((resolve) => { finish = resolve; }));
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    const label = screen.getByRole("textbox", { name: "Label" });
+    await user.type(label, "t{Enter}");
+    await user.clear(label);
+    await user.type(label, "x");
+    finish();
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "label", name: "Code", label: "T" }));
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(label).toHaveValue("x");
+  });
+
+  it("keeps a dialog the click opened, and lets it save", async () => {
+    const user = userEvent.setup();
+    const { edits } = backend([first, second]);
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    await user.type(screen.getByRole("textbox", { name: "Label" }), "t");
+    await user.click(screen.getAllByRole("button", { name: "New Workspace" })[0]);
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "label", name: "Code", label: "T" }));
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Design{Enter}");
+    await waitFor(() => expect(edits.mock.calls.map(([edit]) => edit.kind)).toEqual(["label", "create"]));
+  });
+});
+
+it("keeps a new action's text when it could not be saved", async () => {
+  const user = userEvent.setup();
+  const { reject } = backend([first]);
+  render(<WorkspacesPage />);
+  await openWorkspace(user, "Code");
+  const enter = within(await screen.findByRole("region", { name: "When you switch to Code" }));
+  await user.click(enter.getByRole("button", { name: "Add action" }));
+  await user.click(enter.getByRole("menuitem", { name: "Run a command" }));
+  reject("disk is full");
+  await user.keyboard("echo a long command{Enter}");
+  expect(await screen.findByText(/disk is full/)).toBeVisible();
+  const command = enter.getByRole("textbox", { name: "Command" });
+  expect(command).toHaveValue("echo a long command");
+  expect(command).toHaveFocus();
+});
+
+it("moves focus to the next preferred display once a slow removal is saved", async () => {
+  const user = userEvent.setup();
+  let done = () => {};
+  const { edits } = backend([{ ...first, displays: ["HISENSE", "DELL"] }], {}, new Promise<void>((resolve) => { done = resolve; }));
+  render(<WorkspacesPage />);
+  await openWorkspace(user, "Code");
+  await user.click(screen.getByRole("button", { name: "Remove HISENSE" }));
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  done();
+  await waitFor(() => expect(edits).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remove DELL" })).toHaveFocus());
 });

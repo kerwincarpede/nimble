@@ -7,7 +7,7 @@ export default function SupportNote({ support, look, accent }: { support: Highli
   const toast = useToast();
   if (!support || support.backend === "macos" || support.backend === "windows" || support.backend === "compositor") return null;
   if (support.backend === "gnome") {
-    return <p className="msg info">On GNOME, Nimble’s extension draws a plain border. Colour, opacity, width, roundness, placement and skipped apps apply; glow and motion don’t.</p>;
+    return <p className="msg info">On GNOME, Nimble’s extension draws a plain border. Colour, opacity, width, roundness, placement and skipped apps apply; glow, motion, Show signals and Hide while moving don’t.</p>;
   }
   if (support.backend === "x11") {
     return support.composited ? null : <p className="msg info">No compositor is running, so the mark is drawn solid, without glow or fading.</p>;

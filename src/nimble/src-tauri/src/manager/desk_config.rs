@@ -142,7 +142,7 @@ pub(crate) struct Named {
 pub(crate) fn workspace_slug(name: &str) -> String {
     let mut slug = String::new();
     for c in name.trim().chars().flat_map(char::to_lowercase) {
-        if c.is_alphanumeric() {
+        if c.is_alphanumeric() && !c.is_uppercase() {
             slug.push(c);
         } else if !slug.is_empty() && !slug.ends_with('-') {
             slug.push('-');
@@ -511,6 +511,13 @@ impl Config {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_name_in_styled_capitals_still_gets_a_valid_id() {
+        for name in ["\u{1d402}ode", "\u{1d402}"] {
+            assert!(valid_workspace_id(&workspace_slug(name)), "{name}");
+        }
+    }
 
     #[test]
     fn lists_workspace_names_on_every_platform() {

@@ -423,14 +423,16 @@ fn facts(app: &AppHandle) -> Facts {
         widgets: crate::bar::shown_widgets(app),
         window_management: crate::manager::managing(),
         hyper_key: crate::leader::hyper::enabled(app),
-        focus_highlight: crate::highlight::HighlightSwitches::read(
-            saved(crate::highlight::SETTING).as_ref(),
-        )
-        .enabled,
+        focus_highlight: focus_highlight(&store),
         workspaces: crate::manager::desk_names(desks.as_ref()).map_or(0, |names| names.len()),
         benches: crate::workspace::bench_count(&store),
         leader_cuts: crate::leader::cut_count(&store),
     }
+}
+
+fn focus_highlight(store: &ConfigStore) -> bool {
+    let setting = crate::runtime::settings::resolve(store, crate::highlight::SETTING);
+    crate::highlight::HighlightSwitches::read(setting.as_ref()).enabled
 }
 
 fn desktop() -> Option<LinuxDesktop> {

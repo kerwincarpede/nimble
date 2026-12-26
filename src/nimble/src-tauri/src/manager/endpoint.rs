@@ -260,7 +260,11 @@ pub(super) fn execute(
         _ => {
             if let Some(verb) = desk {
                 crate::bar::release_keyboard();
-                let result = manager.desk_command_toggled(verb, target, no_wrap, toggle);
+                let result = if manager.state.lock().unwrap().paused {
+                    Err("Turn on and resume window management first.".into())
+                } else {
+                    manager.desk_command_toggled(verb, target, no_wrap, toggle)
+                };
                 manager.refresh_after_command();
                 if result.is_ok() {
                     super::count_desk(verb);
@@ -318,7 +322,7 @@ fn stopped(error: io::Error) -> String {
 
 /// Turns a refusal code from the host into a sentence for the terminal; other
 /// refusals are already sentences.
-fn explain(error: &str, response: &Value) -> String {
+pub(super) fn explain(error: &str, response: &Value) -> String {
     match error {
         "permissionRequired" => match response["access"].as_str() {
             Some("gnomeExtension") => "Window management needs Nimble's GNOME extension, which is off. Turn it on in Nimble's Settings or GNOME's Extensions app.".into(),
@@ -333,6 +337,8 @@ fn explain(error: &str, response: &Value) -> String {
             None => "Window management stays off because another window manager may be running. Quit it, then try again.".into(),
         },
         "unsupported" => "Window management isn't available on this system.".into(),
+        "disabled" => "Window management is off. Turn it on with nimble enable first.".into(),
+        "workspaceRecipe" => "A Bench is arranging windows. Try again when it finishes.".into(),
         "quitting" => "Nimble is quitting.".into(),
         "unknownCommand" | "incompatibleVersion" => {
             "The running Nimble doesn't know this command. Restart Nimble after updating it.".into()
@@ -566,6 +572,49 @@ mod tests {
                 "disabled"
             );
         }
+    }
+
+    #[test]
+    fn a_refused_command_reads_as_a_sentence_in_the_terminal() {
+        for ownership in super::super::Ownership::ALL {
+            let code = ownership.code();
+            let shown = explain(code, &json!({}));
+            if code != "manager" {
+                assert!(
+                    shown.contains(' ') && shown.ends_with('.'),
+                    "{code}: {shown}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_command_refused_from_the_tray_menu_reads_as_a_sentence() {
+        let manager = Arc::new(Manager::new(|| Observation {
+            supported: true,
+            permission: false,
+            focused: None,
+            displays: json!([]),
+        }));
+        assert_eq!(
+            super::super::menu_command(&manager, "enable", None).unwrap_err(),
+            "Window management needs Accessibility permission. Allow Nimble in Settings → Permissions."
+        );
+    }
+
+    #[test]
+    fn workspace_commands_wait_while_window_management_is_paused() {
+        let manager = manager();
+        let send = |command: &str| response(&mut request(manager.clone(), 1, command));
+        send("enable");
+        send("pause");
+        let refused = send("workspace-next");
+        assert_eq!(
+            refused["error"],
+            "Turn on and resume window management first."
+        );
+        send("resume");
+        assert_ne!(send("workspace-next")["error"], refused["error"]);
     }
 
     #[test]

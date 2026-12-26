@@ -1045,7 +1045,10 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
                 Ok(()) => return Ok(None),
                 Err(reason) if reason == crate::manager::WINDOW_MOVING => return Err(reason),
                 Err(reason) => {
-                    let note = format!("Workspace '{desk}' unchanged: {reason}");
+                    let note = format!(
+                        "Workspace '{}' unchanged: {reason}",
+                        crate::manager::desk_config::live_name(desk)
+                    );
                     return match self.desktop.place_bench_frame(window, app, rect) {
                         Ok(()) => Ok(Some(note)),
                         Err(_) => Err(note),
@@ -1337,7 +1340,9 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                     let mut message = if routed {
                         format!(
                             "Window joined Workspace '{}'.",
-                            placement.desk.as_deref().unwrap().trim()
+                            crate::manager::desk_config::live_name(
+                                placement.desk.as_deref().unwrap().trim()
+                            )
                         )
                     } else if fallback {
                         format!(

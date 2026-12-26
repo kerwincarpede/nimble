@@ -11,7 +11,7 @@ import type { Action, Platform } from "../runtime/types";
 import { workspace, type Displays, type OpenWindows, type Placement, type Profile, type SavedLayout } from "./api";
 import { displayGeometry, placementLabel, positionName, rectStyle, shortPosition, windowStacks, WINDOW_TITLE_HEIGHT } from "./benchMapGeometry";
 import CaptureWindows from "./CaptureWindows";
-import { ambiguousPlacements, connectedSetup, currentSetupMatches, layoutTopologyLabel, mergeCapturedWindows, previewWindows, sameAppIdentity, savedWorkspace, setupGeometryLabel } from "./layouts";
+import { ambiguousPlacements, connectedSetup, currentSetupMatches, layoutTopologyLabel, mergeCapturedWindows, previewWindows, savedWorkspace, setupGeometryLabel, showsItem } from "./layouts";
 import { isOff, plural, targetSummary } from "./profile";
 import { EXCLUDED_LABEL, isExcludedItem, type ExcludedApps } from "./rules";
 import type { DropTarget } from "./useBenchDrag";
@@ -186,6 +186,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
   });
 
   const update = () => {
+    if (capturing) return;
     setCapturing(true);
     workspace({ kind: "openWindows" })
       .then((result) => {
@@ -195,7 +196,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
         }
         setSelectedWindows(new Set(result.windows.filter((window) => !window.excluded && apps.some((item) => {
           const target = item.targets[platform];
-          return target.type === "app" && sameAppIdentity(target.app, window.app);
+          return target.type === "app" && showsItem(window, target);
         })).map((window) => window.id)));
         setAssignments(false);
         setCapture(result);
@@ -225,7 +226,7 @@ export default function BenchMap({ profile, platform, wayland, displays, layouts
           </p>
         </div>
         <div className="bench-section-actions">
-          <button type="button" className="btn sm ghost" title="Save where your open windows are now" disabled={capturing} aria-busy={capturing || undefined} onClick={update}>
+          <button type="button" className="btn sm ghost" title="Save where your open windows are now" aria-disabled={capturing || undefined} aria-busy={capturing || undefined} onClick={update}>
             {capturing ? <><span className="spin" aria-hidden="true" />Looking at what's open…</> : <><Icon name="capture" />Update from what's open…</>}
           </button>
           <button type="button" className="btn sm ghost" onClick={onShowOrder}>Opening order <span aria-hidden="true">↓</span></button>

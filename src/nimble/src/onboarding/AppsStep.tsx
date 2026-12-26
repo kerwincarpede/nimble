@@ -12,6 +12,7 @@ import { holdsCommandModifier, recordedKey, triggerPhrase, triggerProblem, unusa
 import { DEFAULT_HOLD_MS, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { chordId, reservedBy } from "../live-workspaces/keyBindings";
 import type { BoundKey } from "../live-workspaces/keyStyles";
+import { plural } from "../workspace/profile";
 import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
@@ -65,7 +66,10 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     if (!listening || stillHeld(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.code === "Escape") return setListening(false);
+    if (event.code === "Escape") {
+      setProblem(null);
+      return setListening(false);
+    }
     if (/^(Shift|Control|Alt|Meta)/.test(event.code)) return;
     const key = recordedKey(event, "shortcut", platform);
     const held = !!key && holdsCommandModifier(key);
@@ -91,6 +95,13 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     if (own) onApps(Object.fromEntries(Object.entries(apps).filter(([key]) => key !== own)));
     else if (letter) onApps({ ...apps, [letter]: app });
   };
+  const addMatch = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || !query.trim()) return;
+    event.preventDefault();
+    if (event.nativeEvent.isComposing) return;
+    const [match] = listed;
+    if (match && !letterFor(apps, match) && !menu.some((item) => opens(item, match))) toggle(match, letterFor(letters, match));
+  };
   const picked = options.some((choice) => sameTrigger(trigger, choice));
   return (
     <>
@@ -99,7 +110,10 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
         {options.map((choice, index) => {
           const on = sameTrigger(trigger, choice);
           return (
-            <button key={`${choice.mode} ${choice.key}`} type="button" role="radio" aria-checked={on} aria-label={triggerPhrase(choice, platform)} tabIndex={on || (!picked && !index) ? 0 : -1} className="btn" onClick={() => onTrigger(choice)}>
+            <button key={`${choice.mode} ${choice.key}`} type="button" role="radio" aria-checked={on} aria-label={triggerPhrase(choice, platform)} tabIndex={on || (!picked && !index) ? 0 : -1} className="btn" onClick={() => {
+              setProblem(null);
+              onTrigger(choice);
+            }}>
               <LeaderCaps trigger={choice} platform={platform} />
             </button>
           );
@@ -110,9 +124,9 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
         </button>
       </div>
       {problem && <p className="msg bad" role="alert">{problem}</p>}
-      <div className="ob-pair"><b>Add app keys</b><small role="status">{count} selected · {free} letters free</small></div>
+      <div className="ob-pair"><b>Add app keys</b><small role="status">{count} selected · {plural(free, "letter")} free</small></div>
       <label className="search-field"><Icon name="search" />
-        <input type="search" aria-label="Search installed apps" placeholder="Search installed apps" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input type="search" aria-label="Search installed apps" placeholder="Search installed apps" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={addMatch} />
       </label>
       <ul className="ob-apps" aria-label="Apps">
         {listed.map((app) => {

@@ -265,10 +265,11 @@ describe("TargetFields", () => {
     await user.click(await appButton("Figma"));
     expect(onChange).toHaveBeenLastCalledWith({ type: "app", app: { kind: "bundleId", id: "com.figma.Desktop" } }, "Figma");
     expect(screen.getByLabelText("Bundle ID")).toHaveValue("com.figma.Desktop");
+    expect(screen.getByRole("button", { name: "Choose from your apps…" })).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Choose from your apps…" }));
     await user.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.getByRole("button", { name: "Choose from your apps…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose from your apps…" })).toHaveFocus();
   });
 
   it("chooses how a Windows app is identified, keeping the text", async () => {
@@ -434,6 +435,20 @@ describe("CommandFields", () => {
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ env: [{ name: "A", value: "1" }, { name: "TOKEN", value: "a=b" }, { name: "FLAG", value: "" }] }),
     );
+  });
+
+  it("shows the saved environment again when an edit is discarded", async () => {
+    const user = userEvent.setup();
+    backend();
+    const saved = { ...newShellCommand("echo hi"), env: [{ name: "A", value: "1" }] };
+    const { rerender } = render(<CommandFields command={saved} onChange={vi.fn()} />);
+    const env = screen.getByLabelText("Environment, one NAME=value per line");
+    const edited = { ...saved, env: [{ name: "B", value: "2" }] };
+    await replaceText(user, env, "B=2");
+    rerender(<CommandFields command={edited} onChange={vi.fn()} />);
+    expect(env).toHaveValue("B=2");
+    rerender(<CommandFields command={saved} onChange={vi.fn()} />);
+    expect(env).toHaveValue("A=1");
   });
 
   it("lets a limit be cleared and typed again without jumping back", async () => {

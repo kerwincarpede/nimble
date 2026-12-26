@@ -289,7 +289,9 @@ fn load_workspace_shortcuts(
     expected: Option<(&str, Shortcut)>,
 ) -> Result<Snapshot, String> {
     if !cfg!(target_os = "macos") {
-        return Err("Workspace shortcuts run on macOS.".into());
+        return Err(
+            "This Workspace shortcut runs only on macOS. Add it to a leader to use it here.".into(),
+        );
     }
     let snapshot = app
         .state::<RuntimeState>()
@@ -318,11 +320,14 @@ fn load_workspace_shortcuts(
 pub(crate) fn open_workspace_shortcut(app: &AppHandle, key: String, shortcut: Shortcut) {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Ok(live) = load_workspace_shortcuts(&handle, Some((&key, shortcut))) {
-            let app = handle.clone();
-            let _ = handle.run_on_main_thread(move || {
-                present_menu(&app, live, &[workspace_layer::ID.into(), key])
-            });
+        match load_workspace_shortcuts(&handle, Some((&key, shortcut))) {
+            Ok(live) => {
+                let app = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    present_menu(&app, live, &[workspace_layer::ID.into(), key])
+                });
+            }
+            Err(error) => show_error(&handle, &error),
         }
     });
 }
@@ -336,15 +341,29 @@ pub fn activate<R: Runtime>(app: &AppHandle<R>) {
     let live = bindings.live.clone();
     drop(bindings);
     if let Some(live) = live {
-        present_first(app, live);
+        open_first(app, Ok(live));
     } else {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Ok(live) = load_config(&app) {
-                present_first(&app, live);
-            }
+            let live = load_config(&app);
+            open_first(&app, live);
         });
     }
+}
+
+fn open_first<R: Runtime>(app: &AppHandle<R>, live: Result<Snapshot, String>) {
+    match first_menu(live) {
+        Ok((live, path)) => present_menu(app, live, &path),
+        Err(error) => show_error(app, &error),
+    }
+}
+
+fn first_menu(live: Result<Snapshot, String>) -> Result<(Snapshot, Vec<String>), String> {
+    let live = live?;
+    let path = live
+        .first()
+        .ok_or("You have no leaders yet. Add one on the Leader Cuts page.")?;
+    Ok((live, path))
 }
 
 impl LeaderState {
@@ -847,12 +866,6 @@ fn sync_secure_input<R: Runtime>(app: &AppHandle<R>, runtime: Option<input::Hype
         _ => Vec::new(),
     };
     shortcut::sync_secure_hotkeys(app, entries);
-}
-
-fn present_first<R: Runtime>(app: &AppHandle<R>, live: Snapshot) {
-    if let Some(path) = live.first() {
-        present_menu(app, live, &path);
-    }
 }
 
 fn present_menu<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[String]) {
@@ -1658,7 +1671,9 @@ fn status<R: Runtime>(app: &AppHandle<R>) -> LeaderStatus {
 
 fn command_failure(outcome: &RunOutcome) -> Option<String> {
     match outcome {
-        RunOutcome::TimedOut => Some("The command timed out.".into()),
+        RunOutcome::TimedOut { output } => {
+            Some(with_output("The command timed out.", output, false))
+        }
         RunOutcome::Exited {
             code,
             stdout,
@@ -1674,20 +1689,24 @@ fn command_failure(outcome: &RunOutcome) -> Option<String> {
             } else {
                 stderr.trim()
             };
-            let mut excerpt = detail.chars();
-            let body: String = excerpt.by_ref().take(600).collect();
-            let suffix = if *truncated || excerpt.next().is_some() {
-                " (Output shortened.)"
-            } else {
-                ""
-            };
-            Some(if body.is_empty() {
-                format!("{message}{suffix}")
-            } else {
-                format!("{message}\n{body}{suffix}")
-            })
+            Some(with_output(&message, detail, *truncated))
         }
         _ => None,
+    }
+}
+
+fn with_output(message: &str, output: &str, truncated: bool) -> String {
+    let mut excerpt = output.trim().chars();
+    let body: String = excerpt.by_ref().take(600).collect();
+    let suffix = if truncated || excerpt.next().is_some() {
+        " (Output shortened.)"
+    } else {
+        ""
+    };
+    if body.is_empty() {
+        format!("{message}{suffix}")
+    } else {
+        format!("{message}\n{body}{suffix}")
     }
 }
 
@@ -2000,6 +2019,24 @@ mod tests {
             },
             revision: "rev-1".into(),
         }
+    }
+
+    #[test]
+    fn opening_the_first_leader_says_why_when_it_cannot() {
+        let (_, path) = first_menu(Ok(two_leaders())).unwrap();
+        assert_eq!(path, ["main"]);
+        let mut empty = two_leaders();
+        empty.config.leaders.clear();
+        assert_eq!(
+            first_menu(Ok(empty)).err().as_deref(),
+            Some("You have no leaders yet. Add one on the Leader Cuts page.")
+        );
+        assert_eq!(
+            first_menu(Err("settings.toml is damaged.".into()))
+                .err()
+                .as_deref(),
+            Some("settings.toml is damaged.")
+        );
     }
 
     #[test]
@@ -2425,8 +2462,18 @@ mod tests {
             None
         );
         assert_eq!(
-            command_failure(&RunOutcome::TimedOut).as_deref(),
+            command_failure(&RunOutcome::TimedOut {
+                output: String::new()
+            })
+            .as_deref(),
             Some("The command timed out.")
+        );
+        assert_eq!(
+            command_failure(&RunOutcome::TimedOut {
+                output: "waiting for the server\n".into()
+            })
+            .as_deref(),
+            Some("The command timed out.\nwaiting for the server")
         );
         assert_eq!(
             command_failure(&RunOutcome::Exited {

@@ -18,7 +18,7 @@
 .bar-preset[data-skin="halo"] .bar-github-panel { --gh-radius: 8px; }
 .bar-github-panel svg { flex: none; display: block; }
 :where(.bar-github-panel a), .bar-github-btn { color: inherit; text-decoration: none; font: inherit; }
-.bar-github-panel a[data-pointed], .bar-github-btn:enabled[data-pointed], a.bar-github-btn[data-pointed] { background: color-mix(in srgb, var(--gh-ink) 9%, transparent); }
+.bar-github-panel a[data-pointed], button.bar-github-btn:not([aria-disabled="true"])[data-pointed], a.bar-github-btn[data-pointed] { background: color-mix(in srgb, var(--gh-ink) 9%, transparent); }
 .bar-github-panel a:focus-visible, .bar-github-btn:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }
 .bar-github-heading, .bar-github-repo, .bar-github-build, .bar-github-group, .bar-github-result, .bar-github-branch, .bar-github-workflow, .bar-github-stats a, .bar-github-ticket, .bar-github-problem strong, .bar-github-notice, .bar-github-btn, .bar-github-signal { display: flex; align-items: center; gap: 6px; }
 .bar-github-heading { justify-content: space-between; margin: 0 0 13px; }
@@ -32,7 +32,7 @@
 .bar-github-panel .bar-github-needs { margin-left: 9px; font-size: 11.5px; letter-spacing: 0; vertical-align: 1px; font-weight: 550; border-radius: var(--gh-radius); padding: 3px 6px; background: var(--gh-fill); white-space: nowrap; }
 .bar-preset[data-skin="ember"] .bar-github-panel .bar-github-needs { font-size: 11px; margin-left: 6px; }
 .bar-github-btn { font-size: 12px; font-weight: 550; line-height: 1.35; padding: 6px 10px; border: 1px solid var(--gh-line); border-radius: var(--gh-radius); background: var(--gh-fill); width: fit-content; cursor: pointer; }
-.bar-github-btn:disabled { opacity: .45; cursor: default; }
+.bar-github-btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .bar-github-card { padding: 12px; border-radius: var(--gh-radius); background: var(--gh-fill); }
 .bar-preset[data-skin="monolith"] .bar-github-card { background: none; box-shadow: inset 0 0 0 1px var(--gh-line); }
 .bar-github-card + .bar-github-card { margin-top: 10px; }

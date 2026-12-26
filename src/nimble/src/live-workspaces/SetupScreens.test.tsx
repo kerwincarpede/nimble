@@ -20,12 +20,13 @@ const row = (name: string): NamedWorkspace => ({ name, color: null, displays: []
 const hisense = { id: "H-1", name: "HISENSE", primary: true, workArea: { x: 0, y: 0, width: 3840, height: 2160 } };
 const builtIn = { id: "B-1", name: "Built-in", primary: false, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 
-function backend({ tiling = null, status = {}, problem = null, saveError = null, reorderWait, manageError }: {
+function backend({ tiling = null, status = {}, problem = null, saveError = null, reorderWait, hookWait, manageError }: {
   tiling?: TilingSettings | null;
   status?: Partial<ManagementStatus>;
   problem?: string | null;
   saveError?: string | null;
   reorderWait?: Promise<void>;
+  hookWait?: Promise<void>;
   manageError?: string;
 } = {}) {
   let value: WorkspaceSnapshot = {
@@ -65,7 +66,11 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
             ...(request.action === "enable" && { enabled: true, ownership: "manager" as const }), ...(request.action === "disable" && { enabled: false, ownership: "disabled" as const }) } };
           manages.push(JSON.stringify(request.action));
           return value;
-        case "runHook": return hookRuns();
+        case "runHook": {
+          const result = hookRuns();
+          await hookWait;
+          return result;
+        }
         case "recordKeys": return null;
       }
     },
@@ -212,6 +217,16 @@ describe("changing key style on Keys", () => {
 
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
+
+  it("offers a key for every layout action", async () => {
+    const user = userEvent.setup();
+    backend();
+    page();
+    await open(user, /^Keys/);
+    for (const name of ["Split", "Main and stack", "Rotate split", "Make main", "More in main", "Fewer in main"]) {
+      expect(screen.getByLabelText(new RegExp(`^${name}:`), { selector: "button" })).toBeInTheDocument();
+    }
+  });
 
   it("changes the key style, keeps the user's own key on a clash, and undoes it", async () => {
     const user = userEvent.setup();
@@ -621,6 +636,19 @@ describe("Spacing", () => {
     expect(dialog.getByRole("img", { name: /in an Accordion stack/ })).toBeVisible();
   });
 
+  it("puts the saved main size back when a size out of range changes nothing", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { layout: "main-and-stack", mainAndStack: { size: 80 } } });
+    page();
+    await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Main and stack" }));
+    const size = screen.getByRole("spinbutton", { name: "Main size" });
+    await replaceText(user, size, "95");
+    await user.tab();
+    expect(size).toHaveValue(80);
+    expect(saves).toHaveLength(0);
+  });
+
   it("gives a display its own main side and size and takes them away", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { mainAndStack: { size: 70 }, displays: [{ id: hisense.id, layout: "main-and-stack" }] } });
@@ -830,6 +858,53 @@ describe("Events", () => {
     expect(saves[2].hooks).toEqual({ focusChanged: "statusbar --trigger front_app_switched" });
 
     expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
+  });
+
+  it("keeps Run now focusable while its command runs, and runs it once", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const { hookRuns } = backend({ tiling: { hooks: { focusChanged: "sleep 5" } }, hookWait: new Promise<void>((resolve) => { finish = resolve; }) });
+    page();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    await user.click(focus.getByRole("button", { name: "Run now" }));
+    const running = await focus.findByRole("button", { name: "Running…" });
+    expect(running).toBeEnabled();
+    expect(running).toHaveAttribute("aria-disabled", "true");
+    expect(running).toHaveFocus();
+    await user.keyboard("{Enter}");
+    finish();
+    expect(await focus.findByRole("button", { name: "Run now" })).toHaveFocus();
+    expect(hookRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a failure once its command is cleared", async () => {
+    const user = userEvent.setup();
+    backend({
+      tiling: { hooks: { focusChanged: "statusbr" } },
+      status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: false, code: 127, message: "sh: statusbr: command not found" } } },
+    });
+    page();
+    expect(await (await menu()).findByRole("button", { name: "Events, 1 failed" })).toBeVisible();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    await user.click(focus.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(focus.queryByText("sh: statusbr: command not found")).toBeNull());
+    expect((await menu()).queryByRole("button", { name: "Events, 1 failed" })).toBeNull();
+  });
+
+  it("clears a half-typed command without saving it first", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { hooks: { focusChanged: "echo hi" } } });
+    page();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    const command = focus.getByRole("textbox", { name: "Command" });
+    await replaceText(user, command, "rm -r ");
+    await user.click(focus.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].hooks).toEqual({});
+    expect(command).toHaveValue("");
   });
 
   it("announces a new event result without reading out the time as it ticks", async () => {
@@ -1176,6 +1251,20 @@ describe("Layout", () => {
     expect(saves[2].scrolling).toEqual({ animate: false });
   });
 
+  it("keeps the zone editor open when the key to hold can't be saved", async () => {
+    const user = userEvent.setup();
+    backend({ saveError: "The disk is full", tiling: { desktopZoneDragModifier: "control" }, status: { ownership: "manager", displays: [hisense], capabilities: { management: true, drag: true } } });
+    page("linux");
+    await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
+    await choose(user, screen.getByRole("combobox", { name: "Hold while dragging" }), "Shift");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("couldn’t save the key to hold while dragging");
+    expect(dialog.getByRole("combobox", { name: "Hold while dragging" })).toHaveTextContent("Shift");
+    expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
+  });
+
   it("keeps Alt as the zone key where a saved file already uses it", async () => {
     const user = userEvent.setup();
     const { saves } = backend({
@@ -1372,4 +1461,26 @@ describe("Management strip", () => {
     await user.click(screen.getByRole("button", { name: "Restore and turn off" }));
     expect(calls.some((call) => JSON.stringify(call.payload).includes('"action":"restore"'))).toBe(true);
   });
+});
+
+it("opens Change key style without an earlier save's error", async () => {
+  const user = userEvent.setup();
+  backend({ tiling: styled(NIMBLE), saveError: "disk is full" });
+  page();
+  await open(user, /^Events/);
+  await replaceText(user, screen.getAllByRole("textbox", { name: "Command" })[0], "echo hi");
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("disk is full")).toBeVisible();
+  await open(user, /^Keys/);
+  await user.click(screen.getByText("Change key style…", { selector: "button" }));
+  expect(within(await screen.findByRole("dialog", { name: "Change key style" })).queryByRole("alert")).toBeNull();
+});
+
+it("says in the dialog why a key style could not be saved", async () => {
+  const user = userEvent.setup();
+  backend({ tiling: styled(NIMBLE), saveError: "disk is full" });
+  const dialog = await changeStyle(user);
+  await user.click(dialog.getByRole("radio", { name: /^Vim/ }));
+  await user.click(dialog.getByText("Apply key style", { selector: "button" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("disk is full");
 });

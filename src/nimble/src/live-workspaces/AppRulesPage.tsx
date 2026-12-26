@@ -80,7 +80,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
   row: RuleRow;
   platform: Platform;
   busy: boolean;
-  onSave: (change: RuleChange) => void;
+  onSave: (change: RuleChange) => Promise<boolean>;
   onClose: () => void;
 }) {
   const name = useId();
@@ -112,7 +112,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
       <div className="ar-editor-foot">
         <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Cancel</button>
         <button type="button" className="btn ink" disabled={busy || choice === row.kind}
-          onClick={() => onSave({ label: row.label, apps: bare(row), rule: PLACEMENT[choice] })}>
+          onClick={() => void onSave({ label: row.label, apps: bare(row), rule: PLACEMENT[choice] })}>
           {choice === "layout" ? "Remove rule" : "Save"}
         </button>
       </div>
@@ -123,7 +123,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
             <li key={ruleIdText(id)}>
               <code>{ruleIdText(id)}</code>
               {others && <button type="button" className="link-btn" disabled={busy} aria-label={`Remove ${ruleIdText(id)} from ${label}`}
-                onClick={() => onSave({ label: row.label, apps: bare(row).filter((other) => !sameRule(other, id)), rule: PLACEMENT[row.kind], remove: [id] })}>Remove</button>}
+                onClick={() => void onSave({ label: row.label, apps: bare(row).filter((other) => !sameRule(other, id)), rule: PLACEMENT[row.kind], remove: [id] })}>Remove</button>}
             </li>
           ))}
         </ul>
@@ -131,7 +131,7 @@ function RuleEditor({ row, platform, busy, onSave, onClose }: {
           onAdd={(rule) => {
             const existing = row.ids.find((id) => sameRule(id, rule));
             setCovered(existing ? `${ruleIdText(existing)} is already in this rule.` : null);
-            if (!existing) onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
+            return existing ? undefined : onSave({ label: row.label, apps: [...bare(row), rule], rule: PLACEMENT[row.kind] });
           }} />
         {covered && <p className="ws-muted" role="status">{covered}</p>}
       </div>
@@ -144,10 +144,11 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
   platform: Platform;
   apps: InstalledApp[] | null;
   disabled: boolean;
-  onChange: (app: string) => void;
+  onChange: (app: string) => Promise<boolean>;
 }) {
   const [choosing, setChoosing] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLElement>(null);
   const rule = ruleForApp(manualAppId(overlay, platform));
   const known = apps?.find((app) => ruleNamesApp(rule, platform, app) || app.name.toLowerCase() === overlay.toLowerCase());
   const name = known?.name ?? overlay;
@@ -155,12 +156,14 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
     setChoosing(false);
     toggle.current?.focus();
   };
-  const choose = (app: string) => {
-    close();
-    onChange(app);
+  const choose = async (app: string) => {
+    if (!(await onChange(app))) return;
+    const now = document.activeElement;
+    if (now === document.body || card.current?.contains(now)) close();
+    else setChoosing(false);
   };
   return (
-    <section className="ar-overlay" aria-label="Overlay app">
+    <section ref={card} className="ar-overlay" aria-label="Overlay app">
       {overlay ? <AppTile name={name} size={30} /> : <span className="ar-overlay-empty" aria-hidden="true" />}
       <div>
         <strong>{overlay ? `${name} follows focus` : "No overlay app"}</strong>
@@ -168,13 +171,13 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
       </div>
       <span className="ws-actions">
         <button ref={toggle} type="button" className="btn sm" disabled={disabled} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>{overlay ? "Change app" : "Choose app"}</button>
-        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => choose("")}>Turn off</button>}
+        {overlay && <button type="button" className="btn sm" disabled={disabled} onClick={() => void choose("")}>Turn off</button>}
       </span>
       {choosing && !disabled && (
         <div className="ar-overlay-pick" data-unfinished>
           <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={close}
-            onPick={(_, app) => choose(app.kind === "exe" ? app.path : app.id)} />
-          <OverlayText platform={platform} onSet={choose} />
+            onPick={(_, app) => void choose(app.kind === "exe" ? app.path : app.id)} />
+          <OverlayText platform={platform} onSet={(app) => void choose(app)} />
         </div>
       )}
     </section>
@@ -218,6 +221,16 @@ function narrowedName(rule: RuleChange, name: string): string | null {
   return `${windows} ${rule.titleRegex ? "with titles matching" : "titled"} ${title}`;
 }
 
+const NOT_LISTED = "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].";
+
+function tiledPlacement(rule: RuleChange, workspaces: RuleWorkspace[] = []): string {
+  const sized = rule.width || rule.height || rule.minWidth || rule.minHeight;
+  const size = sized ? "the sizes you set" : "";
+  if (!rule.workspace) return size && `Opens at ${size}`;
+  const name = workspaces.find(({ id }) => id === rule.workspace)?.name ?? rule.workspace;
+  return `${rule.windows === "first" ? "Its first window opens" : "New windows open"} on ${name}${size && `, at ${size}`}`;
+}
+
 export default function AppRulesPanel({ state, platform, workspaces, fromWindow, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
   state: AppRulesState;
   /** The window **New rule from this window** opens **Add rule** for. */
@@ -230,7 +243,7 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
   saveStatus: ReactNode;
   editable: boolean;
   busy: boolean;
-  onOverlay: (app: string) => void;
+  onOverlay: (app: string) => Promise<boolean>;
   onRecover: () => void;
   onRetry: () => void;
   onCode: () => void;
@@ -288,11 +301,13 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
     if (await switchReturnReopened(on)) setAnnouncement(on ? "Reopened apps return to their Workspace." : "Reopened apps open on the Workspace you are on.");
   };
   const describe = (rule: RuleChange, name = rule.label ?? "The app") => {
+    const placed = rule.rule === "useWorkspaceLayout" ? tiledPlacement(rule, workspaces) : "";
+    if (placed) return `${narrowedName(rule, name) ?? name}: ${placed}. ${NOT_LISTED}`;
     if (rule.rule === "useWorkspaceLayout") return `Removed the rule for ${name}. It uses the Workspace layout.`;
     const placement = rule.rule === "floatOnWorkspace" ? SHORT_RULE_NAMES.float : SHORT_RULE_NAMES.exclude;
     const narrowed = narrowedName(rule, name);
     return narrowed
-      ? `${narrowed}: ${placement}. Other ${name} windows keep their rule. This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].`
+      ? `${narrowed}: ${placement}. Other ${name} windows keep their rule. ${NOT_LISTED}`
       : `${name}: ${placement}.`;
   };
   const counts = { all: rows.length, float: rows.filter((row) => row.kind === "float").length, exclude: rows.filter((row) => row.kind === "exclude").length };
@@ -382,7 +397,7 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
                     </div>
                     {pending.length > 0 && <Pending releases={pending} busy={busy} onRecover={onRecover} onRetry={onRetry} />}
                     {editing && <RuleEditor row={row} platform={platform} busy={saving}
-                      onSave={(rule) => void change(rule, describe(rule, label))}
+                      onSave={(rule) => change(rule, describe(rule, label))}
                       onClose={() => {
                         focusLabel.current = row.label;
                         setOpen(null);

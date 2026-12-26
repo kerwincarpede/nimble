@@ -222,6 +222,13 @@ pub(crate) fn panel_width(panel: PanelId) -> f64 {
     )
 }
 
+pub(crate) fn by_panel_name(name: &str) -> Option<Widget> {
+    WIDGETS
+        .iter()
+        .copied()
+        .find(|widget| widget.panel.is_some_and(|spec| spec.panel_name == name))
+}
+
 pub(crate) fn panel_command(name: &str) -> Option<&'static str> {
     WIDGETS.iter().find_map(|widget| {
         let spec = widget.panel?;

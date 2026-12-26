@@ -3,7 +3,7 @@ import { useHost } from "../../app/platform";
 import { barOpenPage } from "../api";
 import { PanelHeader, RefreshGlyph } from "../panels/PanelHeader";
 import { aiUsageRefresh, type AiLimit, type AiProvider, type AiRefresh } from "./api";
-import { ageText, checkedText, clockText, closestLimit, limitName, nextCheckText, paceNote, providerRank, qualifiedName, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
+import { ageText, checkedText, closestLimit, limitName, nextCheckText, paceNote, providerRank, qualifiedName, resetAtText, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
 import { AiUsagePanelContext } from "../readings";
 import { themeOf } from "../themes/themes";
 import { ProviderMark } from "./ProviderMark";
@@ -39,10 +39,15 @@ function LimitRow({ limit, index }: { limit: AiLimit; index: number }) {
   );
 }
 
+function behindLimit({ limits, warning }: AiProvider): AiLimit | null {
+  if (!warning) return null;
+  return limits.find((limit) => qualifiedName(limit) === warning.limit) ?? limits.find((limit) => limit.behind === warning.behind) ?? null;
+}
+
 function PaceNote({ provider }: { provider: AiProvider }) {
   const warning = provider.warning;
   if (!warning) return null;
-  const limit = provider.limits.find((each) => each.behind === warning.behind) ?? null;
+  const limit = behindLimit(provider);
   const { head, detail } = paceNote(warning, limit?.resetsAt ?? null);
   return (
     <li className="bar-ai-pace-note" role="note">
@@ -65,7 +70,8 @@ function Provider({ provider, first, onOpenPage, inList = true }: { provider: Ai
   const stale = provider.status === "stale";
   const waiting = Boolean(provider.retryAt);
   const resets = provider.resets;
-  const behindAt = provider.warning ? provider.limits.findIndex((limit) => limit.behind === provider.warning?.behind) : -1;
+  const behind = behindLimit(provider);
+  const behindAt = behind ? provider.limits.indexOf(behind) : -1;
   const noteAt = behindAt < 0 ? provider.limits.length - 1 : behindAt;
   return (
     <section className="bar-ai-provider" aria-label={provider.name} data-provider={provider.provider ?? provider.id} data-status={provider.status}>
@@ -76,7 +82,7 @@ function Provider({ provider, first, onOpenPage, inList = true }: { provider: Ai
         {waiting && <span className="bar-ai-stale" data-tone="warn">Waiting · 429</span>}
         {stale && !waiting && (
           <span className="bar-ai-stale" title={checkedText(provider.ageMinutes)}>
-            Stale{provider.ageMinutes !== null ? ` · ${ageText(provider.ageMinutes)} ago` : ""}
+            Stale{provider.ageMinutes !== null && provider.ageMinutes >= 1 ? ` · ${ageText(provider.ageMinutes)} ago` : ""}
           </span>
         )}
         {provider.signIn && <span className="bar-ai-stale" data-tone="warn">Needs sign-in</span>}
@@ -174,7 +180,7 @@ export function AiUsagePanel() {
           </span>
           {pace?.behind
             ? <span className="bar-ai-hero-note">{pace.behind}% behind pace{pace.runsOutAt !== null ? ` · runs out ${runsOutText(pace.runsOutAt)}` : ""}{staleNote}</span>
-            : closest.limit.resetsAt !== null && <span className="bar-ai-hero-note">Resets {clockText(closest.limit.resetsAt)}{staleNote}</span>}
+            : closest.limit.resetsAt !== null && <span className="bar-ai-hero-note">Resets {resetAtText(closest.limit.resetsAt)}{staleNote}</span>}
         </section>
       )}
       {closest && usageStyle === "banner" && pace?.behind && (
@@ -186,7 +192,7 @@ export function AiUsagePanel() {
       {closest && skin === null && (
         <p className="bar-ai-closest">
           Closest · {closest.provider.name} {shortLimitName(closest.limit.name)} · {closest.limit.remaining}% left
-          {closest.limit.resetsAt !== null ? ` · resets ${clockText(closest.limit.resetsAt)}` : ""}
+          {closest.limit.resetsAt !== null ? ` · resets ${resetAtText(closest.limit.resetsAt)}` : ""}
         </p>
       )}
       {shown && (

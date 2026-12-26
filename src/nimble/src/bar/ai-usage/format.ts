@@ -10,6 +10,11 @@ export function ageText(minutes: number): string {
   return `${Math.floor(hours / 24)} d`;
 }
 
+function staleText({ stale, ageMinutes }: { stale: boolean; ageMinutes: number | null }): string {
+  if (!stale) return "";
+  return ageMinutes !== null && ageMinutes >= 1 ? `, ${ageText(ageMinutes)} old` : ", stale";
+}
+
 export function checkedText(minutes: number | null): string {
   if (minutes === null) return "Checked at an unknown time";
   return minutes < 1 ? "Checked just now" : `Checked ${ageText(minutes)} ago`;
@@ -75,19 +80,27 @@ export function signInPlace(platform: Platform): string {
 export function summaryText(summary: AiSummary): string {
   if (summary.percent === null) return "AI usage: no reading";
   const what = [summary.provider, summary.limit].filter(Boolean).join(" ");
-  const age = summary.stale && summary.ageMinutes !== null ? `, ${ageText(summary.ageMinutes)} old` : summary.stale ? ", stale" : "";
+  const age = staleText(summary);
   return `AI usage: ${summary.percent}% left${what ? ` (${what})` : ""}${age}`;
 }
 
 export function balanceText(balance: AiBalance): string {
   if (balance.percent === null) return `${balance.name}: no reading`;
-  const age = balance.stale && balance.ageMinutes !== null ? `, ${ageText(balance.ageMinutes)} old` : balance.stale ? ", stale" : "";
+  const age = staleText(balance);
   return `${balance.name}: ${balance.percent}% left${balance.limit ? ` (${balance.limit})` : ""}${age}`;
 }
 
 /** A clock time such as "11:20" for a Unix time in seconds. */
 export function clockText(at: number): string {
   return new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+export function resetAtText(at: number, now: Date = new Date()): string {
+  const when = new Date(at * 1000);
+  if (sameDay(when, now)) return clockText(at);
+  const soon = at * 1000 - now.getTime() < 6 * 24 * 3_600_000;
+  const day = when.toLocaleDateString(ENGLISH_DATES, soon ? { weekday: "short" } : { day: "numeric", month: "short" });
+  return soon ? `${day} ${clockText(at)}` : day;
 }
 
 /** The compact reset used in the bar, such as "2h 10m", "42m" or "3d 4h". */

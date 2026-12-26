@@ -49,7 +49,7 @@ You can also select a key in the menu list under the map, or choose **Add** abov
 | What it **Does** | Good to know |
 | --- | --- |
 | **Open app** | Brings the app forward if it's already open. See [Open or hide an app](#open-or-hide-an-app). |
-| **Open folder** | Opens it in Finder, File Explorer or your file manager. Write the whole path, or use **Choose folder…**: `~` isn't expanded. |
+| **Open folder** | Opens it in Finder, File Explorer or your file manager. Write the whole path or start it with `~/` for your home folder, or use **Choose folder…**. |
 | **Open website** | Choose **Add another website** to open up to 50 at once, as tabs in this order. A link to another app works too, such as a full `raycast://` link. |
 | **Run command** | Runs in the background. See [Run a command](#run-a-command). |
 | **Launch Bench**, **Switch Bench**, **Rearrange windows** | Runs a [Bench](/nimble/benches/#run-it). |
@@ -85,7 +85,7 @@ A command cut runs a program on its own, without a shell. Put the program in **P
 | **Program** | `sh` | `cmd` |
 | **Arguments, one per line** | `-c`<br />`cd /srv/site && git pull` | `/C`<br />`cd C:\site && git pull` |
 
-Write paths in full, including in **Run in folder (optional)**: `~` isn't expanded. On macOS and Linux, Nimble also looks for programs in the usual places for Homebrew, Nix, Snap, `~/.local/bin` and `~/.cargo/bin`. To open a folder in your editor, run the editor with the folder as its argument.
+Write paths in full in **Program** and **Arguments**, where `~` isn't expanded. **Run in folder (optional)** can start with `~/` for your home folder. On macOS and Linux, Nimble also looks for programs in the usual places for Homebrew, Nix, Snap, `~/.local/bin` and `~/.cargo/bin`. To open a folder in your editor, run the editor with the folder as its argument.
 
 Under **Advanced**:
 
@@ -132,7 +132,7 @@ Choose **Add leader**, or the pencil beside a leader, to name it, add a descript
 - **Tap** opens the menu when you let go of the key, however long you held it.
 - **Hold** opens the menu once you've held the key for the time you set. A shorter press types the key as usual.
 - On the right `⌘`, `⌥` and `⌃` keys (right `Win` or `Super`, `Alt` and `Ctrl` on Windows and Linux), **Hold** is called **Tap or hold**: a quick tap opens the menu too, because these keys type nothing on their own.
-- **Shortcut** is a combination such as `Ctrl+Alt+Space`. It works on every desktop.
+- **Shortcut** is a combination such as `Ctrl+Alt+Space`. It works on every desktop. A key that types or moves the caret needs `Ctrl`, `Alt`, `⌘` or `Win` with it, so your apps keep the key.
 
 A Tap or Hold leader only starts when you press its key on its own. A right modifier still opens its leader when you press it before the last letter you typed has come up.
 

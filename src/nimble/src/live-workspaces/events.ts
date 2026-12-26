@@ -1,4 +1,11 @@
 import type { Platform } from "../runtime/types";
+import type { HookName } from "./api";
+import type { TilingSettings } from "./tiling";
+
+export const EVENTS = [
+  { hook: "workspaceChanged", field: "deskChanged", title: "When the focused Workspace changes", example: "workspace" },
+  { hook: "focusChanged", field: "focusChanged", title: "When another window takes focus", example: "focus" },
+] as const satisfies { hook: HookName; field: keyof NonNullable<TilingSettings["hooks"]>; title: string; example: "workspace" | "focus" }[];
 
 export const HOOK_VARIABLES = ["NIMBLE_FOCUSED_WORKSPACE", "NIMBLE_PREVIOUS_WORKSPACE", "NIMBLE_FOCUSED_APP", "NIMBLE_FOCUSED_BUNDLE_ID"];
 

@@ -293,6 +293,35 @@ fn a_minimised_window_comes_back_before_it_joins_its_workspace() {
 }
 
 #[test]
+fn a_placed_window_names_its_workspace_as_the_user_does() {
+    let named: Vec<crate::manager::desk_config::Named> =
+        serde_json::from_value(serde_json::json!([{"id": "dev-tools", "name": "Code"}])).unwrap();
+    crate::manager::desk_config::remember_live_ids(&named);
+    let slots = [slot("code", Some("dev-tools"))];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(7, "nimble".into())]),
+            managed: true,
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let placed = late.place(
+        &item("code", None),
+        &ItemResult::Reused,
+        Duration::ZERO,
+        Duration::ZERO,
+        || Ok(()),
+    );
+    assert!(
+        matches!(&placed[..], [PlacementResult::Restored { message, .. }]
+            if message == "Window joined Workspace 'Code'."),
+        "{placed:?}"
+    );
+}
+
+#[test]
 fn cancelling_ends_the_final_wait_and_places_nothing_more() {
     let slots = [slot("code", Some("Dev"))];
     let plan = plan(

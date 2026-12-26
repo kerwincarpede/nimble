@@ -111,9 +111,9 @@ impl Snap {
 
 fn resized(from: Rect, area: Rect, step: i32) -> Rect {
     let side = |start: i32, length: i32, low: i32, room: i32| {
-        let length = (length + 2 * step).clamp(LEAST.min(length).min(room), room);
-        let start = start - step;
-        (start.clamp(low, low + room - length), length)
+        let next = (length + 2 * step).clamp(LEAST.min(length).min(room), room);
+        let start = start - (next - length) / 2;
+        (start.clamp(low, low + room - next), next)
     };
     let (x, width) = side(from.x, from.width, area.x, area.width);
     let (y, height) = side(from.y, from.height, area.y, area.height);
@@ -175,8 +175,12 @@ impl Originals {
         );
     }
 
-    pub fn restore(&mut self, id: WindowId) -> Option<Rect> {
-        self.0.remove(&id).map(|snapped| snapped.original)
+    pub fn original(&self, id: WindowId) -> Option<Rect> {
+        self.0.get(&id).map(|snapped| snapped.original)
+    }
+
+    pub fn forget(&mut self, id: WindowId) {
+        self.0.remove(&id);
     }
 
     pub fn retain(&mut self, open: impl Fn(WindowId) -> bool) {
@@ -254,7 +258,8 @@ mod tests {
         assert_eq!(Snap::Grow.frame(AREA, AREA), Some(AREA));
         let small = rect(300, 300, 210, 180);
         let next = Snap::Shrink.frame(small, AREA).unwrap();
-        assert_eq!((next.width, next.height), (200, 180));
+        assert_eq!(next, rect(305, 300, 200, 180));
+        assert_eq!(Snap::Shrink.frame(next, AREA), Some(next));
     }
 
     #[test]
@@ -268,15 +273,17 @@ mod tests {
         let mut originals = Originals::default();
         originals.snapped(1, FROM, at("left"), at("left"));
         originals.snapped(1, at("left"), at("right"), at("right"));
-        assert_eq!(originals.restore(1), Some(FROM));
-        assert_eq!(originals.restore(1), None);
+        assert_eq!(originals.original(1), Some(FROM));
+        originals.forget(1);
+        assert_eq!(originals.original(1), None);
         originals.snapped(1, FROM, at("left"), at("left"));
         let dragged = rect(500, 400, 300, 300);
         originals.snapped(1, dragged, at("left"), at("left"));
-        assert_eq!(originals.restore(1), Some(dragged));
+        assert_eq!(originals.original(1), Some(dragged));
+        originals.forget(1);
         originals.snapped(1, FROM, at("left"), at("left"));
         originals.retain(|id| id != 1);
-        assert_eq!(originals.restore(1), None);
+        assert_eq!(originals.original(1), None);
     }
 
     #[test]
@@ -294,7 +301,8 @@ mod tests {
             rect(600, 30, 500, 701),
         );
         originals.snapped(1, rect(600, 30, 500, 701), at("left"), at("left"));
-        assert_eq!(originals.restore(1), Some(FROM));
+        assert_eq!(originals.original(1), Some(FROM));
+        originals.forget(1);
     }
 
     #[test]

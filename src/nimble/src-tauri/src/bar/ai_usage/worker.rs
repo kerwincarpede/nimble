@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Listener, Manager};
@@ -31,8 +31,37 @@ enum Message {
     Checked(Job, Result<Reading, Error>),
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn elapsed_with_sleep() -> Duration {
+    #[cfg(target_os = "linux")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    #[cfg(target_os = "macos")]
+    const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid timespec for the call to fill in.
+    if unsafe { libc::clock_gettime(CLOCK, &raw mut time) } != 0 {
+        return Duration::ZERO;
+    }
+    Duration::new(
+        u64::try_from(time.tv_sec).unwrap_or_default(),
+        u32::try_from(time.tv_nsec).unwrap_or_default(),
+    )
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn elapsed_with_sleep() -> Duration {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    START.elapsed()
+}
+
 fn clock() -> Instant {
-    Instant::now() + CLOCK_HEADROOM
+    static START: LazyLock<(Instant, Duration)> =
+        LazyLock::new(|| (Instant::now() + CLOCK_HEADROOM, elapsed_with_sleep()));
+    let (start, at) = *START;
+    start + elapsed_with_sleep().saturating_sub(at)
 }
 
 fn unix_now() -> i64 {
@@ -393,6 +422,14 @@ mod tests {
     #[test]
     fn a_recent_check_is_remembered_even_just_after_the_computer_starts() {
         assert!(clock().checked_sub(Duration::from_secs(30 * 60)).is_some());
+    }
+
+    #[test]
+    fn the_clock_keeps_pace_with_time_awake() {
+        let (before, awake) = (clock(), Instant::now());
+        std::thread::sleep(Duration::from_millis(20));
+        let awake = awake.elapsed();
+        assert!(clock().duration_since(before) >= awake.saturating_sub(Duration::from_millis(1)));
     }
 
     #[test]

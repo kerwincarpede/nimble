@@ -5,6 +5,7 @@ import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { runsCompositorCommand, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
+import { useKeptFocus } from "../app/useKeptFocus";
 import { useNarrowerThan } from "../app/useNarrowerThan";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import PanelRow from "../leader/PanelRow";
@@ -40,7 +41,7 @@ const WIDE_LAYOUT = LIBRARY_LAYOUT + 9 + 360;
 export default function WorkspacePage({ onShowLeader, initialStart = null, focusBench = null }: Props) {
   const host = useHost();
   const { platform } = host;
-  const { snapshot, profiles, error, save, change, reload, retry, discard } = useWorkspaces();
+  const { snapshot, profiles, error, save, change, reload, retry, discard, hiddenRun, hideRun: setHiddenRun } = useWorkspaces();
   const { config } = useLeaders();
   const toast = useToast();
   const activation = useActivation();
@@ -53,7 +54,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const [deskNames, setDeskNames] = useState<string[] | null>(null);
   const [deskColors, setDeskColors] = useState<Record<string, string>>({});
   const [displays, setDisplays] = useState<Displays | null>(null);
-  const [hiddenRun, setHiddenRun] = useState<number | null>(null);
   const [activityTicks, setActivityTicks] = useState<Record<string, number>>({});
   const [seenFocus, setSeenFocus] = useState(0);
   const benchList = useRef<HTMLUListElement>(null);
@@ -61,7 +61,6 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   if (focusBench && focusBench.request !== seenFocus) {
     setSeenFocus(focusBench.request);
     setSelected(focusBench.id);
-    setHiddenRun(null);
     setCreating(null);
   }
   usePageEvent<string>(ACTIVITY_EVENT, ({ payload }) => {
@@ -92,6 +91,8 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const current = profiles.find(({ id }) => id === selected) ?? profiles[0] ?? null;
   const run = activation.activation && activation.activation.id !== hiddenRun ? activation.activation : null;
   const running = activation.active;
+  const keepFocus = useKeptFocus(running || activation.busy, () =>
+    document.querySelector<HTMLElement>(".benches-page .run-foot button:enabled") ?? document.querySelector<HTMLElement>(".benches-page .wi-actions button:enabled"));
   const runInProgress = run && isRunning(run);
   const stopRun = () => { if (run) void activation.cancel(run.id); };
   const hideRun = () => { if (run) setHiddenRun(run.id); };
@@ -165,7 +166,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
 
   return (
     <DeskColors value={deskColors}>
-    <div className={`benches-page${compact ? " compact" : ""}${slim ? " slim" : ""}`}>
+    <div className={`benches-page${compact ? " compact" : ""}${slim ? " slim" : ""}`} {...keepFocus}>
       {slim && recovered}
       <PanelRow panel="benches-library" compact={slim} minRemaining={compact ? 520 : 520 + 9 + 360} first={(
       <aside className="list-pane" aria-label="Benches">
@@ -217,10 +218,10 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
               profile={current}
               profiles={profiles}
               compact={compact}
-              runError={activation.error}
+              runError={activation.errorFor(current.id)}
               damaged={snapshot.profileErrors[current.id]}
               displays={displays} deskNames={deskNames}
-              save={save}
+              save={save.state === "waiting" && save.bench && save.bench.id !== current.id ? { ...save, problem: `${save.bench.name} needs fixing first. ${save.problem}` } : save}
               onRetrySave={retry}
               onDiscardEdits={() => void discard()}
               health={health}

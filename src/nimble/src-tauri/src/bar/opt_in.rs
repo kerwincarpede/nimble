@@ -21,12 +21,13 @@ pub(super) fn shows(display: &Display, id: &str) -> bool {
 
 pub(super) fn check_panel(display: &Display, panel: PanelId) -> Result<(), String> {
     match widgets::by_panel(panel) {
-        Some(widget) if widget.opt_in && !shows(display, widget.id) => Err(format!(
-            "Show the {} widget on the Widgets page first.",
-            widget.name
-        )),
+        Some(widget) if widget.opt_in && !shows(display, widget.id) => Err(show_first(widget)),
         _ => Ok(()),
     }
+}
+
+pub(super) fn show_first(widget: widgets::Widget) -> String {
+    format!("Show the {} widget on the Widgets page first.", widget.name)
 }
 
 pub(super) fn watched() -> impl Iterator<Item = (PanelId, &'static str)> {

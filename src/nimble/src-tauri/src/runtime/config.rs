@@ -1401,7 +1401,7 @@ impl ConfigStore {
         value: Value,
         based_on: &str,
     ) -> Result<String, ConfigError> {
-        self.update_namespace_with_related("tiling", based_on, &["leaders"], |_| Ok(value))
+        self.update_namespace_with_related("tiling", based_on, &["leaders"], |_| Ok(value), |_| {})
     }
 
     pub fn update_namespace(
@@ -1410,7 +1410,17 @@ impl ConfigStore {
         based_on: &str,
         update: impl FnOnce(Option<Value>) -> Result<Value, ConfigError>,
     ) -> Result<String, ConfigError> {
-        self.update_namespace_with_related(name, based_on, &[], update)
+        self.update_namespace_with_related(name, based_on, &[], update, |_| {})
+    }
+
+    pub fn update_namespace_and(
+        &self,
+        name: &str,
+        based_on: &str,
+        update: impl FnOnce(Option<Value>) -> Result<Value, ConfigError>,
+        follow: impl FnOnce(&mut BTreeMap<String, Value>),
+    ) -> Result<String, ConfigError> {
+        self.update_namespace_with_related(name, based_on, &[], update, follow)
     }
 
     fn update_namespace_with_related(
@@ -1419,6 +1429,7 @@ impl ConfigStore {
         based_on: &str,
         extra: &[&str],
         update: impl FnOnce(Option<Value>) -> Result<Value, ConfigError>,
+        follow: impl FnOnce(&mut BTreeMap<String, Value>),
     ) -> Result<String, ConfigError> {
         check_namespace(name)?;
         let _guard = write_guard();
@@ -1443,6 +1454,7 @@ impl ConfigStore {
                     validate_shortcut_edit(&value, shortcuts.as_ref())?;
                 }
                 namespaces.insert(name.into(), value);
+                follow(namespaces);
                 Ok(())
             },
             || Ok(None),

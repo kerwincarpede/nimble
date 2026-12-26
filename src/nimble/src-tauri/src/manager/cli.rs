@@ -600,10 +600,10 @@ fn find(word: &str) -> Option<&'static Command> {
 /// Whether a word that names no command looks like one. Launch flags, paths
 /// and links still open the app.
 fn looks_like_command(word: &str) -> bool {
-    word.starts_with(|c: char| c.is_ascii_lowercase())
+    word.starts_with(|c: char| c.is_ascii_alphabetic())
         && word
             .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
 }
 
 /// Reads the arguments after `nimble`. `None` means they are for the app,
@@ -764,7 +764,7 @@ fn run(request: Request) -> i32 {
             return 0;
         }
         Request::Unknown(word) => {
-            let hint = suggestion(&word)
+            let hint = suggestion(&word.to_ascii_lowercase().replace('_', "-"))
                 .map(|name| format!(" Did you mean `nimble {name}`?"))
                 .unwrap_or_default();
             eprintln!("Unknown command: {word}.{hint}\nRun `nimble help` to see every command.");
@@ -954,6 +954,9 @@ mod tests {
         assert_eq!(suggestion("workspace-swich"), Some("workspace-switch"));
         assert_eq!(suggestion("toggle-floating"), Some("toggle-float"));
         assert_eq!(suggestion("xyzzy"), None);
+        for word in ["Status", "WORKSPACE-NEXT", "workspace_next"] {
+            assert_eq!(read(&[word]), Some(Request::Unknown(word.into())));
+        }
     }
 
     #[test]

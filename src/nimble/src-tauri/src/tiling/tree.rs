@@ -346,6 +346,19 @@ impl Container {
         })
     }
 
+    pub(super) fn accordion_entered(&self, from: WindowId, to: WindowId) -> Option<Vec<WindowId>> {
+        self.children.iter().find_map(|child| match &child.node {
+            Node::Container(inner) if inner.holds(to) => {
+                if inner.mode == Mode::Accordion && !inner.holds(from) {
+                    Some(inner.windows())
+                } else {
+                    inner.accordion_entered(from, to)
+                }
+            }
+            _ => None,
+        })
+    }
+
     pub fn follows_focus(&self) -> bool {
         self.mode == Mode::Scrolling || self.has_accordion()
     }

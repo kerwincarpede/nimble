@@ -1,5 +1,7 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import type { InstallProgress, UpdateInfo } from "./updates";
 import { CHANNEL_LOCKED, CHECK_EVERY_MS, channelName, useUpdates } from "./useUpdates";
@@ -50,6 +52,21 @@ describe("useUpdates", () => {
     });
     expect(checks(calls)).toBe(2);
     await waitFor(() => expect(result.current.available?.info.version).toBe("0.6.0"));
+    expect(result.current.dialog).toBe(false);
+  });
+
+  it("follows a channel changed in the configuration and offers what that channel has", async () => {
+    let channel: "stable" | "edge" = "stable";
+    const calls = backend(() => (channel === "edge" ? "0.6.0" : "0.5.0"), { update_channel: () => channel });
+    const { result } = renderHook(() => useUpdates());
+    await waitFor(() => expect(result.current.available?.info.version).toBe("0.5.0"));
+    await act(() => emit(CONFIG_CHANGED_EVENT, { file: "settings.toml" }));
+    expect(checks(calls)).toBe(1);
+    channel = "edge";
+    await act(() => emit(CONFIG_CHANGED_EVENT, { file: "settings.toml" }));
+    await waitFor(() => expect(result.current.channel).toBe("edge"));
+    await waitFor(() => expect(result.current.available?.info.version).toBe("0.6.0"));
+    expect(checks(calls)).toBe(2);
     expect(result.current.dialog).toBe(false);
   });
 

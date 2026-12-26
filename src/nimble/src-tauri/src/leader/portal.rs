@@ -169,6 +169,9 @@ static WORKSPACE_PROBLEM: Mutex<Option<String>> = Mutex::new(None);
 /// Workspace keys the portal didn't bind, or why it couldn't, for the
 /// Workspace shortcut error.
 pub(crate) fn workspace_problem() -> Option<String> {
+    if super::lock(&WORKSPACE_KEYS).is_empty() {
+        return None;
+    }
     super::lock(&WORKSPACE_PROBLEM).clone()
 }
 
@@ -326,6 +329,15 @@ pub fn is_current(handle: &str, session: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_workspace_key_problem_goes_once_there_are_no_keys() {
+        *crate::leader::lock(&WORKSPACE_KEYS) = vec![(1, "ALT+1".into())];
+        note_workspace_result(Err("your desktop has no shortcuts portal"));
+        assert!(workspace_problem().is_some());
+        crate::leader::lock(&WORKSPACE_KEYS).clear();
+        assert_eq!(workspace_problem(), None);
+    }
 
     #[test]
     fn a_missing_shortcuts_backend_reads_as_a_missing_portal() {

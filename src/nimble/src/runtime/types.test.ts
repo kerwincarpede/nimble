@@ -28,6 +28,16 @@ describe("website lists", () => {
   });
 });
 
+describe("addresses", () => {
+  it.each(["localhost:3000", "example.com:8080/x", "192.168.1.4:80", "https://", "http:/"])("does not take %s for a full address", (url) => {
+    expect(targetProblem({ type: "url", url }, "linux")).toMatch(/full address/);
+  });
+
+  it.each(["http://localhost:3000", "https://example.com", "mailto:me@example.com", "vscode://file/a:1", "tel:123"])("takes %s", (url) => {
+    expect(targetProblem({ type: "url", url }, "linux")).toBeNull();
+  });
+});
+
 describe("commands", () => {
   it("states the output limit in the same unit as its field", () => {
     const command = { mode: "shell" as const, script: "make", cwd: null, env: [], timeoutMs: 1000, maxOutputBytes: 1024 * 1024 };

@@ -459,6 +459,7 @@ pub struct Engine {
     layout_change: Option<LayoutChange>,
     active_zones: BTreeMap<String, zones::ZoneLayout>,
     zone_assignments: BTreeMap<String, zones::Assignments>,
+    left_zones: BTreeMap<WindowId, zones::LeftZone>,
     windows: BTreeMap<WindowId, Tracked>,
     areas: BTreeMap<String, (String, Rect, InnerGaps)>,
     config: Option<TilingConfig>,
@@ -785,6 +786,7 @@ impl Engine {
         self.rule_titles.remove(&id);
         self.reopen_shapes.remove(&id);
         self.float_slots.remove(&id);
+        self.left_zones.remove(&id);
         self.minimised.slots.remove(&id);
     }
 
@@ -831,6 +833,11 @@ impl Engine {
         rename_key(&mut self.away, old, new);
         self.history.rename(old, new);
         rename_values(self.zone_floats.values_mut().flatten(), old, new);
+        rename_values(
+            self.left_zones.values_mut().map(|left| &mut left.tree),
+            old,
+            new,
+        );
         rename_values(self.reassigned.values_mut(), old, new);
         rename_values(
             self.float_slots.values_mut().map(|slot| &mut slot.tree),
@@ -881,6 +888,60 @@ impl Engine {
                     .find(|s| s.id == display)
                     .map_or(config.layout, |s| config.layout_for(&s.id, &s.name))
             })
+    }
+
+    fn lay_out_afresh(
+        &mut self,
+        screens: &[Screen],
+        previous: &TilingConfig,
+        config: &TilingConfig,
+    ) {
+        let kept: BTreeSet<String> = self
+            .trees
+            .keys()
+            .chain(self.away.keys())
+            .filter(|key| {
+                let display = self.desks.display(key);
+                let name = screens
+                    .iter()
+                    .find(|screen| screen.id == display)
+                    .map_or("", |screen| screen.name.as_str());
+                let before = self.layout_for(screens, previous, key);
+                before == self.layout_for(screens, config, key)
+                    && (self.has_own_layout(key)
+                        || previous.own_layout(display, name) == config.own_layout(display, name))
+            })
+            .cloned()
+            .collect();
+        self.leave_strips(|key| !kept.contains(key));
+        self.trees.retain(|key, _| kept.contains(key));
+        self.away.retain(|key, _| kept.contains(key));
+        self.tree_layouts.retain(|key, _| kept.contains(key));
+        self.areas.retain(|key, _| kept.contains(key));
+        for tracked in self.windows.values_mut() {
+            if tracked
+                .tree
+                .as_deref()
+                .is_some_and(|key| kept.contains(key))
+            {
+                continue;
+            }
+            tracked.tree = None;
+            tracked.member = None;
+            tracked.target = None;
+            tracked.float_moved = false;
+        }
+    }
+
+    fn has_own_layout(&self, key: &str) -> bool {
+        let display = self.desks.display(key);
+        self.desks.layouts.contains_key(key)
+            || self
+                .desks
+                .display_layouts
+                .get(key)
+                .and_then(|levels| levels.get(display))
+                .is_some_and(|level| level.layout.is_some())
     }
 
     fn current_mode(&self, screens: &[Screen], config: &TilingConfig, key: &str) -> tree::Mode {
@@ -1281,9 +1342,7 @@ impl Engine {
     }
 
     fn leave(&mut self, screens: &[Screen], id: WindowId, key: &str) {
-        if let Some(assigned) = self.zone_assignments.get_mut(key) {
-            assigned.remove(&id);
-        }
+        self.leave_zone(id, key);
         if self.fullscreen.get(key) == Some(&id) {
             self.fullscreen.remove(key);
         }
@@ -1625,21 +1684,12 @@ impl Engine {
                     }
                 }
             }
-            if previous.as_ref().is_none_or(|p| {
+            if let Some(previous) = previous.as_ref().filter(|p| {
                 p.layout != config.layout || p.display_layouts() != config.display_layouts()
             }) {
-                self.leave_strips();
-                self.trees.clear();
-                self.away.clear();
-                self.tree_layouts.clear();
-                self.areas.clear();
-                for tracked in self.windows.values_mut() {
-                    tracked.tree = None;
-                    tracked.member = None;
-                    tracked.target = None;
-                    tracked.float_moved = false;
-                }
-            } else if previous.is_some_and(|p| {
+                self.lay_out_afresh(screens, previous, config);
+            }
+            if previous.is_some_and(|p| {
                 p.accordion_padding != config.accordion_padding
                     || p.main_and_stack != config.main_and_stack
                     || p.displays
@@ -2043,7 +2093,7 @@ impl Engine {
                 let beside = slot.is_some_and(|slot| {
                     self.trees
                         .get_mut(&*key)
-                        .is_some_and(|tree| slot.put_back(tree, id))
+                        .is_some_and(|tree| slot.put_back(tree, id, self.main_shapes.get(&*key)))
                 });
                 tracked.member = enrol(
                     &mut self.desks,
@@ -2463,6 +2513,9 @@ impl Engine {
             let frames = if let Some(layout) = zone_layout {
                 let orientation = self.orientation(screens, &key);
                 let assigned = self.zone_assignments.entry(key.to_string()).or_default();
+                if !self.left_zones.is_empty() {
+                    layout.bring_back(assigned, &tree.windows(), &key, &mut self.left_zones);
+                }
                 if !self.reopen_shapes.is_empty() {
                     for id in tree.windows() {
                         if !assigned.contains_key(&id)
@@ -3012,7 +3065,7 @@ pub(crate) fn screen_for(screens: &[Screen], frame: Rect) -> &Screen {
         .unwrap_or(&screens[0])
 }
 
-fn fit_frame(frame: Rect, target: &Screen, screens: &[Screen]) -> Rect {
+pub(crate) fn fit_frame(frame: Rect, target: &Screen, screens: &[Screen]) -> Rect {
     let area = target.work_area;
     let width = frame.width.min(area.width).max(0);
     let height = frame.height.min(area.height).max(0);
@@ -5171,6 +5224,12 @@ impl Tiler {
                         tree.edit(action, id, area, gap, config.accordion_padding)?
                     {
                         let accordion = tree.has_accordion();
+                        let target = match action {
+                            actions::Action::Focus(_) if accordion => {
+                                self.front_of_accordion(&key, id, target)
+                            }
+                            _ => target,
+                        };
                         if accordion {
                             _accordion_focus_change = self.desktop.layout_change();
                         }
@@ -5194,6 +5253,7 @@ impl Tiler {
                 self.engine.areas.remove(&*key);
             }
             if action == actions::Action::Flatten
+                && let Some(tree) = self.engine.trees.get(&*key)
                 && let Some(mode) = self.engine.workspace_modes.get_mut(&*key)
             {
                 *mode = tree.mode;
@@ -5230,6 +5290,22 @@ impl Tiler {
             return None;
         }
         Some(search.finish())
+    }
+
+    fn front_of_accordion(&self, key: &str, from: WindowId, target: WindowId) -> WindowId {
+        let shown: Vec<WindowId> = self
+            .engine
+            .trees
+            .get(key)
+            .and_then(|tree| tree.accordion_entered(from, target))
+            .into_iter()
+            .flatten()
+            .filter(|window| !self.engine.parked.contains(window))
+            .collect();
+        if shown.len() < 2 {
+            return target;
+        }
+        self.desktop.frontmost(&shown).unwrap_or(target)
     }
 
     fn front_of_zone_in_tree(&self, tree: &Container, target: WindowId, zone: Rect) -> WindowId {
@@ -5454,7 +5530,10 @@ impl Tiler {
             _ => {
                 let tree = self.engine.trees.get_mut(key)?;
                 match tree.focus_target(action, id, area, gap, config.accordion_padding) {
-                    Ok(target) => target?,
+                    Ok(target) => {
+                        let (target, accordion) = target?;
+                        (self.front_of_accordion(key, id, target), accordion)
+                    }
                     Err(error) => return self.stopped_at_edge(id, error),
                 }
             }
@@ -6862,6 +6941,8 @@ mod tests {
         pointer: Option<(i32, i32)>,
         button: bool,
         stale: BTreeSet<WindowId>,
+        minimised: Option<WindowId>,
+        in_front: Option<WindowId>,
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -6923,6 +7004,22 @@ mod tests {
         fn stale(&self) -> BTreeSet<WindowId> {
             self.0.lock().unwrap().stale.clone()
         }
+        fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+            let front = self.0.lock().unwrap().in_front?;
+            candidates.contains(&front).then_some(front)
+        }
+        fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
+            let state = self.0.lock().unwrap();
+            let minimised = state.minimised?;
+            Some(
+                state
+                    .windows
+                    .iter()
+                    .map(|w| w.id)
+                    .chain([minimised])
+                    .collect(),
+            )
+        }
     }
 
     fn navigation(config: &TilingConfig) -> (Arc<Mutex<Navigation>>, Tiler, [Screen; 1]) {
@@ -6975,6 +7072,86 @@ mod tests {
     fn all_frames(state: &Arc<Mutex<Navigation>>) -> Vec<(WindowId, Rect)> {
         let state = state.lock().unwrap();
         state.windows.iter().map(|w| (w.id, w.frame)).collect()
+    }
+
+    fn frames_after_a_break(config: &TilingConfig, id: WindowId, minimise: bool) -> [Frames; 2] {
+        let (state, mut tiler, screens) = navigation(config);
+        state.lock().unwrap().focused = id;
+        settle_history(&mut tiler, &screens, config);
+        let arranged = all_frames(&state).into_iter().collect();
+        if minimise {
+            let mut held = state.lock().unwrap();
+            let index = held.windows.iter().position(|w| w.id == id).unwrap();
+            let hidden = held.windows.remove(index);
+            held.focused = held.windows[0].id;
+            held.minimised = Some(id);
+            drop(held);
+            settle_history(&mut tiler, &screens, config);
+            state.lock().unwrap().windows.push(hidden);
+        } else {
+            for _ in 0..2 {
+                tiler
+                    .action(actions::Action::Float, &screens, config)
+                    .unwrap();
+                settle_history(&mut tiler, &screens, config);
+            }
+        }
+        settle_history(&mut tiler, &screens, config);
+        [arranged, all_frames(&state).into_iter().collect()]
+    }
+
+    #[test]
+    fn moving_focus_into_an_accordion_group_lands_on_the_window_in_front() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        for settled in [true, false] {
+            let (state, mut tiler, screens) = navigation(&config);
+            state.lock().unwrap().focused = 2;
+            settle_history(&mut tiler, &screens, &config);
+            for action in [Action::Join(Direction::Right), Action::Layout] {
+                tiler.action(action, &screens, &config).unwrap();
+                settle_history(&mut tiler, &screens, &config);
+            }
+            for (front, other) in [(3, 2), (2, 3)] {
+                let mut held = state.lock().unwrap();
+                held.focused = 1;
+                held.in_front = Some(front);
+                drop(held);
+                if settled {
+                    settle_history(&mut tiler, &screens, &config);
+                }
+                tiler
+                    .action(Action::Focus(Direction::Right), &screens, &config)
+                    .unwrap();
+                assert_eq!(state.lock().unwrap().focused, front, "not {other}");
+            }
+        }
+    }
+
+    type Frames = BTreeMap<WindowId, Rect>;
+
+    #[test]
+    fn a_window_floated_or_minimised_comes_back_to_its_zone() {
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0, "outer": 0, "layout": "zones", "zoneLayout": "halves",
+        }))
+        .unwrap();
+        for id in 1..=3 {
+            for minimise in [false, true] {
+                let [before, after] = frames_after_a_break(&config, id, minimise);
+                assert_eq!(after, before, "window {id}, minimised: {minimise}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_floated_or_minimised_comes_back_to_the_main_area_or_the_stack() {
+        for id in 1..=3 {
+            for minimise in [false, true] {
+                let [before, after] = frames_after_a_break(&main_and_stack(60), id, minimise);
+                assert_eq!(after, before, "window {id}, minimised: {minimise}");
+            }
+        }
     }
 
     #[test]
@@ -7246,6 +7423,87 @@ mod tests {
         tiler.action(Action::Undo(1), &screens, &scrolling).unwrap();
         settle_history(&mut tiler, &screens, &scrolling);
         assert_eq!(tiler.engine.trees["A"], columns);
+    }
+
+    #[test]
+    fn undo_restores_a_scrolling_column_s_width() {
+        use actions::{Action, Column};
+        let scrolling: TilingConfig = serde_json::from_value(
+            serde_json::json!({"inner": 0, "outer": 0, "layout": "scrolling"}),
+        )
+        .unwrap();
+        for column in [Column::CycleWidth, Column::Maximise] {
+            let (state, mut tiler, screens) = navigation(&scrolling);
+            let arranged = all_frames(&state);
+            tiler
+                .action(Action::Column(column), &screens, &scrolling)
+                .unwrap();
+            settle_history(&mut tiler, &screens, &scrolling);
+            let changed = all_frames(&state);
+            assert_ne!(changed, arranged);
+            tiler.action(Action::Undo(1), &screens, &scrolling).unwrap();
+            settle_history(&mut tiler, &screens, &scrolling);
+            assert_eq!(all_frames(&state), arranged);
+            tiler.action(Action::Redo(1), &screens, &scrolling).unwrap();
+            settle_history(&mut tiler, &screens, &scrolling);
+            assert_eq!(all_frames(&state), changed);
+        }
+    }
+
+    #[test]
+    fn undoing_a_layout_choice_returns_a_workspace_to_float() {
+        use actions::Action;
+        let config = TilingConfig {
+            layout: tree::Mode::Float,
+            ..no_gaps()
+        };
+        let (state, mut tiler, screens) = workspace_navigation(&config);
+        let floating = all_frames(&state);
+        let mode = |tiler: &Tiler| tiler.engine.current_mode(&screens, &config, "Code");
+        assert_eq!(mode(&tiler), tree::Mode::Float);
+        tiler
+            .choose_workspace_mode(&screens, &config, "Code", tree::Mode::Tiles)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(mode(&tiler), tree::Mode::Tiles);
+        assert!(tiler.holds(1));
+        assert_ne!(all_frames(&state), floating);
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(mode(&tiler), tree::Mode::Float);
+        assert!(!tiler.holds(1));
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(mode(&tiler), tree::Mode::Tiles);
+        assert!(tiler.holds(1));
+    }
+
+    #[test]
+    fn undo_floats_an_app_its_rule_floats_again() {
+        use actions::Action;
+        let config = TilingConfig {
+            float: vec![AppRule {
+                app_name: Some("Editor".into()),
+                ..AppRule::default()
+            }],
+            ..no_gaps()
+        };
+        let (_state, mut tiler, screens) = workspace_navigation(&config);
+        assert!(!tiler.holds(1));
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(tiler.holds(1));
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(!tiler.holds(1));
+        assert_eq!(
+            tiler.engine.current_mode(&screens, &config, "Code"),
+            tree::Mode::Tiles
+        );
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(tiler.holds(1));
+        assert!(!tiler.holds(2));
     }
 
     #[test]
@@ -7815,6 +8073,8 @@ mod tests {
             pointer: None,
             button: false,
             stale: BTreeSet::new(),
+            minimised: None,
+            in_front: None,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &config);
@@ -7857,6 +8117,8 @@ mod tests {
             pointer: None,
             button: false,
             stale: BTreeSet::new(),
+            minimised: None,
+            in_front: None,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &accordion);
@@ -9740,6 +10002,51 @@ mod tests {
         engine.desks.selected.insert("B".into(), "Design".into());
         engine.step(&screens, &windows, &config);
         assert_eq!(engine.trees["Design"].mode, tree::Mode::Accordion);
+    }
+
+    #[test]
+    fn a_layout_chosen_for_one_display_keeps_the_arrangement_on_the_others() {
+        use actions::{Action, Direction};
+        let screens = vec![
+            screen("A", "Built-in", rect(0, 0, 900, 500), true),
+            screen("B", "External", rect(900, 0, 900, 500), false),
+        ];
+        let windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Browser", rect(10, 10, 100, 100)),
+            window(3, "Terminal", rect(20, 20, 100, 100)),
+            window(4, "Mail", rect(1000, 0, 100, 100)),
+            window(5, "Chat", rect(1010, 10, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let area = scenario.engine.areas["A"].1;
+        scenario
+            .engine
+            .trees
+            .get_mut("A")
+            .unwrap()
+            .edit(
+                Action::Join(Direction::Right),
+                1,
+                area,
+                tree::InnerGaps::all(0),
+                0,
+            )
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        let (_, before) = scenario.step();
+        scenario.config.displays = vec![rules::DisplayRule {
+            id: Some("B".into()),
+            layout: Some(tree::Mode::Accordion),
+            ..Default::default()
+        }];
+        scenario.step();
+        let (_, after) = scenario.step();
+        assert_eq!(scenario.engine.trees["B"].mode, tree::Mode::Accordion);
+        for id in 1..=3 {
+            assert_eq!(after[&id], before[&id], "window {id}");
+        }
     }
 
     #[test]
@@ -12447,6 +12754,15 @@ mod tests {
             )]
             .into(),
             zone_floats: [(1, Some(name()))].into(),
+            left_zones: [(
+                1,
+                zones::LeftZone {
+                    tree: name(),
+                    zone: "halves-1".into(),
+                    shared: false,
+                },
+            )]
+            .into(),
             fullscreen: [(name(), 1)].into(),
             float_slots: [(
                 1,
@@ -12488,7 +12804,7 @@ mod tests {
         };
         let count = |engine: &Engine, name: &str| format!("{engine:?}").matches(name).count();
         let records = count(&engine, "OldName");
-        assert_eq!(records, 28);
+        assert_eq!(records, 29);
 
         engine.rename_desk("OldName", "NewName");
 

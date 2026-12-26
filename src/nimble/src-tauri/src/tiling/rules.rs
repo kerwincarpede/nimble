@@ -137,7 +137,7 @@ impl From<EdgesInput> for Edges {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, from = "EdgeOverridesInput")]
 pub struct EdgeOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub top: Option<i32>,
@@ -147,6 +147,42 @@ pub struct EdgeOverrides {
     pub left: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub right: Option<i32>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+enum EdgeOverridesInput {
+    All(i32),
+    Each {
+        top: Option<i32>,
+        bottom: Option<i32>,
+        left: Option<i32>,
+        right: Option<i32>,
+    },
+}
+
+impl From<EdgeOverridesInput> for EdgeOverrides {
+    fn from(input: EdgeOverridesInput) -> Self {
+        match input {
+            EdgeOverridesInput::All(value) => Self {
+                top: Some(value),
+                bottom: Some(value),
+                left: Some(value),
+                right: Some(value),
+            },
+            EdgeOverridesInput::Each {
+                top,
+                bottom,
+                left,
+                right,
+            } => Self {
+                top,
+                bottom,
+                left,
+                right,
+            },
+        }
+    }
 }
 
 impl EdgeOverrides {
@@ -529,6 +565,42 @@ impl PartialEq for TitlePattern {
 }
 
 impl Eq for TitlePattern {}
+
+const APP_KEYS: [&str; 8] = [
+    "platform",
+    "bundleId",
+    "appName",
+    "exe",
+    "aumid",
+    "desktopId",
+    "wmClass",
+    "label",
+];
+
+const WINDOW_KEYS: [&str; 10] = [
+    "title",
+    "titleRegex",
+    "kind",
+    "manage",
+    "workspace",
+    "windows",
+    "width",
+    "height",
+    "minWidth",
+    "minHeight",
+];
+
+fn known_keys(entry: &serde_json::Value, known: &[&str]) -> Result<(), String> {
+    let unknown = entry
+        .as_object()
+        .and_then(|rule| rule.keys().find(|key| !known.contains(&key.as_str())));
+    match unknown {
+        Some(key) => Err(format!(
+            "`{key}` is not a key this rule knows. Check its spelling."
+        )),
+        None => Ok(()),
+    }
+}
 
 /// A `[[tiling.rules]]` entry: an optional app, title, title pattern and
 /// kind, and what to do with the windows that match all of them.
@@ -938,7 +1010,10 @@ impl TilingConfig {
                 Some(serde_json::Value::Array(entries)) => {
                     for (index, entry) in entries.into_iter().enumerate() {
                         let number = index + 1;
-                        match serde_json::from_value::<AppRule>(entry) {
+                        match known_keys(&entry, &APP_KEYS).and_then(|()| {
+                            serde_json::from_value::<AppRule>(entry)
+                                .map_err(|error| error.to_string())
+                        }) {
                             Ok(rule) => {
                                 if let Err(error) = rule.validate() {
                                     problems.push(format!("[[{table}]] rule {number}: {error}"));
@@ -964,8 +1039,11 @@ impl TilingConfig {
             Some(serde_json::Value::Array(entries)) => {
                 for (index, entry) in entries.into_iter().enumerate() {
                     let number = index + 1;
-                    match serde_json::from_value::<WindowRule>(entry)
-                        .map_err(|error| error.to_string())
+                    match known_keys(&entry, &[&APP_KEYS[..], &WINDOW_KEYS[..]].concat())
+                        .and_then(|()| {
+                            serde_json::from_value::<WindowRule>(entry)
+                                .map_err(|error| error.to_string())
+                        })
                         .and_then(WindowRule::prepare)
                     {
                         Ok(rule) => window_rules.push(rule),
@@ -1357,6 +1435,10 @@ impl TilingConfig {
             .unwrap_or(self.layout)
     }
 
+    pub(super) fn own_layout(&self, id: &str, name: &str) -> Option<Mode> {
+        self.rule(id, name).and_then(|rule| rule.layout)
+    }
+
     pub fn next_layout(&self, current: Mode) -> Mode {
         let order = Mode::ALL;
         let at = order.iter().position(|mode| *mode == current).unwrap_or(0);
@@ -1634,6 +1716,36 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn one_number_sets_every_outer_side_of_a_display_or_zone_layout() {
+        let config = TilingConfig::from_namespace(Some(&json!({
+            "outer": 20,
+            "displays": [{"name": "Studio", "outer": 4}, {"name": "Desk", "outer": {"top": 6}}],
+            "zoneLayouts": [{
+                "id": "mine", "name": "Mine",
+                "zones": [{"id": "all", "x": 0, "y": 0, "width": 10000, "height": 10000}],
+                "spacing": {"outer": 3},
+            }],
+        })))
+        .unwrap();
+        let sides = |value| EdgeOverrides {
+            top: value,
+            bottom: value,
+            left: value,
+            right: value,
+        };
+        assert_eq!(config.displays[0].outer, sides(Some(4)));
+        assert_eq!(
+            config.displays[1].outer,
+            EdgeOverrides {
+                top: Some(6),
+                ..EdgeOverrides::default()
+            }
+        );
+        let spacing = config.zone_layouts[0].spacing.as_ref().unwrap();
+        assert_eq!(spacing.outer, sides(Some(3)));
     }
 
     #[test]
@@ -2609,6 +2721,54 @@ mod tests {
         ]));
         assert!(placement(&config, "Commit", &["code"]).is_empty());
         assert!(!placement(&config, "main.rs", &["code"]).is_empty());
+    }
+
+    #[test]
+    fn a_misspelt_key_in_an_app_rule_is_a_problem_and_the_rule_matches_nothing() {
+        let config = TilingConfig::from_namespace(Some(&serde_json::json!({
+            "rules": [
+                {"appName": "Mail", "titel": "Drafts", "manage": "exclude"},
+                {"appName": "Notes", "manage": "exclude"},
+            ],
+            "float": [{"appName": "Chat", "tittle": "Call"}],
+        })))
+        .unwrap();
+        let problems = config.rule_problems();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems[0].starts_with("[[float]] rule 1: `tittle`"),
+            "{problems:?}"
+        );
+        assert!(
+            problems[1].starts_with("[[rules]] rule 1: `titel`"),
+            "{problems:?}"
+        );
+        assert_eq!(config.rules.len(), 1);
+        assert!(config.float.is_empty());
+    }
+
+    #[test]
+    fn every_key_of_an_app_rule_is_known() {
+        let keys = |schema: schemars::Schema| {
+            let mut keys: Vec<String> = schema.as_value()["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+            keys.sort();
+            keys
+        };
+        let sorted = |known: &[&str]| {
+            let mut known: Vec<String> = known.iter().map(|key| (*key).to_owned()).collect();
+            known.sort();
+            known
+        };
+        assert_eq!(keys(schemars::schema_for!(AppRule)), sorted(&APP_KEYS));
+        assert_eq!(
+            keys(schemars::schema_for!(WindowRule)),
+            sorted(&[&APP_KEYS[..], &WINDOW_KEYS[..]].concat())
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import Dialog from "../app/Dialog";
 import { NumberField } from "./SetupControls";
@@ -30,4 +31,35 @@ it("lets Esc close the dialog when there is nothing to undo", async () => {
   await user.click(screen.getByRole("spinbutton", { name: "Outer gap" }));
   await user.keyboard("{Escape}");
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+function Saved({ save }: { save: (value: number | null) => boolean }) {
+  const [value, setValue] = useState<number | undefined>(undefined);
+  return <>
+    <NumberField label="Top" optional value={value} onCommit={(next) => { if (save(next)) setValue(next ?? undefined); }} />
+    <button type="button" onClick={() => setValue(undefined)}>Own gaps off</button>
+  </>;
+}
+
+it("saves a number again after it was cleared elsewhere", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(() => true);
+  render(<Saved save={save} />);
+  const top = screen.getByRole("spinbutton", { name: "Top" });
+  await user.type(top, "50{Enter}");
+  await user.click(screen.getByRole("button", { name: "Own gaps off" }));
+  expect(top).toHaveValue(null);
+  await user.type(top, "50{Enter}");
+  await user.tab();
+  expect(save.mock.calls).toEqual([[50], [50]]);
+});
+
+it("tries a number again on Enter after its save failed", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  render(<Saved save={save} />);
+  await user.type(screen.getByRole("spinbutton", { name: "Top" }), "50{Enter}");
+  await user.keyboard("{Enter}");
+  await user.tab();
+  expect(save.mock.calls).toEqual([[50], [50]]);
 });

@@ -21,6 +21,16 @@ export function itemsAt(items: MenuItem[], path: string[]): MenuItem[] | null {
   return current;
 }
 
+export function openMenu(items: MenuItem[], path: string[]): string[] {
+  let length = path.length;
+  while (length && !itemsAt(items, path.slice(0, length))) length -= 1;
+  return path.slice(0, length);
+}
+
+export function followPath(path: string[], from: string[], to: string[]): string[] {
+  return from.every((key, index) => path[index] === key) ? [...to, ...path.slice(from.length)] : path;
+}
+
 export function breadcrumbs(items: MenuItem[], path: string[]): string[] {
   const labels: string[] = [];
   let current = items;
@@ -66,7 +76,22 @@ export function restorable(profile: Profile): boolean {
   return (profile.layouts ?? []).some((layout) => layout.placements.length > 0) || !!profile.waylandCommand;
 }
 
-export function menuProblem(items: MenuItem[], profiles?: readonly Profile[]): string | null {
+function savedLinks(items: MenuItem[], found = new Set<string>()): ReadonlySet<string> {
+  for (const item of items) {
+    if (item.type === "submenu") savedLinks(item.items, found);
+    else if (item.type === "action") for (const platform of PLATFORMS) {
+      const target = item.action.targets[platform];
+      if (target.type === "url" || target.type === "urls") found.add(JSON.stringify(target));
+    }
+  }
+  return found;
+}
+
+export function menuProblem(items: MenuItem[], profiles?: readonly Profile[], saved: MenuItem[] = []): string | null {
+  return itemsProblem(items, profiles, savedLinks(saved));
+}
+
+function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefined, links: ReadonlySet<string>): string | null {
   const seen = new Set<string>();
   for (const item of items) {
     const keyProblem = menuKeyProblem(item.key);
@@ -75,7 +100,7 @@ export function menuProblem(items: MenuItem[], profiles?: readonly Profile[]): s
     seen.add(item.key);
     if (item.type === "submenu") {
       if (!item.label.trim()) return "Give the menu a label.";
-      const nested = menuProblem(item.items, profiles);
+      const nested = itemsProblem(item.items, profiles, links);
       if (nested) return nested;
     } else if (item.type === "bench") {
       if (!item.label.trim()) return "Give the action a label.";
@@ -94,11 +119,11 @@ export function menuProblem(items: MenuItem[], profiles?: readonly Profile[]): s
     } else {
       for (const platform of PLATFORMS) {
         const target = item.action.targets[platform];
-        const links = target.type === "url" ? [target.url] : target.type === "urls" ? target.urls : [];
-        if (links.some((url) => /^raycast:/i.test(url) && !/^raycast:\/\/[^/?#\s]/i.test(url))) {
+        const urls = target.type === "url" ? [target.url] : target.type === "urls" ? target.urls : [];
+        if (urls.some((url) => /^raycast:/i.test(url) && !/^raycast:\/\/[^/?#\s]/i.test(url))) {
           return "Paste the full Raycast deeplink.";
         }
-        const problem = targetProblem(target, platform);
+        const problem = targetProblem(target, platform, links.has(JSON.stringify(target)));
         if (problem) return `${item.action.label} on ${PLATFORM_NAMES[platform]}: ${problem}`;
       }
     }

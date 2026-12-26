@@ -23,7 +23,7 @@ export function useHistory<T>(initial: T, earlier: T[] = []) {
   });
   const onKeyDown = (event: KeyboardEvent) => {
     if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
-    if (event.target instanceof HTMLInputElement && event.target.type === "number") return;
+    if (event.target instanceof HTMLInputElement && ["number", "search", "text"].includes(event.target.type)) return;
     event.preventDefault();
     if (event.shiftKey) redo();
     else undo();

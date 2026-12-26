@@ -9,7 +9,7 @@ Give a calculator room to float, keep a dictation overlay close, or open your no
 
 ## App rules
 
-Open **Workspaces → App rules** and choose **Add rule**. Choose the app you used last, search your installed apps, or enter an identifier yourself and pick what it is under **Saved as**. Then pick a rule and choose **Add rule**. It applies within a second.
+Open **Workspaces → App rules** and choose **Add rule**. Choose the app you used last, search your installed apps, or enter an identifier yourself and pick what it is under **Saved as**. Then pick a rule and choose **Add rule**. It applies within a second. A new rule for the same windows replaces the one they had.
 
 | Rule | What happens |
 | --- | --- |
@@ -24,6 +24,8 @@ When a sent window doesn't take focus as it opens, the Workspace bar names where
 ### New rule from this window
 
 Run **New rule from this window** (`rule-from-window`) from a key in **Workspaces → Keys** or with `nimble rule-from-window`. Nimble opens **Add rule** for the focused window's app, with its title and, for a dialog or fixed-size window, its kind already filled in. **What placed this window** lists the rules that match it, most specific first, so you can see why it landed where it did.
+
+**App rules** lists the rules that cover a whole app with **Float on its Workspace** or **Exclude from management**. Change or remove any other rule, such as one for a window title or one that sends an app to a Workspace, under `[[tiling.rules]]` in the configuration.
 
 Select a rule to change it, or choose **Use Workspace layout** and **Remove rule** to tile the app like any other. Under **IDs this rule covers**, **Add ID** adds another identifier, for example when an app has a helper process with its own ID. **Filter rules** and **All**, **Floats** and **Excluded** narrow a long list.
 
@@ -40,7 +42,7 @@ If a rule doesn't catch an app, check the identifier:
 | Linux | **Desktop entry ID**, with or without `.desktop` | Exactly |
 | Linux | **Window class**, for windows without a desktop entry | Exactly |
 
-If a window is hidden when you exclude it, Nimble brings it back first, and the rule shows **Releasing** meanwhile. If it shows **Not released yet**, use **Try again** or **Bring all windows back**. **An app rule matches nothing** at the top means a rule in your configuration names no app; choose **Open configuration** to fix it.
+If a window is hidden when you exclude it, Nimble brings it back first, and the rule shows **Releasing** meanwhile. If it shows **Not released yet**, use **Try again** or **Bring all windows back**. **An app rule matches nothing** at the top means a rule in your configuration names no app or has a misspelt key; choose **Open configuration** to fix it.
 
 ### Rules for some of an app's windows
 

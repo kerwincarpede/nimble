@@ -69,7 +69,7 @@ export interface ConfigSnapshot {
 export type RunOutcome =
   | { status: "handedOff" }
   | { status: "exited"; code: number | null; stdout: string; stderr: string; truncated: boolean }
-  | { status: "timedOut" };
+  | { status: "timedOut"; output: string };
 
 export interface BackgroundStatus {
   tray: boolean;
@@ -126,11 +126,18 @@ export function linksOf(target: Extract<Target, { type: "url" | "urls" }>): stri
   return target.type === "url" ? [target.url] : target.urls;
 }
 
-export function validUrl(url: string): boolean {
+function savedUrl(url: string): boolean {
   return /^[A-Za-z][A-Za-z0-9+.-]*:\S+$/.test(url);
 }
 
-export function targetProblem(target: Target, platform: Platform): string | null {
+export function validUrl(url: string): boolean {
+  if (!savedUrl(url)) return false;
+  const hostWithPort = /^(localhost|[^:]*\.[^:]*):\d+([/?#]|$)/i.test(url);
+  return !hostWithPort && !/^https?:\/*$/i.test(url);
+}
+
+export function targetProblem(target: Target, platform: Platform, unchanged = false): string | null {
+  const valid = unchanged ? savedUrl : validUrl;
   switch (target.type) {
     case "unavailable":
       return null;
@@ -144,11 +151,11 @@ export function targetProblem(target: Target, platform: Platform): string | null
     case "folder":
       return target.path.trim() ? null : "Choose a folder.";
     case "url":
-      return validUrl(target.url) ? null : "Enter a full address, such as https://example.com";
+      return valid(target.url) ? null : "Enter a full address, such as https://example.com";
     case "urls":
       if (target.urls.length < 2) return "Add at least two websites.";
       if (target.urls.length > MAX_URLS) return `Open at most ${MAX_URLS} websites with one action.`;
-      return target.urls.every(validUrl) ? null : "Enter a full address for every website, such as https://example.com";
+      return target.urls.every(valid) ? null : "Enter a full address for every website, such as https://example.com";
     case "command": {
       const c = target.command;
       const empty = c.mode === "argv" ? !c.program.trim() : !c.script.trim();

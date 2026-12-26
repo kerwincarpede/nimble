@@ -223,7 +223,26 @@ impl RuleChange {
             rule.min_height = self.min_height;
             let rule = rule.prepare()?;
             let entry = json!(rule);
-            if !list.contains(&entry) {
+            let mut replaced = false;
+            list.retain_mut(|old| {
+                let matches_the_same =
+                    serde_json::from_value::<WindowRule>(old.clone()).is_ok_and(|old| {
+                        same_identity(&old.app, &rule.app)
+                            && old.title == rule.title
+                            && old.title_regex == rule.title_regex
+                            && old.kind == rule.kind
+                    });
+                if !matches_the_same {
+                    return true;
+                }
+                let first = !replaced;
+                if first {
+                    old.clone_from(&entry);
+                    replaced = true;
+                }
+                first
+            });
+            if !replaced {
                 list.push(entry);
             }
         }
@@ -525,6 +544,30 @@ mod tests {
             rule.apply(Some(saved.clone())).unwrap(),
             saved,
             "saved once"
+        );
+    }
+
+    #[test]
+    fn a_new_rule_for_the_same_windows_replaces_the_old_one() {
+        let slack = bundle("com.tinyspeck.slackmacgap");
+        let mut rule = change("Slack", vec![slack.clone()], UseWorkspaceLayout);
+        rule.workspace = Some("chat".into());
+        let mut saved = rule.apply(None).unwrap();
+        let mut titled = change("Slack", vec![slack.clone()], UseWorkspaceLayout);
+        titled.title = Some("Huddle".into());
+        titled.workspace = Some("calls".into());
+        saved = titled.apply(Some(saved)).unwrap();
+        rule.workspace = Some("mail".into());
+        saved = rule.apply(Some(saved)).unwrap();
+        let sent: Vec<_> = saved["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|rule| (rule["title"].as_str(), rule["workspace"].as_str()))
+            .collect();
+        assert_eq!(
+            sent,
+            [(None, Some("mail")), (Some("Huddle"), Some("calls"))]
         );
     }
 

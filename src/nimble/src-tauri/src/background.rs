@@ -296,7 +296,7 @@ fn run_tray_command(app: &AppHandle, command: TrayCommand) {
                     Some((name, target)) => crate::manager::run_from_menu(name, target),
                     None => crate::manager::recover(),
                 };
-                tray_menu::update(&app);
+                tray_menu::update_after_command(&app);
                 if let Err(error) = result {
                     app.dialog()
                         .message(error)

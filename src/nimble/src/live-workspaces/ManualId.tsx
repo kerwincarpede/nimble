@@ -8,17 +8,17 @@ export default function ManualId({ platform, label, onAdd, action }: {
   platform: Platform;
   label: string;
   action: string;
-  onAdd: (rule: AppRule) => void;
+  onAdd: (rule: AppRule) => void | Promise<boolean>;
 }) {
   const ids = useId();
   const [text, setText] = useState("");
   const [field, setField] = useState<ManualField | null>(null);
   const kinds = MANUAL_KINDS[platform];
   const chosen = field ?? guessField(text, platform);
-  const submit = () => {
+  const submit = async () => {
     const rule = manualRule(text, chosen);
     if (!rule) return;
-    onAdd(rule);
+    if ((await onAdd(rule)) === false) return;
     setText("");
     setField(null);
   };
@@ -29,14 +29,14 @@ export default function ManualId({ platform, label, onAdd, action }: {
         <input id={`${ids}-text`} className="mono" value={text} autoComplete="off" spellCheck={false}
           placeholder={kinds.find((kind) => kind.field === chosen)?.hint}
           onChange={(event) => setText(event.currentTarget.value)}
-          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); submit(); } }} />
+          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void submit(); } }} />
       </label>
       <div className="ws-field">
         <span>Saved as</span>
         <Dropdown label="Saved as" value={chosen} onChange={(value) => setField(kinds.find((kind) => kind.field === value)?.field ?? null)}
           options={kinds.map((kind) => ({ value: kind.field, label: kind.name }))} />
       </div>
-      <button type="button" className="btn" disabled={!text.trim()} onClick={submit}>{action}</button>
+      <button type="button" className="btn" disabled={!text.trim()} onClick={() => void submit()}>{action}</button>
     </div>
   );
 }

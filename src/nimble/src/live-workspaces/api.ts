@@ -41,7 +41,7 @@ export interface NamedWorkspace {
   displays: string[];
   enter: WorkspaceAction[];
   leave: WorkspaceAction[];
-  keys: { chord: string; scope: "direct" | "service"; command: string }[];
+  keys: { chord: string; scope: "direct" | "service" | "gesture"; command: string }[];
   benches: { name: string; landing: boolean; placements: number }[];
   commands: string[];
 }

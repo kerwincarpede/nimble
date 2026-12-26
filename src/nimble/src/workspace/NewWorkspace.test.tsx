@@ -306,6 +306,37 @@ describe("NewWorkspace", () => {
     await act(async () => {});
   });
 
+  it("keeps what you added and removed when you go back to change the ticks", async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onCreate } = show("capture");
+    const box = async (name: RegExp) => within(await screen.findByRole("list", { name: "Open now" })).getByRole("checkbox", { name });
+    await user.click(await box(/Homepage/));
+    await user.click(await box(/Slack/));
+    await user.click(screen.getByRole("button", { name: "Continue with 2 things" }));
+    await user.type(screen.getByLabelText("Name"), "Design");
+    await user.click(tab(/What opens/));
+    await user.click(screen.getByRole("button", { name: /Website/ }));
+    await user.type(screen.getByLabelText("Address"), "https://example.com{Enter}");
+    expect(tab(/What opens/)).toHaveTextContent("3 things");
+
+    await user.click(tab(/Name/));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await box(/Homepage/);
+    await user.click(screen.getByRole("button", { name: "Continue with 2 things" }));
+    expect(tab(/What opens/)).toHaveTextContent("3 things");
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(await box(/Slack/));
+    await user.click(await box(/Icons/));
+    await user.click(screen.getByRole("button", { name: "Continue with 1 thing" }));
+    await user.click(create());
+    const made = onCreate.mock.lastCall?.[0];
+    expect(made?.items.map((item) => item.label)).toEqual(["Figma", "example.com"]);
+    expect(made?.layouts?.[0].placements.map(({ title }) => title)).toEqual(["Homepage", "Icons"]);
+    await act(async () => {});
+  });
+
   it("captures workspace and order only for ticked rows when opted in", async () => {
     const user = userEvent.setup();
     backend(() => ({ ...windowsOpen, windows: windowsOpen.windows.map((window, index) => ({ ...window, assignment: { state: "managed", desk: "Code", order: 2 - index } })) }));
@@ -366,4 +397,38 @@ describe("NewWorkspace", () => {
     show("capture");
     await waitFor(() => expect(screen.getByText(/Nimble can't see the open windows here\./)).toBeInTheDocument());
   });
+});
+
+describe("focus in New Bench", () => {
+  it("stays in the dialog when Enter ends the name", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing{Enter}");
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it("stays in the dialog when the last Next goes away", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+  });
+});
+
+it("keeps a started Bench on Escape and says how to leave", async () => {
+  const user = userEvent.setup();
+  backend();
+  const { onClose } = show("blank");
+  await user.type(screen.getByRole("textbox", { name: "Name" }), "Writing");
+  await user.keyboard("{Escape}");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Writing");
+  expect(screen.getByText(/isn’t created yet/)).toBeVisible();
+  await user.clear(screen.getByRole("textbox", { name: "Name" }));
+  await user.keyboard("{Escape}");
+  expect(onClose).toHaveBeenCalledOnce();
 });

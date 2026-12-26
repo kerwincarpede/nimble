@@ -597,7 +597,7 @@
 .workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-heading small { display: block; }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-needs { font: 560 11.5px/1.2 var(--theme-font); padding: 4px 8px; vertical-align: 3px; }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-btn { height: 28px; box-sizing: border-box; border: 0; background: var(--p-fill); }
-.workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-btn:disabled { opacity: 1; color: var(--p-ink-2); }
+.workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-btn[aria-disabled="true"] { opacity: 1; color: var(--p-ink-2); }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-card { padding: 14px 0 0; border-top: 1px solid var(--p-line); background: none; }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-card + .bar-github-card { margin-top: 14px; }
 .workspace-bar.bar-preset[data-skin="folio"] .bar-panel .bar-github-repo { font-size: 13.5px; letter-spacing: -.01em; }

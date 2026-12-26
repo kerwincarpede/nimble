@@ -224,6 +224,56 @@ describe("zone editor", () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it("takes back a typed size on Escape and keeps the other edits", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={close} />);
+    const area = within(screen.getByRole("dialog"));
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
+    await user.click(area.getByRole("button", { name: "Top and bottom" }));
+    const width = area.getByRole("spinbutton", { name: "Width" });
+    const before = Number((width as HTMLInputElement).value);
+    await replaceText(user, width, "900");
+    await user.keyboard("{Escape}");
+    expect(close).not.toHaveBeenCalled();
+    expect(width).toHaveValue(before);
+    await user.tab();
+    expect(area.getByRole("button", { name: new RegExp(`^Zone 1, ${before} by`) })).toBeVisible();
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+    width.focus();
+    await user.keyboard("{Escape}");
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the keyboard on the zone that takes over from a removed one", async () => {
+    const user = userEvent.setup();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const area = within(screen.getByRole("dialog"));
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    area.getByRole("button", { name: /^Zone 2,/ }).focus();
+    await user.keyboard("{Backspace}");
+    expect(area.queryByRole("button", { name: /^Zone 2,/ })).toBeNull();
+    expect(area.getByRole("button", { name: /^Zone 1,/ })).toHaveFocus();
+    await user.keyboard("{Control>}z{/Control}");
+    expect(area.getByRole("button", { name: /^Zone 2,/ })).toBeVisible();
+  });
+
+  it("leaves undo in the Layout name field to the field", async () => {
+    const user = userEvent.setup();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const area = within(screen.getByRole("dialog"));
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
+    await user.click(area.getByRole("button", { name: "Top and bottom" }));
+    await user.click(area.getByRole("button", { name: /^Zone 1,/ }));
+    const name = area.getByRole("textbox", { name: "Layout name" });
+    await user.type(name, " wide");
+    expect(fireEvent.keyDown(name, { key: "z", ctrlKey: true })).toBe(true);
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+    expect(name).toHaveValue("Halves wide");
+  });
+
   it.each(["Only Built-in", "Change all 3"])("asks before changing a shared layout and honours %s", async (choice) => {
     const user = userEvent.setup();
     const onApply = vi.fn().mockResolvedValue(undefined);
@@ -416,5 +466,72 @@ describe("edit on a display", () => {
     expect(screen.queryByRole("button", { name: "From my windows" })).toBeNull();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(finish).toHaveBeenCalledWith({ result: { kind: "cancelled" } }));
+  });
+});
+
+describe("focus in the zone editor", () => {
+  it("stays in the dialog after deleting a saved layout", async () => {
+    const user = userEvent.setup();
+    const spare = { id: "unused", name: "Spare", zones: HALVES.zones };
+    render(<ZoneEditor snapshot={{ ...base, tiling: { layout: "tiles", zoneLayouts: [spare] } }} target={{ level: DEFAULT_LEVEL }} onApply={vi.fn()} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Delete Spare" }));
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+  });
+});
+
+describe("recovering in the zone editor", () => {
+  it("goes back to the edits when Escape answers the shared layout question", async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    const snapshot = { ...base, workspaces: [{ ...docs, zoneLayout: saved.id }], tiling: { zoneLayout: saved.id, zoneLayouts: [saved] } };
+    render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={close} />);
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Use the default instead" }));
+    await user.click(dialog.getByRole("button", { name: /^Zone 1,/ }));
+    await user.click(dialog.getByRole("button", { name: "Top and bottom" }));
+    await user.click(dialog.getByRole("button", { name: "Apply" }));
+    expect(dialog.getByText(/is also used by/)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard("{Escape}");
+    expect(dialog.queryByText(/is also used by/)).toBeNull();
+    expect(dialog.getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("takes a drag key changed outside Nimble when it reloads", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn().mockRejectedValueOnce("The configuration changed outside Nimble. Reload it before saving.").mockResolvedValue(undefined);
+    const saveKeys = vi.fn().mockResolvedValue(true);
+    const close = vi.fn();
+    const editor = (snapshot: WorkspaceSnapshot) => <ZoneEditor snapshot={snapshot} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onReload={vi.fn()} onClose={close} onSaveDragKeys={saveKeys} />;
+    const { rerender } = render(editor(base));
+    await user.click(screen.getByRole("switch", { name: "Use zones" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(await screen.findByRole("button", { name: "Reload" }));
+    rerender(editor({ ...base, revision: "r2", tiling: { ...base.tiling, zoneDragModifier: "shift", desktopZoneDragModifier: "shift" } }));
+    expect(screen.getByRole("combobox", { name: "Hold while dragging" })).toHaveTextContent("Shift");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(saveKeys).not.toHaveBeenCalled();
+  });
+
+  it("reloads after an outside change and applies the same edits", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn().mockRejectedValueOnce("The configuration changed outside Nimble. Reload it before saving.").mockResolvedValue(undefined);
+    const close = vi.fn();
+    const editor = (snapshot: WorkspaceSnapshot, reload = vi.fn()) => <ZoneEditor snapshot={snapshot} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onReload={reload} onClose={close} />;
+    const reload = vi.fn();
+    const { rerender } = render(editor(base, reload));
+    await user.click(screen.getByRole("switch", { name: "Use zones" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(await screen.findByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledOnce();
+    const changed = { ...base, revision: "r2" };
+    rerender(editor(changed, reload));
+    expect(screen.getByRole("status")).toHaveTextContent("Your zone changes are still here");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(onApply.mock.calls.map(([from]) => (from as WorkspaceSnapshot).revision)).toEqual([base.revision, "r2"]);
+    expect(onApply.mock.calls[1][1]).toEqual(onApply.mock.calls[0][1]);
   });
 });

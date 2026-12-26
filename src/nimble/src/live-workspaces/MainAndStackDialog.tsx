@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Segmented } from "../app/controls";
 import Dialog from "../app/Dialog";
 import {
-  boundedSize, DEFAULT_MAIN_SIZE, MAIN_SIDES, mainAndStackFrames, mainAndStackSettings, resolveSide, saveMainAndStack,
+  boundedSize, DEFAULT_MAIN_SIZE, MAIN_SIDES, MAIN_SIZES, mainAndStackFrames, mainAndStackSettings, resolveSide, saveMainAndStack,
   type MainAndStack, type MainSide, type NewWindow, type StackStyle,
 } from "./mainAndStack";
 import { NumberField, type SetupProps } from "./SetupControls";
@@ -68,7 +68,7 @@ export default function MainAndStackDialog({ snapshot, disabled, save, onClose }
         </div>
         <div className="wp-field">
           <span aria-hidden="true">Main size</span>
-          <NumberField label="Main size" hideLabel unit="%" max={100} value={settings.size} placeholder={DEFAULT_MAIN_SIZE} disabled={disabled}
+          <NumberField label="Main size" hideLabel unit="%" max={100} clamp={MAIN_SIZES} value={settings.size} placeholder={DEFAULT_MAIN_SIZE} disabled={disabled}
             onCommit={(value) => value !== null && change({ size: boundedSize(value) })} />
           <small className="ws-muted">The main area’s share of the display, from 20 to 80%.</small>
         </div>

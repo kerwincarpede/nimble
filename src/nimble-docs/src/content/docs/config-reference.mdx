@@ -12,7 +12,7 @@ Everything lives in `settings.toml` or a file it includes. Each heading below is
 | Key | Values |
 | --- | --- |
 | `version` | `2` at the top of `settings.toml`. An included file may leave it out. Nimble refuses a file from a newer version. |
-| `include` | The files to read as well: `"parts/keys.toml"`, or `{ path = "tiling.toml", into = "tiling" }` to put a file under a section. See [Use more than one file](/nimble/config-files/#use-more-than-one-file). |
+| `include` | A list of files to read as well, such as `["parts/keys.toml"]`. Use `{ path = "tiling.toml", into = "tiling" }` in the list to put a file under a section. See [Use more than one file](/nimble/config-files/#use-more-than-one-file). |
 
 A first line such as `#:schema file:///…/settings.schema.json` points your editor at Nimble's schema, which Nimble writes to its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things). An editor that supports it, such as VS Code with a TOML extension, then suggests keys as you type.
 
@@ -438,7 +438,7 @@ outer = { top = 4 }
 scrolling = { peek = 18 }
 ```
 
-Match a display by `name` or `id`. Each other key is optional and takes the same values as in `[tiling]`. Here, an `outer` side you leave out keeps the value from `[tiling]`. `scrolling` takes only `peek`, and if you give only its `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
+Match a display by `name` or `id`. Each other key is optional and takes the same values as in `[tiling]`. One `outer` number sets all four sides; in a table, a side you leave out keeps the value from `[tiling]`. `scrolling` takes only `peek`, and if you give only its `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
 
 On Windows, a monitor that doesn't report a model name is named from its maker and product code, such as `HKM 2700` or `Dell 40F1`. Earlier versions named it `\\.\DISPLAY1`, a number Windows can change. Entries and Workspaces that still use that name keep matching the monitor while it has that number. Change the display's layout, gaps or side windows in Nimble to save the entry under the readable name.
 
@@ -523,7 +523,7 @@ manage = "tile"
 
 Nimble checks a window's title when it opens and while it changes in the first 2 seconds, so a later title change, such as a new browser tab, doesn't move it. Nimble leaves dialogs alone unless a `"float"` rule matches them; then they float on their Workspace and hide and return with it.
 
-A rule matches a window only when everything it names matches. Without an app, it matches every app's windows on its `platform`, or on every system when it has none. A rule with a title beats one with a kind, which beats one that names only the app; among equal rules, `"exclude"` wins, and otherwise the first one listed. A rule with a pattern that doesn't compile, an unknown `kind`, or nothing to match shows as a problem on the **App rules** page, and Nimble skips it.
+A rule matches a window only when everything it names matches. Without an app, it matches every app's windows on its `platform`, or on every system when it has none. A rule with a title beats one with a kind, which beats one that names only the app; among equal rules, `"exclude"` wins, and otherwise the first one listed. A rule with a pattern that doesn't compile, an unknown `kind`, a misspelt key, or nothing to match shows as a problem on the **App rules** page, and Nimble skips it.
 
 ### Send and size windows
 
@@ -628,7 +628,7 @@ Each runs a shell command when the Workspace or the focused window changes. See 
 ```
 
 - Write a key as modifiers and a key joined by `+`. Each key needs a modifier: `Alt` (or `Option`), `Shift`, `Control` (or `Ctrl`), `Super` (or `Command`, `Cmd`), or `Hyper` for all four. Name the key as printed, such as `A`, `1`, `F5` or `Space`, or by its code, such as `Semicolon`, `Equal`, `Comma` or `Backquote`.
-- A shell command runs with `sh -c`, or `cmd /C` on Windows, only while Nimble manages windows.
+- A shell command runs with `sh -c`, or `cmd /C` on Windows, only while Nimble manages windows. It stops after 60 seconds. If it fails, **Workspaces** says why until you press another command key.
 - `resize grow`, `resize shrink`, `snap grow` and `snap shrink` repeat while you hold the key. In [service mode](#service-keys), add `--stay` to stay in it after one.
 - `pause` pauses window management, like `nimble pause`. Window keys stop while Nimble is paused, so resume with **Resume** in **Workspaces** or `nimble resume`.
 - `reload` reads the configuration again.

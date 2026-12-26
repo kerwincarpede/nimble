@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -198,7 +200,36 @@ pub fn valid_url(url: &str) -> bool {
     scheme_ok && !rest.is_empty() && !url.chars().any(char::is_whitespace)
 }
 
+pub fn under_home(folder: &str, home: &Path) -> String {
+    match folder.trim().strip_prefix('~') {
+        Some("") => home.display().to_string(),
+        Some(rest) if rest.starts_with(std::path::is_separator) => home
+            .join(
+                Path::new(rest.trim_start_matches(std::path::is_separator))
+                    .components()
+                    .collect::<PathBuf>(),
+            )
+            .display()
+            .to_string(),
+        _ => folder.to_owned(),
+    }
+}
+
 impl Target {
+    pub fn with_home(&self, home: Option<&Path>) -> Self {
+        let mut target = self.clone();
+        let folder = match &mut target {
+            Self::App { folder, .. } => folder.as_mut(),
+            Self::Folder { path } => Some(path),
+            Self::Command { command } => command.cwd.as_mut(),
+            Self::Unavailable | Self::Url { .. } | Self::Urls { .. } => None,
+        };
+        if let (Some(folder), Some(home)) = (folder, home) {
+            *folder = under_home(folder, home);
+        }
+        target
+    }
+
     pub fn app_folder(&self) -> Option<&str> {
         match self {
             Self::App { folder, .. } => folder.as_deref(),
@@ -425,6 +456,15 @@ mod tests {
     fn bad_urls_are_refused() {
         for url in ["", "example.com", "https://a b", "1http://x"] {
             assert!(!valid_url(url), "{url}");
+        }
+        for url in [
+            "http://localhost:3000",
+            "raycast://extensions",
+            "mailto:a@b.c",
+            "tel:123",
+            "com.example.app:open",
+        ] {
+            assert!(valid_url(url), "{url}");
         }
     }
 

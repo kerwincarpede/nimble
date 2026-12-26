@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Icon } from "../app/icons";
 import { showsBar, useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
+import { useKeptFocus } from "../app/useKeptFocus";
 import { useNarrowerThan } from "../app/useNarrowerThan";
 import { useHighlight } from "../focus/useHighlight";
 import PanelRow from "../leader/PanelRow";
@@ -15,9 +16,10 @@ import AwayDisplay, { type KeptPart } from "./AwayDisplay";
 import { themeText } from "./bar-page/words";
 import { DisplayBarCard, DisplayGapsCard, DisplayLayoutCard } from "./DisplayCards";
 import EventsPage from "./EventsPage";
+import { EVENTS } from "./events";
 import MousePage from "./MousePage";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
-import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, switchDigit, unbindKey, windowCells, workspaceKey } from "./keyBindings";
+import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey } from "./keyBindings";
 import { currentStyle, workspaceModifiers } from "./keyStyles";
 import { workspaceLabels } from "./labels";
 import { useKeyLayout } from "./useKeyLayout";
@@ -135,6 +137,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const rulesRevision = useCallback(() => latest.current?.revision, []);
   const rulesSaved = useCallback(async () => accept(await liveWorkspaces({ kind: "load" })), [accept]);
   const rules = useAppRules({ queue, revision: rulesRevision, saved: rulesSaved });
+  const keepFocus = useKeptFocus(saving || rules.saving);
 
   const rows = snapshot?.workspaces ?? [];
   const layout = useKeyLayout();
@@ -168,6 +171,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     return queue(task, writesConfig).finally(() => setPendingEdits((count) => count - 1));
   };
   const save = (edit: WorkspaceEdit) => {
+    if (edit.kind === "label") return queue(() => saveEdit(edit, latest.current));
     const setup = edit.kind === "overlay";
     if (!setup && saving) return;
     const dialogueBase = setup ? null : dialogue?.base;
@@ -188,7 +192,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         setAnnouncement(edit.app ? "Overlay app saved." : "Overlay app turned off.");
         return true;
       }
-      setDialogue(null);
+      setDialogue((open) => open && edit.kind === "label" ? { ...open, base: next } : null);
       const name = edit.kind === "rename" || edit.kind === "remove" ? edit.target : edit.name;
       const index = next.workspaces.findIndex((row) => row.name === name);
       if (edit.kind === "create" || edit.kind === "rename") {
@@ -197,7 +201,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         setPage((current) => current.kind !== "workspace" || current.workspace !== edit.name ? current
           : index >= 0 ? { kind: "workspace", workspace: next.workspaces[index].name, index } : DISPLAYS);
       }
-      if (gone && edit.kind === "remove") offerRestore(gone, base.workspaces.indexOf(gone), workspaceKey(base.tiling, gone.name, platform, modifiers) ?? switchDigit(base.tiling, gone.name), edit.target);
+      if (gone && edit.kind === "remove") offerRestore(gone, base.workspaces.indexOf(gone), workspaceBindings(base.tiling, gone), edit.target);
       if (edit.kind === "create") toast(`Created ${edit.name}`);
       else if (edit.kind === "rename") toast(`Renamed ${edit.name} to ${edit.target}`);
       else setAnnouncement(edit.kind === "reorder" ? `${edit.name} moved to position ${index + 1} of ${next.workspaces.length}.`
@@ -215,10 +219,10 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     for (const step of steps) if (!(await saveEdit(step, latest.current))) return false;
     return true;
   });
-  const offerRestore = (row: NamedWorkspace, index: number, key: string | null, target: string | null) => {
-    toast(`Removed ${row.name}.${target ? ` Its windows moved to ${target}, and stay there if you undo.` : ""}`, "ok", { label: "Undo", run: () => restore(row, index, key) });
+  const offerRestore = (row: NamedWorkspace, index: number, keys: ReturnType<typeof workspaceBindings>, target: string | null) => {
+    toast(`Removed ${row.name}.${target ? ` Its windows moved to ${target}, and stay there if you undo.` : ""}`, "ok", { label: "Undo", run: () => restore(row, index, keys) });
   };
-  const restore = (row: NamedWorkspace, index: number, key: string | null) => {
+  const restore = (row: NamedWorkspace, index: number, keys: ReturnType<typeof workspaceBindings>) => {
     const steps: WorkspaceEdit[] = [
       { kind: "create", name: row.name, label: row.label, color: row.color, displays: row.displays, position: index },
       ...(row.onlyWhenConnected ? [{ kind: "onlyWhenConnected" as const, name: row.name, on: true }] : []),
@@ -234,7 +238,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       ] },
     });
     void saveSteps(steps).then((saved) => {
-      if (saved && key) void saveSettings((settings) => bindKey(settings, row.name, key, platform, modifiers));
+      if (saved && keys.length) void saveSettings((settings) => restoreBindings(settings, keys));
     });
   };
   const savePreferred = (name: string, change: (displays: string[]) => string[], message: string) => {
@@ -394,7 +398,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }).length, 0)
     + windowCells().reduce((count, cell) => count + chordsFor(tiling, cell).length, 0);
   const hookCount = [tiling?.hooks?.deskChanged, tiling?.hooks?.focusChanged].filter((hook) => hook?.trim()).length;
-  const failedHooks = Object.values(status.hooks ?? {}).filter((result) => result && !result.ok).length;
+  const failedHooks = EVENTS.filter(({ hook, field }) => tiling?.hooks?.[field]?.trim() && status.hooks?.[hook]?.ok === false).length;
   const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : 0;
   const blockedReleases = (status.pendingExclusionReleases ?? rules.rules?.pendingReleases ?? []).filter((release) => release.state === "blocked").length;
   const emptyRules = rules.rules?.problems.length ?? 0;
@@ -431,7 +435,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     : failure?.kind === "save" || (onRules && rules.saveFailed) || (onBar && bar.failed) ? "failed"
       : snapshot.problem || (onRules && rules.rules?.problem) ? "blocked" : "saved";
   const saveStatus = <SaveStatus state={saveState} />;
-  const setupProps: SetupProps = { snapshot, disabled: !!snapshot.problem, save: saveSettings, saveStatus };
+  const setupProps: SetupProps = { snapshot, disabled: !!snapshot.problem, save: saveSettings, saveError: failure?.kind === "save" ? failure.message : null, saveStatus };
   const steps = guideSteps(rows, tiling, macos || !!status.capabilities?.automation, bar.status?.enabled ?? true, barShown, highlight.enabled);
   const guiding = guideOpened || (!hideGuide && steps.some((step) => !step.done));
   const showGuide = () => {
@@ -518,7 +522,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
             { name: row.name, layout: row.layout ?? undefined },
             ...(own && display ? [{ name: `${row.name} on ${display.name}`, layout: own }] : []),
           ]}
-          away={row.displays.length === 1 ? away.find((entry) => entry.workspaces.includes(row.name)) : undefined} known={known} edit={(edit) => void save(edit)} removeAction={removeAction} onOpen={openFromPage}
+          away={row.displays.length === 1 ? away.find((entry) => entry.workspaces.includes(row.name)) : undefined} known={known} edit={save} removeAction={removeAction} onOpen={openFromPage}
           onPreferHere={() => display && savePreferred(row.name, (displays) => preferring(displays, display, status.displays), `${row.name} also prefers ${display.name}`)} onForget={forgetDisplay}
           openZones={(scope) => setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown: shown ?? undefined })}
           keyDigit={macos || status.capabilities?.automation ? {
@@ -546,7 +550,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} fromWindow={page.from}
         workspaces={snapshot.workspaces.map((workspace) => ({ id: workspace.id ?? workspace.name, name: workspace.name }))} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}
-        editable={!snapshot.problem} busy={saving} onOverlay={(app) => void save({ kind: "overlay", app })}
+        editable={!snapshot.problem} busy={saving} onOverlay={async (app) => (await save({ kind: "overlay", app })) ?? false}
         onRecover={() => void manage("recover")} onRetry={() => void manage("retryRelease")} onCode={() => void openTiling()} />;
       case "events": return <EventsPage {...setupProps} onOpen={openFromPage} />;
       case "mouse": return <MousePage {...setupProps} />;
@@ -558,12 +562,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   );
 
   return (
-    <div className="ws-page">
+    <div className="ws-page" {...keepFocus}>
       <ManagementStrip status={status} empty={!rows.length} busy={saving} manage={(action) => void manage(action)}
         openCode={() => void openTiling()} openKeys={() => goTo({ kind: "keys" })} showGuide={showGuide} />
       {(snapshot.problem || error || (failure && !dialogue)) && <div role="alert" className="notice bad">
         <Icon name="warn" />
-        <div>{failure?.message ?? snapshot.problem ?? error} <button type="button" className="btn" onClick={() => { setFailure(null); void reload(); }}>Reload</button> {codeButton}</div>
+        <div>{failure?.message ?? snapshot.problem ?? error} <button type="button" className="btn" onClick={() => { setFailure(null); void reload(); focusOn(TITLE_ID); }}>Reload</button> {codeButton}</div>
       </div>}
       {snapshot.notice && snapshot.notice !== dismissedNotice && <div role="alert" className="notice warn">
         <Icon name="warn" />
@@ -586,11 +590,11 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       {platform === "linux" && host.bar?.unavailable && <p className="notice info" role="note"><Icon name="info" /><span>{host.bar.unavailable}</span></p>}
       <PanelRow panel="workspaces" compact={compact} first={compact ? menu(true) : (fold) => menu(false, fold)} folded={menu(true)}
         second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
-      {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)}
+      {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onReload={() => void reload()} onClose={() => setZoneEditor(null)}
         onSaveDragKeys={macos || status.capabilities?.drag ? (keys) => saveSettings((current) => ({ ...current, ...keys })) : undefined} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null} modifiers={modifiers}
         onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindKey(settings, name, digit, platform, modifiers) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
-        onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}
+        onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={async () => { if (await manage("recover")) setFailure(null); }} />}
     </div>
   );
 }

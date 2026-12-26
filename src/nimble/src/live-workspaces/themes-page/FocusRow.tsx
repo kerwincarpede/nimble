@@ -38,9 +38,10 @@ export default function FocusRow({ theme, focus, undo, onChange }: {
   const [visit, setVisit] = useState<number | null>(null);
   const changes = Object.keys(focus.overrides).length;
   const drawn = canDraw(support);
-  const saveHighlight = (next: HighlightSettings) => {
-    save(next).catch((error: unknown) => toast(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`, "warn"));
-  };
+  const saveHighlight = (next: HighlightSettings) => save(next).then(() => true, (error: unknown) => {
+    toast(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`, "warn");
+    return false;
+  });
   return (
     <>
       <SettingRow title="Window focus" tag={changes ? `${changes} changed` : `From ${theme.name}`} changed={changes > 0}
@@ -52,7 +53,7 @@ export default function FocusRow({ theme, focus, undo, onChange }: {
           onChange({}, `${theme.name} uses its own window focus again.`);
         }}>Reset</button>}
         <button type="button" className="btn sm" aria-label="Change window focus" aria-haspopup="dialog" onClick={() => setVisit(newVisit())}>Change…</button>
-        <Switch label="Window focus" checked={highlight.enabled && drawn} disabled={!drawn} onChange={(enabled) => saveHighlight({ ...highlight, enabled })} />
+        <Switch label="Window focus" checked={highlight.enabled && drawn} disabled={!drawn} onChange={(enabled) => void saveHighlight({ ...highlight, enabled })} />
       </SettingRow>
       {visit !== null && <FocusDialog theme={theme} focus={focus} highlight={highlight} onHighlight={saveHighlight} onClose={() => setVisit(null)}
         onChange={(overrides) => onChange(overrides, `${theme.name}’s window focus changed.`, visit)} />}

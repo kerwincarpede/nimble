@@ -360,6 +360,22 @@ describe("FirstRun", () => {
     expect(snapshot().status.enabled).toBe(true);
   });
 
+  it("adds the app found when Enter is pressed in the search, instead of finishing setup", async () => {
+    const user = userEvent.setup();
+    const { state } = backend({ ownership: "unsupported" });
+    await show(WAYLAND);
+    await press(user, /^Set it up my way/);
+    await heading("Leader and apps");
+    const firefox = await screen.findByRole("checkbox", { name: /Firefox/ });
+    expect(firefox).not.toBeChecked();
+    await user.type(screen.getByRole("searchbox", { name: "Search installed apps" }), "firef{Enter}");
+    expect(await heading("Leader and apps")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /Firefox/ })).toBeChecked();
+    await press(user, /^Finish/);
+    await helpImprove(user);
+    expect(state.leaders.leaders[0].items).toHaveLength(1);
+  });
+
   it("shows each app's own icon, and initials for an app without one", async () => {
     const user = userEvent.setup();
     backend({ ownership: "unsupported" });
@@ -390,6 +406,19 @@ describe("FirstRun", () => {
     expect(Object.values(direct(snapshot().tiling))).toEqual(expect.arrayContaining(["snap left", "snap right"]));
     expect(snapshot().workspaces).toEqual([]);
     expect(sent(calls, "manage")).toEqual([]);
+  });
+
+  it("lists what Quick start sets, whatever was chosen before going back", async () => {
+    const user = userEvent.setup();
+    backend();
+    await show(MAC);
+    const listed = () => setup().getAllByRole("listitem").map((item) => item.textContent);
+    const before = listed();
+    expect(before[0]).toBe("Four Workspaces with the Tiles layout");
+    await press(user, /^Set it up my way/);
+    await user.click(setup().getByRole("radio", { name: "Leave my windows alone" }));
+    await press(user, /^Back/);
+    expect(listed()).toEqual(before);
   });
 
   it("leaves everything unset when every step is skipped, and says what each skip does", async () => {
@@ -910,6 +939,8 @@ describe("FirstRun", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/is already a key for Focus left/);
     await record("l");
     expect(screen.getByRole("alert")).toHaveTextContent(/^Hold Ctrl, Alt or another modifier/);
+    await user.click(within(setup().getByRole("radiogroup", { name: "Main leader" })).getAllByRole("radio")[1]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await record("{Control>}{Meta>}l{/Meta}{/Control}");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await press(user, /^Finish/);
@@ -1011,5 +1042,38 @@ describe("FirstRun", () => {
     }
     await user.click(dialog.getByRole("button", { name: /^Open the Main menu/ }));
     expect(state.opened).toEqual([state.leaders.leaders[0].id]);
+  });
+});
+
+describe("counting Workspaces", () => {
+  beforeEach(() => localStorage.clear());
+
+  const nameWorkspaces = async (user: ReturnType<typeof userEvent.setup>) => {
+    backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await heading("How should windows open?");
+    await user.keyboard("{Enter}");
+    await heading("Choose a key style");
+    await user.keyboard("{Enter}");
+    await heading("Name your Workspaces");
+  };
+
+  it("drops the duplicate name message when that Workspace is removed", async () => {
+    const user = userEvent.setup();
+    await nameWorkspaces(user);
+    const last = screen.getByRole("textbox", { name: "Workspace 4" });
+    await user.clear(last);
+    await user.type(last, "1{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("different name");
+    await user.click(screen.getByRole("button", { name: "Remove a Workspace" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("announces one Workspace in the singular", async () => {
+    const user = userEvent.setup();
+    await nameWorkspaces(user);
+    for (let left = 4; left > 1; left -= 1) await user.click(screen.getByRole("button", { name: "Remove a Workspace" }));
+    expect(screen.getByRole("status", { name: "1 Workspace" })).toBeVisible();
   });
 });

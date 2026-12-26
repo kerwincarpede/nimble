@@ -106,6 +106,8 @@ export function holdsCommandModifier(chord: string): boolean {
   return /(^|\+)(Control|Alt|Super|Hyper)\+/.test(chord);
 }
 
+const TYPED_ALONE = /^(Shift\+)?(Key[A-Z]|Digit\d|Arrow\w+|Space|Tab|Enter|Delete|Semicolon|Equal|Comma|Minus|Period|Slash|Backquote|Bracket\w+|Backslash|IntlBackslash|Quote)$/;
+
 export function quickKeys(platform: Platform, hyper = false): string[] {
   return [...NATIVE_KEYS[platform], ...(hyper ? [CAPS_LOCK] : [])];
 }
@@ -186,6 +188,10 @@ export function conflicts(leaders: Leader[]): Set<string> {
 
 export function triggerProblem(trigger: Trigger, platform: Platform, wayland = false, hyper?: HyperStatus): string | null {
   const problem = portableTriggerProblem(trigger, platform);
+  if (!problem && trigger.mode === "shortcut" && TYPED_ALONE.test(trigger.key)) {
+    const held = platform === "macos" ? "⌃, ⌥ or ⌘" : `Ctrl, Alt or ${platform === "windows" ? "Win" : "Super"}`;
+    return `As a shortcut, ${keyLabel(trigger.key, platform)} would stop working in every app. Hold ${held} with it.`;
+  }
   if (problem || !trigger.key || trigger.mode === "shortcut" || trigger.mode === "hyper") return problem;
   if (wayland) return "Tap and Hold need X11. Choose Shortcut on Wayland.";
   if (trigger.key === CAPS_LOCK && !capsLockTapAvailable(hyper)) {
@@ -230,7 +236,8 @@ function portableTriggerProblem(trigger: Trigger, platform: Platform): string | 
   return null;
 }
 
-export function leadersProblem(leaders: Leader[], platform: Platform, profiles?: readonly Profile[]): string | null {
+export function leadersProblem(leaders: Leader[], platform: Platform, profiles?: readonly Profile[], saved: readonly Leader[] = []): string | null {
+  const savedItems = saved.flatMap((leader) => leader.items);
   const ids = new Set<string>();
   for (const leader of leaders) {
     if (!leader.id || ids.has(leader.id)) return "Each leader needs its own ID.";
@@ -241,7 +248,7 @@ export function leadersProblem(leaders: Leader[], platform: Platform, profiles?:
     if (leader.trigger.mode === "hyper" && leader.items.some((item) => !hyperShortcutKey(item.key))) {
       return `${leader.name}: use a letter, number, unshifted punctuation or a named key for a Hyper shortcut.`;
     }
-    const menu = menuProblem(leader.items, profiles);
+    const menu = menuProblem(leader.items, profiles, savedItems);
     if (menu) return `${leader.name}: ${menu}`;
   }
   const clash = leaders.find((leader) => conflicts(leaders).has(leader.id));

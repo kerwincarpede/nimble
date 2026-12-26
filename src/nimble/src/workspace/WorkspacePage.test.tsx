@@ -93,6 +93,7 @@ interface Options {
   refuse?: string | (() => string | undefined);
   apps?: InstalledApp[];
   excluded?: string[];
+  saveWait?: Promise<void>;
 }
 
 function backend(options: Options = {}) {
@@ -111,7 +112,7 @@ function backend(options: Options = {}) {
           if (reason) throw new Error(reason);
           revision += 1;
           config = request.config;
-          return snapshot();
+          return options.saveWait ? options.saveWait.then(snapshot) : snapshot();
         }
         case "deskNames":
           return ["Code", "Mail"];
@@ -155,7 +156,7 @@ function backend(options: Options = {}) {
   return calls;
 }
 
-function Harness({ host, onShowLeader }: { host: Host; onShowLeader: (focus: LeaderFocus) => void }) {
+function Harness({ host, onShowLeader, away = false }: { host: Host; onShowLeader: (focus: LeaderFocus) => void; away?: boolean }) {
   const workspaces = useWorkspaceStore();
   const leaders = useLeaderStore();
   return (
@@ -163,7 +164,7 @@ function Harness({ host, onShowLeader }: { host: Host; onShowLeader: (focus: Lea
       <WorkspacesContext.Provider value={workspaces}>
         <LeadersContext.Provider value={leaders}>
           <ToastProvider>
-            <WorkspacePage onShowLeader={onShowLeader} />
+            {!away && <WorkspacePage onShowLeader={onShowLeader} />}
             <SaveBar />
           </ToastProvider>
         </LeadersContext.Provider>
@@ -174,8 +175,12 @@ function Harness({ host, onShowLeader }: { host: Host; onShowLeader: (focus: Lea
 
 function renderPage(host: Host = { platform: "macos", wayland: false }) {
   const onShowLeader = vi.fn();
-  render(<Harness host={host} onShowLeader={onShowLeader} />);
-  return { onShowLeader };
+  const { rerender } = render(<Harness host={host} onShowLeader={onShowLeader} />);
+  return {
+    onShowLeader,
+    leavePage: () => rerender(<Harness host={host} onShowLeader={onShowLeader} away />),
+    returnToPage: () => rerender(<Harness host={host} onShowLeader={onShowLeader} />),
+  };
 }
 
 function requests(calls: CommandCall[], kind: WorkspaceRequest["kind"]): WorkspaceRequest[] {
@@ -909,6 +914,26 @@ describe("WorkspacePage", () => {
     expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: 7 }]);
   });
 
+  it("puts the keyboard back on Launch once the Bench has run", async () => {
+    const user = userEvent.setup();
+    let now: Activation | null = null;
+    backend({ activation: () => now, activate: () => { now = running("running", { inBar: true }); return now; } });
+    const outside = document.body.appendChild(document.createElement("button"));
+    renderPage();
+    const launch = await screen.findByRole("button", { name: "Launch Client work" });
+    await waitFor(() => expect(launch).toBeEnabled());
+    launch.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(launch).toBeDisabled());
+    act(() => {
+      outside.focus();
+      outside.remove();
+    });
+    expect(document.body).toHaveFocus();
+    now = running("finished", { inBar: true });
+    await waitFor(() => expect(launch).toHaveFocus(), { timeout: 2000 });
+  });
+
   it("leaves progress to the Workspace bar but keeps Stop on the page", async () => {
     const user = userEvent.setup();
     let now: Activation = running("running", { inBar: true });
@@ -924,6 +949,7 @@ describe("WorkspacePage", () => {
     now = running("finished", { inBar: true });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument(), { timeout: 2000 });
     expect(screen.queryByText(/Client work is ready/)).not.toBeInTheDocument();
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveFocus());
   });
 
   it("shows the step results for a problem the Workspace bar links to", async () => {
@@ -947,6 +973,38 @@ describe("WorkspacePage", () => {
     const alert = await within(inspector()).findByRole("alert");
     expect(alert).toHaveTextContent("profile changed");
     expect(orderItem("Figma").closest(".wi-scroll")).not.toContainElement(alert);
+    await user.click(row("Writing"));
+    expect(within(inspector()).queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(row("Client work"));
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("profile changed");
+  });
+
+  it("names the Bench whose unfinished edit holds up saving", async () => {
+    const user = userEvent.setup();
+    const site: Action = { id: "site", label: "Site", targets: { macos: { type: "url", url: "https://example.com" }, windows: OFF, linux: OFF } };
+    backend({ profiles: [{ ...clientWork, items: [site] }, writing] });
+    renderPage();
+    await loaded();
+    orderItem("Site").focus();
+    await user.keyboard("{Enter}");
+    await user.clear(within(itemDetails()).getByLabelText("Address"));
+    await user.click(row("Writing"));
+    expect(await within(inspector()).findByText(/^not saved yet: Client work needs fixing first\. /)).toBeInTheDocument();
+    await user.click(row("Client work"));
+    expect(within(inspector()).queryByText(/needs fixing first/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a finished run dismissed after leaving the page", async () => {
+    const user = userEvent.setup();
+    backend({ activation: () => running("finished") });
+    const { leavePage, returnToPage } = renderPage();
+    await user.click(within(await screen.findByRole("region", { name: "Launch progress" })).getByRole("button", { name: "Done" }));
+    leavePage();
+    expect(screen.queryByRole("list", { name: "Bench list" })).not.toBeInTheDocument();
+    returnToPage();
+    await loaded();
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "Launch progress" })).not.toBeInTheDocument();
   });
 
   it("shows a launch that fails to start while the narrow details sheet is expanded", async () => {
@@ -1461,6 +1519,22 @@ describe("WorkspacePage", () => {
     expect(await within(inspector()).findByRole("button", { name: "Writing. Rename" })).toBeInTheDocument();
   });
 
+  it("keeps the keyboard on Update from what's open while Nimble looks", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const looked = new Promise<OpenWindows>((resolve) => { finish = () => resolve({ ...openWindows(), available: false, reason: "Grant Accessibility first." }); });
+    backend({ profiles: [{ ...clientWork, layouts: [measuredDesk] }, writing], open: () => looked });
+    renderPage();
+    const windows = await screen.findByRole("region", { name: "Windows" });
+    await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
+    const looking = within(windows).getByRole("button", { name: /^Looking at what's open/ });
+    expect(looking).toBeEnabled();
+    expect(looking).toHaveFocus();
+    finish();
+    expect(await screen.findByText("Grant Accessibility first.")).toBeInTheDocument();
+    expect(within(windows).getByRole("button", { name: /^Update from what's open/ })).toHaveFocus();
+  });
+
   it("captures and updates window positions from what's open", async () => {
     const user = userEvent.setup();
     let open: () => OpenWindows = () => openWindows();
@@ -1516,7 +1590,7 @@ describe("WorkspacePage", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
-    expect(screen.getByRole("button", { name: "Looking at what's open…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Looking at what's open…" })).toHaveAttribute("aria-disabled", "true");
     orderItem("Figma").focus();
     await user.keyboard("{Enter}");
     const heading = within(itemDetails()).getByRole("heading", { name: "Figma" });
@@ -1583,6 +1657,20 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(orderItem("Figma")).toHaveFocus());
     await choose(user, screen.getByLabelText("Landing Workspace"), "Stay where you are");
     await waitFor(() => expect(lastSaved(calls)[0].landingDesk).toBeNull());
+  });
+
+  it("ticks only the window showing the Bench's folder", async () => {
+    const user = userEvent.setup();
+    const editor: Action = { id: "editor", label: "Editor", targets: { macos: { type: "app", app: LINEAR, folder: "/Users/me/site" }, windows: OFF, linux: OFF } };
+    const open = { ...openWindows().windows[0], app: LINEAR, appName: "Editor" };
+    backend({ profiles: [{ ...clientWork, items: [editor], layouts: [{ ...measuredDesk, placements: [{ ...desk.placements[0], itemId: "editor" }] }] }], open: () => openWindows([
+      { ...open, id: "w1", title: "main.ts - site" },
+      { ...open, id: "w2", title: "main.ts - blog" },
+    ]) });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
+    expect(await screen.findByRole("checkbox", { name: /main\.ts - site/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /main\.ts - blog/ })).not.toBeChecked();
   });
 
   it("opens the arrange dialog from the More menu", async () => {
@@ -1746,4 +1834,35 @@ describe.each<{ platform: "windows" | "linux"; editor: AppId; chat: AppId }>([
     expect(within(settings()).getByText(/It can't on this computer/)).toBeInTheDocument();
     expect(within(settings()).queryByRole("region", { name: "Workspace layouts" })).not.toBeInTheDocument();
   });
+});
+
+it("launches a Bench once its new name is saved", async () => {
+  const user = userEvent.setup();
+  const calls = backend();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Client work. Rename" }));
+  const field = within(inspector()).getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "Studio");
+  await user.click(within(inspector()).getByRole("button", { name: "Launch" }));
+  await waitFor(() => expect(requests(calls, "activate")).toHaveLength(1));
+  expect(lastSaved(calls)[0].name).toBe("Studio");
+});
+
+it("drops a waiting Launch when the Bench changes again before it is saved", async () => {
+  const user = userEvent.setup();
+  let finish = () => {};
+  const calls = backend({ saveWait: new Promise<void>((resolve) => { finish = resolve; }) });
+  renderPage();
+  await loaded();
+  await user.click(orderItem("Figma"));
+  const include = within(itemDetails()).getByRole("switch", { name: "Include Figma when this Bench runs" });
+  await user.click(include);
+  await user.click(within(inspector()).getByRole("button", { name: "Launch" }));
+  await user.click(include);
+  expect(await screen.findByText("Client work changed, so it didn't run. Choose Launch again when you're ready.")).toBeVisible();
+  finish();
+  await waitFor(() => expect(requests(calls, "save")).toHaveLength(2));
+  await within(inspector()).findByText("Saved");
+  expect(requests(calls, "activate")).toEqual([]);
 });

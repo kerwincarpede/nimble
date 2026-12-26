@@ -20,7 +20,7 @@ curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh
 It downloads the latest Stable Nimble for your computer, installs it and opens it. It needs `curl`, `tar`, and `jq` or `python3`.
 
 - **macOS:** Nimble goes into **Applications**, ready to open without the "Apple could not verify" prompt. Nimble runs on Macs with Apple silicon (M1 or later).
-- **Linux:** the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) is installed with your package manager, which asks for your password. On other distributions, or without `sudo`, the AppImage goes into `~/.local/bin` and Nimble appears in your app menu.
+- **Linux:** the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) is installed with your package manager, which asks for your password. On other distributions, without `sudo`, or when the package can't be installed, the AppImage goes into `~/.local/bin` and Nimble appears in your app menu.
 
 It also puts the [`nimble` command](/nimble/commands/) on your `PATH`; open a new terminal to use it. Run the same command again any time to reinstall the latest version: on a Mac it quits the running Nimble first. Prefer to read it first? [View install.sh](/nimble/install.sh).
 

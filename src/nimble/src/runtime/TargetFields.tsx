@@ -227,6 +227,12 @@ interface FieldsProps {
 export function TargetFields({ target, platform, onChange, typeChoice = true, platformLabel = `${PLATFORM_NAMES[platform]} (this computer)`, browseHere = true, chooseFolder = false, typeLabel = true }: FieldsProps) {
   const ids = useId();
   const [picking, setPicking] = useState(false);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const picked = useRef(false);
+  useEffect(() => {
+    if (!picking && picked.current) chooser.current?.focus();
+    picked.current = picking;
+  }, [picking]);
   const [pickProblem, setPickProblem] = useState<string | null>(null);
   const problem = targetProblem(target, platform);
   const problemId = problem ? `${ids}-problem` : undefined;
@@ -269,7 +275,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: unquoted(e.target.value, platform) } : { ...target.app, id: e.target.value } as AppId })}
             />
           </div>
-          {browseHere && !picking && <div><button type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
+          {browseHere && !picking && <div><button ref={chooser} type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
           {browseHere && picking && (
             <div className="wide">
               <AppPicker platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, app) => {
@@ -426,9 +432,18 @@ export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { 
   );
 }
 
+function envOf(text: string): CommandSpec["env"] {
+  return text.split("\n").filter(Boolean).map((line) => {
+    const at = line.indexOf("=");
+    return at < 0 ? { name: line, value: "" } : { name: line.slice(0, at), value: line.slice(at + 1) };
+  });
+}
+
 export function CommandFields({ command, onChange, chooseFolder = false }: { command: CommandSpec; onChange: (command: CommandSpec) => void; chooseFolder?: boolean }) {
   const ids = useId();
   const envText = command.env.map((v) => `${v.name}=${v.value}`).join("\n");
+  const [envDraft, setEnvDraft] = useState(envText);
+  const envShown = JSON.stringify(envOf(envDraft)) === JSON.stringify(command.env) ? envDraft : envText;
   return (
     <>
       {command.mode === "shell" ? (
@@ -465,13 +480,10 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>
-            <textarea id={`${ids}-env`} defaultValue={envText} onChange={(e) => onChange({
-              ...command,
-              env: e.target.value.split("\n").filter(Boolean).map((line) => {
-                const at = line.indexOf("=");
-                return at < 0 ? { name: line, value: "" } : { name: line.slice(0, at), value: line.slice(at + 1) };
-              }),
-            })} />
+            <textarea id={`${ids}-env`} value={envShown} onChange={(e) => {
+              setEnvDraft(e.target.value);
+              onChange({ ...command, env: envOf(e.target.value) });
+            }} />
           </div>
           {command.mode === "argv" && <p className="faint small wide">This command runs a program with its arguments, without a shell.</p>}
         </div>

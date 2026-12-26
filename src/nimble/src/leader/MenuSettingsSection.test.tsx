@@ -9,10 +9,13 @@ import type { LeaderRequest } from "./api";
 import MenuSettingsSection from "./MenuSettingsSection";
 import { DEFAULT_MENU_SETTINGS, type MenuSettings } from "./menuSettings";
 
-function section({ platform = "macos", wayland = false, waylandSession, compositor, saved = DEFAULT_MENU_SETTINGS, refuse = false }: Partial<Host> & { saved?: MenuSettings; refuse?: boolean } = {}) {
+function section({ platform = "macos", wayland = false, waylandSession, compositor, saved = DEFAULT_MENU_SETTINGS, refuse = false, readOnly = false }: Partial<Host> & { saved?: MenuSettings; refuse?: boolean; readOnly?: boolean } = {}) {
   const calls = mockCommands({
     runtime_request: ({ request }) => {
-      if (request.kind === "setSetting") return null;
+      if (request.kind === "setSetting") {
+        if (readOnly) throw "settings.toml is read-only.";
+        return null;
+      }
       throw new Error(`Unexpected ${request.kind}`);
     },
     leader_request: ({ request }) => {
@@ -51,6 +54,16 @@ describe("Settings › Leader menu", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(setting("autosave")).toBe(true);
+  });
+
+  it("says why Save changes automatically went back", async () => {
+    const user = userEvent.setup();
+    section({ readOnly: true });
+    const toggle = screen.getByRole("switch", { name: "Save changes automatically" });
+    const before = toggle.getAttribute("aria-checked");
+    await user.click(toggle);
+    expect(await screen.findByRole("alert")).toHaveTextContent("settings.toml is read-only.");
+    expect(toggle).toHaveAttribute("aria-checked", before);
   });
 
   it("moves through the spots with the arrow keys, with one tab stop", async () => {

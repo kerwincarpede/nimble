@@ -96,6 +96,13 @@ function checkWrite(
   if (basedOn !== snapshot.revision) throw new Error("The configuration changed outside Nimble. Reload it before saving.");
 }
 
+function withoutKeysFor(tiling: LiveSnapshot["tiling"], { id, name }: NamedWorkspace): LiveSnapshot["tiling"] {
+  if (!tiling?.shortcuts) return tiling;
+  const kept = <T,>(keys: Record<string, T> = {}) => Object.fromEntries(Object.entries(keys)
+    .filter(([, value]) => typeof value !== "string" || ![id, name].some((target) => target && value.endsWith(` ${target}`))));
+  return { ...tiling, shortcuts: { ...tiling.shortcuts, direct: kept(tiling.shortcuts.direct), service: kept(tiling.shortcuts.service) } };
+}
+
 function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSnapshot {
   if (edit.kind === "overlay") return { ...snapshot, overlay: edit.app };
   if (edit.kind === "zones") throw new Error("Use a zone-specific fixture to test zone changes");
@@ -117,7 +124,7 @@ function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSn
       break;
     case "remove":
       rows.splice(index, 1);
-      break;
+      return { ...snapshot, workspaces: rows, tiling: withoutKeysFor(snapshot.tiling, row) };
     case "reorder":
       rows.splice(index, 1);
       rows.splice(edit.position, 0, row);

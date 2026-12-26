@@ -411,17 +411,7 @@ impl Keyboard {
         if !enable_detectable_repeat(&connection)? {
             return Err("The X server lacks detectable keyboard repeat.".into());
         }
-        let map_parts = MapPart::KEY_TYPES | MapPart::KEY_SYMS | MapPart::MODIFIER_MAP;
-        connection
-            .xkb_select_events(
-                u16::from(ID::USE_CORE_KBD),
-                EventType::default(),
-                EventType::MAP_NOTIFY,
-                map_parts,
-                map_parts,
-                &SelectEventsAux::default(),
-            )?
-            .check()?;
+        watch_keymap(&connection, EventType::MAP_NOTIFY)?;
         let root = connection.setup().roots[screen].root;
         let mut keyboard = Self {
             connection,
@@ -2001,6 +1991,21 @@ fn run(driver: &Driver) -> Result<()> {
             waker.clear();
         }
     }
+}
+
+pub(crate) fn watch_keymap(connection: &RustConnection, events: EventType) -> Result<()> {
+    let map_parts = MapPart::KEY_TYPES | MapPart::KEY_SYMS | MapPart::MODIFIER_MAP;
+    connection
+        .xkb_select_events(
+            u16::from(ID::USE_CORE_KBD),
+            EventType::default(),
+            events,
+            map_parts,
+            map_parts,
+            &SelectEventsAux::default(),
+        )?
+        .check()?;
+    Ok(())
 }
 
 pub(crate) fn enable_detectable_repeat(conn: &RustConnection) -> Result<bool> {

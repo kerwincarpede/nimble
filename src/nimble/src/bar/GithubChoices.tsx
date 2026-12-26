@@ -12,18 +12,24 @@ import "./github-choices.css";
 import { githubAccount, githubCheckRepository, type GithubAccount, type GithubBuildAnimation, type GithubCount } from "./github/api";
 import { GITHUB_BUILD_ANIMATIONS, GITHUB_COUNTS, GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
 
-function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (name: string) => void; onClose: () => void }) {
+function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (name: string) => Promise<string | null>; onClose: () => void }) {
   const [text, setText] = useState("");
-  const [problem, setProblem] = useState<keyof typeof PROBLEM_TEXT | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setChecking(true);
-    githubCheckRepository(text).then(({ name, problem: found }) => {
-      if (found) setProblem(found);
-      else if (taken.some((each) => each.toLowerCase() === name.toLowerCase())) setProblem("duplicate");
-      else onAdd(name);
-    }, () => setProblem("unavailable")).finally(() => setChecking(false));
+    githubCheckRepository(text).then(async ({ name, problem: found }) => {
+      if (!open.current) return;
+      if (found) setProblem(PROBLEM_TEXT[found]);
+      else if (taken.some((each) => each.toLowerCase() === name.toLowerCase())) setProblem(PROBLEM_TEXT.duplicate);
+      else setProblem(await onAdd(name));
+    }, () => setProblem(PROBLEM_TEXT.unavailable)).finally(() => setChecking(false));
   };
   return (
     <Dialog top title="Add repository" className="github-add-dialog" onClose={onClose}
@@ -37,7 +43,7 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
           aria-invalid={problem !== null} aria-describedby="github-repository-note"
           onChange={(event) => { setText(event.currentTarget.value); setProblem(null); }} />
         {problem
-          ? <p id="github-repository-note" className="msg bad" role="alert">{PROBLEM_TEXT[problem]}</p>
+          ? <p id="github-repository-note" className="msg bad" role="alert"><FileText text={problem} /></p>
           : <p id="github-repository-note">Enter owner/name or paste a github.com URL. Nimble checks the repository once when you add it.</p>}
       </form>
     </Dialog>
@@ -71,6 +77,7 @@ export function GithubChoices() {
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const save = (change: Partial<GithubSettings>) => {
     setProblem(null);
     return saveSetting("github", { ...githubSettings(setting("github")), ...change }).then(() => true, (error: unknown) => {
@@ -83,6 +90,10 @@ export function GithubChoices() {
     const [name] = next.splice(at, 1);
     next.splice(at + step, 0, name);
     void save({ repositories: next });
+    requestAnimationFrame(() => {
+      const [up, down] = list.current?.children[at + step]?.querySelectorAll("button") ?? [];
+      (step < 0 ? [up, down] : [down, up]).find((button) => button && !button.disabled)?.focus();
+    });
   };
   const remove = (at: number) => {
     const name = repositories[at];
@@ -112,7 +123,7 @@ export function GithubChoices() {
           options={GITHUB_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
       </RowSplit>
       <h3>Repositories</h3>
-      {repositories.length > 0 ? <ul className="github-repositories" aria-label="Repositories">
+      {repositories.length > 0 ? <ul ref={list} className="github-repositories" aria-label="Repositories">
         {repositories.map((name, at) => (
           <RowSplit key={name} as="li" title={<span className="github-repo-name"><Octicon name="repo" />{name}</span>}>
             <span className="ws-actions">
@@ -130,8 +141,12 @@ export function GithubChoices() {
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
       {adding && <AddRepository taken={repositories} onClose={() => setAdding(false)}
         onAdd={(name) => {
-          setAdding(false);
-          void save({ repositories: [...githubSettings(setting("github")).repositories, name] });
+          const { repositories: current, ...rest } = githubSettings(setting("github"));
+          setProblem(null);
+          return saveSetting("github", { ...rest, repositories: [...current, name] }).then(() => {
+            setAdding(false);
+            return null;
+          }, String);
         }} />}
     </div>
   );

@@ -11,7 +11,7 @@ pub(super) use windows::REPLAY_TAG;
 #[cfg(target_os = "linux")]
 mod x11;
 #[cfg(target_os = "linux")]
-pub(crate) use x11::enable_detectable_repeat;
+pub(crate) use x11::{enable_detectable_repeat, watch_keymap};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};

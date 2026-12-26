@@ -1,17 +1,21 @@
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { MenuItem } from "./types";
 
 let copied: MenuItem | null = null;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function copy(item: MenuItem | null) {
+  copied = item;
+  listeners.forEach((listener) => listener());
+}
 
 export function useKeyClipboard(): [MenuItem | null, (item: MenuItem | null) => void] {
-  const [item, setItem] = useState<MenuItem | null>(() => copied);
-  return [
-    item,
-    (next) => {
-      copied = next;
-      setItem(next);
-    },
-  ];
+  return [useSyncExternalStore(subscribe, () => copied), copy];
 }
 
 export function typingAt(target: EventTarget | null): boolean {

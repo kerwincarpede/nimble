@@ -355,11 +355,11 @@ pub(crate) struct Account {
 #[tauri::command]
 pub(crate) async fn github_account() -> Result<Account, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let (status, login) = check::account();
-        Account { status, login }
+        check::account().map(|(status, login)| Account { status, login })
     })
     .await
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?
+    .ok_or_else(|| "The GitHub CLI didn’t answer. Try again.".into())
 }
 
 pub(super) fn safe_link(url: &str) -> bool {

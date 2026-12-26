@@ -950,12 +950,48 @@ impl BarSettings {
             self.widget_percentages.insert(id.to_owned(), shown);
         }
         if let Some(display) = change.display {
+            let everywhere = display
+                .widget_display
+                .as_ref()
+                .filter(|choice| choice.display.is_none())
+                .map(|choice| choice.widget.clone());
             self.change_connected(display, connected, change.main.as_deref())?;
+            if let Some(widget) = everywhere {
+                self.show_where_the_theme_hides_it(&widget, connected, catalogue);
+            }
         }
         if let Some(id) = &change.forget {
             self.forget(id, connected, change.main.as_deref());
         }
         Ok(())
+    }
+
+    fn show_where_the_theme_hides_it(
+        &mut self,
+        widget: &str,
+        connected: &[(String, String, bool)],
+        catalogue: &Catalogue,
+    ) {
+        let Source::Shipped(style) = self.theme.source(catalogue) else {
+            return;
+        };
+        if style.shows_by_default(widget) {
+            return;
+        }
+        let mut widgets = what_shows(&[], style, false);
+        widgets.retain_mut(|shown| {
+            shown.enabled |= shown.id == widget;
+            shown.enabled
+        });
+        for (id, name, _) in connected {
+            if !self.choice(id, connected).widgets.is_empty() {
+                continue;
+            }
+            let key = self.saved_key(id, connected).unwrap_or(id).to_owned();
+            let choice = self.displays.entry(key).or_default();
+            choice.name.get_or_insert_with(|| name.clone());
+            choice.widgets.clone_from(&widgets);
+        }
     }
 
     fn forget(&mut self, id: &str, connected: &[(String, String, bool)], main: Option<&str>) {
@@ -2134,6 +2170,55 @@ mod tests {
             send(&mut bar, unknown).unwrap_err(),
             "Nimble doesn’t know that widget."
         );
+    }
+
+    #[test]
+    fn undoing_a_hidden_kept_widget_keeps_it_to_its_display_again() {
+        let mut bar = readings_on_the_hisense();
+        let kept = BTreeMap::from([("cpu".to_owned(), "HISENSE".to_owned())]);
+        bar.widget_displays = Some(kept.clone());
+        let hide = json!({ "id": HISENSE, "widgets": [{ "id": "cpu", "enabled": false }] });
+        send(&mut bar, hide).unwrap();
+        assert_eq!(bar.widget_displays, Some(BTreeMap::new()));
+        let undo = json!({
+            "id": HISENSE,
+            "widgetDisplay": { "widget": "cpu", "display": HISENSE },
+            "widgets": [{ "id": "cpu", "enabled": true }],
+        });
+        send(&mut bar, undo).unwrap();
+        assert_eq!(bar.widget_displays, Some(kept));
+    }
+
+    #[test]
+    fn a_widget_the_theme_hides_shows_on_every_display_when_asked() {
+        let mut bar = readings_on_the_hisense();
+        bar.displays.get_mut(HISENSE).unwrap().widgets.clear();
+        let shown = |bar: &BarSettings, id: &str| -> Vec<String> {
+            described(bar, id, &owner_desk())
+                .what_shows
+                .into_iter()
+                .filter(|shown| shown.enabled)
+                .map(|shown| shown.id)
+                .collect()
+        };
+        let before = shown(&bar, HISENSE);
+        assert!(!before.contains(&"network".to_owned()));
+        let change = Change {
+            display: Some(
+                serde_json::from_value(json!({
+                    "id": MACBOOK, "widgetDisplay": { "widget": "network", "display": null }
+                }))
+                .unwrap(),
+            ),
+            ..Change::default()
+        };
+        bar.accept(change, &connected(), &Catalogue::default())
+            .unwrap();
+        assert!(shown(&bar, MACBOOK).contains(&"network".to_owned()));
+        let after = shown(&bar, HISENSE);
+        assert!(after.contains(&"network".to_owned()), "{after:?}");
+        assert!(before.iter().all(|id| after.contains(id)), "{after:?}");
+        assert_eq!(after.len(), before.len() + 1);
     }
 
     #[test]

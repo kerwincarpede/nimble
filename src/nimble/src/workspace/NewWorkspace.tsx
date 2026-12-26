@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import Dialog from "../app/Dialog";
 import { NameField } from "../app/forms";
 import { Icon } from "../app/icons";
@@ -10,7 +10,7 @@ import { Adder } from "./AddItem";
 import Arrange, { Canvas } from "./Arrange";
 import { healthOf, useHealthChecks } from "./health";
 import Items from "./Items";
-import { captureItems } from "./layouts";
+import { captureItems, recaptureWindows } from "./layouts";
 import { Glyph } from "./Plate";
 import { COLOURS, GLYPHS, addKinds, appsOf, duplicateName, plural, profileProblem, removeProfileItem, toggleProfileRerun, type AddKind } from "./profile";
 
@@ -51,6 +51,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   const [open, setOpen] = useState<OpenWindows | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [assignments, setAssignments] = useState(false);
+  const [captured, setCaptured] = useState({ chosen: new Set<string>(), assignments: false });
   const [profile, setProfile] = useState<Profile>(() => ({ id: crypto.randomUUID(), name: "", items: [], layouts: [], waylandCommand: null, color: nextColour(profiles), glyph: "ring" }));
   const checks = useHealthChecks(profile.items, platform);
 
@@ -67,6 +68,15 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
       current = false;
     };
   }, [phase, open]);
+
+  const [kept, setKept] = useState(false);
+  const started = !!profile.name.trim() || profile.items.length > 0;
+  const keepStarted = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !started) return;
+    event.preventDefault();
+    setKept(true);
+  };
+  const keptNote = kept && started && <span role="status">This Bench isn’t created yet. Choose <b>Close</b> to discard it.</span>;
 
   const name = profile.name.trim();
   const nameProblem = !name ? "Name this Bench to create it." : duplicateName(profiles, name) ? `Another Bench is already called “${name}”. Choose another name.` : null;
@@ -129,14 +139,14 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
     const preview = open?.available && open.displays.length ? captureItems(open, chosen, platform, assignments) : null;
     const apps = new Set(shown.filter((window) => !window.excluded && chosen.has(window.id)).map((window) => JSON.stringify(window.app))).size;
     return (
-      <Dialog title="Keep what you have open" eyebrow="From what's open now" onClose={onClose} footer={
+      <Dialog title="Keep what you have open" eyebrow="From what's open now" onClose={onClose} scrimCloses={!started} onKeyDown={keepStarted} footer={
         <>
-          <span className="why" />
+          <span className="why">{keptNote}</span>
           <button type="button" className="btn" onClick={back}><Icon name="back" />Back</button>
           <button type="button" className="btn ink" disabled={!apps} onClick={() => {
             if (!open) return;
-            const captured = captureItems(open, chosen, platform, assignments);
-            setProfile({ ...profile, items: captured.items, layouts: captured.layouts });
+            setProfile(recaptureWindows(profile, open, captured, chosen, platform, assignments));
+            setCaptured({ chosen, assignments });
             setPhase("steps");
             setStep(0);
           }}>
@@ -176,7 +186,8 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
       title={name || "Untitled Bench"}
       eyebrow="New Bench"
       onClose={onClose}
-      scrimCloses={!profile.name.trim() && !profile.items.length}
+      scrimCloses={!started}
+      onKeyDown={keepStarted}
       below={
         <nav className="steptabs" aria-label="Steps">
           {STEPS.map((label, index) => (
@@ -193,6 +204,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
           <span className="why" role="status">
             {problems.length ? <><Icon name="info" />{problems[0].text}</> : <><Icon name="check" />Ready to create</>}
           </span>
+          {keptNote}
           {(step > 0 || start !== "blank") && <button type="button" className="btn" onClick={back}><Icon name="back" />Back</button>}
           {step < 2 && <button type="button" className="btn" onClick={() => setStep(step + 1)}>Next<Icon name="chev" /></button>}
           <button type="button" className="btn ink" disabled={problems.length > 0} title={problems[0]?.text} onClick={create}>Create Bench</button>

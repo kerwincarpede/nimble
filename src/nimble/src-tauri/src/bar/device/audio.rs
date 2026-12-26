@@ -219,7 +219,7 @@ fn has_output_streams(device: u32) -> bool {
 
 pub(super) fn set_default_output(id: u32) -> Result<(), DeviceError> {
     if !outputs().iter().any(|output| output.id == id) {
-        return Err(DeviceError::NoOutput);
+        return Err(DeviceError::OutputGone);
     }
     set(SYSTEM_OBJECT, &DEFAULT_OUTPUT, id, "output")
 }

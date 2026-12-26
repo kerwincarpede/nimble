@@ -84,6 +84,15 @@ describe("recordedKey", () => {
     expect(recordedKey(press(""), "shortcut", "windows")).toBeNull();
   });
 
+  it("asks for a modifier when a shortcut would take a typing key from every app", () => {
+    const problem = (key: string, platform: Platform = "linux") => triggerProblem({ key, mode: "shortcut", holdMs: 300 }, platform);
+    expect(problem("KeyK")).toBe("As a shortcut, K would stop working in every app. Hold Ctrl, Alt or Super with it.");
+    expect(problem("Space", "windows")).toMatch(/Hold Ctrl, Alt or Win with it\.$/);
+    expect(problem("Tab", "macos")).toMatch(/Hold ⌃, ⌥ or ⌘ with it\.$/);
+    expect(problem("Shift+KeyK")).toMatch(/would stop working/);
+    for (const key of ["F12", "Shift+F5", "Pause", "Numpad5", "PageUp", "Alt+Space", "Control+Alt+KeyK", "Hyper+KeyK", ""]) expect(problem(key), key).toBeNull();
+  });
+
   it("records the key Windows registers when the layout moves it", () => {
     const held = { ctrlKey: true, altKey: true };
     const recorded = (code: string, keyCode: number, platform: Platform = "windows") => recordedKey(press(code, { ...held, keyCode }), "shortcut", platform);
@@ -365,6 +374,22 @@ describe("leadersProblem", () => {
     const profiles: Profile[] = [{ id: "work", name: "Work", items: [] }];
     expect(leadersProblem([leader("1", "", [work])], "macos")).toBeNull();
     expect(leadersProblem([leader("1", "", [work])], "macos", profiles)).toBe("Leader 1: Work: its Bench was removed. Choose another one.");
+  });
+
+  it("asks for a full address in a new link, but keeps an older one that was already saved", () => {
+    const link = (url: string): MenuItem => {
+      const item = action("l");
+      if (item.type !== "action") throw new Error("Expected an action");
+      const target = { type: "url" as const, url };
+      return { ...item, action: { ...item.action, label: "Local", targets: { windows: target, macos: target, linux: target } } };
+    };
+    const old = link("localhost:3000");
+    expect(leadersProblem([leader("1", "", [old])], "macos")).toMatch(/Local on .*Enter a full address/);
+    const menu: MenuItem = { type: "submenu", key: "m", label: "Sites", items: [old] };
+    const saved = [leader("1", "", [menu])];
+    expect(leadersProblem([{ ...leader("1", "", [old]), name: "Renamed" }], "macos", undefined, saved)).toBeNull();
+    expect(leadersProblem([leader("1", "", [menu, link("example.com:8080/x")])], "macos", undefined, saved)).toMatch(/full address/);
+    expect(leadersProblem([leader("1", "", [link("example.com")])], "macos", undefined, [leader("1", "", [link("example.com")])])).toMatch(/full address/);
   });
 
   it("refuses two leaders on one key", () => {

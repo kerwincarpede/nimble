@@ -8,7 +8,7 @@ export type ProfilesChange = (profiles: Profile[]) => Profile[];
 export type SaveState =
   | { state: "saved" }
   | { state: "saving" }
-  | { state: "waiting"; problem: string }
+  | { state: "waiting"; problem: string; bench?: { id: string; name: string } }
   | { state: "failed"; message: string };
 
 export interface Workspaces {
@@ -20,6 +20,8 @@ export interface Workspaces {
   reload: () => Promise<WorkspaceSnapshot | null>;
   retry: () => void;
   discard: () => Promise<void>;
+  hiddenRun: number | null;
+  hideRun: (id: number | null) => void;
 }
 
 const QUIET_MS = 450;
@@ -29,6 +31,7 @@ export function useWorkspaceStore(): Workspaces {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [save, setSave] = useState<SaveState>({ state: "saved" });
+  const [hiddenRun, hideRun] = useState<number | null>(null);
   const failed = useRef(false);
   useEffect(() => {
     failed.current = save.state === "failed";
@@ -85,12 +88,11 @@ export function useWorkspaceStore(): Workspaces {
       setSave({ state: "saved" });
       return;
     }
-    const problem = next
-      .filter((profile) => !base.config.profiles.includes(profile))
-      .map(profileProblem)
-      .find(Boolean);
-    if (problem) {
-      setSave({ state: "waiting", problem });
+    for (const profile of next) {
+      const problem = base.config.profiles.includes(profile) ? null : profileProblem(profile);
+      if (!problem) continue;
+      const name = profile.name.trim() || base.config.profiles.find(({ id }) => id === profile.id)?.name || "Another Bench";
+      setSave({ state: "waiting", problem, bench: { id: profile.id, name } });
       return;
     }
     busy.current = true;
@@ -167,7 +169,7 @@ export function useWorkspaceStore(): Workspaces {
     }
   };
 
-  return { snapshot, profiles, error, save, change, reload, retry: () => { if (!timer.current && !busy.current) void flush(); }, discard };
+  return { snapshot, profiles, error, save, change, reload, retry: () => { if (!timer.current && !busy.current) void flush(); }, discard, hiddenRun, hideRun };
 }
 
 export const WorkspacesContext = createContext<Workspaces>({
@@ -179,6 +181,8 @@ export const WorkspacesContext = createContext<Workspaces>({
   reload: async () => null,
   retry: () => {},
   discard: async () => {},
+  hiddenRun: null,
+  hideRun: () => {},
 });
 
 export function workspacesSettled(save: SaveState): boolean {

@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -904,7 +903,7 @@ fn execute_item(
             if rerun_ids.is_some_and(|ids| !ids.iter().any(|id| id == &action.id)) {
                 return ItemResult::Skipped;
             }
-            if !Path::new(path).is_dir() {
+            if !crate::runtime::executor::in_home(path).is_dir() {
                 return ItemResult::Failed {
                     reason: "The folder could not be found or opened.".into(),
                 };
@@ -940,20 +939,25 @@ fn execute_item(
                 Some(code) => format!("Command exited with code {code}."),
                 None => "The command stopped before it could finish.".into(),
             };
-            let detail: String = stderr.trim().chars().take(300).collect();
-            let reason = if detail.is_empty() {
-                message
-            } else {
-                format!("{message} {detail}")
-            };
-            ItemResult::Failed { reason }
+            ItemResult::Failed {
+                reason: with_detail(message, &stderr),
+            }
         }
-        Ok(RunOutcome::TimedOut) => ItemResult::Failed {
-            reason: "The command timed out.".into(),
+        Ok(RunOutcome::TimedOut { output }) => ItemResult::Failed {
+            reason: with_detail("The command timed out.".into(), &output),
         },
         Err(error) => ItemResult::Failed {
             reason: error.to_string(),
         },
+    }
+}
+
+fn with_detail(message: String, output: &str) -> String {
+    let detail: String = output.trim().chars().take(300).collect();
+    if detail.is_empty() {
+        message
+    } else {
+        format!("{message} {detail}")
     }
 }
 
@@ -983,16 +987,12 @@ pub(super) fn run_wayland_command(
                 Some(code) => format!("Wayland compositor command exited with code {code}."),
                 None => "The Wayland compositor command stopped before it could finish.".into(),
             };
-            let detail: String = stderr.trim().chars().take(300).collect();
-            let message = if detail.is_empty() {
-                base
-            } else {
-                format!("{base} {detail}")
-            };
-            LayoutOutcome::Failed { message }
+            LayoutOutcome::Failed {
+                message: with_detail(base, &stderr),
+            }
         }
-        Ok(RunOutcome::TimedOut) => LayoutOutcome::Failed {
-            message: "The Wayland compositor command timed out.".into(),
+        Ok(RunOutcome::TimedOut { output }) => LayoutOutcome::Failed {
+            message: with_detail("The Wayland compositor command timed out.".into(), &output),
         },
         Ok(RunOutcome::HandedOff) => LayoutOutcome::Partial {
             message: "Handed off the configured Wayland compositor command.".into(),

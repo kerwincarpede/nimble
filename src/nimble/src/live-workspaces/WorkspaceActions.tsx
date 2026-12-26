@@ -277,6 +277,7 @@ function ActionRow({ action, index, total, result, disabled, dropping, hint, onD
   );
 }
 
+export type SaveEdit = (edit: WorkspaceEdit) => Promise<boolean> | undefined;
 type RemoveAction = (edit: Extract<WorkspaceEdit, { kind: "removeAction" }>) => void;
 
 function ActionSection({ heading, workspace, trigger, actions, results, benches, disabled, edit, removeAction }: {
@@ -287,7 +288,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   results: (ActionResult | null)[];
   benches: string[];
   disabled: boolean;
-  edit: (edit: WorkspaceEdit) => void;
+  edit: SaveEdit;
   removeAction: RemoveAction;
 }) {
   const [adding, setAdding] = useState<ActionKind | null>(null);
@@ -296,15 +297,24 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   const section = useRef<HTMLElement>(null);
   const returnFocus = useRef(false);
   const removedAt = useRef<number | null>(null);
+  const movedTo = useRef<number | null>(null);
   const { platform } = useHost();
   const hint = actions.length > 1 ? reorderHint(platform) : undefined;
   useEffect(() => {
     if (adding || disabled) return;
     const addButton = section.current?.querySelector<HTMLButtonElement>(".wp-card-h button");
+    if (movedTo.current !== null) {
+      const row = section.current?.querySelectorAll<HTMLElement>(".ws-act-list > li")[movedTo.current];
+      movedTo.current = null;
+      returnFocus.current = false;
+      if (document.activeElement === document.body) row?.focus();
+      return;
+    }
     if (removedAt.current !== null) {
       const rows = section.current?.querySelectorAll<HTMLElement>(".ws-act-list > li") ?? [];
       const next = rows[Math.min(removedAt.current, rows.length - 1)];
       removedAt.current = null;
+      returnFocus.current = false;
       (next ?? addButton)?.focus();
       return;
     }
@@ -319,7 +329,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
 
   const reorder = (from: number, to: number) => {
     if (!disabled && from !== to && from >= 0 && to >= 0 && from < actions.length && to < actions.length) {
-      edit({ kind: "reorderAction", name: workspace, trigger, from, to });
+      void edit({ kind: "reorderAction", name: workspace, trigger, from, to });
     }
   };
 
@@ -364,7 +374,10 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
                 dragFrom.current = null;
                 setDropIndex(null);
               }}
-              onMove={(to) => reorder(index, to)}
+              onMove={(to) => {
+                movedTo.current = to;
+                reorder(index, to);
+              }}
               onRemove={() => {
                 removedAt.current = index;
                 removeAction({ kind: "removeAction", name: workspace, trigger, index });
@@ -381,8 +394,11 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
           disabled={disabled}
           onClose={closeAdder}
           onAdd={(action) => {
-            edit({ kind: "addAction", name: workspace, trigger, action });
-            closeAdder();
+            void edit({ kind: "addAction", name: workspace, trigger, action })?.then((saved) => {
+              if (!saved) return;
+              returnFocus.current = document.activeElement === document.body || !!document.activeElement?.closest(".ws-act-adder");
+              setAdding(null);
+            });
           }}
         />
       )}
@@ -395,7 +411,7 @@ export default function WorkspaceActions({ row, status, benches, disabled, edit,
   status: ManagementStatus;
   benches: string[];
   disabled: boolean;
-  edit: (edit: WorkspaceEdit) => void;
+  edit: SaveEdit;
   removeAction: RemoveAction;
 }) {
   const results = status.actionResults?.[row.name];

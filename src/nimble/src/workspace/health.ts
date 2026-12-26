@@ -34,18 +34,23 @@ export function useHealthChecks(items: Action[], platform: Platform) {
     let current = true;
     const list = JSON.parse(appsKey) as AppId[];
     if (!list.length) return;
-    workspace({ kind: "checkApps", apps: list })
-      .then((found) => {
-        if (!current) return;
-        setInstalled((before) => {
-          const next = new Map(before);
-          list.forEach((app, index) => next.set(JSON.stringify(app), found[index] !== false));
-          return next;
-        });
-      })
-      .catch(() => {});
+    const check = () => {
+      workspace({ kind: "checkApps", apps: list })
+        .then((found) => {
+          if (!current) return;
+          setInstalled((before) => {
+            const next = new Map(before);
+            list.forEach((app, index) => next.set(JSON.stringify(app), found[index] !== false));
+            return next;
+          });
+        })
+        .catch(() => {});
+    };
+    check();
+    window.addEventListener("focus", check);
     return () => {
       current = false;
+      window.removeEventListener("focus", check);
     };
   }, [appsKey]);
 

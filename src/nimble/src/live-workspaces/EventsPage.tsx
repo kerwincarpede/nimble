@@ -7,13 +7,8 @@ import { plural, type Page } from "./page";
 import { Card, PageHead } from "./PageParts";
 import { plateStyle } from "./presentation";
 import type { SetupProps } from "./SetupControls";
-import { ago, appIdMeaning, EVENT_EXAMPLE, HOOK_VARIABLES, shellName, variableText } from "./events";
+import { ago, appIdMeaning, EVENT_EXAMPLE, EVENTS, HOOK_VARIABLES, shellName, variableText } from "./events";
 import type { TilingSettings } from "./tiling";
-
-const EVENTS = [
-  { hook: "workspaceChanged", field: "deskChanged", title: "When the focused Workspace changes", example: "workspace" },
-  { hook: "focusChanged", field: "focusChanged", title: "When another window takes focus", example: "focus" },
-] as const satisfies { hook: HookName; field: keyof NonNullable<TilingSettings["hooks"]>; title: string; example: "workspace" | "focus" }[];
 
 const JUST_SAVED_MS = 10_000;
 
@@ -59,7 +54,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
     const text = saved.trim();
     committed.current = { text, done: Promise.resolve(true), at: committed.current.text === text ? committed.current.at : 0 };
   }, [saved]);
-  const last = [result, ran].filter((item): item is HookResult => !!item).sort((a, b) => b.at - a.at)[0];
+  const last = (saved.trim() ? [result, ran] : []).filter((item): item is HookResult => !!item).sort((a, b) => b.at - a.at)[0];
 
   const commit = (value = draft): Promise<boolean> => {
     const text = value.trim();
@@ -88,6 +83,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
     });
   };
   const runNow = async () => {
+    if (running) return;
     setError(null);
     const fresh = draft.trim() !== committed.current.text || Date.now() - committed.current.at < JUST_SAVED_MS;
     if (!(await commit())) return;
@@ -131,8 +127,8 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
       </div>}
       {error && <p className="notice bad" role="alert"><Icon name="warn" /><span>{error}</span></p>}
       <div className="ws-actions">
-        <button type="button" className="btn ghost" disabled={disabled || (!draft && !saved)} onClick={() => { setDraft(""); void commit(""); }}>Clear</button>
-        <button type="button" className="btn" disabled={disabled || running || !draft.trim() || !canRun} onClick={() => void runNow()}
+        <button type="button" className="btn ghost" disabled={disabled || (!draft && !saved)} onMouseDown={(event) => event.preventDefault()} onClick={() => { setDraft(""); void commit(""); }}>Clear</button>
+        <button type="button" className="btn" disabled={disabled || !draft.trim() || !canRun} aria-disabled={running || undefined} onClick={() => void runNow()}
           title={canRun ? undefined : "Events run while Nimble manages windows"} aria-describedby={canRun ? undefined : `${id}-why`}>{running ? "Running…" : "Run now"}</button>
         {!canRun && <span id={`${id}-why`} className="visually-hidden">Events run while Nimble manages windows</span>}
       </div>

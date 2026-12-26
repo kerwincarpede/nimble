@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::runtime::{
     action::{Action, CommandSpec, Target},
@@ -289,6 +290,41 @@ pub(super) fn load(store: &ConfigStore) -> Result<WorkspaceSnapshot, String> {
     })
 }
 
+fn renamed(before: &[Profile], after: &[Profile]) -> Vec<(String, String)> {
+    before
+        .iter()
+        .filter_map(|old| {
+            let new = after.iter().find(|new| new.id == old.id)?;
+            (new.name != old.name).then(|| (old.name.trim().to_lowercase(), new.name.clone()))
+        })
+        .collect()
+}
+
+fn follow_renames(namespaces: &mut BTreeMap<String, Value>, renamed: &[(String, String)]) {
+    let Some(workspaces) = namespaces
+        .get_mut("desks")
+        .and_then(|desks| desks.get_mut("named"))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for workspace in workspaces {
+        for list in ["enter", "leave"] {
+            let actions = workspace.get_mut(list).and_then(Value::as_array_mut);
+            for bench in actions
+                .into_iter()
+                .flatten()
+                .filter_map(|action| action.get_mut("bench"))
+            {
+                let now = bench.as_str().map(|name| name.trim().to_lowercase());
+                if let Some((_, new)) = renamed.iter().find(|(old, _)| Some(old) == now.as_ref()) {
+                    *bench = Value::String(new.clone());
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn save(
     store: &ConfigStore,
     config: WorkspaceConfig,
@@ -300,8 +336,13 @@ pub(super) fn save(
     }
     config.validate_structure()?;
     let profile_errors = config.profile_errors();
+    let previous = load(store).map(|snapshot| snapshot.config);
+    let renamed = previous
+        .as_ref()
+        .map(|previous| renamed(&previous.profiles, &config.profiles))
+        .unwrap_or_default();
     if !profile_errors.is_empty() {
-        let previous = load(store)?.config;
+        let previous = previous?;
         for profile in &config.profiles {
             if let Some(error) = profile_errors.get(&profile.id)
                 && !previous.profiles.contains(profile)
@@ -311,9 +352,19 @@ pub(super) fn save(
         }
     }
     let value = serde_json::to_value(&config).map_err(|error| error.to_string())?;
-    let revision = store
-        .update_namespace(NAMESPACE, based_on, |raw| preserve_unknown(raw, value))
-        .map_err(|error| error.to_string())?;
+    let write = |renamed: &[(String, String)]| {
+        store.update_namespace_and(
+            NAMESPACE,
+            based_on,
+            |raw| preserve_unknown(raw, value.clone()),
+            |namespaces| follow_renames(namespaces, renamed),
+        )
+    };
+    let revision = match write(&renamed) {
+        Err(ConfigError::Io(_)) if !renamed.is_empty() => write(&[]),
+        written => written,
+    }
+    .map_err(|error| error.to_string())?;
     Ok(WorkspaceSnapshot {
         folder,
         revision,
@@ -467,6 +518,57 @@ mod tests {
             save(&store, cleared, again.folder, &again.revision).unwrap();
             assert!(!std::fs::read_to_string(&path).unwrap().contains(landing));
         }
+    }
+
+    #[test]
+    fn a_workspace_action_follows_its_bench_to_a_new_name() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("settings.toml"),
+            "version = 2\n\n[[tiling.workspaces.named]]\nid = \"code\"\nname = \"Code\"\nenter = [{ bench = \"writing\" }, { command = \"true\" }]\nleave = [{ bench = \"Other\" }]\n\n[[benches.profiles]]\nid = \"w\"\nname = \"Writing\"\nitems = []\n",
+        )
+        .unwrap();
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let mut before = load(&store).unwrap();
+        before.config.profiles[0].name = "Drafting".into();
+        save(&store, before.config, before.folder, &before.revision).unwrap();
+        let workspaces = store.read_namespace("desks").unwrap().unwrap();
+        assert_eq!(
+            workspaces["named"][0]["enter"],
+            json!([{"bench": "Drafting"}, {"command": "true"}])
+        );
+        assert_eq!(workspaces["named"][0]["leave"], json!([{"bench": "Other"}]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bench_is_renamed_when_the_workspace_settings_are_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(
+            locked.join("spaces.toml"),
+            "[[tiling.workspaces.named]]\nid = \"code\"\nname = \"Code\"\nenter = [{ bench = \"Writing\" }]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("settings.toml"),
+            "version = 2\ninclude = [\"locked/spaces.toml\"]\n\n[[benches.profiles]]\nid = \"w\"\nname = \"Writing\"\nitems = []\n",
+        )
+        .unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let store = ConfigStore::new(dir.path()).with_local(local.path());
+        let mut before = load(&store).unwrap();
+        before.config.profiles[0].name = "Drafting".into();
+        allow(0o555);
+        let saved = save(&store, before.config, before.folder, &before.revision);
+        allow(0o755);
+        saved.unwrap();
+        assert_eq!(load(&store).unwrap().config.profiles[0].name, "Drafting");
     }
 
     #[test]

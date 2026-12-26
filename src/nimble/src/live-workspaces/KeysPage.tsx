@@ -45,7 +45,7 @@ const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "
 const MORE_COMMANDS: { title: string; commands: WindowCommand[]; snap?: boolean }[] = [
   { title: "Bar panels", commands: [...PANEL_COMMANDS] },
   { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "focus-display up", "focus-display down", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right", "send-to-display up", "send-to-display down", ...WINDOW_COMMANDS.filter((command) => command.startsWith("workspace-"))] },
-  { title: "Layouts", commands: ["layout tiles", "layout accordion", "layout scrolling", "layout zones", "layout float"] },
+  { title: "Layouts", commands: ["layout tiles", "layout split", "layout main-and-stack", "layout accordion", "layout scrolling", "layout zones", "layout float", "rotate-split", "make-main", "more-in-main", "fewer-in-main"] },
   { title: "Scrolling columns", commands: ["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"] },
   { title: "Snap", snap: true, commands: WINDOW_COMMANDS.filter((command) => command.startsWith("snap ")) },
 ];
@@ -170,7 +170,7 @@ const RECORD_FOR_MS = 14_000;
 const OWN_SHOWN = 8;
 const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", split: "Split", "main-and-stack": "Main and stack", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones", float: "Float" };
 
-export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
+export default function KeysPage({ snapshot, disabled, save, saveError, saveStatus }: SetupProps) {
   const host = useHost();
   const { platform } = host;
   const stillHeld = useHeldKeys(platform);
@@ -188,6 +188,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const openSetup = useContext(OpenSetupContext);
   const layout = useKeyLayout();
   const [changing, setChanging] = useState(false);
+  const [styleRefused, setStyleRefused] = useState(false);
   const [applying, setApplying] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const { config, status: leaderStatus } = useLeaders();
@@ -213,6 +214,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
     };
     setApplying(true);
     const done = await save((settings, latest) => fill(settings, latest.leaderKeys), { checkLeaderRevision: true });
+    setStyleRefused(!done);
     if (!done) return setApplying(false);
     try {
       if (choice.modifier === HYPER) restoreHyper = await turnOnHyper();
@@ -359,7 +361,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         sub={blank ? setupDismissed() ? "You skipped setup. Nothing changed." : "Choose a key style to get started."
           : style ? `${styleSummary(style, platform)} · ${managing ? `${LAYOUT_NAMES[tiling?.layout ?? "tiles"]} layout` : "Tiling off"}` : "Your own keys."}
         tools={<>
-          <button type="button" className={blank ? "btn" : "btn ink"} disabled={disabled} onClick={() => setChanging(true)}>Change key style…</button>
+          <button type="button" className={blank ? "btn" : "btn ink"} disabled={disabled} onClick={() => { setStyleRefused(false); setChanging(true); }}>Change key style…</button>
           {blank && <button type="button" className="btn ink" onClick={() => openSetup("quick")}>Turn on with Quick start</button>}
         </>} />
       {blank ? <>
@@ -376,7 +378,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
       </section>}
       {off && <p className="notice warn" role="note"><Icon name="warn" /><span>Some keys aren’t working yet. They need your permission.</span><button type="button" className="btn sm" onClick={() => setReviewing(true)}>Review</button></p>}
       {reviewing && <PermissionsDialog needs={needs} onCheck={check} onClose={() => setReviewing(false)} />}
-      {changing && <ChangeStyle snapshot={snapshot} context={styleContext} current={style} tiling={managing} movable={snapshot.status.ownership !== "unsupported"} busy={applying || !!disabled}
+      {changing && <ChangeStyle snapshot={snapshot} context={styleContext} current={style} tiling={managing} movable={snapshot.status.ownership !== "unsupported"} busy={applying || !!disabled} error={applying || !styleRefused ? null : saveError}
         onApply={(change) => void applyStyleChange(change)} onClose={() => setChanging(false)} />}
       {snapshot.status.paused && <p className="notice warn" role="note"><Icon name="warn" /><span>Paused: these keys wait until you resume.</span></p>}
       {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}

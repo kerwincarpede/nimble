@@ -31,8 +31,14 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
 }) {
   const [waiting, setWaiting] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
   const others = accounts.filter(({ id }) => id !== reconnect?.id);
   const finish = (id: string, connected: AiConnected) => {
+    if (!open.current) return;
     const twin = others.find((account) => account.profile === connected.profile
       || (connected.identity !== null && account.identity === connected.identity));
     if (twin) {

@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
+import { Icon } from "../app/icons";
 import { moveRadio } from "../app/radioGroup";
 import type { WorkspaceSnapshot } from "./api";
 import { Caps, Chord, NoteText } from "./KeyCaps";
@@ -62,13 +63,14 @@ export interface StyleChange {
 
 const LAYOUTS: Partial<Record<string, string>> = { accordion: "Accordion", scrolling: "Scrolling", zones: "Zones" };
 
-export default function ChangeStyle({ snapshot, context, current, tiling, movable, busy, onApply, onClose }: {
+export default function ChangeStyle({ snapshot, context, current, tiling, movable, busy, error, onApply, onClose }: {
   snapshot: WorkspaceSnapshot;
   context: StyleContext;
   current: StyleChoice | null;
   tiling: boolean;
   movable: boolean;
   busy: boolean;
+  error?: string | null;
   onApply: (change: StyleChange) => void;
   onClose: () => void;
 }) {
@@ -117,6 +119,7 @@ export default function ChangeStyle({ snapshot, context, current, tiling, movabl
       <Dialog page="titled" label="Change key style" title="Workspaces / Keys" className="change-style" onClose={onClose}
         headerActions={<button type="button" className="btn ghost" onClick={onClose}>Cancel</button>}
         footer={<>
+          {error && <p className="why bad" role="alert"><Icon name="warn" />{error}</p>}
           <button type="button" className="btn ghost" onClick={() => setAll(true)}>See all keys</button>
           <button type="button" className="btn ink" disabled={busy || (!changed && before === after)} onClick={() => onApply({ choice, given, current, plan })}>Apply key style</button>
         </>}>

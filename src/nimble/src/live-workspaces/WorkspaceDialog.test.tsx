@@ -199,6 +199,13 @@ describe("Workspace links", () => {
   });
 });
 
+describe("a gesture that opens a Workspace", () => {
+  it("is named as a gesture", () => {
+    render(<WorkspaceLinks row={{ ...snapshot.workspaces[0], benches: [], keys: [{ chord: "Alt+Button4", scope: "gesture", command: "workspace code" }] }} />);
+    expect(screen.getByRole("listitem")).toHaveTextContent(/Back button/);
+  });
+});
+
 describe("free digits", () => {
   it("skips digits in use and binds both keys", () => {
     expect(freeDigits(snapshot.tiling, [], "macos")[0]).toBe("2");

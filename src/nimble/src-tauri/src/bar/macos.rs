@@ -1392,15 +1392,16 @@ pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), 
         let wanted = NSScreen::mainScreen(mtm)
             .and_then(|screen| crate::workspace::screen_number(&screen))
             .and_then(crate::workspace::display_uuid);
-        let target = handle
-            .state::<State>()
-            .registry
-            .lock()
-            .unwrap()
-            .keyboard_target(wanted.as_deref(), start)?;
-        take_keyboard(target)
+        let target = {
+            let state = handle.state::<State>();
+            let registry = state.registry.lock().unwrap();
+            registry
+                .keyboard_target(wanted.as_deref(), start)
+                .ok_or_else(|| registry.no_keyboard_target(start))?
+        };
+        take_keyboard(target).ok_or_else(|| "No Workspace bar is showing.".to_owned())
     })?;
-    let label = target.ok_or("No Workspace bar is showing.")?;
+    let label = target?;
     app.emit_to(label, super::FOCUS_EVENT, start)
         .map_err(|error| error.to_string())
 }

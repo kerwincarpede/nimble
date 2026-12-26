@@ -20,7 +20,9 @@ export default function ShareStatistics({ statistics }: { statistics: Statistics
               ? <p id={about} role="note">Sharing stays off because <code>DO_NOT_TRACK</code> is set on this computer. Remove it and restart Nimble to use this switch.</p>
               : <p id={about}>Sends one small summary a day. Turning it off also deletes the counts on this computer.</p>}
           </div>
-          <Switch label="Share usage statistics" checked={status?.share ?? false} disabled={busy || blocked || !status} describedBy={about} onChange={(on) => void share(on)} />
+          <Switch label="Share usage statistics" checked={status?.share ?? false} disabled={blocked || !status} describedBy={about} onChange={(on) => {
+            if (!busy) void share(on);
+          }} />
         </div>
       </section>
       {quiet && !blocked && <p className="notice info" role="note"><span>This copy of Nimble isn’t a published release, so it never sends a summary.</span></p>}

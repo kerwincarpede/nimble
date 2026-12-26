@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageText, balanceText, checkedText, closestLimit, limitName, paceNote, providerRank, resetsInText, resetsText, runsOutText, shortLimitName, shortResetText, summaryText, warningText } from "./format";
+import { ageText, balanceText, checkedText, closestLimit, limitName, paceNote, providerRank, resetAtText, resetsInText, resetsText, runsOutText, shortLimitName, shortResetText, summaryText, warningText } from "./format";
 import { limit, noSummary, provider } from "./fixtures";
 import { setLocale } from "../../test/locale";
 
@@ -52,6 +52,7 @@ describe("balanceText", () => {
     expect(balanceText(balance)).toBe("Claude: 64% left (Weekly)");
     expect(balanceText({ ...balance, limit: null, stale: true })).toBe("Claude: 64% left, stale");
     expect(balanceText({ ...balance, stale: true, ageMinutes: 120 })).toBe("Claude: 64% left (Weekly), 2 h old");
+    expect(balanceText({ ...balance, stale: true, ageMinutes: 0 })).toBe("Claude: 64% left (Weekly), stale");
     expect(balanceText({ ...balance, percent: null })).toBe("Claude: no reading");
   });
 });
@@ -89,6 +90,15 @@ describe("AI usage, rethought", () => {
     expect(shortResetText(4560)).toBe("3d 4h");
     expect(shortLimitName("5-hour")).toBe("5 h");
     expect(shortLimitName("Weekly")).toBe("Weekly");
+  });
+
+  it("names the day of a reset that isn't today", () => {
+    const now = new Date(2026, 11, 14, 9, 0);
+    const seconds = (day: number) => new Date(2026, 11, day, 11, 20).getTime() / 1000;
+    const clock = new Date(2026, 11, 14, 11, 20).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    expect(resetAtText(seconds(14), now)).toBe(clock);
+    expect(resetAtText(seconds(17), now)).toBe(`Thu ${clock}`);
+    expect(resetAtText(seconds(30), now)).toBe("30 Dec");
   });
 
   it("writes the behind-pace note with or without a run-out time", () => {

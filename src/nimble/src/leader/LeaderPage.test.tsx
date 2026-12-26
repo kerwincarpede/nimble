@@ -66,7 +66,7 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
     },
   });
   const edits = vi.fn<(next: LeaderConfig) => void>();
-  const workspaces: Workspaces = { snapshot: null, profiles, error: null, save: { state: "saved" }, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {} };
+  const workspaces: Workspaces = { snapshot: null, profiles, error: null, save: { state: "saved" }, change: () => {}, reload: async () => null, retry: () => {}, discard: async () => {}, hiddenRun: null, hideRun: () => {} };
 
   function Harness() {
     const [base, setBase] = useState(config);
@@ -333,6 +333,18 @@ describe("LeaderPage", () => {
     expect(latest()[0].items[3]).toMatchObject({ type: "action", key: "q", action: { label: "Open website", targets: { linux: { type: "url", url: "" } } } });
     expect(within(map()).getByLabelText("Q, Website, Open website")).toHaveAttribute("aria-pressed", "true");
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Open website");
+    expect(within(map()).getByLabelText("Q, Website, Open website")).toHaveFocus();
+  });
+
+  it("adds to the menu on the map when another menu is selected", async () => {
+    const user = userEvent.setup();
+    const { latest } = show();
+    await user.click(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(within(map()).getByLabelText("Q, free"));
+    await user.click(screen.getByRole("menuitem", { name: "Open website" }));
+    expect(latest()[0].items[1]).toEqual(tools);
+    expect(latest()[0].items[3]).toMatchObject({ type: "action", key: "q", action: { label: "Open website" } });
+    expect(within(map()).getByLabelText("Q, Website, Open website")).toHaveAttribute("aria-pressed", "true");
   });
 
   it("selects a typed key, opens a menu and goes back up with ⌫ and the breadcrumbs", async () => {
@@ -514,6 +526,51 @@ describe("LeaderPage", () => {
     expect(latest()[0].items[0]).toMatchObject({ key: "m", items: [{ key: "e" }] });
     expect(within(map()).getByLabelText("T, free")).toHaveFocus();
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Tools");
+  });
+
+  it("refuses a key another item uses and keeps the item selected", async () => {
+    const user = userEvent.setup();
+    const { edits, latest } = show();
+    await user.click(within(tree()).getByRole("button", { name: "Launch Desk" }));
+    await user.click(within(inspector()).getByRole("button", { name: /^Key d/ }));
+    await user.keyboard("a");
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("Another item in this menu already uses “a”. Press a different key.");
+    expect(within(inspector()).getByLabelText("Label")).toHaveValue("Launch Desk");
+    expect(edits).not.toHaveBeenCalled();
+    await user.keyboard("x");
+    expect(within(inspector()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(latest()[0].items.map(({ key }) => key)).toEqual(["a", "m", "x"]);
+  });
+
+  it("goes back to the menu above when the open menu is deleted", async () => {
+    const user = userEvent.setup();
+    const { latest } = show();
+    await user.dblClick(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(within(inspector()).getByRole("button", { name: "Delete…" }));
+    await user.click(within(inspector()).getByRole("button", { name: "Delete with 2 items" }));
+    expect(latest()[0].items).toEqual([slack, desk]);
+    expect(here()).toHaveTextContent("Main");
+    expect(within(map()).getByLabelText("A, Website, Slack")).toBeInTheDocument();
+  });
+
+  it("goes back to the menu above when the open menu is gone after a reload", async () => {
+    const user = userEvent.setup();
+    show({ outside: { leaders: [{ ...main, items: [slack] }] } });
+    await user.dblClick(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(screen.getByRole("button", { name: "Reload from disk" }));
+    expect(here()).toHaveTextContent("Main");
+    expect(within(map()).getByLabelText("A, Website, Slack")).toBeInTheDocument();
+  });
+
+  it("stays in the open menu when its own key changes", async () => {
+    const user = userEvent.setup();
+    const { latest } = show();
+    await user.dblClick(within(map()).getByLabelText("M, Menu, Tools"));
+    await user.click(within(inspector()).getByRole("button", { name: /^Key m\./ }));
+    await user.keyboard("z");
+    expect(latest()[0].items[1]).toMatchObject({ key: "z", label: "Tools" });
+    expect(here()).toHaveTextContent("Tools");
+    expect(within(map()).getByLabelText("T, App, Terminal")).toBeInTheDocument();
   });
 
   it("saves optional leader descriptions through Add and Edit, shows them below the name, and handles cancel and reload", async () => {
@@ -725,6 +782,20 @@ describe("LeaderPage", () => {
     await user.click(within(screen.getByRole("list", { name: "Leaders" })).getByRole("button", { name: "Edit Main" }));
     await user.keyboard("{Backspace}");
     expect(here()).toHaveTextContent("Tools");
+  });
+
+  it("doesn't add a shortcut leader on a plain key", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Add leader" }));
+    await user.click(within(dialog()).getByRole("radio", { name: "Shortcut" }));
+    await user.click(within(dialog()).getByRole("button", { name: "Change shortcut" }));
+    fireEvent.keyDown(await within(dialog()).findByRole("button", { name: /^Listening/ }), { key: "k", code: "KeyK" });
+    expect(within(dialog()).getByRole("alert")).toHaveTextContent("As a shortcut, K would stop working in every app.");
+    fireEvent.keyUp(window, { key: "k", code: "KeyK" });
+    fireEvent.keyDown(within(dialog()).getByRole("button", { name: /^Listening/ }), { key: "k", code: "KeyK", ctrlKey: true });
+    expect(within(dialog()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(dialog()).getByRole("button", { name: "Add leader" })).toBeEnabled();
   });
 
   it("chooses Tab directly for a new Tap leader", async () => {
@@ -1098,5 +1169,27 @@ describe("App shortcuts", () => {
     show({ host, leaderStatus: { ...status, hyper: { supported: true, enabled: false, active: false, error: null } } });
     await user.click(screen.getByRole("button", { name: "App shortcuts" }));
     expect(columns(screen.getByRole("dialog", { name: "App shortcuts" }))).toEqual(["App", "Main", "Code"]);
+  });
+});
+
+describe("recording a new key for an item", () => {
+  it("keeps focus on the key button", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(within(map()).getByLabelText(/Slack/));
+    await user.click(within(inspector()).getByRole("button", { name: "Key a. Click, then press a new key." }));
+    await user.keyboard("z");
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Key z. Click, then press a new key." })).toHaveFocus());
+  });
+
+  it("drops a refusal when Escape stops listening", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(within(map()).getByLabelText(/Slack/));
+    await user.click(within(inspector()).getByRole("button", { name: "Key a. Click, then press a new key." }));
+    await user.keyboard("m");
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("already uses");
+    await user.keyboard("{Escape}");
+    expect(within(inspector()).queryByRole("alert")).toBeNull();
   });
 });

@@ -96,6 +96,18 @@ describe("arranging a display's widgets", () => {
     await user.click(within(panel).getByRole("button", { name: `Undo change on ${HISENSE.name}` }));
     await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({}));
   });
+
+  it("keeps a widget to its one display again when hiding it there is undone", async () => {
+    const user = userEvent.setup();
+    const bar = barBackend({ ...ownerSetup(), widgetDisplays: { cpu: HISENSE.name } });
+    openWorkspaces({ kind: "widgets", display: HISENSE.id });
+    const panel = await board(HISENSE.name);
+    await user.click(within(panel).getByRole("button", { name: "Hide CPU" }));
+    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({}));
+    await user.click(within(panel).getByRole("button", { name: `Undo change on ${HISENSE.name}` }));
+    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({ cpu: HISENSE.name }));
+    expect(hidden(bar, HISENSE.id)).not.toContain("cpu");
+  });
 });
 
 describe("setting up widgets", () => {

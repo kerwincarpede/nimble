@@ -5,7 +5,7 @@ import { ACTIVATION_EVENT, workspace, type Activation, type WorkspaceSnapshot } 
 export function useActivation() {
   const [activation, setActivation] = useState<Activation | null>(null);
   const [busy, setBusy] = useState(false);
-  const [requestError, setRequestError] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<{ profileId?: string; message: string } | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [announced, setAnnounced] = useState(0);
   const running = activation?.state === "running" || activation?.state === "cancelling";
@@ -43,7 +43,7 @@ export function useActivation() {
     try {
       setActivation(await workspace(request));
     } catch (reason) {
-      setRequestError(String(reason));
+      setRequestError({ profileId: "profileId" in request ? request.profileId : activation?.profileId, message: String(reason) });
     } finally {
       setBusy(false);
     }
@@ -53,7 +53,7 @@ export function useActivation() {
     activation,
     active: busy || running,
     busy,
-    error: requestError ?? statusError,
+    errorFor: (profileId: string) => (requestError?.profileId === profileId ? requestError.message : statusError),
     activate: (profileId: string, snapshot: WorkspaceSnapshot) =>
       send({
         kind: "activate",

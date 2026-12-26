@@ -126,8 +126,13 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
         text: where ? `${label} shows only on ${where}.` : `${label} shows on every display.`,
       });
     };
+    const arrange = (widgets: { id: CapsuleId; enabled: boolean }[]) => {
+      const freed = whatShows.find((row) => row.onlyOn && widgets.some((next) => next.id === row.id && next.enabled !== row.enabled));
+      const keepAgain = freed?.onlyOn && { widgetDisplay: { widget: freed.id, display: freed.onlyOn.id ?? freed.onlyOn.value } };
+      void make({ part, request: { display: { id, widgets } }, undo: { display: { id, ...keepAgain, ...back } }, text: `${name}’s widgets changed.` });
+    };
     return <WidgetsPanel key={id} display={selected} themeName={themeName} capsules={status.capsules} displays={choices} undo={undoOf(part, `change on ${name}`)}
-      onArrange={(widgets) => void make({ part, request: { display: { id, widgets } }, undo: { display: { id, ...back } }, text: `${name}’s widgets changed.` })}
+      onArrange={arrange}
       onShowOn={showOn} onConfigure={configure}
       onReset={() => void make({ part, request: { display: { id, resetWidgets: true } }, undo: { display: { id, ...back } }, text: `${name} shows ${themeName}’s widgets again.` })} />;
   })();

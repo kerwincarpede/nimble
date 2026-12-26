@@ -566,7 +566,7 @@ fn run_step(step: &ActionStep, from: &str, to: &str, executors: &ActionExecutors
                         at_ms,
                     }
                 }
-                Ok(RunOutcome::TimedOut) => {
+                Ok(RunOutcome::TimedOut { .. }) => {
                     let _ = writeln!(
                         std::io::stderr(),
                         "Nimble workspace action `{command}` was stopped after 60 seconds."

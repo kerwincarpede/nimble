@@ -93,7 +93,7 @@ export function span(seconds: number): string {
 export function checkedText(checkedAt: number | null | undefined, now: number): string {
   if (!checkedAt) return "Not checked yet";
   const minutes = Math.floor((now - checkedAt) / 60);
-  return minutes < 1 ? "Checked just now" : `Checked ${minutes} min ago`;
+  return minutes < 1 ? "Checked just now" : `Checked ${span(now - checkedAt)} ago`;
 }
 
 export function brokenText(card: GithubCard, now: number): string {
@@ -117,7 +117,10 @@ export function capsuleLabel(reading: GithubReading | null, now: number): string
   }
   const tone = health(reading);
   const build = tone === "failed" ? (building(reading) ? "Broken build · Building" : "Broken build")
-    : tone === "running" || building(reading) ? "Building" : "Passing";
+    : tone === "running" || building(reading) ? "Building"
+      : cards(reading).some((card) => headCheck(card) === "passed") ? "Passing"
+        : cards(reading).length ? CHECK_NAME.none
+          : reading?.repositories?.length === 1 ? "Repository unavailable" : "Repositories unavailable";
   if (reading?.count === "pullRequests") {
     const open = openPullRequests(reading);
     return `GitHub: ${build} · ${open ? plural(open, "open pull request") : "No open pull requests"}`;

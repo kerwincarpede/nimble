@@ -231,12 +231,26 @@ fn separator<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PredefinedMenuItem
     PredefinedMenuItem::separator(app)
 }
 
+fn literal(name: &str) -> String {
+    name.replace('&', "&&")
+}
+
+impl Management {
+    fn switches_workspaces(self) -> bool {
+        self == Self::On
+    }
+
+    fn reloads(self) -> bool {
+        self == Self::On
+    }
+}
+
 pub fn build<R: Runtime>(app: &AppHandle<R>, model: &Model) -> tauri::Result<Menu<R>> {
     let managing = matches!(model.management, Management::On | Management::Paused);
     let mut items: Vec<Box<dyn IsMenuItem<R>>> = vec![Box::new(MenuItem::with_id(
         app,
         "status",
-        &model.status,
+        literal(&model.status),
         false,
         None::<&str>,
     )?)];
@@ -264,12 +278,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, model: &Model) -> tauri::Result<Men
     items.push(Box::new(separator(app)?));
 
     if !model.workspaces.is_empty() {
-        let mut workspaces = SubmenuBuilder::new(app, "Workspaces").enabled(managing);
+        let mut workspaces =
+            SubmenuBuilder::new(app, "Workspaces").enabled(model.management.switches_workspaces());
         for (name, focused) in &model.workspaces {
             workspaces = workspaces.item(&CheckMenuItem::with_id(
                 app,
                 TrayCommand::Workspace(name.clone()).id(),
-                name,
+                literal(name),
                 true,
                 *focused,
                 None::<&str>,
@@ -280,7 +295,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, model: &Model) -> tauri::Result<Men
     if !model.benches.is_empty() {
         let mut benches = SubmenuBuilder::new(app, "Benches");
         for name in &model.benches {
-            benches = benches.item(&item(app, TrayCommand::Bench(name.clone()), name, true)?);
+            benches = benches.item(&item(
+                app,
+                TrayCommand::Bench(name.clone()),
+                &literal(name),
+                true,
+            )?);
         }
         benches = benches.separator().item(&item(
             app,
@@ -331,7 +351,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, model: &Model) -> tauri::Result<Men
                 "Put windows back and stop managing",
                 available,
             )?,
-            &item(app, TrayCommand::Reload, "Reload configuration", available)?,
+            &item(
+                app,
+                TrayCommand::Reload,
+                "Reload configuration",
+                model.management.reloads(),
+            )?,
         ],
     )?;
     items.push(Box::new(troubleshoot));
@@ -362,6 +387,13 @@ fn current() -> Model {
             ..Model::unavailable()
         },
     }
+}
+
+/// Builds the menu again after a command, because choosing an item can change
+/// its tick when nothing else has changed.
+pub fn update_after_command<R: Runtime>(app: &AppHandle<R>) {
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    update(app);
 }
 
 /// Builds the menu again when what it shows has changed.
@@ -480,6 +512,25 @@ mod tests {
         );
         let one = Model::read(&snapshot(json!({"tiledWindows": 1})), None, vec![]);
         assert_eq!(one.status, "Managing windows · 1 window tiled");
+    }
+
+    #[test]
+    fn the_menu_offers_only_what_would_run() {
+        assert!(Management::On.switches_workspaces() && Management::On.reloads());
+        for refused in [
+            Management::Paused,
+            Management::Off,
+            Management::Blocked,
+            Management::Unavailable,
+        ] {
+            assert!(!refused.switches_workspaces() && !refused.reloads());
+        }
+    }
+
+    #[test]
+    fn a_name_keeps_its_ampersand() {
+        assert_eq!(literal("R&D"), "R&&D");
+        assert_eq!(literal("Writing"), "Writing");
     }
 
     #[test]

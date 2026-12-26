@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -315,7 +315,7 @@ impl LeaderConfig {
                 return Err("Two leaders share an ID. Reload Nimble and try again.".into());
             }
         }
-        let mut seen = BTreeSet::new();
+        let mut seen = BTreeMap::new();
         for trigger in self.bindings(include_shift) {
             let (key, modifiers) = if trigger.mode == TriggerMode::Shortcut {
                 let parsed = super::shortcut::parse(&trigger.key)?;
@@ -337,7 +337,19 @@ impl LeaderConfig {
                     "Caps Lock opens a leader with Tap. Hold it with a key for Hyper.".into(),
                 );
             }
-            if !seen.insert((key as u32, modifiers)) {
+            if let Some(other) = seen.insert((key as u32, modifiers), trigger.path.clone()) {
+                let own = trigger.path.first();
+                if other.first() == own && trigger.path.len() > 1 {
+                    let name = self
+                        .leaders
+                        .iter()
+                        .find(|leader| Some(&leader.id) == own)
+                        .map_or("A leader", |leader| leader.name.as_str());
+                    return Err(format!(
+                        "{name} has two items on {}. A capital letter counts as the same key with Hyper.",
+                        trigger.path[1].to_uppercase()
+                    ));
+                }
                 return Err(format!("Two leaders use {}.", trigger.key));
             }
             if trigger.mode == TriggerMode::Hold && !(1..=5000).contains(&trigger.hold_ms) {
@@ -720,10 +732,12 @@ mod tests {
                 .is_err()
             );
         }
-        assert!(
-            config(vec![hyper(&["k", "K"])])
-                .validate_bindings()
-                .is_err()
+        assert_eq!(
+            config(vec![hyper(&["k", "K"])]).validate_bindings(),
+            Err(
+                "Leader hyper has two items on K. A capital letter counts as the same key with Hyper."
+                    .into()
+            )
         );
         assert!(
             config(vec![hyper(&["Escape"])])
