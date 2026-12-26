@@ -235,6 +235,26 @@ describe("looks", () => {
     expect(screen.queryByText("Deleted bold.")).toBeNull();
   });
 
+  it("keeps the keyboard's place when a look is deleted the moment it is saved", async () => {
+    const user = userEvent.setup();
+    start({ overrides: { width: 6 } });
+    await user.click(screen.getByRole("button", { name: "Save look…" }));
+    await user.type(screen.getByRole("textbox", { name: "Look name" }), "Bold");
+    const deleted = new Promise<void>((resolve) => {
+      const saved = new MutationObserver(() => {
+        if (!screen.queryByText("Saved Bold")) return;
+        saved.disconnect();
+        screen.getByRole("button", { name: "Delete Bold" }).click();
+        resolve();
+      });
+      saved.observe(document.body, { childList: true, subtree: true });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await deleted;
+    await waitFor(() => expect(look("Your changes")).toBeChecked());
+    expect(look("Your changes")).toHaveFocus();
+  });
+
   it("closes only the name field on Escape or Cancel", async () => {
     const user = userEvent.setup();
     const { onClose } = start({ overrides: { width: 9 } });
