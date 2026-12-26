@@ -3189,7 +3189,7 @@ impl Manager {
                     layout.built_in_exclusions = next.built_in_exclusions.clone();
                     layout.problems = next.problems.clone();
                     if layout != next {
-                        state.isolation.reset_gate();
+                        state.isolation.retry_hiding();
                     }
                     *config = next;
                 }
@@ -8033,6 +8033,44 @@ mod tests {
         journey.wait_and_tick();
         assert!(!journey.parked(2));
         assert_eq!(journey.workspace(), "1");
+    }
+
+    #[test]
+    fn changing_a_tiling_setting_leaves_hidden_windows_hidden() {
+        let journey = FocusJourney::start();
+        let parked_at = frame_in(&journey.desktop, 2);
+        let mut config = rider_config(false);
+        journey
+            .manager
+            .tile(&mut config, || Ok(rider_config(false)));
+        for change in [
+            json!({"inner": 20}),
+            json!({"inner": 0, "outer": 0, "pointer": {"focusFollows": true}}),
+            json!({"inner": 0, "outer": 0, "animation": {"retile": true}}),
+            json!({"inner": 0, "outer": 0,
+                "rules": [{"bundleId": "com.example.Other", "manage": "float"}]}),
+        ] {
+            let next = crate::tiling::TilingConfig::from_namespace(Some(&change)).unwrap();
+            assert_ne!(next, config);
+            journey.desktop.lock().unwrap().written.clear();
+            for _ in 0..2 {
+                std::thread::sleep(std::time::Duration::from_millis(520));
+                journey.manager.tile(&mut config, || Ok(next.clone()));
+            }
+            assert!(journey.parked(2), "{change}");
+            assert_eq!(frame_in(&journey.desktop, 2), parked_at, "{change}");
+            let desktop = journey.desktop.lock().unwrap();
+            assert!(
+                desktop.written.iter().all(|moved| moved.id != 2),
+                "{change}"
+            );
+        }
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        assert!(!journey.parked(2));
+        assert!(journey.parked(1));
     }
 
     #[test]
