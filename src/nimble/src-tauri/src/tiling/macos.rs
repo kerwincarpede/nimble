@@ -103,13 +103,19 @@ fn key_pressed_lately() -> bool {
     })
 }
 
-/// The front window under the pointer is a menu, a popup or one of Nimble's
-/// own: anything above the normal window layer, or Nimble's process.
+const POINTER_LAYER: i64 = i32::MAX as i64 - 17;
+
+struct Listed {
+    layer: Option<i64>,
+    owner: Option<i64>,
+    number: Option<i64>,
+}
+
 fn over_menu_or_nimble((x, y): (i32, i32)) -> bool {
     use core_foundation::number::CFNumber;
     use core_graphics::window::{
         kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
-        kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
+        kCGWindowListOptionOnScreenOnly, kCGWindowNumber, kCGWindowOwnerPID,
     };
     let Some(list) = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
@@ -117,23 +123,50 @@ fn over_menu_or_nimble((x, y): (i32, i32)) -> bool {
     ) else {
         return false;
     };
-    let (layer, owner, bounds) = unsafe {
+    let (layer, owner, number, bounds) = unsafe {
         (
             CFString::wrap_under_get_rule(kCGWindowLayer),
             CFString::wrap_under_get_rule(kCGWindowOwnerPID),
+            CFString::wrap_under_get_rule(kCGWindowNumber),
             CFString::wrap_under_get_rule(kCGWindowBounds),
         )
     };
-    let nimble = i64::from(std::process::id());
-    list.entries()
-        .find(|info| cg_window_frame(info, &bounds).is_some_and(|frame| frame.contains(x, y)))
-        .is_some_and(|info| {
+    let under_pointer = list
+        .entries()
+        .filter(|info| cg_window_frame(info, &bounds).is_some_and(|frame| frame.contains(x, y)))
+        .map(|info| {
             let int = |key: &CFString| {
                 info.find(key)
                     .and_then(|value| value.downcast::<CFNumber>())
                     .and_then(|value| value.to_i64())
             };
-            int(&layer).is_some_and(|layer| layer != 0) || int(&owner) == Some(nimble)
+            Listed {
+                layer: int(&layer),
+                owner: int(&owner),
+                number: int(&number),
+            }
+        });
+    front_is_menu_or_nimble(
+        under_pointer,
+        i64::from(std::process::id()),
+        crate::leader::panel::is_click_through,
+    )
+}
+
+fn front_is_menu_or_nimble(
+    under_pointer: impl IntoIterator<Item = Listed>,
+    nimble: i64,
+    click_through: impl Fn(i64) -> bool,
+) -> bool {
+    under_pointer
+        .into_iter()
+        .find(|window| {
+            let clicks_pass_through =
+                window.owner == Some(nimble) && window.number.is_some_and(&click_through);
+            window.layer != Some(POINTER_LAYER) && !clicks_pass_through
+        })
+        .is_some_and(|window| {
+            window.layer.is_some_and(|layer| layer != 0) || window.owner == Some(nimble)
         })
 }
 
@@ -2901,6 +2934,43 @@ mod tests {
             identifier: identifier.into(),
             number: 42,
         }
+    }
+
+    fn listed(layer: i64, owner: i64, number: i64) -> Listed {
+        Listed {
+            layer: Some(layer),
+            owner: Some(owner),
+            number: Some(number),
+        }
+    }
+
+    #[test]
+    fn click_through_panels_and_the_pointer_do_not_hide_the_window_below() {
+        const NIMBLE: i64 = 10;
+        const HIGHLIGHT: i64 = 100;
+        const PREVIEW: i64 = 101;
+        let blocked = |windows: Vec<Listed>| {
+            front_is_menu_or_nimble(windows, NIMBLE, |number| {
+                [HIGHLIGHT, PREVIEW].contains(&number)
+            })
+        };
+        let pointer = || listed(2_147_483_630, 1, 5);
+        let highlight = || listed(3, NIMBLE, HIGHLIGHT);
+        let preview = || listed(0, NIMBLE, PREVIEW);
+        let app = || listed(0, 20, 200);
+        let menu = || listed(101, 20, 201);
+        let settings = || listed(0, NIMBLE, 102);
+        let another_apps_reused_number = || listed(3, 20, HIGHLIGHT);
+
+        assert!(!blocked(vec![app()]));
+        assert!(!blocked(vec![highlight(), app()]));
+        assert!(!blocked(vec![pointer(), app()]));
+        assert!(!blocked(vec![pointer(), highlight(), preview(), app()]));
+        assert!(!blocked(vec![pointer(), highlight()]));
+
+        assert!(blocked(vec![pointer(), highlight(), menu(), app()]));
+        assert!(blocked(vec![highlight(), settings(), app()]));
+        assert!(blocked(vec![another_apps_reused_number(), app()]));
     }
 
     #[test]
