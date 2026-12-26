@@ -447,9 +447,14 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
         if !bar.window.is_visible().unwrap_or(false) {
             let _ = bar.window.show();
         }
-        let _ = bar.window.set_size(size);
+        let resting_now = bar.open.is_none();
+        if resting_now {
+            let _ = bar.window.set_size(size);
+        }
         // After showing: GTK keeps the input shape once the surface exists.
-        if let Ok(gtk) = bar.window.gtk_window() {
+        if let Ok(gtk) = bar.window.gtk_window()
+            && resting_now
+        {
             crate::layer_shell::set_input_region(&gtk, &input_rects(resting, &bar.clicks(), None));
         }
         if changed {
@@ -608,25 +613,43 @@ pub(super) fn open_panel(
     }
     commit_detail(&state.registry, label, detail, |_| {});
     super::x11::send_readings(app, label, id);
-    if !hover {
-        take_keyboard(app, label, true);
-    }
     // Only a clicked panel holds the keyboard and waits for a click away. A
     // hover panel closes when the pointer leaves, and must not catch the next
     // click meant for a window.
     if !hover {
-        let handle = app.clone();
-        let owner = label.to_owned();
-        crate::layer_shell::show_click_away_everywhere(
-            label,
-            crate::layer_shell::Layer::Top,
-            move || {
-                close_panel(&handle, &owner);
-            },
-        );
+        hold_panel(app, label);
     }
     registry::emit_snapshot(app, label);
     Ok(())
+}
+
+fn hold_panel(app: &AppHandle, label: &str) {
+    take_keyboard(app, label, true);
+    let handle = app.clone();
+    let owner = label.to_owned();
+    crate::layer_shell::show_click_away_everywhere(
+        label,
+        crate::layer_shell::Layer::Top,
+        move || {
+            close_panel(&handle, &owner);
+        },
+    );
+}
+
+pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    app.run_on_main_thread(move || {
+        let state = handle.state::<State>();
+        let open = {
+            let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
+            registry.details.get(&label).is_some()
+        };
+        if open {
+            hold_panel(&handle, &label);
+        }
+    })
+    .map_err(|error| error.to_string())
 }
 
 pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {

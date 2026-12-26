@@ -206,7 +206,7 @@ pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     } else if gnome::available() {
         gnome::pin_detail(app, label)
     } else {
-        Ok(())
+        layer_shell::pin_panel(app, label)
     }
 }
 
