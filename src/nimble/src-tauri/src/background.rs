@@ -252,7 +252,10 @@ fn second_launch_opens_window(args: &[String]) -> bool {
 
 pub fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    crate::main_window::watch_app_hiding(app);
+    {
+        crate::main_window::watch_app_hiding(app);
+        crate::main_window::watch_full_screen();
+    }
     #[cfg(not(target_os = "macos"))]
     {
         apply_start_at_login(app);
