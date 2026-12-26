@@ -263,14 +263,18 @@ pub(crate) fn front(stacking: &[u32], candidates: &[u64]) -> Option<u64> {
         .find(|window| candidates.contains(window))
 }
 
+/// Whether a window Nimble doesn't manage would take a click at this point.
+/// Clicks pass through some windows, such as Nimble's focus highlight, to the
+/// one below.
 pub(crate) fn covered(
     front_to_back: impl IntoIterator<Item = (u32, Rect)>,
     (x, y): (i32, i32),
+    takes_clicks: impl Fn(u32) -> bool,
     managed: impl Fn(u32) -> bool,
 ) -> bool {
     front_to_back
         .into_iter()
-        .find(|(_, frame)| frame.contains(x, y))
+        .find(|(window, frame)| frame.contains(x, y) && takes_clicks(*window))
         .is_some_and(|(window, _)| !managed(window))
 }
 
@@ -922,10 +926,27 @@ mod tests {
         let tile = (1, rect(0, 0, 500, 500));
         let dialog = (2, rect(100, 100, 200, 200));
         let managed = |window| window == 1;
-        assert!(covered([dialog, tile], (150, 150), managed));
-        assert!(!covered([dialog, tile], (400, 400), managed));
-        assert!(!covered([tile, dialog], (150, 150), managed));
-        assert!(!covered([dialog, tile], (900, 900), managed));
+        let clickable = |_| true;
+        assert!(covered([dialog, tile], (150, 150), clickable, managed));
+        assert!(!covered([dialog, tile], (400, 400), clickable, managed));
+        assert!(!covered([tile, dialog], (150, 150), clickable, managed));
+        assert!(!covered([dialog, tile], (900, 900), clickable, managed));
+    }
+
+    #[test]
+    fn a_window_that_takes_no_clicks_covers_nothing() {
+        let tile = (1, rect(0, 0, 500, 500));
+        let dialog = (2, rect(100, 100, 200, 200));
+        let highlight = (3, rect(0, 0, 1920, 1080));
+        let managed = |window| window == 1;
+        let clickable = |window| window != 3;
+        assert!(!covered([highlight, tile], (150, 150), clickable, managed));
+        assert!(covered(
+            [highlight, dialog, tile],
+            (150, 150),
+            clickable,
+            managed
+        ));
     }
 
     #[test]

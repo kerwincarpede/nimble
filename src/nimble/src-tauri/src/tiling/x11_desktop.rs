@@ -17,6 +17,7 @@ use x11rb::{
     protocol::{
         Event,
         randr::ConnectionExt as _,
+        shape::{ConnectionExt as _, SK},
         xinput::{self, ConnectionExt as _, Device, XIEventMask},
         xproto::{
             Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
@@ -565,6 +566,14 @@ impl Connected {
             surface,
             ..Default::default()
         }
+    }
+
+    fn takes_clicks(&self, window: u32) -> bool {
+        self.conn
+            .shape_get_rectangles(window, SK::INPUT)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_none_or(|input| !input.rectangles.is_empty())
     }
 
     fn shown_front_to_back(&self) -> Vec<(u32, Rect)> {
@@ -1200,9 +1209,12 @@ impl Desktop for X11Desktop {
 
     fn covered(&self, at: (i32, i32), _: WindowId) -> bool {
         self.x.as_ref().is_some_and(|x| {
-            x11::covered(x.shown_front_to_back(), at, |window| {
-                self.known.contains_key(&WindowId::from(window))
-            })
+            x11::covered(
+                x.shown_front_to_back(),
+                at,
+                |window| x.takes_clicks(window),
+                |window| self.known.contains_key(&WindowId::from(window)),
+            )
         })
     }
 
