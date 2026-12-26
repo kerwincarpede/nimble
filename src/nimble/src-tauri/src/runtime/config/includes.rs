@@ -309,6 +309,12 @@ fn set(table: &mut toml::Table, at: &[String], value: Option<toml::Value>) {
     }
 }
 
+fn holds_nothing(value: &toml::Value) -> bool {
+    value
+        .as_table()
+        .is_some_and(|table| table.values().all(holds_nothing))
+}
+
 fn merge(
     merged: &mut toml::Table,
     incoming: &toml::Table,
@@ -497,7 +503,20 @@ impl Graph {
                 ));
             }
         }
+        self.drop_emptied_leaders();
         self.parts()
+    }
+
+    fn drop_emptied_leaders(&mut self) {
+        for source in &self.sources {
+            if source.mount.len() < 2 || source.mount[0] != "leaders" {
+                continue;
+            }
+            let leader = &source.mount[..2];
+            if get(&self.merged, leader).is_some_and(holds_nothing) {
+                set(Arc::make_mut(&mut self.merged), leader, None);
+            }
+        }
     }
 
     fn visit(
@@ -2212,5 +2231,45 @@ wmClass = "Gimp"
             "[[named]]\nid = \"mail\"\nname = \"Post\" # Keep\n"
         );
         assert_eq!(store.peek_namespace("tiling").unwrap().unwrap()["inner"], 6);
+    }
+
+    #[test]
+    fn a_leader_with_its_own_included_file_can_be_removed() {
+        let (_dir, store) = fixture();
+        let leader = |name: &str, key: &str| {
+            format!(
+                "name = \"{name}\"\ntrigger = {{ key = \"{key}\", mode = \"tap\" }}\n[KEYS]\nc = {{ type = \"action\", action = {{ targets = {{ macos = {{ type = \"unavailable\" }}, windows = {{ type = \"unavailable\" }}, linux = {{ type = \"unavailable\" }} }} }} }}\n"
+            )
+        };
+        write(
+            &store,
+            ROOT,
+            &format!(
+                "version = 2\ninclude = [{{ path = \"parts/main.toml\", into = \"leaders.main\" }}]\n[leaders.apps]\n{}",
+                leader("Apps", "F10").replace("[KEYS]", "[leaders.apps.keys]")
+            ),
+        );
+        write(
+            &store,
+            "parts/main.toml",
+            &format!(
+                "# My leader\n{}",
+                leader("Main", "F9").replace("[KEYS]", "[keys]")
+            ),
+        );
+        let before = store.load().unwrap();
+        let mut leaders = before.document.namespaces["leader"].clone();
+        let rows = leaders["leaders"].as_array_mut().unwrap();
+        assert_eq!(rows.len(), 2);
+        rows.retain(|row| row["id"] != "main");
+        store
+            .save_namespace("leader", leaders.clone(), &before.revision)
+            .unwrap();
+
+        let after = store.load().unwrap();
+        assert_eq!(after.recovered_from, None);
+        assert_eq!(after.document.namespaces["leader"], leaders);
+        write(&store, ROOT, "version = [");
+        assert_eq!(store.load().unwrap().document, after.document);
     }
 }
