@@ -62,6 +62,36 @@ describe("toasts", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("waits while the keyboard is on it, then gives focus back when it closes", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <Buttons />
+      </ToastProvider>,
+    );
+    const warn = screen.getByRole("button", { name: "Warn" });
+    await user.click(warn);
+    act(() => screen.getByRole("button", { name: "Copy" }).focus());
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy" })).toHaveFocus();
+
+    await user.click(warn);
+    act(() => screen.getByRole("button", { name: "Copy" }).focus());
+    await user.tab();
+    await user.tab({ shift: true });
+    act(() => {
+      vi.advanceTimersByTime(8000);
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("closes a warning when you dismiss it", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(
