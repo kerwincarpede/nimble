@@ -200,6 +200,16 @@ pub struct Settings {
     pub applied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_remap: Option<AppliedRemap>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<ReplacedRemap>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplacedRemap {
+    pub keyboard: u64,
+    #[serde(flatten)]
+    pub remap: AppliedRemap,
 }
 
 impl Settings {
@@ -260,29 +270,35 @@ pub fn merge_mappings(
     existing: &[(u64, u64)],
     remove: Option<AppliedRemap>,
     install: Option<AppliedRemap>,
-) -> Vec<(u64, u64)> {
-    let mut next: Vec<(u64, u64)> = existing
-        .iter()
-        .copied()
-        .filter(|&(src, dst)| {
-            if let Some(old) = remove
-                && src == old.src
-                && dst == old.dst
-            {
-                return false;
-            }
-            if let Some(target) = install
-                && src == target.src
-            {
-                return false;
-            }
-            true
-        })
-        .collect();
-    if let Some(target) = install {
-        next.push((target.src, target.dst));
+    replaced: Option<AppliedRemap>,
+) -> (Vec<(u64, u64)>, Option<AppliedRemap>) {
+    let mut next = existing.to_vec();
+    let mut replaced = replaced;
+    if let Some(old) = remove {
+        let ours = next.contains(&(old.src, old.dst));
+        next.retain(|&pair| pair != (old.src, old.dst));
+        if let Some(own) = replaced.take_if(|own| own.src == old.src)
+            && ours
+            && !next.iter().any(|&(src, _)| src == own.src)
+        {
+            next.push((own.src, own.dst));
+        }
     }
-    next
+    if let Some(target) = install {
+        match next.iter().find(|&&(src, _)| src == target.src) {
+            Some(&(_, dst)) if dst == target.dst => {
+                replaced = replaced.filter(|own| own.src == target.src);
+            }
+            found => {
+                replaced = found.map(|&(src, dst)| AppliedRemap { src, dst });
+            }
+        }
+        next.retain(|&(src, _)| src != target.src);
+        next.push((target.src, target.dst));
+    } else {
+        replaced = None;
+    }
+    (next, replaced)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -360,7 +376,7 @@ mod macos {
         string::{CFString, CFStringRef},
     };
 
-    use super::{AppliedRemap, CAPS_LOCK_USAGE, merge_mappings};
+    use super::{AppliedRemap, CAPS_LOCK_USAGE, ReplacedRemap, merge_mappings};
 
     type IOHIDEventSystemClientRef = *mut c_void;
     type IOHIDServiceClientRef = *mut c_void;
@@ -394,6 +410,7 @@ mod macos {
             run_loop: CFRunLoopRef,
             mode: CFStringRef,
         );
+        fn IOHIDServiceClientGetRegistryID(service: IOHIDServiceClientRef) -> CFTypeRef;
         fn IOHIDServiceClientCopyProperty(
             service: IOHIDServiceClientRef,
             key: CFStringRef,
@@ -506,18 +523,62 @@ mod macos {
         install: Option<AppliedRemap>,
     ) -> bool {
         let existing = read_mappings(service);
-        let merged = merge_mappings(&existing, remove, install);
-        if merged == existing {
-            return true;
+        let keyboard = registry_id(service);
+        let known = keyboard.and_then(replaced_on);
+        let (merged, replaced) = merge_mappings(&existing, remove, install, known);
+        if merged != existing {
+            if !write_mappings(service, &merged) {
+                return false;
+            }
+            let verify = read_mappings(service);
+            let updated = match install {
+                Some(target) => verify.contains(&(target.src, target.dst)),
+                None => remove.is_none_or(|old| !verify.contains(&(old.src, old.dst))),
+            };
+            if !updated {
+                return false;
+            }
         }
-        if !write_mappings(service, &merged) {
-            return false;
+        if let Some(keyboard) = keyboard {
+            remember_replaced(keyboard, replaced);
         }
-        let verify = read_mappings(service);
-        match install {
-            Some(target) => verify.contains(&(target.src, target.dst)),
-            None => remove.is_none_or(|old| !verify.contains(&(old.src, old.dst))),
+        true
+    }
+
+    static REPLACED: Mutex<Vec<ReplacedRemap>> = Mutex::new(Vec::new());
+
+    pub(super) fn set_replaced(replaced: Vec<ReplacedRemap>) {
+        *REPLACED.lock().unwrap_or_else(|p| p.into_inner()) = replaced;
+    }
+
+    pub(super) fn replaced() -> Vec<ReplacedRemap> {
+        REPLACED.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    fn replaced_on(keyboard: u64) -> Option<AppliedRemap> {
+        replaced()
+            .into_iter()
+            .find(|own| own.keyboard == keyboard)
+            .map(|own| own.remap)
+    }
+
+    fn remember_replaced(keyboard: u64, remap: Option<AppliedRemap>) {
+        let mut replaced = REPLACED.lock().unwrap_or_else(|p| p.into_inner());
+        replaced.retain(|own| own.keyboard != keyboard);
+        if let Some(remap) = remap {
+            replaced.push(ReplacedRemap { keyboard, remap });
         }
+    }
+
+    fn registry_id(service: IOHIDServiceClientRef) -> Option<u64> {
+        let id = unsafe { IOHIDServiceClientGetRegistryID(service) };
+        if id.is_null() {
+            return None;
+        }
+        unsafe { CFType::wrap_under_get_rule(id) }
+            .downcast::<CFNumber>()?
+            .to_i64()
+            .and_then(|id| u64::try_from(id).ok())
     }
 
     pub(super) fn set_caps_lock(on: bool) {
@@ -662,6 +723,7 @@ mod macos {
         };
         let mut total = 0usize;
         let mut updated = 0usize;
+        let mut connected = Vec::new();
         if !raw_services.is_null() {
             let services = unsafe { CFArray::<CFType>::wrap_under_create_rule(raw_services) };
             for item in services.iter() {
@@ -670,8 +732,13 @@ mod macos {
                 if update_service(service, remove, install) {
                     updated += 1;
                 }
+                connected.extend(registry_id(service));
             }
         }
+        REPLACED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|own| connected.contains(&own.keyboard));
         unsafe { CFRelease(client.cast()) };
 
         if let Some(target) = install {
@@ -755,6 +822,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         #[cfg(target_os = "macos")]
         {
             hyper.needs_verify = true;
+            macos::set_replaced(hyper.settings.replaced.clone());
         }
         hyper.folder = folder;
     }
@@ -854,10 +922,23 @@ fn runtime_config(config: &HyperConfig) -> HyperRuntime {
 #[cfg(target_os = "macos")]
 fn sync_capture(state: &LeaderState, hyper: &mut HyperState) -> bool {
     let emit = sync_remap(hyper, state.native.capability().available, apply_remap);
+    save_replaced(hyper);
     state
         .native
         .set_hyper(hyper.active.then(|| runtime_config(&hyper.settings.config)));
     emit
+}
+
+#[cfg(target_os = "macos")]
+fn save_replaced(hyper: &mut HyperState) {
+    let replaced = macos::replaced();
+    if hyper.settings.replaced == replaced {
+        return;
+    }
+    hyper.settings.replaced = replaced;
+    if let Some(folder) = &hyper.folder {
+        let _ = hyper.settings.save(folder);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1016,6 +1097,7 @@ pub fn restore<R: Runtime>(app: &AppHandle<R>) {
                 let _ = next.save(folder);
             }
             hyper.settings = next;
+            save_replaced(&mut hyper);
         }
     }
     super::sync_secure_input(app, None);
@@ -1268,26 +1350,94 @@ mod tests {
             merge_mappings(
                 &[other, (CAPS_LOCK_USAGE, 0x7_0000_0029)],
                 None,
-                Some(caps_f20)
-            ),
+                Some(caps_f20),
+                None
+            )
+            .0,
             vec![other, (CAPS_LOCK_USAGE, F20_USAGE)]
         );
         assert_eq!(
             merge_mappings(
                 &[other, (CAPS_LOCK_USAGE, F20_USAGE)],
                 Some(caps_f20),
-                Some(ropt_f20)
-            ),
+                Some(ropt_f20),
+                None
+            )
+            .0,
             vec![other, (RIGHT_OPTION_USAGE, F20_USAGE)]
         );
         assert_eq!(
             merge_mappings(
                 &[other, (CAPS_LOCK_USAGE, LEGACY_F18_USAGE)],
                 Some(caps_f18),
+                None,
                 None
-            ),
+            )
+            .0,
             vec![other]
         );
+    }
+
+    #[test]
+    fn your_own_remap_of_the_hyper_key_comes_back_when_nimble_lets_go() {
+        let remap = |src, dst| AppliedRemap { src, dst };
+        let escape = 0x7_0000_0029;
+        let own = (CAPS_LOCK_USAGE, escape);
+        let caps = remap(CAPS_LOCK_USAGE, F20_USAGE);
+        let secure = remap(CAPS_LOCK_USAGE, RIGHT_CONTROL_USAGE);
+        let option = remap(RIGHT_OPTION_USAGE, F20_USAGE);
+
+        let (taken, replaced) = merge_mappings(&[own], None, Some(caps), None);
+        assert_eq!(taken, [(CAPS_LOCK_USAGE, F20_USAGE)]);
+        assert_eq!(replaced, Some(remap(CAPS_LOCK_USAGE, escape)));
+
+        assert_eq!(
+            merge_mappings(&taken, Some(caps), None, replaced),
+            (vec![own], None)
+        );
+        assert_eq!(
+            merge_mappings(&taken, Some(caps), Some(caps), replaced),
+            (taken.clone(), replaced)
+        );
+        assert_eq!(
+            merge_mappings(&taken, None, Some(caps), replaced),
+            (taken.clone(), replaced)
+        );
+        assert_eq!(
+            merge_mappings(&taken, Some(caps), Some(secure), replaced),
+            (vec![(CAPS_LOCK_USAGE, RIGHT_CONTROL_USAGE)], replaced)
+        );
+        assert_eq!(
+            merge_mappings(&taken, Some(caps), Some(option), replaced),
+            (vec![own, (RIGHT_OPTION_USAGE, F20_USAGE)], None)
+        );
+
+        let tab = (CAPS_LOCK_USAGE, 0x7_0000_002b);
+        assert_eq!(
+            merge_mappings(&[tab], Some(caps), None, replaced),
+            (vec![tab], None)
+        );
+        assert_eq!(
+            merge_mappings(&[], Some(caps), None, replaced),
+            (vec![], None)
+        );
+    }
+
+    #[test]
+    fn replaced_remaps_are_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            replaced: vec![ReplacedRemap {
+                keyboard: 0x1_0000_0abc,
+                remap: AppliedRemap {
+                    src: CAPS_LOCK_USAGE,
+                    dst: 0x7_0000_0029,
+                },
+            }],
+            ..cfg(true)
+        };
+        settings.save(folder.path()).unwrap();
+        assert_eq!(Settings::load(folder.path()), settings);
     }
 
     #[test]
@@ -1327,6 +1477,7 @@ mod tests {
                 src: RIGHT_OPTION_USAGE,
                 dst: RIGHT_CONTROL_USAGE,
             }),
+            replaced: Vec::new(),
         };
         full.save(folder.path()).unwrap();
         assert_eq!(Settings::load(folder.path()), full);
@@ -1343,6 +1494,7 @@ mod tests {
             },
             applied: false,
             applied_remap: None,
+            replaced: Vec::new(),
         }
     }
 
@@ -1424,6 +1576,7 @@ mod tests {
             },
             applied: true,
             applied_remap: Some(f20),
+            replaced: Vec::new(),
         };
         let applied_off = Settings {
             config: HyperConfig {
@@ -1432,6 +1585,7 @@ mod tests {
             },
             applied: true,
             applied_remap: Some(f20),
+            replaced: Vec::new(),
         };
         for (settings, capture) in [(applied_on, false), (applied_off, true)] {
             let mut calls = Vec::new();
@@ -1453,6 +1607,7 @@ mod tests {
             config: HyperConfig::default(),
             applied: true,
             applied_remap: None,
+            replaced: Vec::new(),
         };
         let f18 = Some(AppliedRemap {
             src: CAPS_LOCK_USAGE,
@@ -1546,6 +1701,7 @@ mod tests {
             },
             applied: true,
             applied_remap: Some(f20),
+            replaced: Vec::new(),
         };
         let cleared = released(&active, |old, new| {
             assert_eq!(old, Some(f20));
