@@ -14,6 +14,7 @@ use core_foundation::{
 use core_graphics::geometry::{CGPoint, CGSize};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use objc2_foundation::NSString;
 
 use crate::backoff::{self, Rest, SystemClock};
 use crate::highlight::{LayoutChange, begin_layout_change};
@@ -66,7 +67,9 @@ fn ax_write(element: &CFType, write: impl FnOnce() -> i32 + 'static) -> i32 {
             run_main_job,
         );
     }
-    receiver.recv_timeout(OWN_WINDOW_WAIT).unwrap_or(-1)
+    receiver
+        .recv_timeout(OWN_WINDOW_WAIT)
+        .unwrap_or(CANNOT_COMPLETE)
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -109,65 +112,86 @@ struct Listed {
     layer: Option<i64>,
     owner: Option<i64>,
     number: Option<i64>,
+    transparent: bool,
 }
 
-fn over_menu_or_nimble((x, y): (i32, i32)) -> bool {
+fn front_under((x, y): (i32, i32)) -> Option<Listed> {
     use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
-        kCGWindowListOptionOnScreenOnly, kCGWindowNumber, kCGWindowOwnerPID,
+        kCGNullWindowID, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
+        kCGWindowOwnerPID,
     };
-    let Some(list) = crate::macos_windows::WindowList::copy(
+    let list = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
-    ) else {
-        return false;
-    };
-    let (layer, owner, number, bounds) = unsafe {
+    )?;
+    let (layer, owner, number, bounds, alpha) = unsafe {
         (
             CFString::wrap_under_get_rule(kCGWindowLayer),
             CFString::wrap_under_get_rule(kCGWindowOwnerPID),
             CFString::wrap_under_get_rule(kCGWindowNumber),
             CFString::wrap_under_get_rule(kCGWindowBounds),
+            CFString::wrap_under_get_rule(kCGWindowAlpha),
         )
     };
     let under_pointer = list
         .entries()
         .filter(|info| cg_window_frame(info, &bounds).is_some_and(|frame| frame.contains(x, y)))
         .map(|info| {
-            let int = |key: &CFString| {
+            let number_at = |key: &CFString| {
                 info.find(key)
                     .and_then(|value| value.downcast::<CFNumber>())
-                    .and_then(|value| value.to_i64())
             };
+            let int = |key: &CFString| number_at(key).and_then(|value| value.to_i64());
             Listed {
                 layer: int(&layer),
                 owner: int(&owner),
                 number: int(&number),
+                transparent: number_at(&alpha).and_then(|value| value.to_f64()) == Some(0.0),
             }
         });
-    front_is_menu_or_nimble(
+    front_window_of(
         under_pointer,
         i64::from(std::process::id()),
         crate::leader::panel::is_click_through,
     )
 }
 
-fn front_is_menu_or_nimble(
+fn front_window_of(
     under_pointer: impl IntoIterator<Item = Listed>,
     nimble: i64,
     click_through: impl Fn(i64) -> bool,
-) -> bool {
-    under_pointer
-        .into_iter()
-        .find(|window| {
-            let clicks_pass_through =
-                window.owner == Some(nimble) && window.number.is_some_and(&click_through);
-            window.layer != Some(POINTER_LAYER) && !clicks_pass_through
-        })
-        .is_some_and(|window| {
+) -> Option<Listed> {
+    under_pointer.into_iter().find(|window| {
+        let clicks_pass_through =
+            window.owner == Some(nimble) && window.number.is_some_and(&click_through);
+        window.layer != Some(POINTER_LAYER) && !window.transparent && !clicks_pass_through
+    })
+}
+
+fn held_by(front: Option<&Listed>, nimble: i64) -> super::pointer::Holds {
+    super::pointer::Holds {
+        surface: front.is_some_and(|window| {
             window.layer.is_some_and(|layer| layer != 0) || window.owner == Some(nimble)
-        })
+        }),
+        ..Default::default()
+    }
+}
+
+fn covers_tile(
+    front: Option<&Listed>,
+    managed: impl FnOnce(&Listed) -> bool,
+    clicks_reach_tile: impl FnOnce() -> bool,
+) -> bool {
+    front.is_some_and(|window| !managed(window)) && !clicks_reach_tile()
+}
+
+fn may_be_managed(window: &Listed, known: impl IntoIterator<Item = (i32, Option<u32>)>) -> bool {
+    known.into_iter().any(|(pid, number)| {
+        window.owner == Some(i64::from(pid))
+            && number.is_none_or(|number| window.number == Some(i64::from(number)))
+    })
 }
 
 #[repr(C)]
@@ -219,7 +243,7 @@ fn symbols() -> &'static Symbols {
     })
 }
 
-fn window_number(element: &CFType) -> Option<u32> {
+pub(crate) fn window_number(element: &CFType) -> Option<u32> {
     read_window_number(element, None).ok().flatten()
 }
 
@@ -270,10 +294,21 @@ fn session_flag(session: &Session, name: &str) -> Option<bool> {
     })
 }
 
-fn session_away() -> bool {
+fn current_session() -> Option<Session> {
     let session = unsafe { CGSessionCopyCurrentDictionary() };
-    let session: Option<Session> =
-        (!session.is_null()).then(|| unsafe { Session::wrap_under_create_rule(session) });
+    (!session.is_null()).then(|| unsafe { Session::wrap_under_create_rule(session) })
+}
+
+pub(crate) fn another_account_in_front() -> bool {
+    switched_out(current_session().as_ref())
+}
+
+fn switched_out(session: Option<&Session>) -> bool {
+    session.and_then(|session| session_flag(session, "kCGSSessionOnConsoleKey")) == Some(false)
+}
+
+fn session_away() -> bool {
+    let session = current_session();
     let flag = |name: &str| session_flag(session.as_ref()?, name);
     away(
         flag("CGSSessionScreenIsLocked"),
@@ -418,6 +453,14 @@ fn front_windows() -> Option<Vec<FrontWindow>> {
     Some(windows.collect())
 }
 
+pub(crate) fn has_window_on_screen(pid: i32) -> bool {
+    front_windows().is_none_or(|windows| {
+        windows
+            .iter()
+            .any(|(owner, _)| *owner == Some(i64::from(pid)))
+    })
+}
+
 pub(crate) fn front_window_visible(pid: i32) -> bool {
     let focused = if process_trusted() {
         application_element(pid)
@@ -434,10 +477,45 @@ pub(crate) fn front_window_visible(pid: i32) -> bool {
         .is_some_and(|(frame, topology)| !super::isolation::hidden(frame, &topology))
 }
 
-pub(crate) fn unhide_app(bundle_id: &str) {
-    use objc2_app_kit::NSRunningApplication;
-    use objc2_foundation::NSString;
+pub(crate) fn app_put_away(bundle_id: &str) -> bool {
+    autoreleasepool(|_| {
+        NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+            bundle_id,
+        ))
+        .iter()
+        .any(|app| {
+            put_away(app.isHidden(), || {
+                has_minimised_window(app.processIdentifier())
+            })
+        })
+    })
+}
 
+fn put_away(hidden: bool, minimised: impl FnOnce() -> bool) -> bool {
+    hidden || minimised()
+}
+
+fn has_minimised_window(pid: i32) -> bool {
+    if !process_trusted() {
+        return false;
+    }
+    let Some(element) = application_element(pid).filter(|app| set_timeout(app).is_ok()) else {
+        return false;
+    };
+    let Ok(Some(windows)) = attribute(&element, "AXWindows") else {
+        return false;
+    };
+    windows.downcast::<CFArray>().is_some_and(|windows| {
+        windows
+            .get_all_values()
+            .into_iter()
+            .filter(|window| !window.is_null())
+            .map(|window| unsafe { CFType::wrap_under_get_rule(window) })
+            .any(|window| set_timeout(&window).is_ok() && flag(&window, "AXMinimized") == Ok(true))
+    })
+}
+
+pub(crate) fn unhide_app(bundle_id: &str) {
     autoreleasepool(|_| {
         let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
             &NSString::from_str(bundle_id),
@@ -524,6 +602,7 @@ struct Known<E = CFType> {
     id: WindowId,
     number: Option<u32>,
     settable: bool,
+    dialog: bool,
 }
 
 fn adopt<E>(
@@ -568,6 +647,84 @@ fn known_element<E: PartialEq>(
         found.number = Some(number);
     }
     Some(id)
+}
+
+struct TabRead<'a, E> {
+    pid: i32,
+    last: &'a [(WindowId, Rect)],
+    listed: &'a [E],
+    windows: &'a [(E, Rect)],
+    server_before: &'a [ServerWindow],
+    server: &'a [ServerWindow],
+}
+
+fn follow_tabs<E: PartialEq + Clone>(
+    known: &mut BTreeMap<WindowId, Known<E>>,
+    read: &TabRead<'_, E>,
+    read_number: impl Fn(&E) -> Option<u32>,
+    on_another_space: impl Fn(u32) -> bool,
+    parked: impl Fn(Rect) -> bool,
+) {
+    let server_window = |listed: &[ServerWindow], number: u32| {
+        listed
+            .iter()
+            .find(|(candidate, ..)| *candidate == number)
+            .copied()
+    };
+    let mut unlisted: Vec<(WindowId, u32, Rect)> = read
+        .last
+        .iter()
+        .filter_map(|&(id, frame)| {
+            let known = known.get(&id)?;
+            let number = known.number?;
+            (!read.listed.contains(&known.element) && !on_screen(number, read.server))
+                .then_some((id, number, frame))
+        })
+        .collect();
+    if unlisted.is_empty() {
+        return;
+    }
+    for (element, frame) in read.windows {
+        let Some(number) = read_number(element) else {
+            continue;
+        };
+        let seen_last_time = known.values().any(|known| {
+            known.pid == read.pid
+                && (known.element == *element || known.number == Some(number))
+                && read.last.iter().any(|(id, _)| *id == known.id)
+        });
+        if seen_last_time {
+            continue;
+        }
+        let same_place = |other: Rect| {
+            other.x.abs_diff(frame.x) <= 2
+                && other.y.abs_diff(frame.y) <= 2
+                && other.width.abs_diff(frame.width) <= 2
+        };
+        let found = unlisted.iter().position(|&(_, old, last)| {
+            let behind_the_new_tab = match server_window(read.server, old) {
+                Some((.., now)) => {
+                    (same_place(last) || now.is_some_and(same_place)) && !on_another_space(old)
+                }
+                None => same_place(last) && server_window(read.server_before, number).is_some(),
+            };
+            behind_the_new_tab && !parked(*frame)
+        });
+        let Some(found) = found else {
+            continue;
+        };
+        let (id, ..) = unlisted.swap_remove(found);
+        known.retain(|other, known| {
+            *other == id
+                || known.pid != read.pid
+                || (known.element != *element && known.number != Some(number))
+        });
+        if let Some(tab) = known.get_mut(&id) {
+            tab.element = element.clone();
+            tab.number = Some(number);
+            tab.settable = false;
+        }
+    }
 }
 
 fn withheld<E: PartialEq>(app: &E, mut windows: impl Iterator<Item = E>) -> bool {
@@ -767,6 +924,106 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
     })
 }
 
+fn unlisted_traits(
+    subrole: Option<&str>,
+    can_resize: bool,
+    title: String,
+) -> Option<super::WindowTraits> {
+    let dialog = subrole_kind(subrole, true)?;
+    Some(super::WindowTraits {
+        title,
+        dialog,
+        fixed_size: !dialog && !can_resize,
+        ..Default::default()
+    })
+}
+
+fn focused_unlisted(known: &BTreeMap<WindowId, Known>) -> Option<Observed> {
+    let system = system_wide_element()?;
+    set_timeout(&system).ok()?;
+    let own = std::process::id().cast_signed();
+    let pid = attribute(&system, "AXFocusedApplication")
+        .ok()
+        .flatten()
+        .and_then(|app| element_pid(&app).ok())
+        .filter(|pid| *pid != own)
+        .or_else(|| {
+            autoreleasepool(|_| {
+                NSWorkspace::sharedWorkspace()
+                    .frontmostApplication()
+                    .map(|app| app.processIdentifier())
+            })
+        })
+        .filter(|pid| *pid != own)?;
+    let app = application_element(pid)?;
+    set_timeout(&app).ok()?;
+    let window = attribute(&app, "AXFocusedWindow").ok()??;
+    if window.type_of() != element_type_id() {
+        return None;
+    }
+    set_timeout(&window).ok()?;
+    if matching_window(known.values().filter(|known| known.pid == pid), &window).is_some()
+        || string(&window, "AXRole").ok()?.as_deref() != Some("AXWindow")
+    {
+        return None;
+    }
+    let traits = unlisted_traits(
+        string(&window, "AXSubrole").ok()?.as_deref(),
+        settable(&window, "AXSize"),
+        string(&window, "AXTitle")
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
+    )?;
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        Some(Observed {
+            id: 0,
+            bundle_id: app.bundleIdentifier().map(|id| id.to_string().into()),
+            app_ids: Vec::new(),
+            app_name: app.localizedName()?.to_string().into(),
+            traits,
+            frame: Rect::default(),
+        })
+    })
+}
+
+fn no_window_in_front(
+    focused: Result<Option<bool>, i32>,
+    main: impl FnOnce() -> Result<Option<bool>, i32>,
+) -> bool {
+    let minimised = match focused {
+        Ok(None) => main(),
+        read => read,
+    };
+    matches!(minimised, Ok(None | Some(true)))
+}
+
+fn front_app_shows_no_window() -> Option<bool> {
+    let system = system_wide_element()?;
+    set_timeout(&system).ok()?;
+    let app = match attribute(&system, "AXFocusedApplication").ok()? {
+        Some(app) => app,
+        None => application_element(autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .map(|app| app.processIdentifier())
+        })?)?,
+    };
+    set_timeout(&app).ok()?;
+    let minimised = |name: &str| {
+        attribute(&app, name)?
+            .map(|window| {
+                set_messaging_timeout(&window, APP_TIMEOUT);
+                flag(&window, "AXMinimized")
+            })
+            .transpose()
+    };
+    Some(no_window_in_front(minimised("AXFocusedWindow"), || {
+        minimised("AXMainWindow")
+    }))
+}
+
 fn matching_window<'a>(
     mut known: impl Iterator<Item = &'a Known> + Clone,
     window: &CFType,
@@ -876,13 +1133,13 @@ fn subrole_kind(subrole: Option<&str>, dialogs: bool) -> Option<bool> {
 fn eligible_from_batch(
     values: &[CFTypeRef],
     overlay: bool,
+    dialogs: bool,
     is_settable: impl FnMut(&str) -> bool,
 ) -> Result<Option<Rect>, i32> {
-    Ok(eligible_window_from_batch(values, overlay, false, is_settable)?.map(|(frame, _)| frame))
+    Ok(eligible_window_from_batch(values, overlay, dialogs, is_settable)?.map(|(frame, _)| frame))
 }
 
-/// Like [`eligible_from_batch`], also taking dialogs when `dialogs` is set,
-/// and saying whether the window is one.
+/// Like [`eligible_from_batch`], also saying whether the window is a dialog.
 fn eligible_window_from_batch(
     values: &[CFTypeRef],
     overlay: bool,
@@ -1005,7 +1262,7 @@ fn identity_eligible_from_batch(
     if identifier != expected_identifier {
         return Ok(None);
     }
-    eligible_from_batch(&values[1..], false, is_settable)
+    eligible_from_batch(&values[1..], false, true, is_settable)
 }
 
 /// A window's frame if Nimble reads it, and whether it is a dialog, which
@@ -1032,12 +1289,35 @@ fn eligible_with_attributes(
     eligible_sequential(window, overlay, dialogs)
 }
 
-fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
-    let attributes = eligible_attributes(overlay);
+fn eligible(window: &CFType, dialogs: bool) -> Result<Option<Rect>, i32> {
+    let attributes = eligible_attributes(false);
     Ok(
-        eligible_with_attributes(window, overlay, false, &attributes, false)?
+        eligible_with_attributes(window, false, dialogs, &attributes, false)?
             .map(|(frame, _)| frame),
     )
+}
+
+fn minimised_frame(window: &CFType) -> Option<Rect> {
+    let attributes = eligible_attributes(false);
+    let array = copy_attributes(window, &attributes).ok()?;
+    let items = array.get_all_values();
+    (items.len() == attributes.len() as usize)
+        .then(|| minimised_from_batch(&items, |name| settable(window, name)))
+        .flatten()
+}
+
+fn minimised_from_batch(
+    values: &[CFTypeRef],
+    is_settable: impl FnMut(&str) -> bool,
+) -> Option<Rect> {
+    if batch_flag(decode_batch_item(values[2])) != Ok(true) {
+        return None;
+    }
+    let mut shown = values.to_vec();
+    shown[2] = CFBoolean::false_value().as_CFTypeRef();
+    eligible_from_batch(&shown, false, true, is_settable)
+        .ok()
+        .flatten()
 }
 
 struct App {
@@ -1138,6 +1418,7 @@ impl AxDesktop {
                 id: self.next,
                 number,
                 settable: false,
+                dialog: false,
             },
         );
         self.next
@@ -1322,6 +1603,46 @@ impl AxDesktop {
         Ok(out)
     }
 
+    fn follow_tabs(&mut self, pid: i32, server: &[ServerWindow], read: &AppRead) {
+        let Some(last) = self.last.get(&pid) else {
+            return;
+        };
+        let last: Vec<_> = last
+            .iter()
+            .map(|window| (window.id, window.frame))
+            .collect();
+        let listed: Vec<_> = read
+            .listed
+            .iter()
+            .map(|SendElement(window)| window.clone())
+            .collect();
+        let windows: Vec<_> = read
+            .identified
+            .iter()
+            .filter(|(.., dialog)| !dialog)
+            .map(|(SendElement(window), frame, _)| (window.clone(), *frame))
+            .collect();
+        follow_tabs(
+            &mut self.known,
+            &TabRead {
+                pid,
+                last: &last,
+                listed: &listed,
+                windows: &windows,
+                server_before: self
+                    .scanned
+                    .get(&pid)
+                    .map_or(&[], |scan| scan.windows.as_slice()),
+                server,
+            },
+            window_number,
+            crate::highlight::on_another_space,
+            |frame| {
+                display_topology().is_ok_and(|topology| super::isolation::hidden(frame, &topology))
+            },
+        );
+    }
+
     fn missed(
         &mut self,
         pid: i32,
@@ -1348,16 +1669,44 @@ impl AxDesktop {
             .collect()
     }
 
+    fn resolve_identity(
+        &mut self,
+        identity: &Identity,
+        apps: Apps,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        let patient = self
+            .patient_until
+            .is_some_and(|until| Instant::now() < until);
+        if let Some(found) = self.known_isolation_window(identity, patient, apps) {
+            return Ok(Some(found));
+        }
+        loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            match identity_window(identity, patient, apps) {
+                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                found => {
+                    return Ok(found?
+                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
+                }
+            }
+        }
+    }
+
     fn known_isolation_window(
         &self,
         identity: &Identity,
         patient: bool,
+        apps: Apps,
     ) -> Option<(WindowId, Rect)> {
         let known = self
             .known
             .values()
             .find(|known| known.pid == identity.pid && known.number == Some(identity.number))?;
-        known_identity_frame(identity, &known.element, known.settable, patient)
+        known_identity_frame(identity, &known.element, known.settable, patient, apps)
             .map(|frame| (known.id, frame))
     }
 
@@ -1372,6 +1721,11 @@ impl AxDesktop {
         server: Option<&[ServerWindow]>,
         read: AppRead,
     ) -> Vec<Observed> {
+        if !app.overlay
+            && let Some(server) = server
+        {
+            self.follow_tabs(app.pid, server, &read);
+        }
         let mut found = Vec::new();
         let now = Instant::now();
         for (SendElement(window), frame, dialog) in read.identified {
@@ -1416,11 +1770,9 @@ impl AxDesktop {
             if found.iter().any(|seen: &Observed| seen.id == id) {
                 continue;
             }
-            if !app.overlay
-                && !dialog
-                && let Some(known) = self.known.get_mut(&id)
-            {
-                known.settable = true;
+            if let Some(known) = self.known.get_mut(&id) {
+                known.dialog = dialog;
+                known.settable |= !app.overlay && !dialog;
             }
             found.push(Observed {
                 app_ids: Vec::new(),
@@ -1615,23 +1967,30 @@ fn in_original_process<T>(
     Ok(window)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Apps {
+    Shown,
+    ShownOrHidden,
+}
+
 fn identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
     if !process_trusted() {
         return Err(IdentityError::Read(ACCESSIBILITY.into()));
     }
     in_original_process(identity, process_start, || {
-        eligible_identity_window(identity, patient)
+        eligible_identity_window(identity, patient, apps)
     })
 }
 
-fn identity_app_eligible(identity: &Identity) -> bool {
+fn identity_app_eligible(identity: &Identity, apps: Apps) -> bool {
     autoreleasepool(|_| {
         objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(identity.pid)
             .is_some_and(|app| {
-                !app.isHidden()
+                (apps == Apps::ShownOrHidden || !app.isHidden())
                     && !app.isTerminated()
                     && app
                         .bundleIdentifier()
@@ -1661,12 +2020,13 @@ fn known_identity_frame(
     element: &CFType,
     confirmed: bool,
     patient: bool,
+    apps: Apps,
 ) -> Option<Rect> {
     if !process_trusted() {
         return None;
     }
     in_original_process(identity, process_start, || {
-        if !identity_app_eligible(identity) {
+        if !identity_app_eligible(identity, apps) {
             return Ok(None);
         }
         let _restore = RestoreTimeout(element);
@@ -1697,7 +2057,7 @@ fn known_identity_frame(
         let matches = string(element, "AXIdentifier")
             .is_ok_and(|found| found.unwrap_or_default() == identity.identifier);
         Ok(matches
-            .then(|| eligible(element, false).ok().flatten())
+            .then(|| eligible(element, true).ok().flatten())
             .flatten())
     })
     .ok()
@@ -1707,8 +2067,9 @@ fn known_identity_frame(
 fn eligible_identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
-    if !identity_app_eligible(identity) {
+    if !identity_app_eligible(identity, apps) {
         return Err(
             identity.refusal("The original app is not currently eligible for Workspace recovery.")
         );
@@ -1744,8 +2105,13 @@ fn eligible_identity_window(
     let Some(element) = match_number(identity, candidates, server_has_window)? else {
         return Ok(None);
     };
-    let frame = eligible(&element, false)
+    let frame = eligible(&element, true)
         .map_err(|_| unavailable())?
+        .or_else(|| {
+            (apps == Apps::ShownOrHidden)
+                .then(|| minimised_frame(&element))
+                .flatten()
+        })
         .ok_or_else(|| {
             identity.refusal("The original window is minimised, fullscreen or otherwise protected.")
         })?;
@@ -1906,7 +2272,7 @@ impl Desktop for AxDesktop {
                 let items = array.get_all_values();
                 if items.len() == attributes.len() as usize {
                     batch_string(decode_batch_item(items[0])).map(|identifier| {
-                        let frame = eligible_from_batch(&items[1..], false, |name| {
+                        let frame = eligible_from_batch(&items[1..], false, true, |name| {
                             confirmed || settable(&element, name)
                         })
                         .ok()
@@ -1915,13 +2281,13 @@ impl Desktop for AxDesktop {
                     })
                 } else {
                     string(&element, "AXIdentifier").map(|identifier| {
-                        let frame = eligible(&element, false).ok().flatten();
+                        let frame = eligible(&element, true).ok().flatten();
                         (identifier.unwrap_or_default(), frame)
                     })
                 }
             } else {
                 string(&element, "AXIdentifier").map(|identifier| {
-                    let frame = eligible(&element, false).ok().flatten();
+                    let frame = eligible(&element, true).ok().flatten();
                     (identifier.unwrap_or_default(), frame)
                 })
             };
@@ -2008,26 +2374,14 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        let patient = self
-            .patient_until
-            .is_some_and(|until| Instant::now() < until);
-        if let Some(found) = self.known_isolation_window(identity, patient) {
-            return Ok(Some(found));
-        }
-        loop {
-            let patient = self
-                .patient_until
-                .is_some_and(|until| Instant::now() < until);
-            match identity_window(identity, patient) {
-                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                found => {
-                    return Ok(found?
-                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
-                }
-            }
-        }
+        self.resolve_identity(identity, Apps::Shown)
+    }
+
+    fn resolve_for_recovery(
+        &mut self,
+        identity: &Identity,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        self.resolve_identity(identity, Apps::ShownOrHidden)
     }
 
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
@@ -2299,6 +2653,12 @@ impl Desktop for AxDesktop {
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
     }
+    fn focused_unlisted(&self) -> Option<Observed> {
+        focused_unlisted(&self.known)
+    }
+    fn reports_no_active_window(&self) -> bool {
+        front_app_shows_no_window().unwrap_or(false)
+    }
     fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
         let known = self.known.get(&id)?;
         if u32::try_from(known.pid) == Ok(std::process::id()) && !crate::main_window::managed() {
@@ -2340,6 +2700,15 @@ impl Desktop for AxDesktop {
             });
         Some(super::FocusOwner { app, window })
     }
+    fn front_app_name(&self, bundle_id: &str) -> Option<String> {
+        autoreleasepool(|_| {
+            let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            let id = app.bundleIdentifier()?;
+            (id.to_string() == bundle_id)
+                .then(|| app.localizedName().map(|name| name.to_string()))
+                .flatten()
+        })
+    }
     fn app_shown(&self, pid: i32) -> bool {
         autoreleasepool(|_| {
             NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
@@ -2362,10 +2731,21 @@ impl Desktop for AxDesktop {
         key_pressed_lately()
     }
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
-        super::pointer::Holds {
-            surface: over_menu_or_nimble(at),
-            ..Default::default()
-        }
+        held_by(front_under(at).as_ref(), i64::from(std::process::id()))
+    }
+    fn covered(&self, at: (i32, i32), id: WindowId) -> bool {
+        covers_tile(
+            front_under(at).as_ref(),
+            |window| {
+                let known = self.known.values().map(|known| (known.pid, known.number));
+                may_be_managed(window, known)
+            },
+            || {
+                window_at(at).is_some_and(|(window, _)| {
+                    matching_window(self.known.values(), &window) == Some(id)
+                })
+            },
+        )
     }
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
         move_pointer(at)
@@ -2406,25 +2786,25 @@ impl Desktop for AxDesktop {
         if !visible {
             return Err("Window is no longer visible.".into());
         }
-        eligible(&known.element, false)
+        eligible(&known.element, known.dialog)
             .ok()
             .flatten()
             .ok_or("Could not confirm the window's current frame.".into())
     }
     fn close(&self, id: WindowId) -> Result<(), String> {
         let known = self.known.get(&id).ok_or("Window closed.")?;
-        let button = attribute(&known.element, "AXCloseButton")
-            .ok()
-            .flatten()
-            .ok_or("Window has no close button.")?;
+        let button = match attribute(&known.element, "AXCloseButton") {
+            Ok(button) => button.ok_or("Window has no close button.")?,
+            Err(INVALID_ELEMENT) => return Ok(()),
+            Err(CANNOT_COMPLETE) => return Err("The app did not answer.".into()),
+            Err(_) => return Err("Window has no close button.".into()),
+        };
         set_timeout(&button)?;
         let target = button.clone();
         let result = ax_write(&button, move || {
             perform_action(&target, &CFString::new("AXPress"))
         });
-        (result == 0)
-            .then_some(())
-            .ok_or_else(|| "Window refused to close.".into())
+        press_result(result)
     }
     fn apply(&mut self, moves: &[Move]) {
         let _layout_change = (!moves.is_empty()).then(|| begin_layout_change(&self.app));
@@ -2659,6 +3039,13 @@ fn place_frame(element: &CFType, frame: Rect, confirmed: bool) -> Result<Option<
         }
     }
     placement_result([resized, reposition])
+}
+
+fn press_result(code: i32) -> Result<(), String> {
+    match code {
+        0 | INVALID_ELEMENT | CANNOT_COMPLETE => Ok(()),
+        _ => Err("Window refused to close.".into()),
+    }
 }
 
 fn placement_result(codes: [i32; 2]) -> Result<Option<String>, String> {
@@ -2936,6 +3323,7 @@ mod tests {
             layer: Some(layer),
             owner: Some(owner),
             number: Some(number),
+            transparent: false,
         }
     }
 
@@ -2945,9 +3333,10 @@ mod tests {
         const HIGHLIGHT: i64 = 100;
         const PREVIEW: i64 = 101;
         let blocked = |windows: Vec<Listed>| {
-            front_is_menu_or_nimble(windows, NIMBLE, |number| {
+            let front = front_window_of(windows, NIMBLE, |number| {
                 [HIGHLIGHT, PREVIEW].contains(&number)
-            })
+            });
+            held_by(front.as_ref(), NIMBLE).surface
         };
         let pointer = || listed(2_147_483_630, 1, 5);
         let highlight = || listed(3, NIMBLE, HIGHLIGHT);
@@ -2966,6 +3355,40 @@ mod tests {
         assert!(blocked(vec![pointer(), highlight(), menu(), app()]));
         assert!(blocked(vec![highlight(), settings(), app()]));
         assert!(blocked(vec![another_apps_reused_number(), app()]));
+    }
+
+    #[test]
+    fn a_window_nimble_does_not_manage_keeps_focus_from_the_tile_behind_it() {
+        const NIMBLE: i64 = 10;
+        let known = [(20, Some(200)), (30, None)];
+        let covers = |windows: Vec<Listed>, clicks_reach_tile: bool| {
+            let front = front_window_of(windows, NIMBLE, |_| false);
+            covers_tile(
+                front.as_ref(),
+                |window| may_be_managed(window, known),
+                || clicks_reach_tile,
+            )
+        };
+        let covered = |windows| covers(windows, false);
+        let tile = || listed(0, 20, 200);
+        let about_window = || listed(0, 20, 201);
+        let calculator = || listed(0, 40, 400);
+        let not_numbered_yet = || listed(0, 30, 300);
+        let invisible = || Listed {
+            transparent: true,
+            ..listed(0, 40, 401)
+        };
+
+        assert!(covered(vec![about_window(), tile()]));
+        assert!(covered(vec![calculator(), tile()]));
+        assert!(!covered(vec![tile(), calculator()]));
+        assert!(
+            !covers(vec![calculator(), tile()], true),
+            "a dimming window that takes no clicks"
+        );
+        assert!(!covered(vec![invisible(), tile()]));
+        assert!(!covered(vec![not_numbered_yet()]));
+        assert!(!covered(vec![]));
     }
 
     #[test]
@@ -3132,7 +3555,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&standard, false, |_| true),
+            eligible_from_batch(&standard, false, false, |_| true),
             Ok(Some(Rect {
                 x: 10,
                 y: 21,
@@ -3141,7 +3564,7 @@ mod tests {
             }))
         );
         assert_eq!(
-            eligible_from_batch(&standard, false, |attr| attr != "AXSize"),
+            eligible_from_batch(&standard, false, false, |attr| attr != "AXSize"),
             Ok(None)
         );
 
@@ -3153,7 +3576,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&overlay, true, |attr| attr == "AXPosition"),
+            eligible_from_batch(&overlay, true, false, |attr| attr == "AXPosition"),
             Ok(Some(Rect {
                 x: 10,
                 y: 21,
@@ -3170,7 +3593,10 @@ mod tests {
             pos_val.as_CFTypeRef(),
             size_val.as_CFTypeRef(),
         ];
-        assert_eq!(eligible_from_batch(&dialog, false, |_| true), Ok(None));
+        assert_eq!(
+            eligible_from_batch(&dialog, false, false, |_| true),
+            Ok(None)
+        );
         // With a float rule that could match it, a dialog is read and needs
         // only a position Nimble can set.
         assert_eq!(
@@ -3201,7 +3627,13 @@ mod tests {
             pos_val.as_CFTypeRef(),
             size_val.as_CFTypeRef(),
         ];
-        assert_eq!(eligible_from_batch(&minimized, false, |_| true), Ok(None));
+        assert_eq!(
+            eligible_from_batch(&minimized, false, false, |_| true),
+            Ok(None)
+        );
+        assert!(minimised_from_batch(&minimized, |_| true).is_some());
+        assert_eq!(minimised_from_batch(&minimized, |_| false), None);
+        assert_eq!(minimised_from_batch(&standard, |_| true), None);
 
         let short_circuited = [
             role_button.as_CFTypeRef(),
@@ -3212,7 +3644,7 @@ mod tests {
             ptr::null(),
         ];
         assert_eq!(
-            eligible_from_batch(&short_circuited, false, |_| unreachable!()),
+            eligible_from_batch(&short_circuited, false, false, |_| unreachable!()),
             Ok(None)
         );
 
@@ -3225,7 +3657,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&errored, false, |_| true),
+            eligible_from_batch(&errored, false, false, |_| true),
             Err(API_DISABLED)
         );
     }
@@ -3279,6 +3711,18 @@ mod tests {
             Some(false)
         );
         assert_eq!(session_flag(&session, "kCGSSessionLoginDoneKey"), None);
+        assert!(switched_out(Some(&session)));
+        assert!(!switched_out(None));
+    }
+
+    #[test]
+    fn a_running_app_is_put_away_only_when_it_is_hidden_or_minimised() {
+        assert!(put_away(true, || panic!(
+            "a hidden app needs no look at its windows"
+        )));
+        assert!(put_away(false, || true));
+        assert!(!put_away(false, || false));
+        assert!(!app_put_away("com.kerwincarpede.nimble.not-running"));
     }
 
     #[test]
@@ -3298,6 +3742,7 @@ mod tests {
             id,
             number,
             settable: true,
+            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "before", Some(62))),
@@ -3321,6 +3766,7 @@ mod tests {
             id,
             number,
             settable: true,
+            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "busy", None)),
@@ -3349,6 +3795,7 @@ mod tests {
             id,
             number,
             settable: true,
+            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "busy", None)),
@@ -3359,6 +3806,179 @@ mod tests {
             Some(1)
         );
         assert_eq!(known[&1].number, None);
+    }
+
+    struct Tabbed {
+        known: BTreeMap<WindowId, Known<&'static str>>,
+        last: Vec<(WindowId, Rect)>,
+        server: Vec<ServerWindow>,
+        next: WindowId,
+    }
+
+    impl Tabbed {
+        const TILE: Rect = Rect {
+            x: 400,
+            y: 0,
+            width: 400,
+            height: 800,
+        };
+
+        fn number(element: &str) -> Option<u32> {
+            match element {
+                "first tab" => Some(61),
+                "second tab" => Some(62),
+                "other window" => Some(63),
+                _ => None,
+            }
+        }
+
+        fn new() -> Self {
+            let mut app = Self {
+                known: BTreeMap::new(),
+                last: Vec::new(),
+                server: Vec::new(),
+                next: 0,
+            };
+            assert_eq!(app.show(&["first tab"], &[], |_| false), [1]);
+            app
+        }
+
+        fn show(
+            &mut self,
+            shown: &[&'static str],
+            behind: &[&'static str],
+            on_another_space: impl Fn(u32) -> bool,
+        ) -> Vec<WindowId> {
+            let frames: Vec<_> = shown.iter().map(|&window| (window, Self::TILE)).collect();
+            self.read(&frames, shown, behind, on_another_space)
+        }
+
+        fn read(
+            &mut self,
+            windows: &[(&'static str, Rect)],
+            listed: &[&'static str],
+            behind: &[&'static str],
+            on_another_space: impl Fn(u32) -> bool,
+        ) -> Vec<WindowId> {
+            let entry =
+                |element: &str, shown| (Self::number(element).unwrap(), 0, shown, Some(Self::TILE));
+            let server: Vec<ServerWindow> = windows
+                .iter()
+                .map(|(window, _)| entry(window, true))
+                .chain(behind.iter().map(|window| entry(window, false)))
+                .collect();
+            follow_tabs(
+                &mut self.known,
+                &TabRead {
+                    pid: 7,
+                    last: &self.last,
+                    listed,
+                    windows,
+                    server_before: &self.server,
+                    server: &server,
+                },
+                |element| Self::number(element),
+                on_another_space,
+                |frame| frame.x >= 5000,
+            );
+            self.server = server;
+            self.last = windows
+                .iter()
+                .map(|&(element, frame)| {
+                    let id = known_element(&mut self.known, 7, &element, |element| {
+                        Self::number(element)
+                    })
+                    .unwrap_or_else(|| {
+                        self.next += 1;
+                        self.known.insert(
+                            self.next,
+                            Known {
+                                pid: 7,
+                                element,
+                                id: self.next,
+                                number: Self::number(element),
+                                settable: false,
+                                dialog: false,
+                            },
+                        );
+                        self.next
+                    });
+                    (id, frame)
+                })
+                .collect();
+            self.last.iter().map(|(id, _)| *id).collect()
+        }
+    }
+
+    #[test]
+    fn a_window_keeps_its_id_whichever_tab_is_selected() {
+        let mut app = Tabbed::new();
+        let here = |_| false;
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [1]);
+        assert_eq!(app.known[&1].number, Some(62));
+        assert_eq!(app.show(&["first tab"], &["second tab"], here), [1]);
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [1]);
+        assert_eq!(app.show(&["first tab"], &[], here), [1], "a closed tab");
+        assert_eq!(app.known.len(), 1);
+    }
+
+    #[test]
+    fn a_window_merged_into_another_as_a_tab_takes_its_place_when_selected() {
+        let mut app = Tabbed::new();
+        let here = |_| false;
+        let ids = app.show(&["first tab", "second tab"], &[], here);
+        assert_eq!(ids, [1, 2]);
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [2]);
+        assert_eq!(app.show(&["first tab"], &["second tab"], here), [2]);
+        assert_eq!(app.known.len(), 1);
+    }
+
+    #[test]
+    fn a_different_window_never_takes_another_window_s_id() {
+        let here = |_| false;
+        let ids = Tabbed::new().show(&["other window"], &["first tab"], |number| number == 61);
+        assert_eq!(ids, [2], "the other window is on another Space");
+
+        let ids = Tabbed::new().show(&["other window"], &[], here);
+        assert_eq!(ids, [2], "one window closed as another opened");
+
+        let ids = Tabbed::new().show(&["first tab", "other window"], &[], here);
+        assert_eq!(ids, [1, 2], "a second window opened on top");
+
+        let elsewhere = Rect {
+            x: 0,
+            ..Tabbed::TILE
+        };
+        let ids = Tabbed::new().read(
+            &[("other window", elsewhere)],
+            &["other window"],
+            &["first tab"],
+            here,
+        );
+        assert_eq!(ids, [2], "a window opened somewhere else");
+
+        let parked = Rect {
+            x: 5000,
+            ..Tabbed::TILE
+        };
+        let mut hidden = Tabbed::new();
+        let hide = |app: &mut Tabbed, window, behind: &[&'static str]| {
+            app.read(&[(window, parked)], &[window], behind, here)
+        };
+        assert_eq!(hide(&mut hidden, "first tab", &["second tab"]), [1]);
+        assert_eq!(
+            hide(&mut hidden, "second tab", &[]),
+            [2],
+            "recovery still names the first tab's window"
+        );
+
+        let ids = Tabbed::new().read(
+            &[("other window", Tabbed::TILE)],
+            &["other window", "first tab"],
+            &["first tab"],
+            here,
+        );
+        assert_eq!(ids, [2], "the first window was minimised");
     }
 
     #[test]
@@ -3672,6 +4292,19 @@ mod tests {
             identity_eligible_from_batch(&batch, "OtherWindow", |_| unreachable!()),
             Ok(None)
         );
+        let subrole_dialog = CFString::from_static_string("AXDialog").as_CFType();
+        let mut dialog = batch;
+        dialog[2] = subrole_dialog.as_CFTypeRef();
+        assert_eq!(
+            identity_eligible_from_batch(&dialog, "MainWindow", |name| name == "AXPosition"),
+            Ok(Some(Rect {
+                x: 10,
+                y: 20,
+                width: 800,
+                height: 600,
+            })),
+            "a dialog a rule manages hides with its Workspace"
+        );
         let missing_id = [
             ptr::null(),
             role_window.as_CFTypeRef(),
@@ -3690,6 +4323,17 @@ mod tests {
                 height: 600,
             }))
         );
+    }
+
+    #[test]
+    fn an_app_shows_no_window_only_when_it_answers_so_or_its_window_is_minimised() {
+        assert!(no_window_in_front(Ok(None), || Ok(None)));
+        assert!(no_window_in_front(Ok(Some(true)), || unreachable!()));
+        assert!(no_window_in_front(Ok(None), || Ok(Some(true))));
+        assert!(!no_window_in_front(Ok(Some(false)), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Ok(Some(false))));
+        assert!(!no_window_in_front(Err(CANNOT_COMPLETE), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Err(CANNOT_COMPLETE)));
     }
 
     #[test]
@@ -3715,5 +4359,27 @@ mod tests {
             Some(42),
             |_| { None }
         ));
+    }
+
+    #[test]
+    fn a_window_nimble_does_not_list_says_whether_it_is_a_dialog_or_fixed_size() {
+        let kind = |subrole, can_resize| {
+            unlisted_traits(Some(subrole), can_resize, "Settings".into())
+                .map(|traits| (traits.title, traits.dialog, traits.fixed_size))
+        };
+        let settings = |dialog, fixed_size| Some(("Settings".to_owned(), dialog, fixed_size));
+        assert_eq!(kind("AXDialog", false), settings(true, false));
+        assert_eq!(kind("AXSystemDialog", true), settings(true, false));
+        assert_eq!(kind("AXStandardWindow", false), settings(false, true));
+        assert_eq!(kind("AXStandardWindow", true), settings(false, false));
+        assert_eq!(kind("AXFloatingWindow", false), None);
+    }
+
+    #[test]
+    fn an_app_slow_to_answer_the_close_button_has_not_refused() {
+        assert_eq!(press_result(0), Ok(()));
+        assert_eq!(press_result(CANNOT_COMPLETE), Ok(()));
+        assert_eq!(press_result(INVALID_ELEMENT), Ok(()));
+        assert!(press_result(ATTRIBUTE_UNSUPPORTED).is_err());
     }
 }

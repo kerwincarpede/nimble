@@ -504,13 +504,17 @@ export function setWrap(settings: TilingSettings | null, stop: boolean, platform
 
 export function cells(workspaces: string[]): KeyCell[] {
   return [
-    ...workspaces.flatMap((workspace): KeyCell[] => [{ kind: "switch", workspace }, { kind: "send", workspace }]),
+    ...workspaces.flatMap((workspace): KeyCell[] => [{ kind: "switch", workspace }, { kind: "send", workspace }, { kind: "bring", workspace }]),
     { kind: "previous" }, { kind: "next" }, { kind: "back" }, { kind: "sendPrevious" }, { kind: "sendNext" },
   ];
 }
 
 export function windowCells(): KeyCell[] {
   return WINDOW_COMMANDS.map((command) => ({ kind: "window", command }));
+}
+
+export function workspaceKeyCount(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos"): number {
+  return cells(workspaces).reduce((count, cell) => count + chordsFor(settings, cell, platform).length, 0);
 }
 
 export function clearAll(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos"): TilingSettings {

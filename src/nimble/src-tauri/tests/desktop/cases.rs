@@ -444,6 +444,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "the zone key is followed while a move key drag stands still",
+        crate::drag_cases::zone_key_while_still,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "resizing a window shares the space",
         crate::drag_cases::resized,
     ),
@@ -3120,6 +3125,9 @@ fn bar_gives_space_back_once() -> Result<(), String> {
     for _ in 0..2 {
         let mut nimble = Nimble::start_with_bar()?;
         shown_bars(&mut nimble)?;
+        wait_until("Windows sets the bar's space aside", || {
+            Ok(system.work_area()? != whole)
+        })?;
         let stopped = AtomicBool::new(false);
         let seen = std::thread::scope(|scope| {
             let watch = scope.spawn(|| {

@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use super::actions::{Action, Direction};
-use super::main_stack::MainArea;
+use super::main_stack::{self, MainArea};
 use super::scrolling::Peek;
-use super::tree::{Container, Mode, Orientation, WindowId};
+use super::tree::{Container, Mode, Orientation, Rect, WindowId};
 use super::zones::Assignments;
 use super::{Engine, Screen, Tiler, TilingConfig};
 
@@ -14,15 +14,42 @@ pub(crate) const NOTHING_TO_UNDO: &str = "Nothing to undo on this Workspace.";
 pub(crate) const NOTHING_TO_REDO: &str = "Nothing to redo on this Workspace.";
 pub(crate) const RESIZE_BY_HAND: &str = "Resize by hand";
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Snapshot {
     tree: Option<Container>,
     mode: Option<Mode>,
     main_area: Option<MainArea>,
+    main_shape: Option<main_stack::Shape>,
     zones: Option<Assignments>,
     fullscreen: Option<WindowId>,
     floats: BTreeMap<WindowId, bool>,
+    floating_frames: BTreeMap<WindowId, Rect>,
     peek: Option<Peek>,
+}
+
+impl Snapshot {
+    fn same_layout(&self, other: &Self) -> bool {
+        self.tree == other.tree
+            && self.mode == other.mode
+            && self.main_area == other.main_area
+            && self.zones == other.zones
+            && self.fullscreen == other.fullscreen
+            && self.floats == other.floats
+            && self.peek == other.peek
+    }
+
+    fn holds(&self, id: WindowId) -> bool {
+        self.floating_frames.contains_key(&id)
+            || self.tree.as_ref().is_some_and(|tree| tree.holds(id))
+    }
+
+    fn keep_latest_frames(&mut self, latest: &BTreeMap<WindowId, Rect>) {
+        for (id, frame) in &mut self.floating_frames {
+            if let Some(latest) = latest.get(id) {
+                *frame = *latest;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -44,12 +71,20 @@ struct Steps {
 pub(crate) struct History {
     workspaces: BTreeMap<String, Steps>,
     bench: Option<BenchRun>,
-    drag: Option<(String, BTreeMap<String, Snapshot>)>,
+    drag: Option<Drag>,
     /// Every Workspace as it was when the dragged window was picked up.
     pickup: Option<BTreeMap<String, Snapshot>>,
     /// Each Workspace as it was before a tile's edge, dragged by hand,
     /// resized it in this pass.
     resized: BTreeMap<String, Snapshot>,
+    floating_again: BTreeMap<WindowId, Rect>,
+}
+
+#[derive(Debug)]
+struct Drag {
+    name: String,
+    window: WindowId,
+    before: BTreeMap<String, Snapshot>,
 }
 
 #[derive(Debug)]
@@ -82,7 +117,7 @@ impl History {
         joins: Option<(Action, WindowId)>,
         at: Instant,
     ) {
-        if before == after {
+        if before.same_layout(&after) {
             return;
         }
         let steps = self.workspaces.entry(key.to_owned()).or_default();
@@ -106,6 +141,12 @@ impl History {
             joins,
             at,
         });
+    }
+
+    fn clear_redo(&mut self, key: &str) {
+        if let Some(steps) = self.workspaces.get_mut(key) {
+            steps.redo.clear();
+        }
     }
 
     fn take(&mut self, key: &str, way: Way) -> Option<Step> {
@@ -170,6 +211,14 @@ impl History {
 
     pub(crate) fn forget(&mut self, key: &str) {
         self.workspaces.remove(key);
+    }
+
+    pub(super) fn take_floating_frame(&mut self, id: WindowId) -> Option<Rect> {
+        self.floating_again.remove(&id)
+    }
+
+    pub(super) fn keep_floating_frames_of(&mut self, parked: &BTreeSet<WindowId>) {
+        self.floating_again.retain(|id, _| parked.contains(id));
     }
 
     pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
@@ -283,13 +332,34 @@ impl Engine {
             .filter(|(id, _)| self.history_key(**id, screens).as_deref() == Some(key))
             .map(|(id, floats)| (*id, *floats))
             .collect();
+        let floating_frames = self
+            .windows
+            .iter()
+            .filter_map(|(&id, tracked)| {
+                let returning = self.history.floating_again.get(&id);
+                let frame = returning.or_else(|| {
+                    tracked
+                        .tree
+                        .is_none()
+                        .then(|| self.floating_frames.get(&id))
+                        .flatten()
+                })?;
+                (self.history_key(id, screens).as_deref() == Some(key)).then_some((id, *frame))
+            })
+            .collect();
         Snapshot {
-            tree: self.trees.get(key).cloned(),
+            tree: self
+                .trees
+                .get(key)
+                .filter(|tree| tree.mode != Mode::Float)
+                .cloned(),
             mode: self.workspace_modes.get(key).copied(),
             main_area: self.main_areas.get(key).copied(),
+            main_shape: self.main_shapes.get(key).cloned(),
             zones: self.zone_assignments.get(key).cloned(),
             fullscreen: self.fullscreen.get(key).copied(),
             floats,
+            floating_frames,
             peek: self.strips.peeks.get(key).copied(),
         }
     }
@@ -349,7 +419,12 @@ impl Engine {
         let floating_here: BTreeSet<WindowId> = self
             .windows
             .iter()
-            .filter(|(_, tracked)| tracked.tree.is_none())
+            .filter(|(id, tracked)| {
+                tracked
+                    .tree
+                    .as_deref()
+                    .is_none_or(|tree| tree == key && !live.contains(id))
+            })
             .map(|(id, _)| *id)
             .filter(|id| self.history_key(*id, screens).as_deref() == Some(key))
             .collect();
@@ -395,11 +470,31 @@ impl Engine {
                     tree.remove(*id, orientation);
                 }
             }
+            let mut arrived = Vec::new();
             for id in &live {
                 if floats.get(id) == Some(&true) || ruled.contains(id) {
                     tree.remove(*id, orientation);
                 } else if !tree.holds(*id) {
-                    tree.insert(*id);
+                    arrived.push(*id);
+                }
+            }
+            if tree.mode == Mode::MainAndStack && !arrived.is_empty() {
+                let mut order = main_stack::order(&tree, snapshot.main_shape.as_ref());
+                let count = snapshot.main_area.unwrap_or_default().count;
+                let new_window = self
+                    .config
+                    .as_ref()
+                    .map(|config| config.main_and_stack.new_window)
+                    .unwrap_or_default();
+                main_stack::join(&mut order, &arrived, count, new_window);
+                tree = Container {
+                    mode: Mode::MainAndStack,
+                    ..Container::default()
+                };
+                tree.insert_all(&order);
+            } else {
+                for id in arrived {
+                    tree.insert(id);
                 }
             }
             for id in tree.windows() {
@@ -415,6 +510,26 @@ impl Engine {
                 self.trees.remove(key);
             } else {
                 self.trees.insert(key.to_owned(), tree);
+            }
+        }
+        let tiled = self
+            .trees
+            .get(key)
+            .filter(|tree| tree.mode != Mode::Float)
+            .map(Container::windows)
+            .unwrap_or_default();
+        for id in live.into_iter().chain(floating_here) {
+            let stays_tiled =
+                tiled.contains(&id) && floats.get(&id) != Some(&true) && !ruled.contains(&id);
+            if stays_tiled {
+                self.history.floating_again.remove(&id);
+            } else if self
+                .windows
+                .get(&id)
+                .is_some_and(|tracked| tracked.tree.is_some())
+                && let Some(frame) = snapshot.floating_frames.get(&id)
+            {
+                self.history.floating_again.entry(id).or_insert(*frame);
             }
         }
         for (id, floats) in floats {
@@ -434,6 +549,14 @@ impl Engine {
             }
             None => {
                 self.main_areas.remove(key);
+            }
+        }
+        match snapshot.main_shape {
+            Some(shape) => {
+                self.main_shapes.insert(key.to_owned(), shape);
+            }
+            None => {
+                self.main_shapes.remove(key);
             }
         }
         match snapshot.zones {
@@ -475,6 +598,23 @@ impl Engine {
         self.zone_placement_changed = true;
     }
 
+    pub(super) fn floating_place(
+        &self,
+        frame: Rect,
+        member: Option<&str>,
+        here: &str,
+        screens: &[Screen],
+    ) -> Rect {
+        let home = self.desks.display(self.desks.tree_key(member, here));
+        if super::display_of(screens, frame).is_some_and(|screen| screen.id == home) {
+            return frame;
+        }
+        screens
+            .iter()
+            .find(|screen| screen.id == home)
+            .map_or(frame, |screen| super::fit_frame(frame, screen, screens))
+    }
+
     /// Keeps every Workspace as it is when a window is first picked up, so
     /// the drop's step starts from before the drag.
     pub(super) fn pick_up(&mut self, screens: &[Screen]) {
@@ -492,22 +632,38 @@ impl Engine {
     /// drag; [`Self::end_drop`] records it once the drop is placed.
     pub(super) fn begin_drop(&mut self, screens: &[Screen]) {
         let pickup = self.history.pickup.take();
-        let Some(name) = self
+        let Some((name, window)) = self
             .dropped
             .as_ref()
-            .and_then(|drop| drop_name(&drop.gesture, drop.hit))
+            .and_then(|drop| Some((drop_name(&drop.gesture, drop.hit)?, drop.id)))
         else {
             return;
         };
         let before = pickup.unwrap_or_else(|| self.snapshots(screens));
-        self.history.drag = Some((name.to_owned(), before));
+        self.history.drag = Some(Drag {
+            name: name.to_owned(),
+            window,
+            before,
+        });
     }
 
     pub(super) fn end_drop(&mut self, screens: &[Screen]) {
         if self.dropped.is_none()
-            && let Some((name, before)) = self.history.drag.take()
+            && let Some(drag) = self.history.drag.take()
         {
-            self.record_all(&name, before, screens);
+            let home = self.history_key(drag.window, screens);
+            let left = drag
+                .before
+                .iter()
+                .find(|(key, before)| before.holds(drag.window) && home.as_ref() != Some(key))
+                .map(|(key, _)| key);
+            if let Some(left) = left {
+                for key in [Some(left), home.as_ref()].into_iter().flatten() {
+                    self.history.clear_redo(key);
+                }
+            } else {
+                self.record_all(&drag.name, drag.before, screens);
+            }
         }
     }
 
@@ -662,8 +818,11 @@ impl Tiler {
         }
         let focused = self.desktop.focused().ok();
         let key = focused.and_then(|id| self.engine.history_key(id, screens));
-        let before = key.as_deref().map(|key| self.engine.snapshot(key, screens));
+        let mut before = key.as_deref().map(|key| self.engine.snapshot(key, screens));
         let result = run(self);
+        if let Some(before) = &mut before {
+            before.keep_latest_frames(&self.engine.floating_frames);
+        }
         if result.is_ok()
             && let (Some(key), Some(before)) = (key, before)
         {

@@ -216,7 +216,12 @@ impl<'a> Watcher<'a> {
             Event::UnmapNotify(_) | Event::RandrNotify(_) | Event::RandrScreenChangeNotify(_) => {
                 due.displays = true
             }
-            Event::XinputRawButtonPress(_) => super::pressed(self.app, self.x),
+            Event::XinputRawButtonPress(press) => {
+                if press.detail == 1 {
+                    crate::manager::clicked(|| self.x.pointer());
+                }
+                super::pressed(self.app, self.x);
+            }
             _ => {}
         }
     }

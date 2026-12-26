@@ -3,6 +3,13 @@ use std::{
     sync::OnceLock,
 };
 
+use core_foundation::{
+    array::{CFArray, CFArrayRef},
+    base::{CFType, TCFType},
+    dictionary::CFDictionary,
+    number::CFNumber,
+    string::CFString,
+};
 use core_graphics::geometry::CGRect;
 
 use super::Rect;
@@ -17,6 +24,8 @@ type MainConnectionId = unsafe extern "C" fn() -> i32;
 type RegisterNotifyProc = unsafe extern "C" fn(Handler, u32, *mut c_void) -> i32;
 type RequestNotificationsForWindows = unsafe extern "C" fn(i32, *const u32, i32) -> i32;
 type GetWindowBounds = unsafe extern "C" fn(i32, u32, *mut CGRect) -> i32;
+type CopySpacesForWindows = unsafe extern "C" fn(i32, i32, CFArrayRef) -> CFArrayRef;
+type CopyDisplaySpaces = unsafe extern "C" fn(i32) -> CFArrayRef;
 type UpdateSwitch = unsafe extern "C" fn(i32) -> i32;
 
 struct Calls {
@@ -27,6 +36,7 @@ struct Calls {
     /// Holds and releases this app's screen updates; missing on a macOS
     /// that dropped them.
     updates: Option<(UpdateSwitch, UpdateSwitch)>,
+    spaces: Option<(CopySpacesForWindows, CopyDisplaySpaces)>,
 }
 
 fn calls() -> Option<&'static Calls> {
@@ -63,6 +73,14 @@ fn calls() -> Option<&'static Calls> {
                             (
                                 std::mem::transmute::<*mut c_void, UpdateSwitch>(disable),
                                 std::mem::transmute::<*mut c_void, UpdateSwitch>(enable),
+                            )
+                        }),
+                    spaces: find(c"SLSCopySpacesForWindows")
+                        .zip(find(c"SLSCopyManagedDisplaySpaces"))
+                        .map(|(windows, displays)| {
+                            (
+                                std::mem::transmute::<*mut c_void, CopySpacesForWindows>(windows),
+                                std::mem::transmute::<*mut c_void, CopyDisplaySpaces>(displays),
                             )
                         }),
                 })
@@ -114,6 +132,57 @@ pub(super) fn exists(window: u32) -> bool {
         let mut frame = CGRect::default();
         unsafe { (calls.bounds)((calls.main_connection)(), window, &raw mut frame) == 0 }
     })
+}
+
+fn copied_array(array: CFArrayRef) -> Option<CFArray<CFType>> {
+    (!array.is_null()).then(|| unsafe { CFArray::wrap_under_create_rule(array) })
+}
+
+fn spaces_of(window: u32) -> Option<Vec<i64>> {
+    const EVERY_SPACE: i32 = 7;
+    let calls = calls()?;
+    let (of_windows, _) = calls.spaces?;
+    let windows = CFArray::from_CFTypes(&[CFNumber::from(i64::from(window))]);
+    let spaces = copied_array(unsafe {
+        of_windows(
+            (calls.main_connection)(),
+            EVERY_SPACE,
+            windows.as_concrete_TypeRef(),
+        )
+    })?;
+    spaces
+        .iter()
+        .map(|space| space.downcast::<CFNumber>()?.to_i64())
+        .collect()
+}
+
+fn current_spaces() -> Option<Vec<i64>> {
+    let calls = calls()?;
+    let (_, of_displays) = calls.spaces?;
+    let displays = copied_array(unsafe { of_displays((calls.main_connection)()) })?;
+    let value = |entry: &CFType, name: &str| {
+        let entry = entry.downcast::<CFDictionary>()?;
+        let entry: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(entry.as_concrete_TypeRef()) };
+        entry.find(CFString::new(name)).map(|value| value.clone())
+    };
+    displays
+        .iter()
+        .map(|display| {
+            value(&value(&display, "Current Space")?, "id64")?
+                .downcast::<CFNumber>()?
+                .to_i64()
+        })
+        .collect()
+}
+
+pub(crate) fn on_another_space(window: u32) -> bool {
+    match spaces_of(window) {
+        None => true,
+        Some(spaces) if spaces.is_empty() => false,
+        Some(spaces) => current_spaces()
+            .is_none_or(|current| !spaces.iter().any(|space| current.contains(space))),
+    }
 }
 
 /// Runs `body` with this app's screen updates held, so every window and
@@ -178,7 +247,12 @@ mod tests {
     }
 
     #[test]
+    fn a_window_on_no_space_is_not_on_another_one() {
+        assert!(!on_another_space(u32::MAX));
+    }
+
+    #[test]
     fn the_window_server_s_calls_are_found_on_this_mac() {
-        assert!(calls().is_some_and(|calls| calls.updates.is_some()));
+        assert!(calls().is_some_and(|calls| calls.updates.is_some() && calls.spaces.is_some()));
     }
 }

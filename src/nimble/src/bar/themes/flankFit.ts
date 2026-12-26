@@ -25,9 +25,11 @@ const firstThatFits = ({ room, needs, workspaces }: FlankSide, most: number, fro
 
 export function flankRoom(sides: readonly FlankSide[], most: number): FlankFit {
   const least = Math.min(2, most);
+  const apart = sides.map(({ workspaces }) => workspaces(most) === workspaces(least));
+  const given = (shown: number) => sides.map((side, index) => firstThatFits(side, shown, 0, apart[index] ? GIVES.length : BEFORE_WORKSPACES) ?? (apart[index] ? GIVES.length : null));
   for (let shown = most; shown >= least; shown -= 1) {
-    const given = sides.map((side) => firstThatFits(side, shown, 0, BEFORE_WORKSPACES));
-    if (given.every((count) => count !== null)) return { most: shown, given: given as number[] };
+    const counts = given(shown);
+    if (counts.every((count) => count !== null)) return { most: shown, given: counts };
   }
   return { most: least, given: sides.map((side) => firstThatFits(side, least, 0, GIVES.length) ?? GIVES.length) };
 }

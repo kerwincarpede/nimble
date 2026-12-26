@@ -298,6 +298,11 @@ struct Output {
 }
 
 impl Output {
+    #[cfg(unix)]
+    fn still_open(&self) -> bool {
+        self.ended.try_recv() == Err(mpsc::TryRecvError::Empty)
+    }
+
     fn after(&self, wait: Duration) -> (String, bool) {
         let _ = self.ended.recv_timeout(wait);
         let kept = self.kept.lock().unwrap();
@@ -323,6 +328,27 @@ fn read_bounded(mut stream: impl Read + Send + 'static, limit: usize) -> Output 
         }
     });
     Output { kept, ended }
+}
+
+#[cfg(unix)]
+fn keep_reading_after_nimble_quits(stream: std::os::fd::OwnedFd) {
+    use std::os::unix::process::CommandExt;
+
+    let reader = Command::new("cat")
+        .current_dir("/")
+        .stdin(Stdio::from(stream))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
+    match reader {
+        Ok(mut reader) => {
+            thread::spawn(move || {
+                let _ = reader.wait();
+            });
+        }
+        Err(error) => eprintln!("Nimble could not keep reading a background command: {error}"),
+    }
 }
 
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
@@ -372,6 +398,29 @@ fn hide_console(command: &mut Command) {
 fn hide_console(_: &mut Command) {}
 
 pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome, RunError> {
+    let folder = spec.cwd.as_deref().filter(|c| !c.is_empty()).map(in_home);
+    if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
+        return Err(RunError::Failed(MISSING_FOLDER.into()));
+    }
+    let not_started = |e: std::io::Error| {
+        RunError::Failed(match &spec.mode {
+            CommandMode::Argv { program, .. } => format!("{program}: {e}"),
+            CommandMode::Shell { .. } => e.to_string(),
+        })
+    };
+    #[cfg(unix)]
+    let search = command_search_path(
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    );
+    #[cfg(target_os = "macos")]
+    let named = |program: &str| {
+        let own = spec.env.iter().rfind(|var| var.name == "PATH");
+        let search = own.map_or(search.as_os_str(), |var| var.value.as_ref());
+        command_without_fork(program, search, folder.as_deref()).map_err(not_started)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let named = |program: &str| Ok::<_, RunError>(Command::new(program));
     let mut command = match &spec.mode {
         CommandMode::Argv { program, args } => {
             if platform == Platform::Windows
@@ -379,7 +428,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             {
                 windows_shell(program, script)
             } else {
-                let mut c = Command::new(program);
+                let mut c = named(program)?;
                 c.args(args);
                 c
             }
@@ -388,26 +437,20 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             windows_shell("cmd", script)
         }
         CommandMode::Shell { script } => {
-            let mut c = Command::new("sh");
+            let mut c = named("sh")?;
             c.args(["-c", script]);
             c
         }
     };
-    if let Some(cwd) = spec.cwd.as_deref().filter(|c| !c.is_empty()) {
-        let folder = in_home(cwd);
-        if !folder.is_dir() {
-            return Err(RunError::Failed(MISSING_FOLDER.into()));
-        }
+    if let Some(folder) = &folder {
         command.current_dir(folder);
     }
     #[cfg(unix)]
-    command.env(
-        "PATH",
-        command_search_path(
-            std::env::var_os("PATH").as_deref(),
-            std::env::var_os("HOME").as_deref(),
-        ),
-    );
+    command.env("PATH", &search);
+    #[cfg(target_os = "macos")]
+    if lacks_text_encoding(|name| std::env::var_os(name), &spec.env) {
+        command.env("LC_CTYPE", "en_US.UTF-8");
+    }
     for var in &spec.env {
         command.env(&var.name, &var.value);
     }
@@ -422,14 +465,19 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| {
-            RunError::Failed(match &spec.mode {
-                CommandMode::Argv { program, .. } => format!("{program}: {e}"),
-                CommandMode::Shell { .. } => e.to_string(),
-            })
-        })?;
-    let stdout = read_bounded(child.stdout.take().expect("piped"), spec.max_output_bytes);
-    let stderr = read_bounded(child.stderr.take().expect("piped"), spec.max_output_bytes);
+        .map_err(not_started)?;
+    let stdout = child.stdout.take().expect("piped");
+    let stderr = child.stderr.take().expect("piped");
+    #[cfg(unix)]
+    let streams = {
+        use std::os::fd::AsFd;
+        [
+            stdout.as_fd().try_clone_to_owned(),
+            stderr.as_fd().try_clone_to_owned(),
+        ]
+    };
+    let stdout = read_bounded(stdout, spec.max_output_bytes);
+    let stderr = read_bounded(stderr, spec.max_output_bytes);
     let deadline = Instant::now() + Duration::from_millis(spec.timeout_ms);
     let status = loop {
         match child
@@ -448,19 +496,38 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         }
     };
     let drained = Instant::now() + DRAIN_AFTER_EXIT;
-    let collect = |output: Output| {
+    let collect = |output: &Output| {
         let left = deadline
             .min(drained)
             .saturating_duration_since(Instant::now());
         output.after(left)
     };
-    let (stdout, out_cut) = collect(stdout);
-    let (stderr, err_cut) = collect(stderr);
+    let (out, out_cut) = collect(&stdout);
+    let (err, err_cut) = collect(&stderr);
+    #[cfg(unix)]
+    for (output, stream) in [stdout, stderr].iter().zip(streams) {
+        if output.still_open()
+            && let Ok(stream) = stream
+        {
+            keep_reading_after_nimble_quits(stream);
+        }
+    }
     Ok(RunOutcome::Exited {
         code: status.code(),
-        stdout,
-        stderr,
+        stdout: out,
+        stderr: err,
         truncated: out_cut || err_cut,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn lacks_text_encoding(
+    inherited: impl Fn(&str) -> Option<std::ffi::OsString>,
+    own: &[super::action::EnvVar],
+) -> bool {
+    !["LC_ALL", "LC_CTYPE", "LANG"].iter().any(|name| {
+        inherited(name).is_some_and(|value| !value.is_empty())
+            || own.iter().any(|var| var.name == *name)
     })
 }
 
@@ -502,6 +569,34 @@ pub fn command_search_path(
     std::env::join_paths(folders).unwrap_or_else(|_| inherited.unwrap_or_default().to_owned())
 }
 
+#[cfg(target_os = "macos")]
+pub fn command_without_fork(
+    program: &str,
+    search: &std::ffi::OsStr,
+    folder: Option<&std::path::Path>,
+) -> std::io::Result<Command> {
+    use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+
+    let base = std::path::absolute(folder.unwrap_or(".".as_ref()))?;
+    let path = if program.contains('/') {
+        base.join(program)
+    } else {
+        let mut files = std::env::split_paths(search)
+            .map(|folder| base.join(folder).join(program))
+            .filter_map(|file| Some((file.metadata().ok().filter(|found| found.is_file())?, file)))
+            .peekable();
+        let first = files.peek().map(|(_, file)| file.clone());
+        files
+            .find(|(found, _)| found.permissions().mode() & 0o111 != 0)
+            .map(|(_, file)| file)
+            .or(first)
+            .ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOENT))?
+    };
+    let mut command = Command::new(path);
+    command.arg0(program);
+    Ok(command)
+}
+
 fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
@@ -536,7 +631,7 @@ pub fn preflight(action: &Action, platform: Platform) -> Result<(), RunError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::runtime::action::PlatformTargets;
     use std::cell::RefCell;
@@ -969,6 +1064,88 @@ mod tests {
         assert!(error.contains("no-such-program"), "{error}");
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn forks_during(run: impl FnOnce()) -> usize {
+        use std::cell::Cell;
+        thread_local!(static FORKS: Cell<usize> = const { Cell::new(0) });
+        static COUNTING: std::sync::Once = std::sync::Once::new();
+        unsafe extern "C" fn count() {
+            FORKS.set(FORKS.get() + 1);
+        }
+        COUNTING.call_once(|| {
+            assert_eq!(unsafe { libc::pthread_atfork(Some(count), None, None) }, 0);
+        });
+        let before = FORKS.get();
+        run();
+        FORKS.get() - before
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_command_never_forks_nimble_because_macos_can_kill_the_copy_before_it_starts() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let tools = folder.path().join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        for (name, script, mode) in [
+            ("plain", "echo plain", 0o755),
+            ("named", "#!/bin/sh\necho named", 0o755),
+            ("locked", "#!/bin/sh\necho locked", 0o644),
+        ] {
+            let file = tools.join(name);
+            std::fs::write(&file, script).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let run = |program: &str, path: Option<&str>| {
+            let spec = CommandSpec {
+                mode: CommandMode::Argv {
+                    program: program.into(),
+                    args: Vec::new(),
+                },
+                cwd: Some(folder.path().to_string_lossy().into_owned()),
+                env: path
+                    .map(|path| crate::runtime::action::EnvVar {
+                        name: "PATH".into(),
+                        value: path.into(),
+                    })
+                    .into_iter()
+                    .collect(),
+                max_output_bytes: 64,
+                ..shell("")
+            };
+            let mut outcome = None;
+            let forks = forks_during(|| outcome = Some(run_command(&spec, Platform::Macos)));
+            assert_eq!(forks, 0, "{program}");
+            match outcome.unwrap() {
+                Ok(RunOutcome::Exited { stdout, .. }) => stdout,
+                other => format!("{other:?}"),
+            }
+        };
+        let tools = tools.to_str().unwrap();
+        assert_eq!(run("true", None), "");
+        assert_eq!(run("named", Some(tools)), "named\n");
+        assert_eq!(run("named", Some("missing:tools")), "named\n");
+        assert_eq!(run("tools/named", None), "named\n");
+        assert_eq!(run("plain", Some(&format!("{tools}:/bin"))), "plain\n");
+        assert!(run("locked", Some(tools)).contains("locked: Permission denied"));
+        assert!(run("nimble-no-such-program", None).contains("No such file or directory"));
+        assert_eq!(
+            forks_during(|| {
+                let spec = CommandSpec {
+                    max_output_bytes: 64,
+                    ..shell("echo $0")
+                };
+                let outcome = run_command(&spec, Platform::Macos);
+                assert!(
+                    matches!(&outcome, Ok(RunOutcome::Exited { stdout, .. }) if stdout == "sh\n"),
+                    "{outcome:?}"
+                );
+            }),
+            0
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_background_child_holding_the_output_does_not_hold_the_run() {
@@ -981,6 +1158,98 @@ mod tests {
             panic!("{outcome:?}");
         };
         assert_eq!(code, Some(0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_background_child_outlives_the_nimble_that_started_it() {
+        const FOLDER: &str = "NIMBLE_TEST_BACKGROUND_CHILD";
+        if let Some(folder) = std::env::var_os(FOLDER) {
+            let mut spec = shell(
+                "(while [ ! -e quit ]; do sleep 0.05; done; echo one; echo two >&2; echo three; touch survived) &",
+            );
+            spec.cwd = Some(folder.to_string_lossy().into_owned());
+            run_command(&spec, Platform::Linux).unwrap();
+            std::process::exit(0);
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let nimble = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runtime::executor::tests::a_background_child_outlives_the_nimble_that_started_it",
+            ])
+            .env(FOLDER, folder.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(nimble.success());
+        std::fs::write(folder.path().join("quit"), "").unwrap();
+        let survived = folder.path().join("survived");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !survived.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(survived.exists(), "its first line of output ended it");
+    }
+
+    #[test]
+    fn macos_can_ask_whether_a_command_may_control_another_app() {
+        let entitlements = include_str!("../../Entitlements.plist");
+        let info = include_str!("../../Info.plist");
+        let allowed = entitlements
+            .split_once("<key>com.apple.security.automation.apple-events</key>")
+            .is_some_and(|(_, value)| value.trim_start().starts_with("<true/>"));
+        assert!(allowed);
+        assert!(info.contains("<key>NSAppleEventsUsageDescription</key>"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding() {
+        const CHILD: &str = "NIMBLE_TEST_TEXT_ENCODING";
+        if std::env::var_os(CHILD).is_some() {
+            let output = |command: &str, env: Vec<crate::runtime::action::EnvVar>| {
+                let spec = CommandSpec {
+                    env,
+                    max_output_bytes: 64,
+                    ..shell(command)
+                };
+                let Ok(RunOutcome::Exited { stdout, .. }) = run_command(&spec, Platform::Macos)
+                else {
+                    panic!("the command did not run");
+                };
+                stdout.trim().to_owned()
+            };
+            assert_eq!(output("locale charmap", Vec::new()), "UTF-8");
+            assert_eq!(
+                output("echo $LC_CTYPE", Vec::new()),
+                "en_US.UTF-8",
+                "a name other computers know"
+            );
+            let own = crate::runtime::action::EnvVar {
+                name: "LANG".into(),
+                value: "en_US.ISO8859-1".into(),
+            };
+            assert_eq!(output("locale charmap", vec![own]), "ISO8859-1");
+            return;
+        }
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runtime::executor::tests::a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding",
+            ])
+            .env(CHILD, "1")
+            .env_remove("LC_ALL")
+            .env_remove("LC_CTYPE")
+            .env_remove("LANG")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
     }
 
     #[cfg(unix)]

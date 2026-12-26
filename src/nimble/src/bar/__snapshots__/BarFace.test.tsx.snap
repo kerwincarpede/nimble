@@ -474,6 +474,7 @@ exports[`Bar face > keeps Nimble's full markup, motion and glass exactly as it w
 
 exports[`Bar face > keeps Nimble's left rail markup, motion and glass exactly as it was 1`] = `
 "main.workspace-bar.bar-preset.bar-rail-left.bar-rail [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=left] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 48px; --preset-margin: 4px; --preset-radius: 9px;]
+  span
   div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
     div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
       div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
@@ -812,6 +813,7 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
 
 exports[`Bar face > keeps Nimble's right rail markup, motion and glass exactly as it was 1`] = `
 "main.workspace-bar.bar-preset.bar-rail-right.bar-rail [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=right] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 48px; --preset-margin: 4px; --preset-radius: 9px;]
+  span
   div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
     div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
       div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}

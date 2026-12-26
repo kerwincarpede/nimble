@@ -17,8 +17,8 @@ use super::{
     apps,
     layout::{
         Display, EXCLUDED_PLACEMENT, LayoutOutcome, Placement, PlacementResult, WAYLAND_GUIDANCE,
-        WindowAccess, ambiguous_placements, inspect_existing_on, is_app_excluded,
-        restore_on_with_focus, select, summarize_placements,
+        WindowAccess, ambiguous_placements, in_view, inspect_existing_on, is_app_excluded,
+        lone_placements, restore_on_with_focus, select, summarize_placements,
     },
     profiles::Profile,
 };
@@ -1015,6 +1015,7 @@ pub(super) enum LayoutPlan<'a, D> {
         displays: Vec<Display>,
         placements: &'a [Placement],
         ambiguous: HashSet<String>,
+        lone: HashSet<String>,
         exact_topology: bool,
         tiling: Box<crate::tiling::TilingConfig>,
     },
@@ -1040,12 +1041,24 @@ pub(super) fn plan_layout<'a, D>(
             has_linux_layouts: has_platform_layouts,
         };
     }
-    if !has_platform_layouts && profile.landing_desk.is_none() {
+    let arranges = has_platform_layouts || profile.landing_desk.is_some();
+    let has_apps = profile
+        .items
+        .iter()
+        .any(|item| matches!(item.targets.for_platform(platform), Target::App { .. }));
+    if !arranges && !has_apps {
         return LayoutPlan::None;
     }
+    let unavailable = |reason| {
+        if arranges {
+            LayoutPlan::Unavailable(reason)
+        } else {
+            LayoutPlan::None
+        }
+    };
     let (desktop, displays) = match open_desktop() {
         Ok(ready) => ready,
-        Err(reason) => return LayoutPlan::Unavailable(reason),
+        Err(reason) => return unavailable(reason),
     };
     match select(&profile.layouts, platform, &displays) {
         Ok(Some((saved, exact_topology))) => LayoutPlan::Selected {
@@ -1053,19 +1066,20 @@ pub(super) fn plan_layout<'a, D>(
             displays,
             placements: &saved.placements,
             ambiguous: ambiguous_placements(profile, saved),
+            lone: lone_placements(profile, saved),
             exact_topology,
             tiling: Box::new(tiling),
         },
-        Ok(None) if profile.landing_desk.is_some() => LayoutPlan::Selected {
+        Ok(None) => LayoutPlan::Selected {
             desktop,
             displays,
             placements: &[],
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Box::new(tiling),
         },
-        Ok(None) => LayoutPlan::None,
-        Err(reason) => LayoutPlan::Unavailable(reason),
+        Err(reason) => unavailable(reason),
     }
 }
 
@@ -1174,6 +1188,7 @@ fn place_app<D: WindowAccess>(
         desktop,
         displays,
         ambiguous,
+        lone,
         tiling,
         ..
     } = plan
@@ -1185,7 +1200,7 @@ fn place_app<D: WindowAccess>(
     }
     with_unambiguous(matching, ambiguous, |safe| {
         restore_on_with_focus(
-            desktop, displays, app, folder, safe, waiting, platform, tiling, check,
+            desktop, displays, app, folder, safe, waiting, platform, tiling, lone, check,
         )
     })
 }
@@ -1241,6 +1256,7 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
         desktop,
         placements,
         ambiguous,
+        lone,
         tiling,
         ..
     } = plan
@@ -1260,16 +1276,18 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
         }
         let handle = (*item_result == ItemResult::Reused)
             .then(|| {
-                desktop.windows(app).ok().and_then(|mut list| {
-                    let idx = list.iter().position(|window| {
-                        !is_app_excluded(
-                            tiling,
-                            platform,
-                            app,
-                            &desktop.window_identity(&window.handle, app),
-                        )
-                    })?;
-                    Some(list.swap_remove(idx).handle)
+                desktop.windows(app).ok().and_then(|list| {
+                    list.into_iter()
+                        .map(|window| window.handle)
+                        .filter(|handle| {
+                            !is_app_excluded(
+                                tiling,
+                                platform,
+                                app,
+                                &desktop.window_identity(handle, app),
+                            )
+                        })
+                        .min_by_key(|handle| (!in_view(desktop, handle), desktop.kind(handle)))
                 })
             })
             .flatten();
@@ -1288,6 +1306,7 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
                     safe,
                     platform,
                     tiling,
+                    lone,
                     check,
                 )
             })
@@ -2144,6 +2163,7 @@ mod tests {
             displays: Vec::new(),
             placements: &[],
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         };
@@ -2385,6 +2405,7 @@ mod tests {
             }],
             placements: &placements,
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         };
@@ -2636,6 +2657,7 @@ mod tests {
             displays,
             placements: &placements,
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         };

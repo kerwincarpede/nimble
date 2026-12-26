@@ -4,7 +4,7 @@ import "@fontsource-variable/geist-mono";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, leader as request } from "./api";
-import { keyCap, menuKeyOf } from "./menuKeys";
+import { keyCap, latinKeyOf, letterPlace, menuKeyOf } from "./menuKeys";
 import { boundsOf, changeMenu, closeMenu, leaveMs, leavingFor, openMenu, resizing, revealHelp, shake, stopResize, themeCurve, type Bounds, type Leaving } from "./menuMotion";
 import { placePanel } from "./menuPlace";
 import { DEFAULT_MENU_SETTINGS, effectiveMotion, menuDress, type MenuLook, type MenuSettings } from "./menuSettings";
@@ -105,12 +105,13 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const place = look?.place ?? settings.place;
   const anchor = look?.anchor ?? null;
 
-  /** Plays the menu's exit, then sends what closes it. */
-  const leave = (kind: Leaving, send: () => Promise<unknown>) => {
+  /** Plays the menu's exit. What closes it is already sent, so the keyboard is free while it plays. */
+  const leave = (kind: Leaving, sent: Promise<unknown>) => {
+    void sent.catch(() => {});
     setLeaving(kind);
     if (panel.current) closeMenu(panel.current, skin, motion, kind);
     const finish = () => {
-      send().catch((error: unknown) => {
+      sent.catch((error: unknown) => {
         reset();
         if (kind === "close") return;
         setFeedback(String(error));
@@ -122,7 +123,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     else finish();
   };
 
-  const dismiss = () => leave("close", () => request(capture === undefined ? { kind: "dismiss" } : { kind: "dismiss", capture }));
+  const dismiss = () => leave("close", request({ kind: "dismiss", ...(capture === undefined ? {} : { capture }), leaveMs: leaveMs(skin, motion, "close") }));
 
   const run = (keys: string[]) => {
     const key = keys[keys.length - 1];
@@ -136,19 +137,17 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
       : null;
     const kind = leavingFor(item);
     const send = () => request({ kind: "run", ...named, ...(capture === undefined ? {} : { capture }), leaveMs: leaveMs(skin, motion, kind) });
-    const sent = caught ? caught.then(send) : send();
-    void sent.catch(() => {});
-    leave(kind, () => sent);
+    leave(kind, caught ? caught.then(send) : send());
   };
 
-  const press = (key: string) => {
+  const press = (key: string, latin?: string | null) => {
     if (leaving) return;
     if (reporting) {
       if (key === "Escape" || key === "Backspace") dismiss();
       return;
     }
     setTyped((n) => n + 1);
-    const next = step(leader.items, path, key);
+    const next = step(leader.items, path, key, latin);
     switch (next.kind) {
       case "enter":
       case "up":
@@ -172,7 +171,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   };
 
   const applyNativeInput = useEffectEvent((input: NativeMenuInput) => {
-    if (input.kind === "key") press(input.key);
+    if (input.kind === "key") press(input.key, latinKeyOf(input.key, input.latin));
     else {
       const hit = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight);
       const button = hit?.closest("button");
@@ -204,7 +203,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     event.preventDefault();
     if (stillHeld(event)) return;
     const key = isModifierKey(event.key) ? null : menuKeyOf(event, platform);
-    if (key) press(key);
+    if (key) press(key, latinKeyOf(key, letterPlace(event.code), event.shiftKey));
   };
 
   const items = itemsAt(leader.items, path) ?? [];

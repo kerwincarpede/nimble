@@ -1,5 +1,6 @@
 import { forget, remembered } from "../../leader/storage";
 import { liveWorkspaces, type KnownDisplay, type ManagementStatus, type NamedWorkspace, type WorkspaceSnapshot } from "../api";
+import { ownFields } from "../mainAndStack";
 import { displayLabel, displayName, MAIN_DISPLAY, matchDisplay } from "../presentation";
 import { allDisplays, hasId, ruleFor, type TilingSettings } from "../tiling";
 
@@ -13,6 +14,7 @@ export interface NotConnected extends KnownDisplay {
   gaps: boolean;
   zones?: boolean;
   scrolling?: boolean;
+  mainAndStack?: boolean;
   bar: boolean;
 }
 
@@ -114,10 +116,11 @@ export function notConnected(known: KnownDisplay[], status: ManagementStatus, ti
         gaps: rule?.inner !== undefined || rule?.outer !== undefined,
         ...(rule?.zoneLayout || rows.some((row) => Object.keys(row.displayLayouts ?? {}).some((id) => hasId(display, id))) ? { zones: true } : {}),
         ...(rule?.scrolling?.peek !== undefined ? { scrolling: true } : {}),
+        ...(Object.keys(ownFields(rule)).length ? { mainAndStack: true } : {}),
         bar: barKept.some((id) => hasId(display, id)),
       };
     })
-    .filter((display) => display.workspaces.length || display.layout || display.gaps || display.zones || display.scrolling || display.bar);
+    .filter((display) => display.workspaces.length || display.layout || display.gaps || display.zones || display.scrolling || display.mainAndStack || display.bar);
 }
 
 export function awayDisplays(known: KnownDisplay[], status: ManagementStatus, tiling: TilingSettings | null, rows: NamedWorkspace[], barKept: string[] = []): NotConnected[] {

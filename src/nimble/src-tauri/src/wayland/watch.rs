@@ -239,6 +239,7 @@ fn focused(window: &Window) -> Focused {
             height: f64::from(window.frame.height),
         },
         app: window.app_name(),
+        app_name: String::new(),
         title: window.title.clone(),
         full_screen: window.fullscreen,
         pid: u32::try_from(window.pid).unwrap_or_default(),

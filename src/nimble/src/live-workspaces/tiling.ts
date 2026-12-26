@@ -293,7 +293,7 @@ export function clearDisplayGapsAt(settings: TilingSettings, index: number): Til
   return others;
 }
 
-export function restoreRule(settings: TilingSettings, rule: DisplayRule, fields: ("layout" | "inner" | "outer" | "scrolling")[]): TilingSettings {
+export function restoreRule(settings: TilingSettings, rule: DisplayRule, fields: ("layout" | "inner" | "outer" | "scrolling" | "mainAndStack")[]): TilingSettings {
   const rules = [...(settings.displays ?? [])];
   const index = findRule(rules, rule, -1);
   const next: DisplayRule = index >= 0 ? { ...rules[index] } : { ...(rule.id !== undefined && { id: rule.id }), ...(rule.name !== undefined && { name: rule.name }) };

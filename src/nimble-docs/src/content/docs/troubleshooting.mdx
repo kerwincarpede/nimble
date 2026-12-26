@@ -45,6 +45,7 @@ No cut uses that key in this menu. Capitals count, so check that Caps Lock is of
 - A cut runs a program without a shell, so pipes, `&&` and `~` don't work on their own. [Run it through a shell](/nimble/leader-cuts/#run-a-command).
 - Your terminal's settings aren't loaded. Use the program's full path, or add what it needs under **Environment**.
 - It stops after 60 seconds unless you change **Stop it after (seconds)**.
+- On macOS, a command that controls another app, such as `osascript`, needs your permission. macOS asks the first time. If you chose **Don't Allow**, turn the app on under Nimble in **System Settings → Privacy & Security → Automation**.
 
 ## Windows don't move
 
@@ -116,7 +117,7 @@ There's only one tile here, so there's nothing to take space from. Open another 
 - **The numbers are missing.** Window management is off. Choose **Turn on** in **Workspaces**.
 - **There's no bar on Wayland.** Install `gtk-layer-shell` (called `libgtk-layer-shell0` on Debian and Ubuntu) and restart Nimble. On GNOME, install [Nimble's extension](/nimble/gnome/) instead.
 - **The macOS menu bar covers it.** [Hide the menu bar](/nimble/workspace-bar/#turn-on-the-bar).
-- **The app name or date is missing.** A narrow display leaves some readings out to make room.
+- **The app name or date is missing.** A narrow or short display leaves some readings out to make room.
 - **The middle of the bar sits behind the camera.** Nimble finds notches only on macOS. In **Workspaces → Themes**, pick the display and set [**Notch**](/nimble/themes/#choose-the-notch) to **Notch**.
 - **Every display has the same theme.** There is one theme for all of them, and each display keeps its own widgets, position and notch. See [What each display shows](/nimble/themes/#what-each-display-shows).
 - **A theme file is missing or can't be read.** **Workspaces → Themes** names the file and the reason. See [Theme files](/nimble/config-files/#theme-files).
@@ -148,7 +149,7 @@ Each message names the file and, where it can, the line.
 | Nimble's data folder | `~/Library/Application Support/com.kerwincarpede.nimble` on macOS, `%LOCALAPPDATA%\com.kerwincarpede.nimble` on Windows, `~/.local/share/com.kerwincarpede.nimble` on Linux |
 | Command log | `logs/commands.jsonl` in the data folder: the result of each recent window command from a key, the command line or Nimble itself. It keeps about 3 MB in three files. |
 | Usage counts | `usage-statistics.json` in the data folder: what the next [usage summary](/nimble/privacy/#usage-statistics) is made from, and when the last one went |
-| Last good configuration | `last-good` in the data folder, which Nimble uses when a file has a mistake |
+| Last good configuration | `last-good` in the data folder, which Nimble uses when a file has a mistake or you delete your configuration |
 | Editor schemas | `schemas` in the data folder, for the `#:schema` line |
 
 **Settings → About → Open logs folder** opens the command log. Nothing in the data folder leaves your computer unless you share it, except the [usage summary](/nimble/privacy/#usage-statistics) made from `usage-statistics.json`.

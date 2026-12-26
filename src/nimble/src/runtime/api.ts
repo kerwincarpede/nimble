@@ -18,6 +18,7 @@ export type RuntimeRequest =
   | { kind: "setSetting"; key: string; value: unknown }
   | { kind: "startAtLogin" }
   | { kind: "setStartAtLogin"; enabled: boolean }
+  | { kind: "openLoginItems" }
   | { kind: "resumeWindowManagementAtLogin" }
   | { kind: "setResumeWindowManagementAtLogin"; enabled: boolean }
   | { kind: "quit" }
@@ -54,6 +55,7 @@ export interface RuntimeResults {
   setSetting: { revision: string };
   startAtLogin: boolean;
   setStartAtLogin: boolean;
+  openLoginItems: null;
   resumeWindowManagementAtLogin: boolean;
   setResumeWindowManagementAtLogin: boolean;
   quit: null;

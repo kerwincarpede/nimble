@@ -1244,6 +1244,21 @@ impl TilingConfig {
             .collect()
     }
 
+    /// How many `[[rules]]` entries for this system the App rules page does
+    /// not list: those that only place windows, and those for some of an
+    /// app's windows.
+    pub fn unlisted_rules(&self) -> usize {
+        self.rules
+            .iter()
+            .filter(|rule| rule.manage == Manage::Tile || rule.specificity() > 0)
+            .filter(|rule| {
+                rule.app
+                    .effective_platform()
+                    .is_none_or(|platform| platform == Platform::current())
+            })
+            .count()
+    }
+
     pub fn excludes_by_rule(&self, app: AppRef<'_>) -> bool {
         self.rule_for(app) == Some(Manage::Exclude)
     }
@@ -2431,6 +2446,42 @@ mod tests {
             config.floats_app(settings),
             "the old [[float]] rule still applies"
         );
+    }
+
+    #[test]
+    fn counts_the_rules_for_this_system_that_the_app_rules_page_leaves_out() {
+        let (here, there) = if cfg!(target_os = "windows") {
+            (
+                serde_json::json!({"exe": "chat.exe"}),
+                serde_json::json!({"bundleId": "com.example.chat"}),
+            )
+        } else if cfg!(target_os = "macos") {
+            (
+                serde_json::json!({"bundleId": "com.example.chat"}),
+                serde_json::json!({"exe": "chat.exe"}),
+            )
+        } else {
+            (
+                serde_json::json!({"desktopId": "org.example.Chat"}),
+                serde_json::json!({"exe": "chat.exe"}),
+            )
+        };
+        let rule = |app: &serde_json::Value, more: serde_json::Value| {
+            let mut rule = app.clone();
+            rule.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            rule
+        };
+        let config = window_rules(serde_json::json!([
+            rule(&here, serde_json::json!({"manage": "float"})),
+            rule(&here, serde_json::json!({"manage": "tile", "workspace": "chat"})),
+            rule(&here, serde_json::json!({"manage": "float", "title": "Settings"})),
+            {"kind": "dialog", "manage": "exclude"},
+            rule(&there, serde_json::json!({"manage": "tile", "workspace": "chat"})),
+        ]));
+        assert_eq!(config.app_rules(Manage::Float).len(), 1);
+        assert_eq!(config.unlisted_rules(), 3);
     }
 
     #[test]

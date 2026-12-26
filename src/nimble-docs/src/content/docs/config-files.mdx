@@ -11,7 +11,7 @@ Open **Settings → Configuration**. The **Folder** row shows the folder Nimble 
 
 - **Open in editor**, or **Open in VS Code** when you have it, opens `settings.toml`.
 - **Show in Finder** (**File Explorer** on Windows, **Files** on Linux) opens the folder, and **Open folder in VS Code** opens all of it.
-- **Change…** picks another folder. If it holds no configuration, Nimble copies your current setup into it. If it already holds one, Nimble uses that.
+- **Change…** picks another folder. If it holds no configuration, Nimble copies your current setup into it, with your [theme files](#theme-files). If it already holds one, Nimble uses that.
 
 You can also link the folder, or any file in it, to your dotfiles. While a Leader Cut or Workspace change isn't saved yet, **Change…**, **Open in editor** and both imports wait until you save or discard it.
 
@@ -61,6 +61,8 @@ The **Return reopened apps to their Workspace** switch is saved as [`returnReope
 Nimble watches `settings.toml` and every file it includes, and reloads them when they change.
 
 If you save a mistake, Nimble keeps running with the last version that worked and says what's wrong. It won't save any change from the app until you fix the file. See [Troubleshooting](/nimble/troubleshooting/#configuration).
+
+If the whole configuration is gone from `~/.config/nimble`, Nimble writes that last working version back to `settings.toml`, as one file without your comments, when it starts or reloads, and **Workspaces** says so. If a folder you chose is empty or missing, such as one on a drive that isn't connected, or only `settings.toml` is gone, Nimble writes nothing there. It keeps using the last working version, saves nothing, and carries on with your files once they're back. To start again with the default settings, quit Nimble, then delete the configuration files and the `last-good` folder in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things).
 
 ### When an older configuration can't be upgraded
 
@@ -197,4 +199,4 @@ Nimble ignores `[settings.bar.shared]` and a theme file's `[overrides]` tables. 
 
 `knownDisplays` under `[settings]` keeps each display's name by ID, so Nimble can name it while it's [unplugged](/nimble/workspaces/#unplug-a-display). To remove one, open **Workspaces → Displays**, turn on **Show disconnected**, select the display marked **Not connected**, choose **Forget** followed by its name, then **Forget** again.
 
-A monitor can get a new ID when you use another port, cable or adapter. Nimble treats displays with the same name as one monitor, so its settings follow it. Once it has seen two of them connected at the same time, it keeps them apart and adds their name to `identicalDisplays`.
+A monitor can get a new ID when you use another port, cable or adapter. Nimble treats displays with the same name as one monitor, so its settings follow it. Once it has seen two of them connected at the same time, it keeps them apart and adds their name to `identicalDisplays`. Workspaces you gave to the first one stay with it. If one goes to your main display while both are connected, move it to the monitor you want once and it stays there.

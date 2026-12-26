@@ -48,12 +48,24 @@ pub const CASES: &[(&str, Case)] = &[
         leaders_and_hide_front,
     ),
     (
+        "a closing leader menu gives the keyboard back before it has faded",
+        leader_menu_gives_the_keyboard_back,
+    ),
+    (
         "bar panels fullscreen highlight readings and awake",
         bar_panels_fullscreen_highlight_and_awake,
     ),
     (
         "bar clicks keep the app in front",
         bar_clicks_keep_the_app_in_front,
+    ),
+    (
+        "hiding Nimble keeps the bar and highlight and not its window",
+        hiding_nimble_keeps_the_bar_and_highlight,
+    ),
+    (
+        "a click just above a bottom bar reaches the window there",
+        click_above_a_bottom_bar,
     ),
     ("resume from login item", resume_from_login_item),
     (
@@ -1417,6 +1429,75 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
     Ok(())
 }
 
+fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
+    const FADE: u64 = 400;
+    const TRIES: usize = 4;
+    let home = allocate_home()?;
+    let marker = home.join("cut-ran");
+    write_base_config(
+        &home,
+        false,
+        &format!(
+            "m = {{ label = \"Mark\", run = \"touch '{}'\" }}\n",
+            marker.display()
+        ),
+    )?;
+    let (system, mut nimble) = start_managed_in(home)?;
+    let bounds = system.display_bounds();
+    let mut windows = nimble.open_windows(&system, 1)?;
+    wait_for_input(&mut nimble)?;
+    wait_stable("the test window is tiled", || {
+        Ok(require_frame(&system, &title(1))?.width > bounds.width - 80)
+    })?;
+    system.focus(&title(1))?;
+    system.tap("s")?;
+    wait_until("the test window gets a key", || {
+        let field = windows.field(1)?;
+        if field["text"] == "s" {
+            Ok(true)
+        } else {
+            Err(format!(
+                "Its field is {field}, and {:?} is in front.",
+                system.frontmost_bundle_id()
+            ))
+        }
+    })?;
+
+    let closing = [
+        json!({ "kind": "dismiss", "leaveMs": FADE }),
+        json!({ "kind": "run", "leaderId": "main", "keys": ["m"], "leaveMs": FADE }),
+    ];
+    for request in closing {
+        let mut early = false;
+        let mut seen = Vec::new();
+        for _ in 0..TRIES {
+            let before = windows.field(1)?["text"].clone();
+            let _ = fs::remove_file(&marker);
+            open_tap_leader(&system)?;
+            nimble.request(&json!({ "probe": "leaderRequest", "request": request }))?;
+            system.tap("s")?;
+            let typed = windows.field(1)?["text"] != before;
+            let ran = request["kind"] == "dismiss" || marker.exists();
+            let shown = system.shown(LEADER_MENU)?;
+            early = typed && ran && shown;
+            seen.push(format!("typed {typed}, ran {ran}, menu shown {shown}"));
+            wait_until("the leader menu has faded", || {
+                system.shown(LEADER_MENU).map(|shown| !shown)
+            })?;
+            if early {
+                break;
+            }
+        }
+        if !early {
+            return Err(format!(
+                "After {request} the test window got no key while the menu faded: {}.",
+                seen.join("; ")
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn leaders_and_hide_front() -> Result<(), String> {
     let home = allocate_home()?;
     let marker = home.join("hyper-ran");
@@ -1862,6 +1943,91 @@ fn bar_clicks_keep_the_app_in_front() -> Result<(), String> {
             }
         },
     )
+}
+
+fn hiding_nimble_keeps_the_bar_and_highlight() -> Result<(), String> {
+    let menu = MenuBarPreferences::hide()?;
+    let (system, nimble) = start_managed(true, "")?;
+    menu.wait_hidden(&system)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_for_painted_bar(&system)?;
+    let pid = i32::try_from(nimble.pid).map_err(|error| error.to_string())?;
+    let home = nimble.home().to_path_buf();
+    open_nimble_again(&home, &[])?;
+    wait_until("Nimble shows its window", || {
+        Ok(system.normal_windows(pid) > 0)
+    })?;
+
+    system.bring_forward(pid)?;
+    system.command("H")?;
+    wait_until("⌘H hides Nimble", || Ok(system.is_process_hidden(pid)))?;
+    wait_until("hiding Nimble puts its window away", || {
+        Ok(system.normal_windows(pid) == 0)
+    })?;
+    for number in [1, 2, 1] {
+        system.focus(&title(number))?;
+        wait_until(&format!("{} is highlighted", title(number)), || {
+            highlighted(&system, require_frame(&system, &title(number))?)
+        })?;
+        std::thread::sleep(STABLE);
+        if !system.shown("Workspace bar")? {
+            return Err("Hiding Nimble hid the Workspace bar.".into());
+        }
+        if system.normal_windows(pid) > 0 {
+            return Err("Moving the highlight brought Nimble's window back.".into());
+        }
+    }
+    if !system.has_dock_icon(pid) {
+        return Err("Hiding Nimble took its Dock icon away.".into());
+    }
+
+    open_nimble_again(&home, &[])?;
+    wait_until("opening Nimble again brings its window back", || {
+        Ok(system.normal_windows(pid) > 0)
+    })
+}
+
+fn click_above_a_bottom_bar() -> Result<(), String> {
+    const INTO_THE_SHADOW: i32 = 6;
+    let menu = MenuBarPreferences::hide()?;
+    let home = allocate_home()?;
+    write_base_config(&home, true, "")?;
+    let settings = home.join(".config").join("nimble").join("settings.toml");
+    let base = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let rules = ["notched", "builtin", "external", "ultrawide"]
+        .map(|kind| format!("{kind} = \"monolith:bottom\"\n"))
+        .concat();
+    fs::write(&settings, format!("{base}\n[bar.rules]\n{rules}"))
+        .map_err(|error| error.to_string())?;
+    let (system, nimble) = start_managed_in(home)?;
+    menu.wait_hidden(&system)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let bounds = system.display_bounds();
+    let mut spot = None;
+    wait_stable("both windows stand just above a bottom bar", || {
+        let Some(bar) = system.visible_frame("Workspace bar", 1, 1) else {
+            return Ok(false);
+        };
+        let tile = require_frame(&system, &title(1))?;
+        let y = bar.y + INTO_THE_SHADOW;
+        spot = Some((tile.x + tile.width / 2, y));
+        if bar.y > bounds.y + bounds.height / 2 && y < tile.y + tile.height {
+            Ok(true)
+        } else {
+            Err(format!("The bar is at {bar:?}, the window at {tile:?}."))
+        }
+    })?;
+    let spot = spot.ok_or("The bottom bar has no place.")?;
+    system.focus(&title(2))?;
+    system.click(spot)?;
+    wait_until("the click reaches the window above the bar", || {
+        let focused = system.focused()?;
+        if focused == title(1) {
+            Ok(true)
+        } else {
+            Err(format!("{focused:?} has focus after a click at {spot:?}."))
+        }
+    })
 }
 
 struct LaunchAgentGuard {

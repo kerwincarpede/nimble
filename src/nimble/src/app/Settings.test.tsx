@@ -29,6 +29,7 @@ interface Backend {
   resumeAtLogin?: boolean;
   setStartAtLogin?: (enabled: boolean) => boolean;
   tray?: boolean;
+  loginItemBlocked?: () => boolean;
   quit?: () => null;
   chooseFolder?: () => ConfigSnapshot | null;
   importConfig?: () => ConfigSnapshot | null;
@@ -65,7 +66,9 @@ function backend(options: Backend = {}): CommandCall[] {
         case "setResumeWindowManagementAtLogin":
           return request.enabled;
         case "background":
-          return { tray: options.tray ?? true };
+          return { tray: options.tray ?? true, loginItemBlocked: options.loginItemBlocked?.() ?? false };
+        case "openLoginItems":
+          return null;
         case "quit":
           return options.quit ? options.quit() : null;
         case "openPermission":
@@ -255,6 +258,31 @@ describe("Settings", () => {
       settings({ platform: "linux" });
       expect(await screen.findByText("Nimble opens its window when you log in, because this desktop has no tray.")).toBeInTheDocument();
       expect(screen.queryByText(/starts quietly/)).not.toBeInTheDocument();
+    });
+
+    it("says when macOS blocks Start at login and opens Login Items", async () => {
+      const user = userEvent.setup();
+      let blocked = true;
+      const calls = backend({ startAtLogin: true, loginItemBlocked: () => blocked });
+      settings({ platform: "macos" });
+      const reason = "Nimble is turned off under Login Items in System Settings, so macOS won’t start it when you log in.";
+      expect(await screen.findByText(reason)).toBeVisible();
+      expect(screen.getByRole("switch", { name: "Start at login" })).toHaveAccessibleDescription(reason);
+      await user.click(screen.getByRole("button", { name: "Open Login Items" }));
+      expect(requests(calls, "openLoginItems")).toEqual([{ kind: "openLoginItems" }]);
+
+      blocked = false;
+      fireEvent.focus(window);
+      await waitFor(() => expect(screen.queryByText(reason)).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: "Open Login Items" })).not.toBeInTheDocument();
+    });
+
+    it("doesn't mention Login Items while Start at login is off", async () => {
+      const calls = backend({ startAtLogin: false, loginItemBlocked: () => true });
+      settings({ platform: "macos" });
+      await waitFor(() => expect(requests(calls, "background")).toHaveLength(1));
+      await waitFor(() => expect(screen.getByRole("switch", { name: "Start at login" })).toBeEnabled());
+      expect(screen.queryByRole("button", { name: "Open Login Items" })).not.toBeInTheDocument();
     });
 
     it("says that Nimble starts quietly at login on Linux with a tray", async () => {

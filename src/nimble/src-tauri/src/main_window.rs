@@ -1,6 +1,7 @@
 use crate::tiling::Rect;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
 use tauri::{
     AppHandle, Emitter as _, LogicalPosition, LogicalSize, Manager as _, Runtime, WebviewWindow,
 };
@@ -20,6 +21,11 @@ static HANDLE: AtomicU64 = AtomicU64::new(0);
 /// Set while the main window is closed or hidden. The zone editor hides the
 /// window itself and never sets this, so editing on a display keeps the page.
 static AWAY: AtomicBool = AtomicBool::new(false);
+static HIDDEN_WITH_APP: AtomicBool = AtomicBool::new(false);
+type AfterFullScreen = Box<dyn FnOnce() + Send>;
+static AFTER_FULL_SCREEN: Mutex<Option<(Instant, AfterFullScreen)>> = Mutex::new(None);
+#[cfg(any(test, target_os = "macos"))]
+const FULL_SCREEN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 static OPENED: AtomicBool = AtomicBool::new(false);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
 static FOCUSED_KNOWN: AtomicBool = AtomicBool::new(false);
@@ -432,6 +438,7 @@ fn mouse_down() -> bool {
 }
 
 pub fn went_away() {
+    HIDDEN_WITH_APP.store(false, Ordering::Relaxed);
     AWAY.store(true, Ordering::Relaxed);
     FOCUSED.store(false, Ordering::Relaxed);
     FOCUSED_KNOWN.store(true, Ordering::Relaxed);
@@ -443,6 +450,8 @@ pub(crate) fn was_opened() -> bool {
 }
 
 fn came_back<R: Runtime>(app: &AppHandle<R>) {
+    waiting_for_full_screen().take();
+    HIDDEN_WITH_APP.store(false, Ordering::Relaxed);
     if AWAY.swap(false, Ordering::Relaxed) {
         let _ = app.emit_to(crate::background::MAIN, SHOWN_EVENT, ());
     }
@@ -452,34 +461,96 @@ fn came_back<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(target_os = "macos")]
 pub fn watch_app_hiding<R: Runtime>(app: &AppHandle<R>) {
     use block2::RcBlock;
-    use objc2_app_kit::{NSApplicationDidUnhideNotification, NSApplicationWillHideNotification};
+    use objc2_app_kit::{
+        NSApplicationDidBecomeActiveNotification, NSApplicationDidUnhideNotification,
+        NSApplicationWillHideNotification,
+    };
     use objc2_foundation::{NSNotification, NSNotificationCenter};
     use std::ptr::NonNull;
 
     let hiding = app.clone();
     let on_hide = RcBlock::new(move |_: NonNull<NSNotification>| {
-        let visible = hiding
-            .get_webview_window(crate::background::MAIN)
-            .is_some_and(|window| window.is_visible().unwrap_or(false));
-        if visible {
+        let Some(window) = visible_main(&hiding) else {
+            return;
+        };
+        if has_sheet(&window) || full_screen(&window) {
             went_away();
+        } else {
+            hide_with_app(&window);
         }
     });
     let showing = app.clone();
-    let on_unhide = RcBlock::new(move |_: NonNull<NSNotification>| came_back(&showing));
+    let on_unhide = RcBlock::new(move |_: NonNull<NSNotification>| {
+        if visible_main(&showing).is_some() {
+            came_back(&showing);
+        }
+    });
+    let returning = app.clone();
+    let on_active = RcBlock::new(move |_: NonNull<NSNotification>| {
+        if HIDDEN_WITH_APP.load(Ordering::Relaxed) {
+            show(&returning);
+        }
+    });
+    let center = NSNotificationCenter::defaultCenter();
+    unsafe {
+        for (name, block) in [
+            (NSApplicationWillHideNotification, &on_hide),
+            (NSApplicationDidUnhideNotification, &on_unhide),
+            (NSApplicationDidBecomeActiveNotification, &on_active),
+        ] {
+            center.addObserverForName_object_queue_usingBlock(Some(name), None, None, block);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn visible_main<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+    app.get_webview_window(crate::background::MAIN)
+        .filter(|window| window.is_visible().unwrap_or(false))
+}
+
+#[cfg(target_os = "macos")]
+fn has_sheet<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    window.ns_window().is_ok_and(|pointer| {
+        unsafe { pointer.cast::<objc2_app_kit::NSWindow>().as_ref() }
+            .is_some_and(|window| window.attachedSheet().is_some())
+    })
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn hide_with_app<R: Runtime>(window: &WebviewWindow<R>) {
+    if window.hide().is_ok() {
+        went_away();
+        HIDDEN_WITH_APP.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn watch_full_screen() {
+    use block2::RcBlock;
+    use objc2_app_kit::{
+        NSWindowDidExitFullScreenNotification, NSWindowWillEnterFullScreenNotification,
+    };
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+    use std::ptr::NonNull;
+
+    let on_exit = RcBlock::new(|_: NonNull<NSNotification>| left_full_screen(Instant::now()));
+    let on_enter = RcBlock::new(|_: NonNull<NSNotification>| {
+        waiting_for_full_screen().take();
+    });
     let center = NSNotificationCenter::defaultCenter();
     unsafe {
         center.addObserverForName_object_queue_usingBlock(
-            Some(NSApplicationWillHideNotification),
+            Some(NSWindowDidExitFullScreenNotification),
             None,
             None,
-            &on_hide,
+            &on_exit,
         );
         center.addObserverForName_object_queue_usingBlock(
-            Some(NSApplicationDidUnhideNotification),
+            Some(NSWindowWillEnterFullScreenNotification),
             None,
             None,
-            &on_unhide,
+            &on_enter,
         );
     }
 }
@@ -487,6 +558,10 @@ pub fn watch_app_hiding<R: Runtime>(app: &AppHandle<R>) {
 pub fn show<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(crate::background::MAIN) {
         OPENED.store(true, Ordering::Relaxed);
+        #[cfg(target_os = "macos")]
+        if HIDDEN_WITH_APP.swap(false, Ordering::Relaxed) {
+            let _ = app.show();
+        }
         came_back(app);
         #[cfg(target_os = "macos")]
         crate::background::follow_main_window(app, true);
@@ -556,7 +631,64 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 /// Hides the main window, as closing it does, and gives focus back to the app
 /// in use when the window had it. Nimble keeps running in the background.
 pub fn put_away<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    put_away_from(window, cfg!(target_os = "macos") && full_screen(window))
+}
+
+fn put_away_from<R: Runtime>(window: &WebviewWindow<R>, own_space: bool) -> Result<(), String> {
     let had_focus = window.is_focused().unwrap_or(false);
+    if !own_space {
+        return hide(window, had_focus);
+    }
+    let leaving = window.clone();
+    after_full_screen(window, move || {
+        let _ = hide(&leaving, had_focus);
+    })
+}
+
+fn after_full_screen<R: Runtime>(
+    window: &WebviewWindow<R>,
+    work: impl FnOnce() + Send + 'static,
+) -> Result<(), String> {
+    *waiting_for_full_screen() = Some((Instant::now(), Box::new(work)));
+    window.set_fullscreen(false).map_err(|error| {
+        waiting_for_full_screen().take();
+        error.to_string()
+    })
+}
+
+fn waiting_for_full_screen() -> std::sync::MutexGuard<'static, Option<(Instant, AfterFullScreen)>> {
+    AFTER_FULL_SCREEN
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn left_full_screen(now: Instant) {
+    let work = waiting_for_full_screen().take();
+    if let Some((asked, work)) = work
+        && now.saturating_duration_since(asked) <= FULL_SCREEN_WAIT
+    {
+        work();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn leave_full_screen<R: Runtime>(window: &WebviewWindow<R>) {
+    let (done, left) = std::sync::mpsc::channel();
+    let leaving = window.clone();
+    let asked = window.run_on_main_thread(move || {
+        if full_screen(&leaving) {
+            let _ = after_full_screen(&leaving, move || {
+                let _ = done.send(());
+            });
+        }
+    });
+    if asked.is_ok() {
+        let _ = left.recv_timeout(FULL_SCREEN_WAIT);
+    }
+}
+
+fn hide<R: Runtime>(window: &WebviewWindow<R>, had_focus: bool) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())?;
     went_away();
     #[cfg(target_os = "macos")]
@@ -633,8 +765,133 @@ mod tests {
         assert_eq!(bundle("/repo/Nimble.app/other/MacOS/nimble"), None);
     }
 
+    static MAIN_WINDOW: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_full_screen_window_is_put_away_only_once_it_has_left_full_screen() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::background::MAIN,
+            tauri::WebviewUrl::default(),
+        )
+        .build()
+        .unwrap();
+        AWAY.store(false, Ordering::Relaxed);
+
+        put_away_from(&main, true).unwrap();
+        assert!(!AWAY.load(Ordering::Relaxed));
+        left_full_screen(Instant::now());
+        assert!(AWAY.load(Ordering::Relaxed));
+
+        AWAY.store(false, Ordering::Relaxed);
+        left_full_screen(Instant::now());
+        assert!(!AWAY.load(Ordering::Relaxed));
+
+        put_away_from(&main, false).unwrap();
+        assert!(AWAY.swap(false, Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_window_that_never_left_full_screen_is_not_put_away_by_a_later_exit() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::background::MAIN,
+            tauri::WebviewUrl::default(),
+        )
+        .build()
+        .unwrap();
+        AWAY.store(false, Ordering::Relaxed);
+
+        put_away_from(&main, true).unwrap();
+        left_full_screen(Instant::now() + FULL_SCREEN_WAIT * 2);
+        left_full_screen(Instant::now());
+        assert!(!AWAY.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_window_hidden_with_the_app_comes_back_only_when_the_user_returns_to_it() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::background::MAIN,
+            tauri::WebviewUrl::default(),
+        )
+        .build()
+        .unwrap();
+
+        hide_with_app(&main);
+        assert!(AWAY.load(Ordering::Relaxed));
+        assert!(HIDDEN_WITH_APP.load(Ordering::Relaxed));
+
+        put_away_from(&main, false).unwrap();
+        assert!(!HIDDEN_WITH_APP.load(Ordering::Relaxed));
+
+        hide_with_app(&main);
+        came_back(app.handle());
+        assert!(!HIDDEN_WITH_APP.load(Ordering::Relaxed));
+        assert!(!AWAY.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_window_shown_again_while_it_leaves_full_screen_stays() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::background::MAIN,
+            tauri::WebviewUrl::default(),
+        )
+        .build()
+        .unwrap();
+        AWAY.store(false, Ordering::Relaxed);
+
+        put_away_from(&main, true).unwrap();
+        came_back(app.handle());
+        left_full_screen(Instant::now());
+        assert!(!AWAY.load(Ordering::Relaxed));
+    }
+
+    /// With Tauri's own file drop handler on, macOS and Windows never tell the
+    /// page about a drag, so its drag and drop does nothing.
+    #[test]
+    fn the_page_gets_its_own_drags() {
+        let config: tauri::Config =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = config
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == crate::background::MAIN)
+            .unwrap();
+        assert!(!main.drag_drop_enabled);
+    }
+
     #[test]
     fn the_page_hears_the_window_come_back_only_after_it_went_away() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let app = tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();

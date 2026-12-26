@@ -18,6 +18,22 @@ const TOLERANCE: u32 = 3;
 const TITLE_BAR: i32 = 12;
 const GAP: i32 = 8;
 
+fn glide_by(
+    from: (i32, i32),
+    to: (i32, i32),
+    move_to: impl Fn((i32, i32)) -> Result<(), String>,
+) -> Result<(), String> {
+    const STEPS: i32 = 14;
+    for step in 1..=STEPS {
+        move_to((
+            from.0 + (to.0 - from.0) * step / STEPS,
+            from.1 + (to.1 - from.1) * step / STEPS,
+        ))?;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
 struct Desk {
     system: System,
     nimble: Nimble,
@@ -133,6 +149,16 @@ impl Desk {
                 self.system.held(name)
             });
         }
+        self.expect_carried(name, frame, from, to)
+    }
+
+    fn expect_carried(
+        &self,
+        name: &str,
+        frame: Frame,
+        from: (i32, i32),
+        to: (i32, i32),
+    ) -> Result<(), String> {
         wait_until(&format!("{name} follows the pointer"), || {
             let now = self.frame(name)?;
             Ok((now.x - frame.x).abs_diff(to.0 - from.0) <= 20
@@ -140,16 +166,28 @@ impl Desk {
         })
     }
 
+    fn follow_the_zone_key(
+        &mut self,
+        name: &str,
+        from: (i32, i32),
+        to: (i32, i32),
+    ) -> Result<(), String> {
+        let frame = self.frame(name)?;
+        self.system.point_at(from)?;
+        self.system.button(true)?;
+        glide_by(from, to, |at| self.system.drag_to(at))?;
+        self.expect_carried(name, frame, from, to)?;
+        self.system.key("Control", true)?;
+        let shown = self.expect_preview("the zones show without a move", |preview| {
+            preview.is_some_and(|preview| preview["zones"]["selected"].is_number())
+        });
+        self.system.key("Control", false)?;
+        shown?;
+        self.expect_preview("the zones go without a move", |preview| preview.is_none())
+    }
+
     fn glide(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
-        const STEPS: i32 = 14;
-        for step in 1..=STEPS {
-            self.system.point_at((
-                from.0 + (to.0 - from.0) * step / STEPS,
-                from.1 + (to.1 - from.1) * step / STEPS,
-            ))?;
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        Ok(())
+        glide_by(from, to, |at| self.system.point_at(at))
     }
 
     fn preview(&mut self) -> Result<Option<Value>, String> {
@@ -455,6 +493,23 @@ fn cancel(mut desk: Desk, key: &str) -> Result<(), String> {
     desk.system.button(false)?;
     desk.expect(
         "Escape puts the window back",
+        [(&dragged, left), (&other, right)],
+    )
+}
+
+pub fn zone_key_while_still() -> Result<(), String> {
+    let mut desk = Desk::open("pointer = { desktopMoveDragModifier = \"alt\" }\n", false)?;
+    #[cfg(target_os = "linux")]
+    desk.system.wait_for_the_alt_move_key()?;
+    let (left, right) = (desk.left, desk.right);
+    let (dragged, other) = (desk.on_left.clone(), desk.on_right.clone());
+    desk.system.key("Alt", true)?;
+    let followed = desk.follow_the_zone_key(&dragged, centre(left), centre(right));
+    desk.system.button(false)?;
+    desk.system.key("Alt", false)?;
+    followed?;
+    desk.expect(
+        "letting go of the zone key while still puts the window back",
         [(&dragged, left), (&other, right)],
     )
 }

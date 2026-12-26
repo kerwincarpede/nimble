@@ -212,6 +212,7 @@ pub struct Strip<'a> {
     pub padding: i32,
     pub others: Vec<Rect>,
     pub peek: Peek,
+    pub settings: Peek,
     pub full: Option<WindowId>,
     pub config: &'a ScrollingConfig,
 }
@@ -650,13 +651,24 @@ impl Strip<'_> {
                 sized()?;
                 const NARROWEST: f64 = 25.0;
                 const TWO_THIRDS: f64 = 100.0 / 6.0;
+                let near = |one: f64, other: f64| (one - other).abs() <= 0.5;
                 let shown = self.peek.left.max(self.peek.right);
-                if shown > TWO_THIRDS + 0.5 {
-                    Edit::Show(Peek::all(TWO_THIRDS))
-                } else if shown > TWO_THIRDS - 0.5 {
+                let settings = self.settings.left.max(self.settings.right);
+                let next = if self.peek == self.settings || shown < TWO_THIRDS - 0.5 {
+                    if near(settings, NARROWEST) {
+                        TWO_THIRDS
+                    } else {
+                        NARROWEST
+                    }
+                } else if near(shown, TWO_THIRDS) {
+                    settings
+                } else {
+                    TWO_THIRDS
+                };
+                if near(next, settings) {
                     Edit::SettingsWidth
                 } else {
-                    Edit::Show(Peek::all(NARROWEST))
+                    Edit::Show(Peek::all(next))
                 }
             }
             Column::Maximise => {
@@ -1236,6 +1248,7 @@ mod tests {
             padding: 30,
             others: others.to_vec(),
             peek: config.peek_for(None),
+            settings: config.peek_for(None),
             full: None,
             config,
         }
@@ -1606,6 +1619,7 @@ mod tests {
                 padding: 30,
                 others: self.others.clone(),
                 peek: self.peek,
+                settings: self.peek,
                 full: None,
                 config: &self.config,
             }

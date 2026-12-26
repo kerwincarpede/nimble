@@ -692,6 +692,8 @@ pub struct HyperState {
     active: bool,
     #[cfg(target_os = "macos")]
     needs_verify: bool,
+    #[cfg(target_os = "macos")]
+    session_away: bool,
     stopping: bool,
     folder: Option<PathBuf>,
     error: Option<String>,
@@ -823,7 +825,20 @@ fn runtime_config(config: &HyperConfig) -> HyperRuntime {
 
 #[cfg(target_os = "macos")]
 fn sync_capture(state: &LeaderState, hyper: &mut HyperState) -> bool {
-    let capture = state.native.capability().available;
+    let emit = sync_remap(hyper, state.native.capability().available, apply_remap);
+    state
+        .native
+        .set_hyper(hyper.active.then(|| runtime_config(&hyper.settings.config)));
+    emit
+}
+
+#[cfg(target_os = "macos")]
+fn sync_remap(
+    hyper: &mut HyperState,
+    available: bool,
+    apply: impl FnOnce(Option<AppliedRemap>, Option<AppliedRemap>) -> Result<(), String>,
+) -> bool {
+    let capture = available && !hyper.session_away;
     let step = transition(
         &hyper.settings,
         hyper.active,
@@ -831,7 +846,7 @@ fn sync_capture(state: &LeaderState, hyper: &mut HyperState) -> bool {
         supported(),
         capture,
         hyper.needs_verify,
-        apply_remap,
+        apply,
     );
     if step.save
         && let Some(folder) = &hyper.folder
@@ -844,10 +859,73 @@ fn sync_capture(state: &LeaderState, hyper: &mut HyperState) -> bool {
     if hyper.error.is_none() && (capture || !hyper.settings.config.enabled) {
         hyper.needs_verify = false;
     }
-    state
-        .native
-        .set_hyper(hyper.active.then(|| runtime_config(&hyper.settings.config)));
     step.emit
+}
+
+#[cfg(target_os = "macos")]
+const SESSION_SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+#[cfg(target_os = "macos")]
+pub(super) fn follow_session<R: Runtime>(app: &AppHandle<R>) {
+    use std::{
+        ptr::NonNull,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
+
+    use block2::RcBlock;
+    use objc2_app_kit::{
+        NSWorkspace, NSWorkspaceSessionDidBecomeActiveNotification,
+        NSWorkspaceSessionDidResignActiveNotification,
+    };
+    use objc2_foundation::NSNotification;
+
+    let current = Arc::new(AtomicBool::new(false));
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    for away in [true, false] {
+        let app = app.clone();
+        let current = current.clone();
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            current.store(away, Ordering::SeqCst);
+            let app = app.clone();
+            let current = current.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                session_changed(&app, &current);
+                if !away {
+                    std::thread::sleep(SESSION_SETTLE);
+                    session_changed(&app, &current);
+                }
+            });
+        });
+        unsafe {
+            let name = if away {
+                NSWorkspaceSessionDidResignActiveNotification
+            } else {
+                NSWorkspaceSessionDidBecomeActiveNotification
+            };
+            center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block);
+        }
+    }
+    let away = crate::tiling::macos::another_account_in_front();
+    current.store(away, Ordering::SeqCst);
+    lock(&app.state::<LeaderState>().hyper).set_session_away(away);
+}
+
+#[cfg(target_os = "macos")]
+fn session_changed<R: Runtime>(app: &AppHandle<R>, away: &std::sync::atomic::AtomicBool) {
+    lock(&app.state::<LeaderState>().hyper)
+        .set_session_away(away.load(std::sync::atomic::Ordering::SeqCst));
+    sync(app);
+}
+
+#[cfg(target_os = "macos")]
+impl HyperState {
+    fn set_session_away(&mut self, away: bool) {
+        self.session_away = away;
+        self.needs_verify = true;
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -998,6 +1076,38 @@ mod tests {
         lock(&state.hyper).settings.config.quick_press = QuickPress::None;
         lock(&state.hyper).settings.config.key = HyperKey::RightOption;
         assert!(validate_trigger_changes(&state, true, &[], &tap).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn another_account_gets_its_own_key_back_until_you_return() {
+        let mut hyper = HyperState::default();
+        hyper.settings.config.enabled = true;
+        let remap = desired_remap(&hyper.settings.config, true, true);
+        let keyboard = std::cell::Cell::new(None);
+        let apply = |_: Option<AppliedRemap>, install: Option<AppliedRemap>| {
+            keyboard.set(install);
+            Ok(())
+        };
+        sync_remap(&mut hyper, true, apply);
+        assert!(hyper.active);
+        assert_eq!(keyboard.get(), remap);
+
+        hyper.set_session_away(true);
+        sync_remap(&mut hyper, true, apply);
+        assert!(!hyper.active);
+        assert_eq!(hyper.error, None);
+        assert_eq!(keyboard.get(), None);
+
+        hyper.set_session_away(false);
+        sync_remap(&mut hyper, true, apply);
+        assert!(hyper.active);
+        assert_eq!(keyboard.get(), remap);
+
+        keyboard.set(None);
+        hyper.set_session_away(false);
+        sync_remap(&mut hyper, true, apply);
+        assert_eq!(keyboard.get(), remap);
     }
 
     #[test]

@@ -73,6 +73,7 @@ export type RunOutcome =
 
 export interface BackgroundStatus {
   tray: boolean;
+  loginItemBlocked: boolean;
 }
 
 export type PermissionState = "allowed" | "needed" | "notNeeded";
@@ -211,5 +212,6 @@ export interface KeyLayout {
   gnome: boolean;
   places: Partial<Record<string, number>>;
   recorded: Partial<Record<string, string | null>>;
+  cutPlaces?: Partial<Record<string, string>>;
   typed?: Partial<Record<string, TypedKey[]>>;
 }

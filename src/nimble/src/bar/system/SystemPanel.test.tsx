@@ -156,7 +156,7 @@ describe("SystemPanel across platforms", () => {
     memoryHistory: [58, 59],
     detail: {
       coreLoad: [38, 31, 12, 9],
-      coreCounts: { performance: 2, efficiency: 2 },
+      coreCounts: [{ kind: "performance", count: 2 }, { kind: "efficiency", count: 2 }],
       memory: { appsBytes: gb(9.1), wiredBytes: gb(2.9), compressedBytes: gb(2.2), cachedBytes: gb(6.4) },
       pressure: "normal",
       swap: { usedBytes: gb(0.9), totalBytes: gb(2) },
@@ -165,6 +165,14 @@ describe("SystemPanel across platforms", () => {
     },
   };
   const mac: Host = { platform: "macos", wayland: false };
+
+  it("groups Super and Performance cores apart and leaves out a kind the Mac does not have", () => {
+    renderPanel(mac, { ...macReading, detail: { ...macReading.detail!, coreLoad: [80, 5, 6, 7], coreCounts: [{ kind: "super", count: 1 }, { kind: "performance", count: 3 }] } }, "cpu");
+    expect(screen.getByText(/1 super · 3 performance$/)).toBeInTheDocument();
+    expect(screen.getByText("Super").parentElement).toContainElement(screen.getByRole("img", { name: "Core 1: 80%" }));
+    expect(screen.getByText("Performance").parentElement).toContainElement(screen.getByRole("img", { name: "Core 2: 5%" }));
+    expect(screen.queryByText(/efficiency/i)).not.toBeInTheDocument();
+  });
 
   it("calls macOS readings unavailable only once the detail is in without them", () => {
     const { unmount, container } = renderPanel(mac, { ...macReading, detail: null }, "memory");

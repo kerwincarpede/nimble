@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -45,6 +45,8 @@ impl Changes {
 #[derive(Default)]
 pub(super) struct State {
     readings: Readings,
+    untracked: Readings,
+    paused: BTreeSet<String>,
     accounts: BTreeMap<String, (ProviderId, bool)>,
     interval_minutes: u8,
     running: bool,
@@ -57,21 +59,33 @@ impl State {
     pub(super) fn configure(&mut self, settings: &AiUsageSettings, now: i64) -> Changes {
         self.interval_minutes = settings.interval_minutes;
         let tracked = settings.tracked();
-        self.readings
-            .retain(|id, _| tracked.iter().any(|account| &account.id == id));
-        self.accounts = tracked
+        self.paused = settings
+            .accounts
             .iter()
-            .map(|account| {
-                (
-                    account.id.clone(),
-                    (account.provider, account.profile.is_some()),
-                )
-            })
+            .filter(|account| account.paused)
+            .map(|account| account.id.clone())
             .collect();
+        self.untracked.append(&mut self.readings);
+        self.accounts.extend(tracked.iter().map(|account| {
+            (
+                account.id.clone(),
+                (account.provider, account.profile.is_some()),
+            )
+        }));
         for account in tracked {
-            let reading = self.readings.entry(account.id).or_default();
+            let id = account.provider.id();
+            let mut reading = self
+                .untracked
+                .remove(&account.id)
+                .filter(|reading| reading.provider.as_deref().is_none_or(|kept| kept == id))
+                .unwrap_or_default();
             reading.name = Some(account.name);
-            reading.provider = Some(account.provider.id().to_owned());
+            reading.provider = Some(id.to_owned());
+            if reading.error.is_none() && reading.retry_at.is_some_and(|at| now < at) {
+                reading.error =
+                    Some(Error::RateLimited.message(account.provider, Platform::current()));
+            }
+            self.readings.insert(account.id, reading);
         }
         let display_changed = settings.display != self.display;
         self.display = settings.display;
@@ -89,9 +103,12 @@ impl State {
         result: Result<Reading, Error>,
         now: i64,
     ) -> Changes {
-        let (Some(provider), Some(&(id, managed))) =
-            (self.readings.get_mut(account), self.accounts.get(account))
-        else {
+        let (Some(provider), Some(&(id, managed))) = (
+            self.readings
+                .get_mut(account)
+                .or_else(|| self.untracked.get_mut(account)),
+            self.accounts.get(account),
+        ) else {
             return Changes::default();
         };
         provider.sign_in = matches!(result, Err(Error::SignIn));
@@ -130,7 +147,7 @@ impl State {
 
     pub(super) fn restore(&mut self, saved: Readings) {
         for (id, provider) in saved {
-            if provider.checked_at.is_some() && !provider.limits.is_empty() {
+            if provider.worth_saving() {
                 self.readings.entry(id).or_insert(provider);
             }
         }
@@ -139,7 +156,12 @@ impl State {
     pub(super) fn saved(&self) -> Readings {
         self.readings
             .iter()
-            .filter(|(_, provider)| provider.checked_at.is_some() && !provider.limits.is_empty())
+            .chain(
+                self.untracked
+                    .iter()
+                    .filter(|(id, _)| self.paused.contains(*id)),
+            )
+            .filter(|(_, provider)| provider.worth_saving())
             .map(|(id, provider)| (id.clone(), provider.clone()))
             .collect()
     }
@@ -148,8 +170,16 @@ impl State {
         self.readings.get(id)?.checked_at
     }
 
+    pub(super) fn retry_at(&self, id: &str) -> Option<i64> {
+        self.readings.get(id)?.retry_at
+    }
+
     pub(super) fn set_retry(&mut self, id: &str, at: Option<i64>, now: i64) -> Changes {
-        let Some(provider) = self.readings.get_mut(id) else {
+        let Some(provider) = self
+            .readings
+            .get_mut(id)
+            .or_else(|| self.untracked.get_mut(id))
+        else {
             return Changes::default();
         };
         if provider.retry_at == at {
@@ -457,6 +487,43 @@ mod tests {
         assert_eq!(state.usage(false).summary.balances.len(), 1);
         assert!(!state.checked("codex-work", Ok(reading(90.0)), 1030).any());
         assert_eq!(state.usage(false).summary.percent, Some(70));
-        assert_eq!(state.saved().keys().collect::<Vec<_>>(), ["codex"]);
+        assert_eq!(
+            state.saved().keys().collect::<Vec<_>>(),
+            ["codex", "codex-work"],
+            "a paused account keeps its reading"
+        );
+    }
+
+    #[test]
+    fn a_paused_or_removed_account_keeps_its_reading_and_its_wait() {
+        let mut settings = AiUsageSettings {
+            accounts: vec![account("claude", Claude)],
+            ..Default::default()
+        };
+        let mut state = State::default();
+        state.configure(&settings, 1000);
+        state.checked("claude", Ok(reading(50.0)), 1000);
+        state.checked("claude", Err(Error::RateLimited), 1100);
+        state.set_retry("claude", Some(1700), 1100);
+        let waiting = state.usage(true).providers;
+
+        settings.accounts[0].paused = true;
+        state.configure(&settings, 1100);
+        assert!(state.usage(true).providers.unwrap().is_empty());
+        let paused = serde_json::to_string(&state.saved()).unwrap();
+        settings.accounts[0].paused = false;
+        state.configure(&settings, 1100);
+        assert_eq!(state.usage(true).providers, waiting);
+
+        let removed = AiUsageSettings::default();
+        state.configure(&removed, 1100);
+        assert!(state.saved().is_empty(), "a removed account is not saved");
+        state.configure(&settings, 1100);
+        assert_eq!(state.usage(true).providers, waiting);
+
+        let mut restarted = State::default();
+        restarted.restore(serde_json::from_str(&paused).unwrap());
+        restarted.configure(&settings, 1100);
+        assert_eq!(restarted.usage(true).providers, waiting);
     }
 }

@@ -78,17 +78,48 @@ pub(crate) fn wait_until_listening(timeout: Duration) -> Result<(), String> {
     LISTENING.wait(timeout)
 }
 
-pub(super) fn host(manager: Arc<Manager>, before_serving: impl FnOnce()) -> io::Result<()> {
-    let mut listener = match transport::Listener::open() {
+fn in_use() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::AddrInUse,
+        "Another copy of Nimble is already running for this login.",
+    )
+}
+
+pub(super) fn host(manager: Arc<Manager>, before_serving: impl FnOnce()) -> bool {
+    host_on(
+        transport::Listener::open(),
+        &LISTENING,
+        manager,
+        before_serving,
+    )
+}
+
+fn host_on(
+    listener: io::Result<transport::Listener>,
+    listening: &Listening,
+    manager: Arc<Manager>,
+    before_serving: impl FnOnce(),
+) -> bool {
+    let mut listener = match listener {
         Ok(listener) => listener,
         Err(error) => {
-            LISTENING.settle(Err(format!("Nimble CLI unavailable: {error}")));
-            return Err(error);
+            let reason = format!("Nimble CLI unavailable: {error}");
+            eprintln!("{reason}");
+            listening.settle(Err(reason));
+            manager.update(|state| {
+                state.command_error = Some(error.to_string());
+                true
+            });
+            let manages = error.kind() != io::ErrorKind::AddrInUse;
+            if manages {
+                before_serving();
+            }
+            return manages;
         }
     };
     // The socket is bound and listening, so connections from here on wait in
     // its queue until the loop below accepts them.
-    LISTENING.settle(Ok(()));
+    listening.settle(Ok(()));
     before_serving();
     thread::spawn(move || {
         let clients = Arc::new(AtomicUsize::new(0));
@@ -109,7 +140,7 @@ pub(super) fn host(manager: Arc<Manager>, before_serving: impl FnOnce()) -> io::
             });
         }
     });
-    Ok(())
+    true
 }
 
 #[derive(Deserialize)]
@@ -1341,6 +1372,29 @@ mod tests {
                 "unknownCommand",
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn windows_are_managed_without_the_command_unless_another_copy_has_it() {
+        for (error, manages) in [
+            (
+                io::Error::other("Unrelated file at Nimble socket path"),
+                true,
+            ),
+            (in_use(), false),
+        ] {
+            let manager = manager();
+            let reason = error.to_string();
+            let mut started = false;
+            let listening = Listening::new();
+            let hosted = host_on(Err(error), &listening, manager.clone(), || started = true);
+            assert_eq!((hosted, started), (manages, manages));
+            assert_eq!(
+                manager.state.lock().unwrap().snapshot()["commandError"],
+                reason
+            );
+            assert!(listening.wait(Duration::ZERO).is_err());
         }
     }
 }

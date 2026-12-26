@@ -34,6 +34,12 @@ describe("room beside a camera", () => {
     expect(flankRoom([side(900), side(499)], 5).given).toEqual([0, GIVES.indexOf("date") + 1]);
   });
 
+  it("keeps the Workspaces whole when folding them can't help the side that is short", () => {
+    const { most, given } = flankRoom([side(900), { ...side(150), workspaces: () => 0 }], 5);
+    expect(most).toBe(5);
+    expect(GIVES.slice(0, given[1])).toContain("teams");
+  });
+
   it("chooses the same way at every width, however many Workspaces are drawn, and never brings one back as it narrows", () => {
     let before = 5;
     for (let room = 600; room > 100; room -= 1) {

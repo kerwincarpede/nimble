@@ -586,6 +586,10 @@ impl System {
         Ok(())
     }
 
+    pub fn drag_to(&self, point: (i32, i32)) -> Result<(), String> {
+        self.point_at(point)
+    }
+
     pub fn resize_with_move_key(
         &self,
         from: (i32, i32),
@@ -618,7 +622,7 @@ impl System {
         followed
     }
 
-    fn wait_for_the_alt_move_key(&self) -> Result<(), String> {
+    pub fn wait_for_the_alt_move_key(&self) -> Result<(), String> {
         wait_until("Nimble holds the move key's drags", || {
             self.conn
                 .grab_server()

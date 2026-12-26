@@ -9,11 +9,12 @@ use core_graphics::event::{
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use tauri_plugin_global_shortcut::Code;
 
-use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent};
+use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind};
 
 const REPLAY_TAG: i64 = 0x4749_4d42;
 const LEFT_CONTROL_FLAG: u64 = 0x01;
 const LEFT_SHIFT_FLAG: u64 = 0x02;
+const RIGHT_SHIFT_FLAG: u64 = 0x04;
 const LEFT_COMMAND_FLAG: u64 = 0x08;
 const RIGHT_COMMAND_FLAG: u64 = 0x10;
 const LEFT_OPTION_FLAG: u64 = 0x20;
@@ -26,6 +27,7 @@ const KEY_STATE: i32 = if cfg!(feature = "simulated-keys") {
 } else {
     HID_SYSTEM_STATE
 };
+const SCROLL_COASTS: f64 = 0.25;
 const HYPER_KEY: u16 = KeyCode::F20;
 
 fn hyper_flags(include_shift: bool) -> CGEventFlags {
@@ -170,6 +172,10 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceKeyState(state_id: i32, key: u16) -> bool;
+    fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
+    fn CGEventSourceCounterForEventType(state_id: i32, event_type: u32) -> u32;
+    fn CGEventSourceFlagsState(state_id: i32) -> u64;
+    fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
     fn CGEventKeyboardGetUnicodeString(
         event: *mut c_void,
         max_length: std::ffi::c_ulong,
@@ -178,14 +184,47 @@ unsafe extern "C" {
     );
 }
 
-fn typed(event: &CGEvent) -> Option<char> {
-    use foreign_types::ForeignType;
-    if event
-        .get_flags()
-        .contains(CGEventFlags::CGEventFlagNumericPad)
-    {
-        return None;
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Typed {
+    text: Option<char>,
+    modified_text: Option<char>,
+}
+
+fn typed(event: &CGEvent) -> Typed {
+    let flags = event.get_flags();
+    if flags.contains(CGEventFlags::CGEventFlagNumericPad) {
+        return Typed::default();
     }
+    let shifted = flags.contains(CGEventFlags::CGEventFlagShift);
+    let own = crate::runtime::key_layout::macos::typed_by(
+        event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16,
+        shifted,
+        event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYBOARD_TYPE) as u32,
+    );
+    prefer_own(own, event_text(event), shifted)
+}
+
+fn prefer_own(own: Option<char>, event: Option<char>, shifted: bool) -> Typed {
+    match own {
+        Some(own) => Typed {
+            text: Some(own),
+            modified_text: if shifted {
+                event
+                    .map(|event| event.to_ascii_uppercase())
+                    .filter(|event| event.is_ascii_uppercase() && !own.is_ascii())
+            } else {
+                event.filter(|&event| event != own)
+            },
+        },
+        None => Typed {
+            text: event,
+            modified_text: None,
+        },
+    }
+}
+
+fn event_text(event: &CGEvent) -> Option<char> {
+    use foreign_types::ForeignType;
     let mut buffer = [0u16; 4];
     let mut length: std::ffi::c_ulong = 0;
     unsafe {
@@ -206,6 +245,74 @@ fn typed(event: &CGEvent) -> Option<char> {
 
 fn key_is_down(key: u32) -> bool {
     unsafe { CGEventSourceKeyState(KEY_STATE, key as u16) }
+}
+
+fn right_modifier(key: u32) -> bool {
+    [
+        KeyCode::RIGHT_COMMAND,
+        KeyCode::RIGHT_OPTION,
+        KeyCode::RIGHT_CONTROL,
+    ]
+    .contains(&(key as u16))
+}
+
+fn button_is_down() -> bool {
+    (0..=4).any(|button| unsafe { CGEventSourceButtonState(KEY_STATE, button) })
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PointerCount {
+    clicks: u32,
+    scrolls: u32,
+    scroll_age: f64,
+}
+
+impl PointerCount {
+    fn read() -> Self {
+        let count = |event_type: CGEventType| unsafe {
+            CGEventSourceCounterForEventType(KEY_STATE, event_type as u32)
+        };
+        Self {
+            clicks: count(CGEventType::LeftMouseDown)
+                .wrapping_add(count(CGEventType::RightMouseDown))
+                .wrapping_add(count(CGEventType::OtherMouseDown)),
+            scrolls: count(CGEventType::ScrollWheel),
+            scroll_age: unsafe {
+                CGEventSourceSecondsSinceLastEventType(KEY_STATE, CGEventType::ScrollWheel as u32)
+            },
+        }
+    }
+
+    fn coasts_for(&self) -> Option<Duration> {
+        (self.scroll_age < SCROLL_COASTS)
+            .then(|| Duration::from_secs_f64((SCROLL_COASTS - self.scroll_age).max(0.001)))
+    }
+
+    fn used_by(&mut self, now: Self) -> bool {
+        if self.clicks == now.clicks && self.coasts_for().is_some() {
+            *self = now;
+            return false;
+        }
+        self.clicks != now.clicks || self.scrolls != now.scrolls
+    }
+}
+
+#[derive(Default)]
+struct SecureShortcuts {
+    secure: Cell<bool>,
+    registered: Cell<bool>,
+}
+
+impl SecureShortcuts {
+    fn change(&self, secure: bool, flags: u64) -> Option<bool> {
+        self.secure.set(secure);
+        self.modifiers_changed(flags)
+    }
+
+    fn modifiers_changed(&self, flags: u64) -> Option<bool> {
+        let wanted = self.secure.get() && flags & RIGHT_CONTROL_FLAG != 0;
+        (self.registered.replace(wanted) != wanted).then_some(wanted)
+    }
 }
 
 fn accepts(key: u16, user_data: i64, source_pid: i64) -> bool {
@@ -264,7 +371,7 @@ fn modifier_down(key: u16, flags: CGEventFlags) -> bool {
         KeyCode::COMMAND => LEFT_COMMAND_FLAG,
         KeyCode::RIGHT_COMMAND => RIGHT_COMMAND_FLAG,
         KeyCode::SHIFT => LEFT_SHIFT_FLAG,
-        KeyCode::RIGHT_SHIFT => 0x04,
+        KeyCode::RIGHT_SHIFT => RIGHT_SHIFT_FLAG,
         KeyCode::OPTION => LEFT_OPTION_FLAG,
         KeyCode::RIGHT_OPTION => 0x40,
         KeyCode::CONTROL => LEFT_CONTROL_FLAG,
@@ -273,6 +380,19 @@ fn modifier_down(key: u16, flags: CGEventFlags) -> bool {
         _ => 0,
     };
     flags.bits() & flag != 0
+}
+
+fn kind(event_type: &CGEventType, key: u16) -> KeyKind {
+    match (event_type, key) {
+        (CGEventType::FlagsChanged, KeyCode::SHIFT | KeyCode::RIGHT_SHIFT) => KeyKind::Shift,
+        (CGEventType::FlagsChanged, _) => KeyKind::Modifier,
+        _ => KeyKind::Key,
+    }
+}
+
+fn with_shift(press: CGEventFlags, now: CGEventFlags) -> CGEventFlags {
+    let shift = CGEventFlags::CGEventFlagShift.bits() | LEFT_SHIFT_FLAG | RIGHT_SHIFT_FLAG;
+    CGEventFlags::from_bits_retain(press.bits() | (now.bits() & shift))
 }
 
 fn modified(key: u16, flags: CGEventFlags) -> bool {
@@ -317,6 +437,18 @@ fn run(driver: &Driver) {
     let gate = RefCell::new(InputGate::default());
     let hyper = RefCell::new(HyperGate::default());
     let deferred = RefCell::new(None::<CGEvent>);
+    let secure = SecureShortcuts::default();
+    let pointer = Cell::new(None::<PointerCount>);
+    let given_back = || {
+        let used = pointer.get().is_some_and(|mut count| {
+            let used = count.used_by(PointerCount::read());
+            pointer.set(Some(count));
+            used
+        });
+        (used && gate.borrow_mut().pointer_used())
+            .then(|| deferred.borrow_mut().take())
+            .flatten()
+    };
     let disabled = Cell::new(false);
     let _ = CGEventTap::with_enabled(
         CGEventTapLocation::HID,
@@ -336,6 +468,11 @@ fn run(driver: &Driver) {
                 return CallbackResult::Keep;
             }
             let flags = event.get_flags();
+            if matches!(event_type, CGEventType::FlagsChanged)
+                && let Some(register) = secure.modifiers_changed(flags.bits())
+            {
+                (driver.secure_input)(register);
+            }
             let key = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
             let down = match event_type {
                 CGEventType::KeyDown => true,
@@ -397,25 +534,39 @@ fn run(driver: &Driver) {
                 }
             }
             let flags = event.get_flags();
+            if let Some(press) = given_back() {
+                replay(proxy, &press);
+            }
             if down && !repeat {
                 let current = u32::from(key);
-                gate.borrow_mut()
-                    .reconcile_down(|held| held != current && key_is_down(held));
+                let mut gate = gate.borrow_mut();
+                gate.reconcile_down(|held| held != current && key_is_down(held));
+                gate.reconcile_taken(|held| {
+                    held != current && (right_modifier(held) || key_is_down(held))
+                });
             }
             let reads_text = gate
                 .borrow()
                 .reads_text(matches!(event_type, CGEventType::KeyDown), repeat);
-            let text = reads_text.then(|| typed(event)).flatten();
+            let typed = if reads_text {
+                typed(event)
+            } else {
+                Typed::default()
+            };
+            let leader = code(key);
             let (response, generation) = driver.event(
                 &mut gate.borrow_mut(),
                 KeyEvent {
                     key: u32::from(key),
-                    code: code(key),
+                    kind: kind(&event_type, key),
+                    code: leader,
                     down,
                     repeat,
                     injected: false,
-                    modified: modified(key, flags),
-                    text,
+                    modified: modified(key, flags)
+                        || (leader.is_some() && down && !repeat && button_is_down()),
+                    text: typed.text,
+                    modified_text: typed.modified_text,
                 },
             );
             driver.open(response.open, generation);
@@ -424,11 +575,16 @@ fn run(driver: &Driver) {
                 &mut deferred.borrow_mut(),
                 || event.clone(),
             );
+            pointer.set(match response.decision {
+                Decision::Defer => Some(PointerCount::read()),
+                _ => pointer.get().filter(|_| gate.borrow().pending.is_some()),
+            });
             match response.decision {
                 Decision::Pass => CallbackResult::Keep,
                 Decision::Consume | Decision::Defer => CallbackResult::Drop,
                 Decision::Replay => {
                     if let Some(press) = press {
+                        press.set_flags(with_shift(press.get_flags(), flags));
                         replay(proxy, &press);
                     }
                     replay(proxy, event);
@@ -439,37 +595,48 @@ fn run(driver: &Driver) {
         || {
             let _waker = RunLoopGuard::attach(&driver.input);
             driver.capability(true, None);
-            let mut last_secure = false;
             let mut next_secure: Option<Instant> = None;
             while !disabled.get() {
                 let now = Instant::now();
                 let watch_secure = driver
                     .hyper_config()
                     .is_some_and(|config| config.secure_input);
-                if watch_secure || last_secure {
-                    if !watch_secure || next_secure.is_none_or(|at| now >= at) {
-                        let want_secure = watch_secure && unsafe { IsSecureEventInputEnabled() };
-                        if want_secure != last_secure {
-                            last_secure = want_secure;
-                            (driver.secure_input)(want_secure);
-                        }
-                        next_secure = (watch_secure || last_secure)
-                            .then(|| Instant::now() + SECURE_INPUT_POLL);
+                if !watch_secure || next_secure.is_none_or(|at| now >= at) {
+                    let active = watch_secure && unsafe { IsSecureEventInputEnabled() };
+                    let flags = if active {
+                        unsafe { CGEventSourceFlagsState(KEY_STATE) }
+                    } else {
+                        0
+                    };
+                    if let Some(register) = secure.change(active, flags) {
+                        (driver.secure_input)(register);
                     }
-                } else {
-                    next_secure = None;
+                    next_secure = watch_secure.then(|| Instant::now() + SECURE_INPUT_POLL);
                 }
-                let hold_deadline = gate.borrow().next_deadline();
-                let wait = next_wait(Instant::now(), hold_deadline, next_secure);
+                let now = Instant::now();
+                let coasted = pointer
+                    .get()
+                    .filter(|_| gate.borrow().opening().is_some())
+                    .and_then(|count| count.coasts_for())
+                    .map(|left| now + left);
+                let hold_deadline = [gate.borrow().next_deadline(), coasted]
+                    .into_iter()
+                    .flatten()
+                    .min();
+                let wait = next_wait(now, hold_deadline, next_secure);
                 if !wait.is_zero() {
                     unsafe {
                         CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait.as_secs_f64(), 1);
                     }
                 }
+                if let Some(press) = given_back() {
+                    press.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
+                    press.post(CGEventTapLocation::Session);
+                }
                 driver.tick(&mut gate.borrow_mut());
             }
-            if last_secure {
-                (driver.secure_input)(false);
+            if let Some(register) = secure.change(false, 0) {
+                (driver.secure_input)(register);
             }
         },
     );
@@ -507,8 +674,24 @@ mod tests {
         let keypad = CGEvent::new_keyboard_event(source, KeyCode::ANSI_KEYPAD_1, true).unwrap();
         keypad.set_string("1");
         keypad.set_flags(CGEventFlags::CGEventFlagNumericPad);
-        assert_eq!(typed(&digit), Some('1'));
-        assert_eq!(typed(&keypad), None);
+        assert_eq!(typed(&digit).text, Some('1'));
+        assert_eq!(typed(&keypad), Typed::default());
+    }
+
+    #[test]
+    fn a_leader_s_own_modifier_does_not_change_the_character_of_a_cut() {
+        let chosen = |own, event, shifted| {
+            let typed = prefer_own(own, event, shifted);
+            (typed.text, typed.modified_text)
+        };
+        assert_eq!(chosen(Some('w'), Some('∑'), false), (Some('w'), Some('∑')));
+        assert_eq!(chosen(Some('w'), None, false), (Some('w'), None));
+        assert_eq!(chosen(Some('w'), Some('w'), false), (Some('w'), None));
+        assert_eq!(chosen(Some('A'), Some('a'), true), (Some('A'), None));
+        assert_eq!(chosen(None, Some('a'), false), (Some('a'), None));
+        assert_eq!(chosen(Some('Ц'), Some('w'), true), (Some('Ц'), Some('W')));
+        assert_eq!(chosen(Some('Ц'), Some('W'), true), (Some('Ц'), Some('W')));
+        assert_eq!(chosen(Some('Ö'), Some('ö'), true), (Some('Ö'), None));
     }
 
     #[test]
@@ -555,6 +738,85 @@ mod tests {
         assert_ne!(chord.bits() & LEFT_CONTROL_FLAG, 0);
         assert!(chord.contains(CGEventFlags::CGEventFlagCommand));
         assert_eq!(code(HYPER_KEY), None);
+    }
+
+    #[test]
+    fn a_replayed_leader_press_keeps_the_shift_pressed_after_it() {
+        let command = CGEventFlags::from_bits_retain(
+            CGEventFlags::CGEventFlagCommand.bits() | RIGHT_COMMAND_FLAG,
+        );
+        let shift =
+            CGEventFlags::from_bits_retain(CGEventFlags::CGEventFlagShift.bits() | LEFT_SHIFT_FLAG);
+        let option = CGEventFlags::CGEventFlagAlternate;
+        assert_eq!(with_shift(command, command), command);
+        assert_eq!(with_shift(command, shift | option), command | shift);
+        assert_eq!(
+            kind(&CGEventType::FlagsChanged, KeyCode::RIGHT_SHIFT),
+            KeyKind::Shift
+        );
+        assert_eq!(
+            kind(&CGEventType::FlagsChanged, KeyCode::OPTION),
+            KeyKind::Modifier
+        );
+        assert_eq!(kind(&CGEventType::KeyDown, KeyCode::ANSI_A), KeyKind::Key);
+    }
+
+    #[test]
+    fn a_click_or_a_new_scroll_counts_as_using_the_pointer_but_a_coasting_one_does_not() {
+        let still = PointerCount {
+            clicks: 4,
+            scrolls: 90,
+            scroll_age: 3.0,
+        };
+        let coasting = PointerCount {
+            scroll_age: 0.02,
+            ..still
+        };
+        let clicked = PointerCount { clicks: 5, ..still };
+        let scrolled = PointerCount {
+            scrolls: 91,
+            ..still
+        };
+        let used = |before: PointerCount, now| {
+            let mut before = before;
+            before.used_by(now)
+        };
+        assert!(!used(still, still));
+        assert!(used(still, clicked) && used(still, scrolled));
+        assert!(used(coasting, clicked) && !used(coasting, scrolled));
+    }
+
+    #[test]
+    fn a_scroll_after_the_last_one_has_run_out_counts_again() {
+        let at = |scrolls, scroll_age| PointerCount {
+            clicks: 4,
+            scrolls,
+            scroll_age,
+        };
+        let mut count = at(90, 0.02);
+        assert!(!count.used_by(at(91, 0.01)));
+        assert!(count.coasts_for().unwrap() > Duration::from_millis(230));
+        assert!(!count.used_by(at(95, 0.26)));
+        assert_eq!(count.coasts_for(), None);
+        assert!(count.used_by(at(96, 0.0)));
+    }
+
+    #[test]
+    fn secure_shortcuts_are_registered_only_while_right_control_is_down() {
+        let control = CGEventFlags::CGEventFlagControl.bits();
+        let left = control | LEFT_CONTROL_FLAG;
+        let right = control | RIGHT_CONTROL_FLAG;
+        let shortcuts = SecureShortcuts::default();
+        assert_eq!(shortcuts.modifiers_changed(right), None);
+        assert_eq!(shortcuts.change(true, 0), None);
+        assert_eq!(shortcuts.modifiers_changed(left), None);
+        assert_eq!(shortcuts.modifiers_changed(right), Some(true));
+        assert_eq!(shortcuts.change(true, right), None);
+        assert_eq!(shortcuts.modifiers_changed(left | right), None);
+        assert_eq!(shortcuts.modifiers_changed(0), Some(false));
+        assert_eq!(shortcuts.change(true, right), Some(true));
+        assert_eq!(shortcuts.change(false, right), Some(false));
+        assert_eq!(shortcuts.change(false, 0), None);
     }
 
     #[test]

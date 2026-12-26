@@ -10,7 +10,7 @@ import type { BluetoothReading } from "../bar/bluetooth/api";
 import type { NetworkReading } from "../bar/network/api";
 import type { TeamsReading } from "../bar/teams/api";
 import type { GithubAccount, GithubAdded, GithubReading } from "../bar/github/api";
-import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTooltip } from "../bar/api";
+import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTooltip, BarTooltipSide } from "../bar/api";
 import type { AiConnected, AiUsage } from "../bar/ai-usage/api";
 import type { DeviceBatteryHealth, DeviceBatterySample, DeviceOutputChoice, DeviceReading } from "../bar/device/api";
 import type { SystemReading } from "../bar/system/api";
@@ -34,7 +34,7 @@ type Commands = {
   bar_notice_place: (args: { card: [number, number, number, number] }) => null;
   bar_notice_expand: (args: { expanded: boolean }) => null;
   bar_bring_window: (args: { id: number }) => null;
-  bar_tooltip: (args: { tooltip: BarTooltip | null }) => null;
+  bar_tooltips: (args: { tooltips: BarTooltip[]; side: BarTooltipSide }) => null;
   bar_pointer_position: () => [x: number, y: number];
   bar_glass_update: (args: { rects: { x: number; y: number; width: number; height: number; radius: number }[] }) => null;
   bar_settings: (args: BarSettingsRequest) => BarSettingsStatus;

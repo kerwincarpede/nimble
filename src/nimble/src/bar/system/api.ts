@@ -6,9 +6,9 @@ export interface SystemMemoryReading {
   usedPercent: number;
 }
 
-export interface SystemCoreCounts {
-  performance: number;
-  efficiency: number;
+export interface SystemCoreCount {
+  kind: "super" | "performance" | "efficiency";
+  count: number;
 }
 
 export interface SystemMemoryBreakdown {
@@ -39,7 +39,7 @@ export interface SystemSwap {
 
 export interface SystemDetail {
   coreLoad: (number | null)[];
-  coreCounts: SystemCoreCounts | null;
+  coreCounts: SystemCoreCount[] | null;
   memory: SystemMemoryBreakdown | null;
   pressure: SystemPressure | null;
   busiestApps: SystemBusyApp[] | null;

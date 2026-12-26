@@ -17,6 +17,7 @@ use x11rb::{
     protocol::{
         Event,
         randr::ConnectionExt as _,
+        shape::{ConnectionExt as _, SK},
         xinput::{self, ConnectionExt as _, Device, XIEventMask},
         xproto::{
             Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
@@ -567,6 +568,39 @@ impl Connected {
         }
     }
 
+    fn takes_clicks(&self, window: u32) -> bool {
+        self.conn
+            .shape_get_rectangles(window, SK::INPUT)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_none_or(|input| !input.rectangles.is_empty())
+    }
+
+    fn shown_front_to_back(&self) -> Vec<(u32, Rect)> {
+        let current = self.current_desktop();
+        let stacking = self.values(
+            self.root,
+            self.atoms._NET_CLIENT_LIST_STACKING,
+            AtomEnum::WINDOW,
+        );
+        let shown: Vec<u32> = self
+            .facts(&stacking)
+            .into_iter()
+            .rev()
+            .filter(|(_, _, window)| {
+                !window.hidden
+                    && (window.desktop == Some(x11::ALL_DESKTOPS) || window.on_desktop(current))
+            })
+            .map(|(window, _, _)| window)
+            .collect();
+        let frames = self.frames(&shown);
+        shown
+            .into_iter()
+            .zip(frames)
+            .filter_map(|(window, frame)| Some((window, frame?)))
+            .collect()
+    }
+
     pub(super) fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
         let coordinate = |value: i32| {
             i16::try_from(value).map_err(|_| "The pointer can't go there.".to_string())
@@ -747,6 +781,25 @@ impl Connected {
             .map(crate::bar::x11_app_behind)
     }
 
+    fn describe(&self, window: u32, pid: u32, started: (u64, u64)) -> Known {
+        let class = self.class(window);
+        let title = self.title(window);
+        let app = crate::workspace::app_of_pid(pid);
+        let entry = match &app {
+            Some(AppId::DesktopId { id }) => Some(id.as_str()),
+            _ => None,
+        };
+        Known {
+            pid,
+            started,
+            name: x11::app_name(entry, &class),
+            app,
+            class,
+            title,
+            seen: std::time::Instant::now(),
+        }
+    }
+
     /// A window's `_NET_WM_NAME`.
     fn title(&self, window: u32) -> String {
         let name = self.bytes(window, self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING);
@@ -827,23 +880,7 @@ impl X11Desktop {
             }
             return Some(known.clone());
         }
-        let x = self.x.as_ref()?;
-        let class = x.class(window);
-        let title = x.title(window);
-        let app = crate::workspace::app_of_pid(pid);
-        let entry = match &app {
-            Some(AppId::DesktopId { id }) => Some(id.as_str()),
-            _ => None,
-        };
-        let known = Known {
-            pid,
-            started,
-            name: x11::app_name(entry, &class),
-            app,
-            class,
-            title,
-            seen: std::time::Instant::now(),
-        };
+        let known = self.x.as_ref()?.describe(window, pid, started);
         self.known.insert(id, known.clone());
         Some(known)
     }
@@ -1094,6 +1131,18 @@ impl Desktop for X11Desktop {
             .ok_or_else(|| "No eligible focused window.".into())
     }
 
+    fn focused_unlisted(&self) -> Option<Observed> {
+        let x = self.x.as_ref()?;
+        let window = x.active()?;
+        let id = WindowId::from(window);
+        let pid = x.pid(window);
+        if self.known.contains_key(&id) || !x.candidate(window, pid).dialog() {
+            return None;
+        }
+        let known = x.describe(window, pid, process_start(pid)?);
+        Some(Self::observed(id, &known, false, true, Rect::default()))
+    }
+
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         let x = self.x.as_ref()?;
         let window = x.active()?;
@@ -1151,11 +1200,22 @@ impl Desktop for X11Desktop {
             .map_or((false, None, None), Connected::hover_input)
     }
 
-    fn pointer_holds(&self, _at: (i32, i32)) -> super::pointer::Holds {
+    fn pointer_holds(&self, _: (i32, i32)) -> super::pointer::Holds {
         self.x
             .as_ref()
             .map(Connected::pointer_holds)
             .unwrap_or_default()
+    }
+
+    fn covered(&self, at: (i32, i32), _: WindowId) -> bool {
+        self.x.as_ref().is_some_and(|x| {
+            x11::covered(
+                x.shown_front_to_back(),
+                at,
+                |window| x.takes_clicks(window),
+                |window| self.known.contains_key(&WindowId::from(window)),
+            )
+        })
     }
 
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {

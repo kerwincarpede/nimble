@@ -273,6 +273,7 @@ fn key_code(key: &str) -> Result<CGKeyCode, String> {
         "F10" => KeyCode::F10,
         "Escape" => KeyCode::ESCAPE,
         "A" | "a" => KeyCode::ANSI_A,
+        "H" | "h" => KeyCode::ANSI_H,
         "K" | "k" => KeyCode::ANSI_K,
         "L" | "l" => KeyCode::ANSI_L,
         "S" | "s" => KeyCode::ANSI_S,
@@ -594,6 +595,43 @@ impl System {
         })
     }
 
+    pub fn bring_forward(&self, pid: i32) -> Result<(), String> {
+        let raw = unsafe { AXUIElementCreateApplication(pid) };
+        if raw.is_null() {
+            return Err(format!("Accessibility has no app with process {pid}."));
+        }
+        let app = unsafe { CFType::wrap_under_create_rule(raw) };
+        let answer = unsafe {
+            AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), AX_TIMEOUT);
+            AXUIElementSetAttributeValue(
+                app.as_CFTypeRef(),
+                CFString::new("AXFrontmost").as_concrete_TypeRef(),
+                CFBoolean::true_value().as_CFTypeRef(),
+            )
+        };
+        wait_until(&format!("process {pid} is the front app"), || {
+            let front = autoreleasepool(|_| {
+                NSWorkspace::sharedWorkspace()
+                    .frontmostApplication()
+                    .map(|app| app.processIdentifier())
+            });
+            if front == Some(pid) {
+                Ok(true)
+            } else {
+                Err(format!(
+                    "Front process: {front:?}, AXFrontmost answered {answer}."
+                ))
+            }
+        })
+    }
+
+    pub fn is_process_hidden(&self, pid: i32) -> bool {
+        autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .is_some_and(|app| app.isHidden())
+        })
+    }
+
     pub fn normal_windows(&self, pid: i32) -> usize {
         window_info(kCGWindowListOptionOnScreenOnly)
             .iter()
@@ -736,6 +774,18 @@ impl System {
     pub fn release(&self, key: &str) -> Result<(), String> {
         let code = key_code(key)?;
         post_key(code, false, CGEventFlags::empty())?;
+        std::thread::sleep(Duration::from_millis(35));
+        Ok(())
+    }
+
+    pub fn command(&self, key: &str) -> Result<(), String> {
+        let code = key_code(key)?;
+        let command = CGEventFlags::CGEventFlagCommand;
+        post_flags(KeyCode::COMMAND, command)?;
+        post_key(code, true, command)?;
+        std::thread::sleep(Duration::from_millis(35));
+        post_key(code, false, command)?;
+        post_flags(KeyCode::COMMAND, CGEventFlags::empty())?;
         std::thread::sleep(Duration::from_millis(35));
         Ok(())
     }

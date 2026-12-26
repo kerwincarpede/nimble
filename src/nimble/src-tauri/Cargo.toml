@@ -53,11 +53,13 @@ tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-ap
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
+tempfile = "3"
 toml = { version = "1", features = ["preserve_order"] }
 toml_edit = "0.25"
 zip = { version = "9", default-features = false }
 schemars = "1"
 gethostname = "1"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 url = "2"
 tauri-plugin-updater = "2"
 reqwest = { version = "0.13", default-features = false }
@@ -79,6 +81,7 @@ objc2 = "0.6"
 block2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["block2", "NSAccessibility", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGraphics", "NSImage", "NSImageRep", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace", "libc", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSOperation", "NSBundle", "NSString", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSGeometry", "NSNotification", "NSObject", "NSURL", "NSValue"] }
+objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
@@ -154,7 +157,6 @@ png = "0.18"
 proptest = { version = "1", default-features = false, features = ["std"] }
 tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
 tauri = { version = "2", features = ["test"] }
-tempfile = "3"
 
 [profile.release]
 codegen-units = 1

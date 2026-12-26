@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+pub type CutPlaces = BTreeMap<&'static str, &'static str>;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyLayout {
@@ -9,6 +11,8 @@ pub struct KeyLayout {
     pub missing: Vec<&'static str>,
     pub places: BTreeMap<&'static str, u16>,
     pub recorded: BTreeMap<&'static str, Option<&'static str>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub cut_places: CutPlaces,
     #[cfg(target_os = "linux")]
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub typed: BTreeMap<&'static str, Vec<crate::wayland_keys::TypedKey>>,
@@ -62,6 +66,30 @@ fn needs_modifier(plain: &str, modified: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+fn one_cut_to_a_key(mut places: CutPlaces) -> CutPlaces {
+    while let Some(name) = places
+        .iter()
+        .find(|(_, place)| LETTERS_AND_DIGITS.contains(place) && !places.contains_key(*place))
+        .map(|(name, _)| *name)
+    {
+        places.remove(name);
+    }
+    let pushed_off: Vec<_> = places
+        .values()
+        .copied()
+        .filter(|place| !places.contains_key(place))
+        .collect();
+    for name in pushed_off {
+        let mut free = name;
+        while let Some((from, _)) = places.iter().find(|(_, place)| **place == free) {
+            free = from;
+        }
+        places.insert(name, free);
+    }
+    places
+}
+
+#[cfg(target_os = "macos")]
 pub fn current() -> KeyLayout {
     macos::current().unwrap_or_default()
 }
@@ -101,18 +129,41 @@ pub fn current() -> KeyLayout {
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
+pub(crate) mod macos {
     use std::ffi::c_void;
+    use std::sync::{PoisonError, RwLock};
 
     use core_foundation::base::{CFRelease, TCFType};
     use core_foundation::data::{CFData, CFDataRef};
     use core_foundation::string::CFStringRef;
 
-    use super::{KeyLayout, PUNCTUATION, named_keys, needs_modifier, printable};
+    use super::{
+        CutPlaces, KeyLayout, LETTERS_AND_DIGITS, PUNCTUATION, named_keys, needs_modifier,
+        one_cut_to_a_key, printable,
+    };
+
+    type Observed =
+        extern "C" fn(*mut c_void, *mut c_void, CFStringRef, *const c_void, *const c_void);
+
+    const DELIVER_IMMEDIATELY: isize = 4;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFNotificationCenterGetDistributedCenter() -> *const c_void;
+        fn CFNotificationCenterAddObserver(
+            center: *const c_void,
+            observer: *const c_void,
+            callback: Observed,
+            name: CFStringRef,
+            object: *const c_void,
+            suspended: isize,
+        );
+    }
 
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
         static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
+        static kTISNotifySelectedKeyboardInputSourceChanged: CFStringRef;
         fn TISCopyCurrentKeyboardLayoutInputSource() -> *const c_void;
         fn TISGetInputSourceProperty(source: *const c_void, key: CFStringRef) -> *const c_void;
         fn LMGetKbdType() -> u8;
@@ -190,6 +241,10 @@ mod macos {
     }
 
     fn typed(layout: &[u8], key: u16, modifiers: u32) -> String {
+        typed_on(layout, key, modifiers, u32::from(unsafe { LMGetKbdType() }))
+    }
+
+    fn typed_on(layout: &[u8], key: u16, modifiers: u32, keyboard: u32) -> String {
         let mut dead = 0;
         let mut length = 0;
         let mut out = [0_u16; 4];
@@ -199,7 +254,7 @@ mod macos {
                 key,
                 DISPLAY,
                 modifiers,
-                u32::from(LMGetKbdType()),
+                keyboard,
                 NO_DEAD_KEYS,
                 &mut dead,
                 out.len(),
@@ -213,27 +268,135 @@ mod macos {
         String::from_utf16_lossy(&out[..length.min(out.len())])
     }
 
-    pub(super) fn current() -> Option<KeyLayout> {
-        let data = unsafe {
+    static CURRENT: RwLock<Vec<u8>> = RwLock::new(Vec::new());
+
+    unsafe fn data_of(source: *const c_void) -> Option<CFData> {
+        unsafe {
+            let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+            (!data.is_null()).then(|| CFData::wrap_under_get_rule(data as CFDataRef))
+        }
+    }
+
+    fn selected() -> Option<CFData> {
+        unsafe {
             let source = TISCopyCurrentKeyboardLayoutInputSource();
             if source.is_null() {
                 return None;
             }
-            let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
-            let data = (!data.is_null()).then(|| CFData::wrap_under_get_rule(data as CFDataRef));
+            let data = data_of(source);
             CFRelease(source);
-            data?
-        };
-        let layout = data.bytes();
+            data
+        }
+    }
+
+    fn remember(layout: &[u8]) -> bool {
+        let mut current = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
+        let changed = *current != layout;
+        if changed {
+            layout.clone_into(&mut current);
+        }
+        changed
+    }
+
+    extern "C" fn selection_changed(
+        _: *mut c_void,
+        on_change: *mut c_void,
+        _: CFStringRef,
+        _: *const c_void,
+        _: *const c_void,
+    ) {
+        if selected().is_some_and(|layout| remember(layout.bytes())) {
+            let on_change = unsafe { &*on_change.cast::<Box<dyn Fn()>>() };
+            on_change();
+        }
+    }
+
+    pub(crate) fn follow(on_change: impl Fn() + 'static) {
+        if let Some(layout) = selected() {
+            remember(layout.bytes());
+        }
+        let on_change: Box<Box<dyn Fn()>> = Box::new(Box::new(on_change));
+        unsafe {
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetDistributedCenter(),
+                Box::into_raw(on_change).cast(),
+                selection_changed,
+                kTISNotifySelectedKeyboardInputSourceChanged,
+                std::ptr::null(),
+                DELIVER_IMMEDIATELY,
+            );
+        }
+    }
+
+    pub(super) fn character(layout: &[u8], key: u16, shifted: bool, keyboard: u32) -> Option<char> {
+        let text = typed_on(layout, key, if shifted { SHIFT } else { 0 }, keyboard);
+        let mut characters = text.chars();
+        match (characters.next(), characters.next()) {
+            (Some(character), None) if !character.is_control() => Some(character),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn typed_by(key: u16, shifted: bool, keyboard: u32) -> Option<char> {
+        let layout = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
+        if layout.is_empty() {
+            return None;
+        }
+        character(&layout, key, shifted, keyboard)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn named_layout(name: &str) -> Vec<u8> {
+        use core_foundation::array::{CFArray, CFArrayRef};
+        use core_foundation::base::CFType;
+        use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+        use core_foundation::string::CFString;
+
+        #[link(name = "Carbon", kind = "framework")]
+        unsafe extern "C" {
+            static kTISPropertyInputSourceID: CFStringRef;
+            fn TISCreateInputSourceList(filter: CFDictionaryRef, all: u8) -> CFArrayRef;
+        }
+        static READING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _reading = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        unsafe {
+            let id = CFString::wrap_under_get_rule(kTISPropertyInputSourceID);
+            let name = CFString::new(&format!("com.apple.keylayout.{name}"));
+            let filter = CFDictionary::from_CFType_pairs(&[(id, name)]);
+            let found = TISCreateInputSourceList(filter.as_concrete_TypeRef(), 1);
+            let found = CFArray::<CFType>::wrap_under_create_rule(found);
+            data_of(found.get(0).unwrap().as_CFTypeRef())
+                .unwrap()
+                .bytes()
+                .to_vec()
+        }
+    }
+
+    pub(super) fn current() -> Option<KeyLayout> {
+        Some(read(selected()?.bytes()))
+    }
+
+    fn labelled(layout: &[u8]) -> impl Iterator<Item = &'static str> {
+        let plain: String = TYPING_KEYS.map(|key| typed(layout, key, 0)).collect();
+        let latin = ('a'..='z').all(|letter| plain.contains(letter));
+        PUNCTUATION
+            .into_iter()
+            .chain(
+                LETTERS_AND_DIGITS
+                    .into_iter()
+                    .take(if latin { 26 } else { 0 }),
+            )
+    }
+
+    pub(super) fn read(layout: &[u8]) -> KeyLayout {
         let all = |modifiers: &[u32]| -> String {
             modifiers
                 .iter()
                 .flat_map(|modifier| TYPING_KEYS.map(|key| typed(layout, key, *modifier)))
                 .collect()
         };
-        Some(KeyLayout {
-            labels: PUNCTUATION
-                .into_iter()
+        KeyLayout {
+            labels: labelled(layout)
                 .filter_map(|name| {
                     let character = typed(layout, code(name)?, 0).chars().next()?;
                     Some((name, printable(character)?))
@@ -246,7 +409,64 @@ mod macos {
                 .find(|name| code(name).is_some_and(|key| typed(layout, key, SHIFT) == "?")),
             gnome: false,
             recorded: Default::default(),
+            cut_places: cut_places_on(layout),
+        }
+    }
+
+    fn us_character(name: &str) -> Option<char> {
+        Some(match name {
+            "BracketLeft" => '[',
+            "BracketRight" => ']',
+            "Semicolon" => ';',
+            "Quote" => '\'',
+            "Backquote" => '`',
+            "Comma" => ',',
+            "Period" => '.',
+            "Slash" => '/',
+            "Backslash" => '\\',
+            "Minus" => '-',
+            "Equal" => '=',
+            _ => name.chars().next()?.to_ascii_lowercase(),
         })
+    }
+
+    fn cut_places_on(layout: &[u8]) -> CutPlaces {
+        let keys: Vec<_> = named_keys()
+            .filter_map(|name| {
+                let key = code(name)?;
+                Some((name, typed(layout, key, 0), typed(layout, key, SHIFT)))
+            })
+            .collect();
+        let is_cut = |text: &str| {
+            named_keys().any(|name| us_character(name).is_some_and(|key| text == key.to_string()))
+        };
+        let place = |wanted: &str, name: &str| {
+            let plain = || keys.iter().filter(|(_, plain, _)| plain == wanted);
+            let shifted = || {
+                keys.iter()
+                    .filter(|(_, plain, shifted)| shifted == wanted && !is_cut(plain))
+            };
+            let nearest = |mut found: Vec<&'static str>| {
+                found.sort_by_key(|place| *place != name);
+                found.first().copied()
+            };
+            nearest(plain().map(|key| key.0).collect())
+                .or_else(|| nearest(shifted().map(|key| key.0).collect()))
+        };
+        one_cut_to_a_key(
+            named_keys()
+                .filter_map(|name| Some((name, place(&us_character(name)?.to_string(), name)?)))
+                .filter(|(name, place)| name != place)
+                .collect(),
+        )
+    }
+
+    pub(crate) fn cut_places() -> CutPlaces {
+        let layout = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
+        if layout.is_empty() {
+            return CutPlaces::new();
+        }
+        cut_places_on(&layout)
     }
 }
 
@@ -305,6 +525,7 @@ mod windows_keys {
                 .find(|name| held == SHIFT && virtual_key(name) == Some(u32::from(key))),
             gnome: false,
             recorded: Default::default(),
+            cut_places: Default::default(),
             #[cfg(target_os = "linux")]
             typed: Default::default(),
         }
@@ -430,6 +651,107 @@ mod tests {
         assert_eq!(printable(';').as_deref(), Some(";"));
         assert_eq!(printable(' '), None);
         assert_eq!(printable('\0'), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_names_keys_and_places_cuts_by_what_the_keyboard_types() {
+        use super::macos::{named_layout, read};
+        let us = read(&named_layout("ABC"));
+        assert!(us.cut_places.is_empty());
+        assert_eq!(us.labels["Q"], "Q");
+
+        let french = read(&named_layout("French"));
+        assert_eq!(french.labels["Q"], "A");
+        assert_eq!(french.labels["M"], ",");
+        assert_eq!(french.labels["Semicolon"], "M");
+        for (name, place) in [("A", "Q"), ("Q", "A"), ("M", "Semicolon"), ("Comma", "M")] {
+            assert_eq!(french.cut_places[name], place);
+        }
+        assert!(!french.cut_places.contains_key("1"));
+        assert!(!french.cut_places.contains_key("E"));
+
+        let dvorak = read(&named_layout("Dvorak"));
+        assert_eq!(dvorak.cut_places["S"], "Semicolon");
+        assert_eq!(dvorak.labels["Semicolon"], "S");
+
+        let russian = read(&named_layout("Russian"));
+        assert!(!russian.labels.contains_key("A"));
+        assert!(!russian.cut_places.contains_key("A"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn no_two_cuts_share_a_key_on_any_macos_layout() {
+        use super::macos::{named_layout, read};
+        for name in [
+            "ABC",
+            "German",
+            "Austrian",
+            "SwissGerman",
+            "SwissFrench",
+            "French",
+            "ABC-AZERTY",
+            "ABC-QWERTZ",
+            "Belgian",
+            "Turkish",
+            "Turkish-QWERTY-PC",
+            "Greek",
+            "Russian",
+            "RussianWin",
+            "Spanish-ISO",
+            "Italian-Pro",
+            "Portuguese",
+            "Brazilian-Pro",
+            "Swedish-Pro",
+            "Norwegian",
+            "Danish",
+            "Finnish",
+            "Polish",
+            "PolishPro",
+            "Czech",
+            "Czech-QWERTY",
+            "Slovak",
+            "Hungarian",
+            "Dvorak",
+            "Colemak",
+            "British",
+            "Ukrainian",
+            "Hebrew",
+        ] {
+            let places = read(&named_layout(name)).cut_places;
+            let used: std::collections::BTreeSet<_> = named_keys()
+                .map(|key| places.get(key).copied().unwrap_or(key))
+                .collect();
+            assert_eq!(used.len(), named_keys().count(), "{name}: {places:?}");
+        }
+        let places = |name| read(&named_layout(name)).cut_places;
+        let german = places("German");
+        assert_eq!(german["Minus"], "Slash");
+        assert_eq!(german["Y"], "Z");
+        let turkish = places("Turkish-QWERTY-PC");
+        assert_eq!(turkish["I"], "Quote");
+        assert!(!places("Greek").contains_key("Semicolon"));
+        assert!(!places("Greek").contains_key("Q"));
+        assert!(!places("French").contains_key("4"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_key_types_its_own_character_whatever_leader_is_held_on_macos() {
+        use super::macos::{character, named_layout};
+        const ANSI: u32 = 40;
+        const W_PLACE: u16 = 0x0d;
+        for (name, plain, shifted) in [
+            ("ABC", 'w', 'W'),
+            ("French", 'z', 'Z'),
+            ("Russian", 'ц', 'Ц'),
+        ] {
+            let layout = named_layout(name);
+            assert_eq!(character(&layout, W_PLACE, false, ANSI), Some(plain));
+            assert_eq!(character(&layout, W_PLACE, true, ANSI), Some(shifted));
+        }
+        assert_eq!(character(&named_layout("ABC"), 0x35, false, ANSI), None);
     }
 
     #[cfg(target_os = "linux")]

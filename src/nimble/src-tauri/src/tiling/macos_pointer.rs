@@ -6,7 +6,11 @@
 
 use std::{
     cell::{Cell, RefCell},
-    sync::{Once, mpsc},
+    sync::{
+        Once,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     time::Instant,
 };
 
@@ -51,6 +55,8 @@ const fn scroll_phase(phase: i64, momentum: i64) -> ScrollPhase {
         _ => ScrollPhase::Moved,
     }
 }
+
+static FLAGS: AtomicU64 = AtomicU64::new(0);
 
 enum Event {
     Press(Gesture, (i32, i32), Box<TilingConfig>),
@@ -172,6 +178,7 @@ fn tap(sender: &mpsc::Sender<Event>) {
                 CGEventType::RightMouseDragged,
                 CGEventType::RightMouseUp,
                 CGEventType::KeyDown,
+                CGEventType::FlagsChanged,
                 CGEventType::ScrollWheel,
                 CGEventType::OtherMouseDown,
                 CGEventType::OtherMouseUp,
@@ -220,9 +227,17 @@ fn tap(sender: &mpsc::Sender<Event>) {
                     }
                     _ => {}
                 }
-                let held = named_modifiers(event.get_flags().bits());
+                let flags = event.get_flags().bits();
+                FLAGS.store(flags, Ordering::Relaxed);
+                let held = named_modifiers(flags);
                 let at = event.location();
                 let at = (at.x.round() as i32, at.y.round() as i32);
+                let click = |button: Button| {
+                    if button == Button::Primary {
+                        crate::manager::clicked(|| Some(at));
+                    }
+                    CallbackResult::Keep
+                };
                 let send = |event| {
                     let _ = sender.send(event);
                     CallbackResult::Drop
@@ -241,14 +256,14 @@ fn tap(sender: &mpsc::Sender<Event>) {
                     ) => {
                         // Most clicks hold no key, so they skip reading the settings.
                         if held == Modifiers::default() {
-                            return CallbackResult::Keep;
+                            return click(button);
                         }
                         let Some(config) = crate::manager::tiling_config() else {
-                            return CallbackResult::Keep;
+                            return click(button);
                         };
                         let Some(gesture) = config.pointer.gesture(Platform::Macos, button, held)
                         else {
-                            return CallbackResult::Keep;
+                            return click(button);
                         };
                         pressed.set(Some(button));
                         send(Event::Press(gesture, at, Box::new(config)))
@@ -291,7 +306,18 @@ fn tap(sender: &mpsc::Sender<Event>) {
 fn follow(mut events: Events<Event>) {
     let mut drag = ModifierDrag::default();
     let mut config = TilingConfig::default();
-    while let Some(event) = events.next() {
+    loop {
+        let event = match events.next(drag.key_check()) {
+            Ok(event) => event,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                drag.check_keys(&Windows, || {
+                    let held = named_modifiers(FLAGS.load(Ordering::Relaxed));
+                    config.modifier_drag_keys(Platform::Macos, held)
+                });
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        };
         match event {
             Event::Press(gesture, at, settings) => {
                 config = *settings;

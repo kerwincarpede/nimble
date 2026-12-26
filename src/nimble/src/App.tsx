@@ -19,6 +19,7 @@ import { useUpdates } from "./app/useUpdates";
 import ConflictNotice from "./live-workspaces/ConflictNotice";
 import { DISPLAYS, focusOn, hasUnfinishedWork, leaveOpenPage, TITLE_ID, type Page } from "./live-workspaces/page";
 import LiveKeySheet from "./live-workspaces/LiveKeySheet";
+import { useReadKeyLayout } from "./live-workspaces/useKeyLayout";
 import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
 import LeaderPage, { type LeaderFocus } from "./leader/LeaderPage";
@@ -83,6 +84,7 @@ function App() {
     else if (!setupDismissed() && !leaders.config.leaders.length && !workspaces.profiles.length) setSetup("new");
   }
   useTileLater();
+  useReadKeyLayout();
   const updates = useUpdates();
   const textSize = useTextSize();
   const [focus, setFocus] = useState<LeaderFocus | null>(null);

@@ -10,6 +10,7 @@ use serde_json::Value;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 use super::action::fnv1a;
+use crate::bar::bar_presets;
 
 mod includes;
 
@@ -545,17 +546,21 @@ fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
 fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize) {
     let mut old: Vec<Option<Table>> = tables.iter().cloned().map(Some).collect();
     let mut merged = ArrayOfTables::new();
+    let mut added = Vec::new();
     let mut previous = None;
     let mut reordered = false;
     let names: Vec<&toml::Value> = values
         .iter()
         .filter_map(|value| value.as_table()?.get("name"))
         .collect();
+    let unchanged = unchanged_rows(tables, values);
     for (index, value) in values.iter().enumerate() {
         let Some(fields) = value.as_table() else {
             continue;
         };
-        let found = if let Some(id) = fields.get("id") {
+        let found = if unchanged[index].is_some() {
+            unchanged[index]
+        } else if let Some(id) = fields.get("id") {
             old.iter()
                 .position(|table| {
                     table
@@ -621,6 +626,7 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
                     t.get("id").is_none() && name_of(t).is_none_or(|name| !names.contains(&&name))
                 })
                 .then_some(index)
+                .filter(|index| !unchanged.contains(&Some(*index)))
         };
         let mut table = match found.and_then(|i| old[i].take()) {
             Some(table) => {
@@ -630,6 +636,7 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
             }
             None => new_table_entry(),
         };
+        added.push(found.is_none());
         merge_table(&mut table, fields, depth);
         merged.push(table);
     }
@@ -637,8 +644,39 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
         for table in merged.iter_mut() {
             clear_positions(table);
         }
+    } else {
+        let mut next = None;
+        let rows = merged.iter_mut().zip(added).collect::<Vec<_>>();
+        for (table, added) in rows.into_iter().rev() {
+            if added {
+                table.set_position(next);
+            } else {
+                next = table.position();
+            }
+        }
     }
     *tables = merged;
+}
+
+fn unchanged_rows(tables: &ArrayOfTables, values: &[toml::Value]) -> Vec<Option<usize>> {
+    let unnamed = |row: &toml::Table| {
+        !["id", "name", "platform"]
+            .iter()
+            .any(|key| row.contains_key(*key))
+    };
+    if !values.iter().filter_map(toml::Value::as_table).any(unnamed) {
+        return vec![None; values.len()];
+    }
+    let mut old: Vec<Option<toml::Table>> = tables.iter().map(table_value).collect();
+    values
+        .iter()
+        .map(|value| {
+            let row = value.as_table().filter(|row| unnamed(row))?;
+            let found = old.iter().position(|table| table.as_ref() == Some(row))?;
+            old[found] = None;
+            Some(found)
+        })
+        .collect()
 }
 
 fn new_table_entry() -> Table {
@@ -654,11 +692,15 @@ fn name_of(table: &Table) -> Option<toml::Value> {
 fn clear_positions(table: &mut Table) {
     table.set_position(None);
     for (_, item) in table.iter_mut() {
-        match item {
-            Item::Table(table) => clear_positions(table),
-            Item::ArrayOfTables(tables) => tables.iter_mut().for_each(clear_positions),
-            _ => {}
-        }
+        clear_item_positions(item);
+    }
+}
+
+pub(super) fn clear_item_positions(item: &mut Item) {
+    match item {
+        Item::Table(table) => clear_positions(table),
+        Item::ArrayOfTables(tables) => tables.iter_mut().for_each(clear_positions),
+        _ => {}
     }
 }
 
@@ -713,14 +755,22 @@ fn item_value(item: &Item) -> Option<toml::Value> {
 }
 
 fn table_item_value(item: &Item) -> Option<toml::Value> {
-    let Some(table) = item.as_table_like() else {
-        return item_value(item);
-    };
+    match item {
+        Item::Table(table) => table_value(table).map(toml::Value::Table),
+        Item::ArrayOfTables(tables) => tables
+            .iter()
+            .map(|table| table_value(table).map(toml::Value::Table))
+            .collect::<Option<Vec<_>>>()
+            .map(toml::Value::Array),
+        item => item_value(item),
+    }
+}
+
+fn table_value(table: &Table) -> Option<toml::Table> {
     table
         .iter()
         .map(|(key, value)| Some((key.to_owned(), table_item_value(value)?)))
-        .collect::<Option<toml::Table>>()
-        .map(toml::Value::Table)
+        .collect()
 }
 
 fn plain_value(value: &toml_edit::Value) -> Option<toml::Value> {
@@ -1146,10 +1196,14 @@ impl ConfigStore {
         }
     }
 
+    pub(crate) fn has_no_files(&self) -> bool {
+        FILES
+            .iter()
+            .all(|(name, _)| matches!(self.present(name), Ok(false)))
+    }
+
     pub fn is_new(&self) -> bool {
-        FILES.iter().all(|(name, _)| {
-            matches!(self.present(name), Ok(false)) && !self.last_good(name).exists()
-        })
+        self.has_no_files() && FILES.iter().all(|(name, _)| !self.last_good(name).exists())
     }
 
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, ConfigError> {
@@ -1547,6 +1601,20 @@ impl ConfigStore {
         fs::symlink_metadata(self.file(name)).is_ok_and(|m| m.file_type().is_symlink())
     }
 
+    fn copy_themes(&self, target: &Self) -> Result<(), ConfigError> {
+        let to = bar_presets::folder(&target.folder);
+        for file in bar_presets::files(&self.folder) {
+            let Some(name) = file.file_name() else {
+                continue;
+            };
+            let copy = to.join(name);
+            if fs::symlink_metadata(&copy).is_err() {
+                write_atomic(&copy, &fs::read(&file).map_err(io)?)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn relocate(&self, to: &Path) -> Result<ConfigStore, ConfigError> {
         let target = ConfigStore {
             folder: to.to_path_buf(),
@@ -1554,16 +1622,44 @@ impl ConfigStore {
         };
         let _guard = write_guard();
         self.check_workspace_edit()?;
-        if self.uses_includes() || target.uses_includes() {
-            if self.uses_includes() {
-                self.relocate_included(&target)?;
+        let copied = target.has_no_files();
+        let finish = |target: Self, included: Option<PathBuf>| {
+            if copied && let Err(error) = self.copy_themes(&target) {
+                for (name, _) in FILES {
+                    let _ = fs::remove_file(target.file(name));
+                }
+                if let Some(folder) = included {
+                    let _ = fs::remove_dir_all(folder);
+                }
+                note_disk_change();
+                return Err(error);
             }
+            Ok(target)
+        };
+        if self.deleted() && target.has_no_files() {
+            self.write_last_good_into(&target)?;
+            let target = finish(target, None)?;
+            note_restored(&target.folder);
+            drop(_guard);
+            target.load()?;
+            return Ok(target);
+        }
+        if self.uses_includes() || (target.uses_includes() && !target.has_no_files()) {
+            let included = if self.uses_includes() {
+                self.relocate_included(&target)?
+            } else {
+                None
+            };
+            let target = finish(target, included)?;
             drop(_guard);
             target.load()?;
             return Ok(target);
         }
         let from = Self::active_files(Some(self.bench_file()?));
         let target_benches = target.bench_file()?;
+        if target.has_no_files() {
+            target.forget_last_good();
+        }
         for (name, _) in from {
             if (bench_file(name) && target.present(target_benches)?) || target.present(name)? {
                 continue;
@@ -1572,6 +1668,7 @@ impl ConfigStore {
                 write_atomic(&target.file(name), &bytes)?;
             }
         }
+        let target = finish(target, None)?;
         drop(_guard);
         target.load()?;
         Ok(target)
@@ -1603,6 +1700,27 @@ pub(crate) fn workspace_edit_notice() -> Option<String> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone()
+}
+
+static RESTORED: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn note_restored(folder: &Path) {
+    let notice = format!(
+        "Your configuration files were gone, so Nimble wrote your last working configuration to {}. It is one file, without your comments.",
+        shown(&folder.join(file_name("settings")))
+    );
+    RESTORED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(folder.to_path_buf(), notice);
+}
+
+pub(crate) fn restored_notice(folder: &Path) -> Option<String> {
+    RESTORED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(folder)
+        .cloned()
 }
 
 fn set_edit_notice(notice: Option<String>) {
@@ -1833,7 +1951,12 @@ impl ConfigStore {
             .iter()
             .filter_map(|namespace| file_of(namespace))
             .collect::<Vec<_>>();
-        self.include_edit(Some(based_on), &files, Some(data), edit, prepare)
+        let revision = self.include_edit(Some(based_on), &files, Some(data), edit, prepare)?;
+        RESTORED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.folder);
+        Ok(revision)
     }
 
     pub(crate) fn seed_earlier_workspaces(
@@ -3172,6 +3295,101 @@ vertical = 12 # rows
         assert_eq!(store.peek().unwrap().namespaces["leader"], renamed);
     }
 
+    fn leader_items(store: &ConfigStore) -> Vec<String> {
+        fn list(items: &Value, prefix: &str, out: &mut Vec<String>) {
+            for item in items.as_array().unwrap() {
+                let path = format!("{prefix}{}", item["key"].as_str().unwrap());
+                if item["type"] == "submenu" {
+                    list(&item["items"], &format!("{path} "), out);
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let leaders = store.peek_namespace("leader").unwrap().unwrap();
+        list(&leaders["leaders"][0]["items"], "", &mut out);
+        out
+    }
+
+    fn reorder_leader(
+        leaders: &str,
+        change: impl FnOnce(&mut Vec<Value>),
+    ) -> (Vec<String>, String) {
+        let (dir, store) = store();
+        let path = dir.path().join("leaders.toml");
+        fs::write(&path, format!("version = 1\n\n{leaders}")).unwrap();
+        store.upgrade_configuration().unwrap();
+        store
+            .modify_namespace("leader", |value| {
+                let value = value.as_mut().unwrap();
+                change(value["leaders"][0]["items"].as_array_mut().unwrap());
+            })
+            .unwrap();
+        (leader_items(&store), fs::read_to_string(path).unwrap())
+    }
+
+    #[test]
+    fn a_new_order_of_leader_cuts_is_saved_with_its_comments() {
+        let text = "[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# First\na = { url = \"https://a.example\" }\nb = { url = \"https://b.example\" } # Second\nc = { url = \"https://c.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| items.swap(0, 2));
+        assert_eq!(items, ["c", "b", "a"], "{saved}");
+        assert!(
+            saved.contains("# First\na = { url = \"https://a.example\" }"),
+            "{saved}"
+        );
+        assert!(
+            saved.contains("b = { url = \"https://b.example\" } # Second"),
+            "{saved}"
+        );
+
+        let (items, saved) = reorder_leader(text, |items| {
+            items.swap(0, 2);
+            items[1]["action"]["label"] = json!("Renamed");
+        });
+        assert_eq!(items, ["c", "b", "a"], "{saved}");
+        assert!(saved.contains("Renamed"), "{saved}");
+    }
+
+    #[test]
+    fn a_leader_cut_moved_in_or_out_of_a_menu_keeps_its_place() {
+        let text = "[leaders.main]\nname = \"Main\"\n[leaders.main.menus]\nm = \"More\"\n[leaders.main.keys]\na = { url = \"https://a.example\" }\n\"m x\" = { url = \"https://x.example\" }\n\"m y\" = { url = \"https://y.example\" }\nz = { url = \"https://z.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| {
+            let cut = items.remove(0);
+            items[0]["items"].as_array_mut().unwrap().insert(1, cut);
+        });
+        assert_eq!(items, ["m x", "m a", "m y", "z"], "{saved}");
+        let (items, saved) = reorder_leader(text, |items| items.swap(1, 2));
+        assert_eq!(items, ["a", "z", "m x", "m y"], "{saved}");
+    }
+
+    #[test]
+    fn a_new_order_is_saved_for_cuts_with_their_own_tables() {
+        let own = "[leaders.main]\nname = \"Main\"\n\n# First\n[leaders.main.keys.a]\nurl = \"https://a.example\"\n\n# Second\n[leaders.main.keys.b]\nurl = \"https://b.example\"\n";
+        let (items, saved) = reorder_leader(own, |items| items.swap(0, 1));
+        assert_eq!(items, ["b", "a"], "{saved}");
+        assert!(saved.contains("# First\n[leaders.main.keys.a]"), "{saved}");
+
+        let mixed = "[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# First\na = { url = \"https://a.example\" } # Beside\nc.url = \"https://c.example\"\n\n# Second\n[leaders.main.keys.b]\nurl = \"https://b.example\"\n";
+        let (items, saved) = reorder_leader(mixed, |items| items.reverse());
+        assert_eq!(items, ["b", "c", "a"], "{saved}");
+        for comment in ["# First", "# Beside", "# Second"] {
+            assert!(saved.contains(comment), "{saved}");
+        }
+    }
+
+    #[test]
+    fn saving_a_leader_keeps_the_file_order_when_the_menu_order_is_the_same() {
+        let text = "[leaders.main]\nname = \"Main\"\n[leaders.main.menus]\nm = \"More\"\n[leaders.main.keys]\n\"m x\" = { url = \"https://x.example\" }\na = { url = \"https://a.example\" }\n\"m y\" = { url = \"https://y.example\" }\n";
+        let (items, saved) = reorder_leader(text, |items| items[1]["action"]["label"] = json!("A"));
+        assert_eq!(items, ["m x", "m y", "a"]);
+        let at = |key: &str| saved.find(key).unwrap();
+        assert!(
+            at("\"m x\" =") < at("\na =") && at("\na =") < at("\"m y\" ="),
+            "{saved}"
+        );
+    }
+
     #[test]
     fn array_of_tables_entries_match_by_id() {
         let (dir, store) = store();
@@ -3793,5 +4011,56 @@ vertical = 12 # rows
         let before_err = PARSE_UNCACHED_CALLS.get();
         assert!(parse("tiling", broken).is_err());
         assert_eq!(PARSE_UNCACHED_CALLS.get(), before_err);
+    }
+
+    #[test]
+    fn removing_or_adding_an_app_rule_keeps_every_other_rule_s_comments() {
+        let (_dir, store) = store();
+        let first = "# Calculator is tiny
+[[rules]]
+bundleId = \"com.apple.calculator\"
+manage = \"float\" # calc
+
+";
+        let rest = "# Slack goes to chat
+[[rules]]
+bundleId = \"com.slack\"
+manage = \"tile\" # slack
+
+# OBS stays out
+[[rules]]
+bundleId = \"com.obs\"
+manage = \"exclude\" # obs
+";
+        let revision = write_text(&store, "tiling", &format!("version = 1\n\n{first}{rest}"));
+        let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
+        let removed = namespace["rules"].as_array_mut().unwrap().remove(0);
+        let revision = store
+            .save_namespace("tiling", namespace.clone(), &revision)
+            .unwrap();
+        assert_eq!(
+            file_text(&store, "tiling"),
+            format!("version = 1\n\n{rest}")
+        );
+
+        namespace["rules"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, removed);
+        let revision = store
+            .save_namespace("tiling", namespace.clone(), &revision)
+            .unwrap();
+        let saved = file_text(&store, "tiling");
+        assert!(saved.ends_with(rest), "{saved}");
+        assert_eq!(
+            store.peek_namespace("tiling").unwrap(),
+            Some(namespace.clone())
+        );
+
+        namespace["rules"][1]["manage"] = json!("float");
+        store
+            .save_namespace("tiling", namespace, &revision)
+            .unwrap();
+        assert!(file_text(&store, "tiling").ends_with(&rest.replace("\"tile\"", "\"float\"")));
     }
 }
