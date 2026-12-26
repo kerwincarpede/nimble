@@ -913,6 +913,26 @@ describe("WorkspacePage", () => {
     expect(requests(calls, "cancel")).toEqual([{ kind: "cancel", id: 7 }]);
   });
 
+  it("puts the keyboard back on Launch once the Bench has run", async () => {
+    const user = userEvent.setup();
+    let now: Activation | null = null;
+    backend({ activation: () => now, activate: () => { now = running("running", { inBar: true }); return now; } });
+    const outside = document.body.appendChild(document.createElement("button"));
+    renderPage();
+    const launch = await screen.findByRole("button", { name: "Launch Client work" });
+    await waitFor(() => expect(launch).toBeEnabled());
+    launch.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(launch).toBeDisabled());
+    act(() => {
+      outside.focus();
+      outside.remove();
+    });
+    expect(document.body).toHaveFocus();
+    now = running("finished", { inBar: true });
+    await waitFor(() => expect(launch).toHaveFocus(), { timeout: 2000 });
+  });
+
   it("leaves progress to the Workspace bar but keeps Stop on the page", async () => {
     const user = userEvent.setup();
     let now: Activation = running("running", { inBar: true });

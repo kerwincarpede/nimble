@@ -5,6 +5,7 @@ import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { runsCompositorCommand, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
+import { useKeptFocus } from "../app/useKeptFocus";
 import { useNarrowerThan } from "../app/useNarrowerThan";
 import type { LeaderFocus } from "../leader/LeaderPage";
 import PanelRow from "../leader/PanelRow";
@@ -90,6 +91,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const current = profiles.find(({ id }) => id === selected) ?? profiles[0] ?? null;
   const run = activation.activation && activation.activation.id !== hiddenRun ? activation.activation : null;
   const running = activation.active;
+  const keepFocus = useKeptFocus(running || activation.busy);
   const runInProgress = run && isRunning(run);
   const stopRun = () => { if (run) void activation.cancel(run.id); };
   const hideRun = () => { if (run) setHiddenRun(run.id); };
@@ -163,7 +165,7 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
 
   return (
     <DeskColors value={deskColors}>
-    <div className={`benches-page${compact ? " compact" : ""}${slim ? " slim" : ""}`}>
+    <div className={`benches-page${compact ? " compact" : ""}${slim ? " slim" : ""}`} {...keepFocus}>
       {slim && recovered}
       <PanelRow panel="benches-library" compact={slim} minRemaining={compact ? 520 : 520 + 9 + 360} first={(
       <aside className="list-pane" aria-label="Benches">

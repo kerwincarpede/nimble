@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Icon } from "../app/icons";
 import { showsBar, useHost, waylandKeys } from "../app/platform";
 import { useToast } from "../app/toast";
+import { useKeptFocus } from "../app/useKeptFocus";
 import { useNarrowerThan } from "../app/useNarrowerThan";
 import { useHighlight } from "../focus/useHighlight";
 import PanelRow from "../leader/PanelRow";
@@ -21,7 +22,6 @@ import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideS
 import { bindKey, chordsFor, freeDigits, hasKeys, keyBlocker, refusedChords, restoreBindings, unbindKey, windowCells, workspaceBindings, workspaceKey } from "./keyBindings";
 import { currentStyle, workspaceModifiers } from "./keyStyles";
 import { workspaceLabels } from "./labels";
-import { useKeptFocus } from "./useKeptFocus";
 import { useKeyLayout } from "./useKeyLayout";
 import KeysPage from "./KeysPage";
 import LayoutPage from "./LayoutPage";
