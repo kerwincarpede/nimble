@@ -40,7 +40,7 @@ No tile gets smaller than 400 by 300 points (pixels on Windows and Linux), or an
 
 ## Main and stack
 
-In **Main and stack**, one main window takes 60% of the display and the rest stack evenly beside it. New windows join the top of the stack. When the stack's windows would be smaller than 400 by 300 points, the stack becomes an Accordion.
+In **Main and stack**, one main window takes 60% of the display and the rest stack evenly beside it. New windows join the top of the stack. When the stack's windows would be smaller than 400 by 300 points, the stack becomes an Accordion, and it goes back to tiles when enough of them close.
 
 - **Make main** (`make-main`) swaps the focused window with the first main window, or a main window with the top of the stack.
 - **More in main** (`more-in-main`) and **Fewer in main** (`fewer-in-main`) change how many windows are main, from one to all but one. Each Workspace keeps its own count, even after a restart.

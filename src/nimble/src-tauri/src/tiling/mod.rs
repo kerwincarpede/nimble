@@ -15687,6 +15687,47 @@ mod tests {
     }
 
     #[test]
+    fn a_crowded_stack_shows_tiles_again_once_enough_windows_close() {
+        let laptop = || vec![screen("A", "Built-in", rect(0, 0, 1440, 860), true)];
+        let open = |ids: std::ops::RangeInclusive<u64>| {
+            ids.map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                .collect::<Vec<_>>()
+        };
+        let mut fresh = Scenario::new(laptop(), open(1..=3), main_and_stack(60));
+        fresh.step();
+        let expected = fresh.step().1;
+
+        let mut scenario = Scenario::new(laptop(), open(1..=4), main_and_stack(60));
+        scenario.step();
+        scenario.step();
+        assert!(scenario.engine.trees["A"].has_accordion());
+        scenario.windows.pop();
+        scenario.step();
+        assert_eq!(scenario.step().1, expected);
+    }
+
+    #[test]
+    fn a_stack_switched_by_hand_keeps_its_style_when_a_window_closes() {
+        use actions::Action;
+        let config = main_and_stack(60);
+        let (state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1600, 1400));
+        state
+            .lock()
+            .unwrap()
+            .windows
+            .push(window(4, "Editor", rect(40, 10, 300, 300)));
+        settle_history(&mut tiler, &screens, &config);
+        assert!(!tiler.engine.trees["A"].has_accordion());
+        state.lock().unwrap().focused = 2;
+        tiler.action(Action::Layout, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        state.lock().unwrap().windows.pop();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.trees["A"].windows().len(), 3);
+        assert!(tiler.engine.trees["A"].has_accordion());
+    }
+
+    #[test]
     fn undo_and_redo_act_on_the_empty_display_the_keys_stepped_onto() {
         use actions::{Action, Direction};
         let config = no_gaps();
