@@ -401,7 +401,12 @@ impl Engine {
         let floating_here: BTreeSet<WindowId> = self
             .windows
             .iter()
-            .filter(|(_, tracked)| tracked.tree.is_none())
+            .filter(|(id, tracked)| {
+                tracked
+                    .tree
+                    .as_deref()
+                    .is_none_or(|tree| tree == key && !live.contains(id))
+            })
             .map(|(id, _)| *id)
             .filter(|id| self.history_key(*id, screens).as_deref() == Some(key))
             .collect();

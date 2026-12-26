@@ -7678,6 +7678,54 @@ mod tests {
     }
 
     #[test]
+    fn several_steps_at_once_end_where_single_steps_do() {
+        use actions::{Action, Direction};
+        for layout in [
+            tree::Mode::Tiles,
+            tree::Mode::Split,
+            tree::Mode::MainAndStack,
+            tree::Mode::Accordion,
+            tree::Mode::Scrolling,
+            tree::Mode::Zones,
+        ] {
+            let config = TilingConfig {
+                layout,
+                ..no_gaps()
+            };
+            let run = |jumps: &[Action]| {
+                let (state, mut tiler, screens) = navigation(&config);
+                for action in [
+                    Action::Float,
+                    Action::Float,
+                    Action::Move(Direction::Right),
+                    Action::Float,
+                    Action::Float,
+                ] {
+                    let _ = tiler.action(action, &screens, &config);
+                    settle_history(&mut tiler, &screens, &config);
+                    if !tiler.holds(1) {
+                        move_by_hand(&state, 1, rect(300, 150, 400, 260));
+                        settle_history(&mut tiler, &screens, &config);
+                    }
+                }
+                for action in jumps {
+                    tiler.action(*action, &screens, &config).unwrap();
+                    settle_history(&mut tiler, &screens, &config);
+                }
+                (all_frames(&state), tiler.holds(1))
+            };
+            for steps in 1..=4 {
+                let undo = vec![Action::Undo(1); steps];
+                let at_once = Action::Undo(steps as u8);
+                assert_eq!(run(&[at_once]), run(&undo), "{layout:?}: undo {steps}");
+                let redo = [undo, vec![Action::Redo(1); steps]].concat();
+                let redo_at_once = [at_once, Action::Redo(steps as u8)];
+                assert_eq!(run(&redo_at_once), run(&redo), "{layout:?}: redo {steps}");
+            }
+        }
+    }
+
+    #[test]
     fn undo_floats_an_app_its_rule_floats_again() {
         use actions::Action;
         let config = TilingConfig {
