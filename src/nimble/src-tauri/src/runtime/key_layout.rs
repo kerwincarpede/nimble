@@ -9,6 +9,8 @@ pub struct KeyLayout {
     pub missing: Vec<&'static str>,
     pub places: BTreeMap<&'static str, u16>,
     pub recorded: BTreeMap<&'static str, Option<&'static str>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub cut_places: BTreeMap<&'static str, &'static str>,
     #[cfg(target_os = "linux")]
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub typed: BTreeMap<&'static str, Vec<crate::wayland_keys::TypedKey>>,
@@ -109,7 +111,9 @@ pub(crate) mod macos {
     use core_foundation::data::{CFData, CFDataRef};
     use core_foundation::string::CFStringRef;
 
-    use super::{KeyLayout, PUNCTUATION, named_keys, needs_modifier, printable};
+    use super::{
+        KeyLayout, LETTERS_AND_DIGITS, PUNCTUATION, named_keys, needs_modifier, printable,
+    };
 
     type Observed =
         extern "C" fn(*mut c_void, *mut c_void, CFStringRef, *const c_void, *const c_void);
@@ -342,17 +346,30 @@ pub(crate) mod macos {
     }
 
     pub(super) fn current() -> Option<KeyLayout> {
-        let data = selected()?;
-        let layout = data.bytes();
+        Some(read(selected()?.bytes()))
+    }
+
+    fn labelled(layout: &[u8]) -> impl Iterator<Item = &'static str> {
+        let plain: String = TYPING_KEYS.map(|key| typed(layout, key, 0)).collect();
+        let latin = ('a'..='z').all(|letter| plain.contains(letter));
+        PUNCTUATION
+            .into_iter()
+            .chain(
+                LETTERS_AND_DIGITS
+                    .into_iter()
+                    .take(if latin { 26 } else { 0 }),
+            )
+    }
+
+    pub(super) fn read(layout: &[u8]) -> KeyLayout {
         let all = |modifiers: &[u32]| -> String {
             modifiers
                 .iter()
                 .flat_map(|modifier| TYPING_KEYS.map(|key| typed(layout, key, *modifier)))
                 .collect()
         };
-        Some(KeyLayout {
-            labels: PUNCTUATION
-                .into_iter()
+        KeyLayout {
+            labels: labelled(layout)
                 .filter_map(|name| {
                     let character = typed(layout, code(name)?, 0).chars().next()?;
                     Some((name, printable(character)?))
@@ -365,7 +382,53 @@ pub(crate) mod macos {
                 .find(|name| code(name).is_some_and(|key| typed(layout, key, SHIFT) == "?")),
             gnome: false,
             recorded: Default::default(),
+            cut_places: named_keys()
+                .filter_map(|name| Some((name, moved(layout, name)?)))
+                .collect(),
+        }
+    }
+
+    fn us_character(name: &str) -> Option<char> {
+        Some(match name {
+            "BracketLeft" => '[',
+            "BracketRight" => ']',
+            "Semicolon" => ';',
+            "Quote" => '\'',
+            "Backquote" => '`',
+            "Comma" => ',',
+            "Period" => '.',
+            "Slash" => '/',
+            "Backslash" => '\\',
+            "Minus" => '-',
+            "Equal" => '=',
+            _ => name.chars().next()?.to_ascii_lowercase(),
         })
+    }
+
+    fn moved(layout: &[u8], name: &str) -> Option<&'static str> {
+        let wanted = us_character(name)?;
+        let types = |place: &str, modifiers| {
+            code(place).is_some_and(|key| typed(layout, key, modifiers) == wanted.to_string())
+        };
+        let taken = |place: &str| {
+            code(place).is_some_and(|key| {
+                let plain = typed(layout, key, 0);
+                named_keys()
+                    .any(|other| us_character(other).map(String::from).as_ref() == Some(&plain))
+            })
+        };
+        named_keys()
+            .find(|place| types(place, 0))
+            .or_else(|| named_keys().find(|place| types(place, SHIFT) && !taken(place)))
+            .filter(|place| *place != name)
+    }
+
+    pub(crate) fn cut_place(name: &str) -> Option<&'static str> {
+        let layout = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
+        if layout.is_empty() {
+            return None;
+        }
+        moved(&layout, name)
     }
 }
 
@@ -424,6 +487,7 @@ mod windows_keys {
                 .find(|name| held == SHIFT && virtual_key(name) == Some(u32::from(key))),
             gnome: false,
             recorded: Default::default(),
+            cut_places: Default::default(),
             #[cfg(target_os = "linux")]
             typed: Default::default(),
         }
@@ -549,6 +613,33 @@ mod tests {
         assert_eq!(printable(';').as_deref(), Some(";"));
         assert_eq!(printable(' '), None);
         assert_eq!(printable('\0'), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_names_keys_and_places_cuts_by_what_the_keyboard_types() {
+        use super::macos::{named_layout, read};
+        let us = read(&named_layout("ABC"));
+        assert!(us.cut_places.is_empty());
+        assert_eq!(us.labels["Q"], "Q");
+
+        let french = read(&named_layout("French"));
+        assert_eq!(french.labels["Q"], "A");
+        assert_eq!(french.labels["M"], ",");
+        assert_eq!(french.labels["Semicolon"], "M");
+        for (name, place) in [("A", "Q"), ("Q", "A"), ("M", "Semicolon"), ("Comma", "M")] {
+            assert_eq!(french.cut_places[name], place);
+        }
+        assert!(!french.cut_places.contains_key("1"));
+        assert!(!french.cut_places.contains_key("E"));
+
+        let dvorak = read(&named_layout("Dvorak"));
+        assert_eq!(dvorak.cut_places["S"], "Semicolon");
+        assert_eq!(dvorak.labels["Semicolon"], "S");
+
+        let russian = read(&named_layout("Russian"));
+        assert!(!russian.labels.contains_key("A"));
+        assert!(!russian.cut_places.contains_key("A"));
     }
 
     #[cfg(target_os = "macos")]

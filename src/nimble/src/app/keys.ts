@@ -23,8 +23,18 @@ export const HYPER_PARTS = ["Control", "Alt", "Shift", "Super"] as const;
 
 let layoutLabels: Partial<Record<string, string>> = {};
 
-export function rememberKeyLabels(labels: Partial<Record<string, string>>) {
+let cutPlaces: NonNullable<KeyLayout["cutPlaces"]> = {};
+
+export function rememberKeyLabels(labels: KeyLayout["labels"], places: KeyLayout["cutPlaces"] = {}) {
   layoutLabels = labels;
+  cutPlaces = places;
+}
+
+export function cutPlace(code: string): string {
+  const place = cutPlaces[code.replace(/^(Key|Digit)/, "")];
+  if (!place) return code;
+  if (/^[A-Z]$/.test(place)) return `Key${place}`;
+  return /^[0-9]$/.test(place) ? `Digit${place}` : place;
 }
 
 let recordedKeys: KeyLayout["recorded"] = {};
@@ -50,8 +60,8 @@ export function keyName(code: string, platform: Platform): string {
   if (code === "ContextMenu") return "Menu";
   if (code === "ScrollLock") return "Scroll Lock";
   if (code === "CapsLock") return platform === "macos" ? "⇪ Caps Lock" : "Caps Lock";
-  const letter = /^Key([A-Z])$/.exec(code);
-  if (letter) return letter[1];
+  const letter = /^(?:Key)?([A-Z])$/.exec(code);
+  if (letter) return layoutLabels[letter[1]] ?? letter[1];
   const digit = /^Digit([0-9])$/.exec(code);
   if (digit) return digit[1];
   if (layoutLabels[code]) return layoutLabels[code];

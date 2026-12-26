@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyLabel, keyName, settingsShortcut } from "./keys";
+import { cutPlace, keyLabel, keyName, rememberKeyLabels, settingsShortcut } from "./keys";
 
 describe("keyName", () => {
   it("names the right Command key as each platform engraves it", () => {
@@ -24,6 +24,16 @@ describe("keyName", () => {
       ["Backquote", "`"],
     ];
     for (const [code, name] of punctuation) expect(keyName(code, "windows")).toBe(name);
+  });
+
+  it("names a key by what a French keyboard types with it", () => {
+    rememberKeyLabels({ Q: "A", M: ",", Semicolon: "M" }, { A: "Q", M: "Semicolon" });
+    expect(keyLabel("Control+Alt+KeyQ", "macos")).toBe("⌃⌥A");
+    expect(keyLabel("Alt+Q", "macos")).toBe("⌥A");
+    expect(keyName("KeyM", "macos")).toBe(",");
+    expect(keyName("Semicolon", "macos")).toBe("M");
+    expect(keyName("KeyE", "macos")).toBe("E");
+    expect(["KeyA", "KeyM", "KeyE", "Digit1", "F5"].map(cutPlace)).toEqual(["KeyQ", "Semicolon", "KeyE", "Digit1", "F5"]);
   });
 
   it("keeps any other key code as it is", () => {

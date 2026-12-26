@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { describe, expect, it } from "vitest";
-import { rememberRecordedKeys } from "../app/keys";
+import { rememberKeyLabels, rememberRecordedKeys } from "../app/keys";
 import { unavailableTargets, type Platform } from "../runtime/types";
 import keyLayouts from "../test/keyLayouts.json";
 import type { Profile } from "../workspace/api";
@@ -265,6 +265,9 @@ describe("Hyper shortcuts", () => {
     expect(conflicts([hyper([action("k")]), leader("other", "Hyper+KeyK")])).toEqual(new Set(["hyper", "other"]));
     expect(conflicts([hyper([action("k")]), leader("other", "Control+Alt+Super+KeyK")])).toEqual(new Set(["hyper", "other"]));
     expect(conflicts([hyper([action("k"), action("K")])])).toEqual(new Set(["hyper"]));
+    rememberKeyLabels({ Q: "A" }, { A: "Q" });
+    expect(conflicts([hyper([action("a")]), leader("other", "Hyper+KeyQ")])).toEqual(new Set(["hyper", "other"]));
+    expect(conflicts([hyper([action("a")]), leader("other", "Hyper+KeyA")])).toEqual(new Set());
     expect(leadersProblem([hyper([action("k"), action("K")])], "macos")).toMatch(/already assigned/);
   });
 

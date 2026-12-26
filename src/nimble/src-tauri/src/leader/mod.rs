@@ -163,6 +163,7 @@ struct Bindings {
     recording: Option<u64>,
     lease: u64,
     hyper_shift: bool,
+    layout_changed: bool,
 }
 
 #[derive(Default)]
@@ -1159,6 +1160,14 @@ pub fn start(app: &AppHandle) {
     if let Some(overlay) = app.get_webview_window(OVERLAY) {
         panel::convert(&overlay);
     }
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        runtime::key_layout::macos::follow(move || {
+            lock(&handle.state::<LeaderState>().bindings).layout_changed = true;
+            refresh_saved(&handle);
+        });
+    }
     refresh_saved(app);
     let handle = app.clone();
     app.listen(runtime::CONFIG_CHANGED_EVENT, move |_| {
@@ -1169,8 +1178,6 @@ pub fn start(app: &AppHandle) {
         let app = handle.clone();
         tauri::async_runtime::spawn_blocking(move || hyper::sync(&app));
     });
-    #[cfg(target_os = "macos")]
-    runtime::key_layout::macos::follow(|| {});
     input::start(app);
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || hyper::start(&handle));
@@ -1187,8 +1194,10 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
             Ok(live) => {
                 let include_shift = hyper::status(&app).include_shift;
                 let unchanged = {
-                    let bindings = lock(&state.bindings);
-                    bindings.hyper_shift == include_shift
+                    let mut bindings = lock(&state.bindings);
+                    let moved = std::mem::take(&mut bindings.layout_changed);
+                    !moved
+                        && bindings.hyper_shift == include_shift
                         && bindings.live.as_ref().is_some_and(|previous| {
                             previous.revision == live.revision && previous.config == live.config
                         })

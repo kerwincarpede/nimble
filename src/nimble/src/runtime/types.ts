@@ -211,5 +211,6 @@ export interface KeyLayout {
   gnome: boolean;
   places: Partial<Record<string, number>>;
   recorded: Partial<Record<string, string | null>>;
+  cutPlaces?: Partial<Record<string, string>>;
   typed?: Partial<Record<string, TypedKey[]>>;
 }
