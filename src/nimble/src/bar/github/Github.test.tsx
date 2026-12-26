@@ -1,5 +1,5 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ToastProvider } from "../../app/toasts";
@@ -9,7 +9,7 @@ import { GithubChoices } from "../GithubChoices";
 import type { GithubCard, GithubReading } from "./api";
 import { GithubPanel } from "./GithubPanel";
 import { GithubReadings, GithubWidget } from "./GithubWidget";
-import { brokenText, needsYou } from "./words";
+import { brokenText, checkedText, needsYou } from "./words";
 
 const NOW = 1_800_000_000;
 const last = <T,>(items: T[]): T | undefined => items[items.length - 1];
@@ -67,6 +67,8 @@ describe("GitHub capsule", () => {
     ["signed out", reading({ status: "signedOut", repositories: [] }), "GitHub: Sign in to GitHub", null, null, "terminal"],
     ["waiting after a rate limit", reading({ retryAt: NOW + 600, stale: true }), "GitHub: Broken build · Last count · 3", "3", "failed", "clock"],
     ["a lost repository", reading({ repositories: [{ name: "northwind/atlas", card: null }, { name: "northwind/relay", card: green }] }), "GitHub: Passing · Nothing needs you", null, null, "alert"],
+    ["only a lost repository", reading({ repositories: [{ name: "northwind/atlas", card: null }] }), "GitHub: Repository unavailable · Nothing needs you", null, null, "alert"],
+    ["a repository without checks", reading({ repositories: [{ name: "northwind/relay", card: { ...green, commits: [{ ...green.commits[0], check: null }] } }] }), "GitHub: No checks · Nothing needs you", null, null, null],
     ["a first check that failed", reading({ stale: true, checkedAt: null, repositories: [] }), "GitHub: Out of date · Couldn’t reach GitHub", null, null, "clock"],
     ["a first check that hit a rate limit", reading({ stale: true, retryAt: NOW + 600, checkedAt: null, repositories: [] }), "GitHub: Rate limit · GitHub paused checks", null, null, "clock"],
     ["the first check", reading({ checking: true, checkedAt: null, repositories: [] }), "GitHub: Checking…", null, null, null],
@@ -230,6 +232,12 @@ describe("GitHub panel", () => {
   });
 });
 
+it("says how long ago it checked in hours and days", () => {
+  expect(checkedText(NOW - 45 * 60, NOW)).toBe("Checked 45 min ago");
+  expect(checkedText(NOW - 8 * 3600, NOW)).toBe("Checked 8 h ago");
+  expect(checkedText(NOW - 72 * 3600, NOW)).toBe("Checked 3 d ago");
+});
+
 describe("Configure GitHub", () => {
   function setup(check: CommandHandlers["github_check_repository"]) {
     return mockCommands({
@@ -242,6 +250,22 @@ describe("Configure GitHub", () => {
   const saved = (calls: { cmd: string; payload?: unknown }[]) => calls.flatMap(({ cmd, payload }) => {
     const request = cmd === "runtime_request" ? (payload as { request: { kind: string; value?: { repositories: string[] } } }).request : null;
     return request?.kind === "setSetting" && request.value ? [request.value.repositories] : [];
+  });
+
+  it("adds nothing when cancelled during the check", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: [], intervalMinutes: 5 } });
+    let answer: (found: { name: string; problem: null }) => void = () => {};
+    const calls = setup(() => new Promise((resolve) => { answer = resolve; }));
+    render(<GithubChoices />);
+    await user.click(screen.getByRole("button", { name: "Add repository" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repository" });
+    await user.type(within(dialog).getByRole("textbox", { name: "Repository" }), "northwind/relay{Enter}");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await act(async () => answer({ name: "northwind/relay", problem: null }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(saved(calls)).toEqual([]);
+    expect(screen.getByText("No repositories yet")).toBeInTheDocument();
   });
 
   it("adds a pasted link after one check and refuses bad, missing, forbidden and repeated ones", async () => {

@@ -16,10 +16,16 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<keyof typeof PROBLEM_TEXT | null>(null);
   const [checking, setChecking] = useState(false);
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setChecking(true);
     githubCheckRepository(text).then(({ name, problem: found }) => {
+      if (!open.current) return;
       if (found) setProblem(found);
       else if (taken.some((each) => each.toLowerCase() === name.toLowerCase())) setProblem("duplicate");
       else onAdd(name);
