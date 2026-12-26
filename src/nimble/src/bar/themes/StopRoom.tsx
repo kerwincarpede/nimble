@@ -1,6 +1,7 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { placeMessage, stopRoom, type Gave, type MessagePlace, type StopFit, type StopSide } from "./stopFit";
+import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
 
 const READINGS = ":scope > .bar-cap:not(.bar-preset-workspaces, .bar-error-cap, :empty)";
@@ -183,7 +184,7 @@ function placeNotice(bar: HTMLElement, step: boolean, reach: Reach): (MessagePla
   const body = label?.closest<HTMLElement>(".bar-notice-body");
   if (!label || !body) return null;
   const { start, end, camera, stations } = reach;
-  const words = step ? label.scrollWidth + 1 : Math.min(NOTICE_LABEL, label.scrollWidth + 1);
+  const words = step ? noticeWords(label) : Math.min(NOTICE_LABEL, noticeWords(label));
   if (camera) {
     const place = placeMessage(NOTICE_LINE + words, { left: camera.left - start - LEAD - CLEAR, right: end - camera.right - LEAD - CLEAR }, reach.spare);
     mark(bar, "lean", place.side === "left" ? "left" : null);

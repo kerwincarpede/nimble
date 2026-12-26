@@ -1,6 +1,7 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { nameRoom, type Dropped, type NameSide, type NamedSlot } from "./nameFit";
+import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
 
 const VALUES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > span, .bar-device-volume > span";
@@ -92,7 +93,7 @@ function noticeSpan(bar: HTMLElement): { need: number; room: number } | null {
   const body = bar.querySelector<HTMLElement>(":scope > .bar-notice[data-style=\"bar\"] .bar-notice-body");
   const label = body?.querySelector<HTMLElement>(".bar-notice-label");
   if (!body || !label) return null;
-  const words = Math.min(LONGEST_NOTICE, label.scrollWidth + 1);
+  const words = Math.min(LONGEST_NOTICE, noticeWords(label));
   const readings = [...bar.querySelectorAll<HTMLElement>(".bar-cap:not(.bar-preset-workspaces, :empty)")].map((cap) => cap.getBoundingClientRect());
   const box = bar.getBoundingClientRect();
   if (bar.dataset.notch !== undefined) {

@@ -1,6 +1,7 @@
 import { memo } from "react";
 import type { BarState, LayoutNotice } from "../api";
 import { noticeRoom, tideRoom, TIGHTER, type Gone, type TideSide } from "./tideFit";
+import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
 
 const FIGURES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span";
@@ -97,7 +98,7 @@ function fit(bar: HTMLElement) {
   const card = bar.querySelector<HTMLElement>(".bar-notice[data-style=\"bar\"]");
   const label = card?.querySelector<HTMLElement>(".bar-notice-label");
   const picture = card?.querySelector(".bar-notice-live") ? NOTICE_PICTURE : 0;
-  const wanted = label ? Math.min(LONGEST_NOTICE, label.scrollWidth + 1) : 0;
+  const wanted = label ? Math.min(LONGEST_NOTICE, noticeWords(label)) : 0;
   let sides: TideSide[];
   let notice = 0;
   if (bar.classList.contains("bar-rail")) sides = railOf(surface, was);

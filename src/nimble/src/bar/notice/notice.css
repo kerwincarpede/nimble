@@ -142,6 +142,10 @@
 
 .bar-notice-label[data-step] { max-width: none; }
 
+.bar-notice[data-sent] .bar-notice-label { display: flex; max-width: min(300px, 40vw); }
+.bar-notice[data-sent] .bar-notice-label > * { flex: 0 100000 auto; overflow: hidden; text-overflow: ellipsis; }
+.bar-notice[data-sent] .bar-notice-label > small { flex-shrink: 1; }
+
 .bar-notice-label small {
   margin-inline-start: 5px;
   color: var(--notice-ink-2);

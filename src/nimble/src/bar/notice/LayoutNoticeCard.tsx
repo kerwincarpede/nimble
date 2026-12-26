@@ -269,7 +269,7 @@ export function LayoutNoticeCard(props: Props) {
               setBringError(null);
               barBringWindow(sent.window).catch((error: unknown) => setBringError(String(error)));
             }}>
-            <span className="bar-notice-label">{sent.app}<small>went to {sent.workspace}</small></span>
+            <span className="bar-notice-label"><span>{sent.app}</span><small>went to {sent.workspace}</small></span>
           </button>
           {bringError && <small className="bar-notice-error" role="alert">{bringError}</small>}
         </div>
