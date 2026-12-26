@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { setupSteps } from "./steps";
+import { setupSteps, skipWorkspacesNote } from "./steps";
+
+it("says what skipping the Workspaces step keeps when there are some already", () => {
+  expect(skipWorkspacesNote(true, false)).toBe("Skipping makes 4 numbered Workspaces and shows the Workspace bar.");
+  expect(skipWorkspacesNote(true, false, 2)).toBe("Skipping keeps your Workspaces and shows the Workspace bar.");
+  expect(skipWorkspacesNote(false, false, 2)).toBe("Skipping keeps your Workspaces.");
+});
 
 describe("setupSteps", () => {
   it("asks for Workspaces only when Nimble tiles windows", () => {

@@ -382,7 +382,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     <button type="button" className="btn ink" data-autofocus aria-disabled={statistics.busy || undefined} onClick={() => void proceed()}>Continue {enter}</button>
   ) : <>
     <button type="button" className="btn ghost" disabled={busy} onClick={() => (index ? go(steps[index - 1]) : setRoute("welcome"))}><Icon name="back" />Back</button>
-    <small className="ob-skip-note">{step === "workspaces" ? skipWorkspacesNote(barHere, coversMenuBar) : SKIP_NOTES[step]}</small>
+    <small className="ob-skip-note">{step === "workspaces" ? skipWorkspacesNote(barHere, coversMenuBar, snapshot?.workspaces.length) : SKIP_NOTES[step]}</small>
     <button type="button" className="btn ghost" disabled={busy} onClick={skip}>Skip this step</button>
     <button type="button" className="btn ink" disabled={busy || (step === "apps" && !draft.trigger)} onClick={advance}>{steps[index + 1] === "statistics" ? "Finish" : "Continue"} {enter}</button>
   </>;
