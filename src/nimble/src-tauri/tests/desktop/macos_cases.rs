@@ -1958,7 +1958,9 @@ fn hiding_nimble_keeps_the_bar_and_highlight() -> Result<(), String> {
         Ok(system.normal_windows(pid) > 0)
     })?;
 
-    system.hide_app(pid)?;
+    system.bring_forward(pid)?;
+    system.command("H")?;
+    wait_until("⌘H hides Nimble", || Ok(system.is_process_hidden(pid)))?;
     wait_until("hiding Nimble puts its window away", || {
         Ok(system.normal_windows(pid) == 0)
     })?;
