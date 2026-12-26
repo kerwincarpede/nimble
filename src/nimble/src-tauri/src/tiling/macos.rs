@@ -3805,6 +3805,7 @@ mod tests {
                                 id: self.next,
                                 number: Self::number(element),
                                 settable: false,
+                                dialog: false,
                             },
                         );
                         self.next
