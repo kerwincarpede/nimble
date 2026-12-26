@@ -1087,6 +1087,7 @@ pub(super) fn commit(
             if let (Some(manager), Some(state)) = (manager, state.as_mut()) {
                 if let Edit::Remove { .. } = edit {
                     let screens = crate::tiling::screens(&state.observation.displays);
+                    state.rehide = super::Rehide::Waiting;
                     super::Manager::recover_isolation(
                         state,
                         &mut manager.tiler.lock().unwrap(),

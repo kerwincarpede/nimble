@@ -11311,6 +11311,23 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_workspace_leaves_the_other_ones_windows_hidden() {
+        for removed in ["Chat", "Code"] {
+            let setup = three_workspaces_with_a_window_hidden_on_the_last();
+            setup
+                .edit(editor::Edit::Remove {
+                    name: removed.into(),
+                    target: Some(if removed == "Chat" { "Code" } else { "Chat" }.into()),
+                })
+                .unwrap();
+            setup.settle();
+            assert!(!setup.parked(1), "{removed}");
+            assert!(setup.parked(2), "{removed}");
+            assert_eq!(setup.desktop.lock().unwrap().focused, Some(1), "{removed}");
+        }
+    }
+
+    #[test]
     fn a_swap_whose_second_edit_fails_puts_the_first_back() {
         let mut setup = EditorSetup::new(ISOLATED_TILING, two_windows());
         let runtime = setup.runtime.clone();
