@@ -1,5 +1,7 @@
 //! The Main and stack layout: large main windows beside a stack of the rest.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::split::{LEAST_HEIGHT, LEAST_WIDTH};
@@ -206,7 +208,7 @@ fn branch(node: &Node) -> Vec<WindowId> {
 /// How a Main and stack tree was last arranged: the area, side and stack
 /// style it was arranged for, the main size it was given, its main windows
 /// and every window it held.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
     pub area: Rect,
     pub side: Side,
@@ -224,6 +226,12 @@ impl Shape {
             if *id == leaves {
                 *id = arrives;
             }
+        }
+    }
+
+    pub fn renumber(&mut self, ids: &BTreeMap<WindowId, WindowId>) {
+        for list in [&mut self.main, &mut self.windows] {
+            *list = list.iter().filter_map(|id| ids.get(id).copied()).collect();
         }
     }
 }
@@ -266,7 +274,7 @@ pub fn main_index(tree: &Container, shape: &Shape) -> Option<usize> {
     main_area(tree, shape).map(|(index, _)| index)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Room {
     Enough,
     Short { made_accordion: bool },
