@@ -46,6 +46,7 @@ In **Main and stack**, one main window takes 60% of the display and the rest sta
 - **More in main** (`more-in-main`) and **Fewer in main** (`fewer-in-main`) change how many windows are main, from one to all but one. Each Workspace keeps its own count, even after a restart.
 - **Grow** and **Shrink** on a main window, or dragging the edge of the main area, change the Workspace's main size, from 20% to 80%. **Even out sizes** goes back to the setting.
 - **Move** swaps a window with its neighbour, and **Flatten the layout** rebuilds the arrangement.
+- Drag a window anywhere onto a main window to swap them.
 
 These actions start without keys. Give them keys in **Keys**, under **Layouts**.
 
@@ -58,7 +59,7 @@ Set **Main side**, **Main size**, **Stack** and **New window** with **Configureâ
 <Walkthrough scene="drag" />
 
 - Drag it onto another window's **centre** to swap them.
-- Drag it onto an **edge** to insert it there.
+- Drag it onto an **edge** to insert it there. On a main window in [Main and stack](#main-and-stack), an edge swaps them too.
 - Hold `âŒ˜` (`Ctrl` on Windows and Linux) while you drag to drop it in a [zone](/nimble/zones/).
 - Drag its **border** to resize it. The windows beside it take up the space or make room.
 - On macOS, drag a tab out of a browser onto another display. Nimble waits until you let go, then tiles the new window on the display where you dropped it.

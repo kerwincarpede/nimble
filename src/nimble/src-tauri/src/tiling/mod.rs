@@ -2801,10 +2801,34 @@ impl Engine {
                 .and_then(|window| window.tree.as_deref())
                 .and_then(|key| self.trees.get(key))
                 .filter(|tree| tree.mode != tree::Mode::Zones)
-                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost)),
+                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost))
+                .map(|hit| self.whole_main_window(hit)),
             gesture: placement::Gesture::Ordinary,
             at: std::time::Instant::now(),
         })
+    }
+
+    fn whole_main_window(&self, hit: dropzone::Hit) -> dropzone::Hit {
+        let target = self.windows.get(&hit.target);
+        let is_main = target
+            .and_then(|window| window.tree.as_deref())
+            .is_some_and(|key| {
+                self.trees
+                    .get(key)
+                    .is_some_and(|tree| tree.mode == tree::Mode::MainAndStack)
+                    && self
+                        .main_shapes
+                        .get(key)
+                        .is_some_and(|shape| shape.main.contains(&hit.target))
+            });
+        match target.and_then(|window| window.target) {
+            Some(rect) if is_main => dropzone::Hit {
+                zone: dropzone::Zone::Swap,
+                rect,
+                ..hit
+            },
+            _ => hit,
+        }
     }
 
     #[cfg(test)]
@@ -15638,6 +15662,27 @@ mod tests {
             assert_eq!(frames[&2], arranged[&1], "{side}");
             assert_eq!(frames[&3], arranged[&3], "{side}");
             assert_eq!(frames[&4], arranged[&4], "{side}");
+        }
+    }
+
+    #[test]
+    fn a_window_dropped_anywhere_on_the_main_window_goes_where_the_highlight_shows() {
+        for (x, y) in [(20, 500), (480, 20), (940, 500), (480, 980), (480, 500)] {
+            let mut scenario = Scenario::new(
+                vec![screen("A", "Built-in", rect(0, 0, 1600, 1000), true)],
+                (1..=3)
+                    .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                    .collect(),
+                main_and_stack(60),
+            );
+            scenario.step();
+            let arranged = scenario.step().1;
+            let hit = drop_at(&mut scenario, 3, (x, y));
+            let (moves, frames) = scenario.step();
+            assert!(moves.is_empty());
+            assert_eq!(hit.rect, frames[&3], "{x},{y}");
+            assert_eq!(frames[&3], arranged[&1]);
+            assert_eq!(frames[&1], arranged[&3]);
         }
     }
 
