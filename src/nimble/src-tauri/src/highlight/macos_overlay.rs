@@ -17,8 +17,8 @@ use objc2::{
     rc::Retained,
     runtime::{AnyClass, AnyObject, Bool},
 };
-use objc2_app_kit::{NSScreen, NSWindow, NSWorkspace};
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_app_kit::{NSScreen, NSSystemColorsDidChangeNotification, NSWindow, NSWorkspace};
+use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
 
 use super::{HighlightState, MARK_MARGIN, Mark, Rect, macos, paint, skylight};
 
@@ -210,6 +210,18 @@ fn system_accent() -> Option<paint::Rgb> {
             (g * 255.0).round().clamp(0.0, 255.0) as u8,
             (b * 255.0).round().clamp(0.0, 255.0) as u8,
         ))
+    }
+}
+
+pub(super) fn on_system_colours(changed: impl Fn() + 'static) {
+    let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| changed());
+    unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSSystemColorsDidChangeNotification),
+            None,
+            None,
+            &block,
+        );
     }
 }
 
@@ -426,4 +438,24 @@ pub(super) fn place_and_render(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn a_change_of_the_system_colours_is_heard_each_time() {
+        let heard = Rc::new(Cell::new(0));
+        let count = Rc::clone(&heard);
+        on_system_colours(move || count.set(count.get() + 1));
+        for _ in 0..2 {
+            unsafe {
+                NSNotificationCenter::defaultCenter()
+                    .postNotificationName_object(NSSystemColorsDidChangeNotification, None);
+            }
+        }
+        assert_eq!(heard.get(), 2);
+    }
 }
