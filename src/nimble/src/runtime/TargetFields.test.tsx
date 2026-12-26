@@ -501,4 +501,18 @@ describe("CommandFields", () => {
     await replaceText(user, args, "");
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: [] }));
   });
+
+  it("leaves out new lines after the last argument but keeps an empty one between others", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onChange = vi.fn();
+    render(<EditableCommand start={{ ...newShellCommand(""), mode: "argv", program: "git", args: [] } as CommandSpec} onChange={onChange} />);
+    const args = screen.getByLabelText("Arguments, one per line");
+    await user.type(args, "commit{Enter}{Enter}");
+    expect(args).toHaveValue("commit\n\n");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["commit"] }));
+    await user.type(args, "-m{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["commit", "", "-m"] }));
+  });
+
 });

@@ -8,7 +8,7 @@ import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
 import { Switch } from "../app/controls";
 import { fileManager, hereName } from "../app/platform";
-import { AppPicker, AppTile, FolderInput, TargetFields } from "../runtime/TargetFields";
+import { AppPicker, ArgumentsInput, AppTile, FolderInput, TargetFields } from "../runtime/TargetFields";
 import { blankTarget, changeApp, newShellCommand, takesArgs, takesFolder, type Action, type Platform, type Target } from "../runtime/types";
 import type { Displays, Placement, Profile, RelativeRect, SavedLayout } from "./api";
 import { BenchItemTile } from "./BenchOrder";
@@ -180,7 +180,7 @@ function AppField({ item, platform, target, changeButton, onPick, onTarget }: {
     </div>}
     {takesArgs(target.app) && <div className="field">
       <label htmlFor={`${ids}-args`}>Arguments, one per line (optional)</label>
-      <textarea id={`${ids}-args`} className="mono" rows={3} value={target.args?.join("\n") ?? ""} onChange={(event) => set({ args: event.target.value ? event.target.value.split("\n") : [] })} />
+      <ArgumentsInput id={`${ids}-args`} className="mono" rows={3} value={target.args ?? []} onChange={(args) => set({ args })} />
       {platform === "macos" && <p className="bench-help">macOS passes these only when it starts the app.</p>}
     </div>}
   </>;

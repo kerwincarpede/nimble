@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type TextareaHTMLAttributes } from "react";
 import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { fileManager, hereName, useHost } from "../app/platform";
@@ -431,6 +431,22 @@ export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { 
   );
 }
 
+function argumentsOf(text: string): string[] {
+  const lines = text.split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines;
+}
+
+export function ArgumentsInput({ value, onChange, ...input }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange"> & { value: string[]; onChange: (args: string[]) => void }) {
+  const saved = value.join("\n");
+  const [draft, setDraft] = useState(saved);
+  const shown = JSON.stringify(argumentsOf(draft)) === JSON.stringify(value) ? draft : saved;
+  return <textarea {...input} value={shown} onChange={(event) => {
+    setDraft(event.target.value);
+    onChange(argumentsOf(event.target.value));
+  }} />;
+}
+
 function envOf(text: string): CommandSpec["env"] {
   return text.split("\n").filter(Boolean).map((line) => {
     const at = line.indexOf("=");
@@ -458,7 +474,7 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
           </div>
           <div className="field">
             <label htmlFor={`${ids}-args`}>Arguments, one per line</label>
-            <textarea id={`${ids}-args`} value={command.args.join("\n")} onChange={(e) => onChange({ ...command, args: e.target.value ? e.target.value.split("\n") : [] })} />
+            <ArgumentsInput id={`${ids}-args`} value={command.args} onChange={(args) => onChange({ ...command, args })} />
           </div>
         </>
       )}
