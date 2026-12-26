@@ -1494,7 +1494,7 @@ impl ConfigStore {
     }
 
     pub(super) fn relocate_included(&self, target: &Self) -> Result<(), ConfigError> {
-        if target.uses_includes() || !target.is_new() {
+        if !target.has_no_files() {
             return Ok(());
         }
         let (graph, parts) = self.included();

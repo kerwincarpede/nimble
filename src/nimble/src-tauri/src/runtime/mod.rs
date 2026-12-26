@@ -323,7 +323,7 @@ impl RuntimeState {
     fn relocate(&self, to: &std::path::Path) -> Result<ConfigSnapshot, String> {
         let mut inner = self.lock();
         let target = ConfigStore::new(to);
-        let copied_tiling = target.is_new()
+        let copied_tiling = target.has_no_files()
             && (inner.uses_includes() || std::fs::symlink_metadata(inner.file("tiling")).is_ok());
         let moved = inner.relocate(to).map_err(|e| e.to_string())?;
         crate::manager::editor::relocated(&inner, &moved, &self.workspace_data, copied_tiling);
@@ -1525,5 +1525,28 @@ mod tests {
         assert!(state.retry_upgrade().is_none());
         assert!(!opened.folder.join("settings.toml").exists());
         assert!(state.store().load().unwrap().recovered_from.is_some());
+    }
+
+    #[test]
+    fn changing_to_an_emptied_folder_used_before_copies_the_current_setup() {
+        let opened = Opened::new(&[]);
+        let state = opened.open();
+        state.set_setting("theme", json!("light")).unwrap();
+        let other = opened.home.path().join("other");
+        state.relocate(&other).unwrap();
+        state.relocate(&opened.folder).unwrap();
+        state.set_setting("theme", json!("dark")).unwrap();
+        std::fs::remove_dir_all(&other).unwrap();
+        std::fs::create_dir(&other).unwrap();
+
+        let moved = state.relocate(&other).unwrap();
+        assert_eq!(moved.recovered_from, None);
+        assert_eq!(moved.document.namespaces["settings"]["theme"], "dark");
+        state.set_setting("theme", json!("light")).unwrap();
+        assert!(
+            std::fs::read_to_string(other.join("settings.toml"))
+                .unwrap()
+                .contains("theme = \"light\"")
+        );
     }
 }
