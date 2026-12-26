@@ -14,6 +14,7 @@ use core_foundation::{
 use core_graphics::geometry::{CGPoint, CGSize};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use objc2_foundation::NSString;
 
 use crate::backoff::{self, Rest, SystemClock};
 use crate::highlight::{LayoutChange, begin_layout_change};
@@ -454,10 +455,37 @@ pub(crate) fn front_window_visible(pid: i32) -> bool {
         .is_some_and(|(frame, topology)| !super::isolation::hidden(frame, &topology))
 }
 
-pub(crate) fn unhide_app(bundle_id: &str) {
-    use objc2_app_kit::NSRunningApplication;
-    use objc2_foundation::NSString;
+pub(crate) fn app_put_away(bundle_id: &str) -> bool {
+    autoreleasepool(|_| {
+        NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(
+            bundle_id,
+        ))
+        .iter()
+        .any(|app| app.isHidden() || has_minimised_window(app.processIdentifier()))
+    })
+}
 
+fn has_minimised_window(pid: i32) -> bool {
+    if !process_trusted() {
+        return false;
+    }
+    let Some(element) = application_element(pid).filter(|app| set_timeout(app).is_ok()) else {
+        return false;
+    };
+    let Ok(Some(windows)) = attribute(&element, "AXWindows") else {
+        return false;
+    };
+    windows.downcast::<CFArray>().is_some_and(|windows| {
+        windows
+            .get_all_values()
+            .into_iter()
+            .filter(|window| !window.is_null())
+            .map(|window| unsafe { CFType::wrap_under_get_rule(window) })
+            .any(|window| set_timeout(&window).is_ok() && flag(&window, "AXMinimized") == Ok(true))
+    })
+}
+
+pub(crate) fn unhide_app(bundle_id: &str) {
     autoreleasepool(|_| {
         let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
             &NSString::from_str(bundle_id),

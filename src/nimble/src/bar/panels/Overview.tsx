@@ -3,6 +3,7 @@ import { LAYOUT_ORDER, LAYOUTS_PER_ROW } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
+import { useReadKeyLayout } from "../../live-workspaces/useKeyLayout";
 import type { Platform } from "../../runtime/types";
 import type { BarOverview, BarOverviewWorkspace } from "../api";
 import { FITTED_EVENT } from "../barMotion";
@@ -174,6 +175,7 @@ export function Overview({ data, displayId, platform = "macos", onSwitch, onLayo
   focusLayout?: boolean;
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
 }) {
+  useReadKeyLayout();
   const root = useRef<HTMLDivElement>(null);
   const ready = Boolean(data);
   useLayoutEffect(() => {

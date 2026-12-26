@@ -77,7 +77,7 @@ describe("Overlay", () => {
     }
     render(<PressedAtOnce />);
     await after(130);
-    expect(calls).toContainEqual({ cmd: "leader_request", payload: { request: { kind: "dismiss" } } });
+    expect(calls).toContainEqual({ cmd: "leader_request", payload: { request: { kind: "dismiss", leaveMs: 122 } } });
   });
 
   it("shows hints after the leader's delay, restarted by each key", () => {
@@ -369,7 +369,7 @@ describe("Overlay", () => {
     expect(requests()).toEqual(run);
   });
 
-  it("runs a pressed key when the menu is replaced, but never closes the new menu", async () => {
+  it("asks once to run or close, and nothing more when another menu takes its place", async () => {
     const first = open(leaderWith("always"));
     first.press("s");
     first.unmount();
@@ -378,7 +378,8 @@ describe("Overlay", () => {
     second.press("Escape");
     second.unmount();
     await after(400);
-    expect(second.requests()).toEqual([]);
+    expect(first.requests()).toHaveLength(1);
+    expect(second.requests()).toEqual([{ kind: "dismiss", leaveMs: 122 }]);
   });
 
   it("sends the revision it opened on", async () => {
@@ -399,7 +400,7 @@ describe("Overlay", () => {
       press("Backspace");
       press("x");
       press("Escape");
-      expect(requests()).toEqual([{ kind: "dismiss" }]);
+      expect(requests()).toEqual([{ kind: "dismiss", leaveMs: 0 }]);
       expect(animate).not.toHaveBeenCalled();
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, "animate");
@@ -422,12 +423,13 @@ describe("Overlay", () => {
     expect(menu).not.toHaveAttribute("data-leaving");
   });
 
-  it.each(["Escape", "Backspace"])("dismisses with %s at the top, after the menu has faded", async (key) => {
-    const { press, requests } = open(leaderWith("delayed"));
+  it.each(["Escape", "Backspace"])("asks to close with %s at the top at once, and says how long it fades", async (key) => {
+    const { menu, press, requests } = open(leaderWith("delayed"));
     press(key);
-    expect(requests()).toEqual([]);
+    expect(menu).toHaveAttribute("data-leaving", "close");
+    expect(requests()).toEqual([{ kind: "dismiss", leaveMs: 122 }]);
     await after(122);
-    expect(requests()).toEqual([{ kind: "dismiss" }]);
+    expect(requests()).toHaveLength(1);
   });
 
   it("closes on a press beside the panel", async () => {
@@ -437,7 +439,7 @@ describe("Overlay", () => {
     expect(requests()).toEqual([]);
     fireEvent.pointerDown(menu);
     await after(122);
-    expect(requests()).toEqual([{ kind: "dismiss" }]);
+    expect(requests()).toEqual([{ kind: "dismiss", leaveMs: 122 }]);
   });
 
   it("ignores a failed dismiss", async () => {
@@ -465,7 +467,7 @@ describe("Overlay", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Slack could not open.");
     press("Backspace");
     await after(122);
-    expect(requests()).toEqual([{ kind: "dismiss" }]);
+    expect(requests()).toEqual([{ kind: "dismiss", leaveMs: 122 }]);
     await act(() => emit(ACTIVATE_EVENT, null));
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     expect(screen.getByRole("list", { name: "Options" })).toHaveTextContent("Slack");
@@ -477,7 +479,7 @@ describe("Overlay", () => {
     await act(() => emit(ERROR_EVENT, "No."));
     press("Escape");
     await after(122);
-    expect(requests()).toEqual([{ kind: "dismiss" }]);
+    expect(requests()).toEqual([{ kind: "dismiss", leaveMs: 122 }]);
   });
 
   it("starts over at the path each activation names", async () => {
@@ -568,7 +570,7 @@ describe("Overlay", () => {
       expect(screen.getByRole("status").textContent).toBe(reason);
       fireEvent.click(screen.getByRole("button", { name: /Close/ }));
       await after(122);
-      expect(requests()).toEqual([{ kind: "dismiss" }]);
+      expect(requests()).toEqual([{ kind: "dismiss", leaveMs: 122 }]);
     });
   });
 });

@@ -123,6 +123,18 @@ pub fn take_keyboard<R: Runtime>(overlay: &WebviewWindow<R>, open: bool) {
     let _ = (overlay, open);
 }
 
+pub fn fades_without_keys() -> bool {
+    is_panel() || is_layer()
+}
+
+pub fn hand_back<R: Runtime>(overlay: &WebviewWindow<R>) {
+    take_keyboard(overlay, false);
+    #[cfg(target_os = "macos")]
+    if is_panel() {
+        macos::resign_key(overlay);
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub fn convert<R: Runtime>(overlay: &WebviewWindow<R>) {
     windows::guard_mouse_activation(overlay);
@@ -364,6 +376,16 @@ mod macos {
             && let Some(window) = unsafe { window.cast::<NSWindow>().as_ref() }
         {
             window.setAlphaValue(alpha);
+        }
+    }
+
+    pub(super) fn resign_key<R: tauri::Runtime>(overlay: &tauri::WebviewWindow<R>) {
+        if let Ok(window) = overlay.ns_window()
+            && let Some(window) = unsafe { window.cast::<NSWindow>().as_ref() }
+            && window.isKeyWindow()
+        {
+            window.orderOut(None);
+            window.orderFrontRegardless();
         }
     }
 
