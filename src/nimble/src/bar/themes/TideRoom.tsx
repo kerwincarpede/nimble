@@ -3,6 +3,7 @@ import type { BarState, LayoutNotice } from "../api";
 import { noticeRoom, tideRoom, TIGHTER, type Gone, type TideSide } from "./tideFit";
 import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
+import { hideWidgets, showWidgets } from "./widgetRoom";
 
 const FIGURES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span";
 const ALERTS = ".bar-system-reading[data-level] > .bar-system-value";
@@ -86,7 +87,7 @@ function railOf(surface: HTMLElement, was: readonly string[]): TideSide[] {
   }))] : [];
 }
 
-function fit(bar: HTMLElement) {
+function fitGlyphs(bar: HTMLElement) {
   const surface = bar.querySelector<HTMLElement>(".bar-preset-surface");
   if (!surface?.offsetWidth) return;
   const was = bar.dataset.gone?.split(" ") ?? [];
@@ -126,7 +127,15 @@ function fit(bar: HTMLElement) {
   else if (bar.style.getPropertyValue("--tide-notice")) bar.style.removeProperty("--tide-notice");
 }
 
+function fit(bar: HTMLElement) {
+  showWidgets(bar);
+  const refit = () => fitGlyphs(bar);
+  refit();
+  hideWidgets(bar, refit);
+}
+
 function clear(bar: HTMLElement) {
+  showWidgets(bar);
   delete bar.dataset.gone;
   bar.style.removeProperty("--tide-notice");
 }

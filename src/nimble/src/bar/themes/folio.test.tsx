@@ -147,6 +147,8 @@ describe("Folio", () => {
     });
   });
 
+  const PIECES = ".bar-workspace, .bar-cap:not(.bar-preset-workspaces) > *";
+
   describe("when the readings run short of room", () => {
     const FAILURE = "Window management is off.";
     const rect = (left: number, width: number, top = 0, height = 28) => ({ left, right: left + width, top, bottom: top + height, width, height, x: left, y: top }) as DOMRect;
@@ -188,6 +190,7 @@ describe("Folio", () => {
       vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(140);
       vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function box(this: Element) {
         if (this.matches("main")) return rect(0, 1000);
+        if (this.matches(PIECES)) return rect(0, 0);
         return this.matches(".bar-preset-end .bar-cap") ? rect(start, 60) : rect(0, 60);
       });
       const notice: LayoutNotice = { previous: "tiles", layout: "tiles", zoneLayoutName: null, cycle: [], style: "bar", stayMs: 2000, sent: { window: 9, app: "Browser", workspace: "Plan" } };
@@ -197,6 +200,7 @@ describe("Folio", () => {
 
     it.each([[500, ["cpu", "memory", "battery", "volume"]], [300, []]])("drops the percentages down a side only when the readings reach the Workspaces, at %i", (start, left) => {
       vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function box(this: Element) {
+        if (this.matches(PIECES)) return rect(0, 0, 0, 0);
         return this.matches(".bar-preset-end") ? rect(0, 40, start, 400) : rect(0, 40, 0, 400);
       });
       expect(figures(draw(folio("left")))).toEqual(left);
