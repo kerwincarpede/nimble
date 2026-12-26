@@ -5469,6 +5469,10 @@ pub(crate) fn wait_for_change(revision: u64, timeout: std::time::Duration) -> Op
 pub(crate) fn run_from_menu(command: &str, target: Option<&str>) -> Result<(), String> {
     let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
     manager.refresh();
+    menu_command(manager, command, target)
+}
+
+fn menu_command(manager: &Manager, command: &str, target: Option<&str>) -> Result<(), String> {
     endpoint::execute(
         manager,
         command_log::Source::Menu,
@@ -5478,6 +5482,10 @@ pub(crate) fn run_from_menu(command: &str, target: Option<&str>) -> Result<(), S
         false,
     )
     .unwrap_or_else(|| Err(format!("Nimble can't run {command} from the menu.")))
+    .map_err(|error| {
+        let snapshot = manager.state.lock().unwrap().snapshot();
+        endpoint::explain(&error, &snapshot)
+    })
 }
 
 pub(crate) fn recover() -> Result<(), String> {

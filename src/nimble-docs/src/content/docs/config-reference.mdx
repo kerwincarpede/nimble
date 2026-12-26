@@ -12,7 +12,7 @@ Everything lives in `settings.toml` or a file it includes. Each heading below is
 | Key | Values |
 | --- | --- |
 | `version` | `2` at the top of `settings.toml`. An included file may leave it out. Nimble refuses a file from a newer version. |
-| `include` | The files to read as well: `"parts/keys.toml"`, or `{ path = "tiling.toml", into = "tiling" }` to put a file under a section. See [Use more than one file](/nimble/config-files/#use-more-than-one-file). |
+| `include` | A list of files to read as well, such as `["parts/keys.toml"]`. Use `{ path = "tiling.toml", into = "tiling" }` in the list to put a file under a section. See [Use more than one file](/nimble/config-files/#use-more-than-one-file). |
 
 A first line such as `#:schema file:///…/settings.schema.json` points your editor at Nimble's schema, which Nimble writes to its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things). An editor that supports it, such as VS Code with a TOML extension, then suggests keys as you type.
 

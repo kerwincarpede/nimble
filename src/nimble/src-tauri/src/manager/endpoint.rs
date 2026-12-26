@@ -322,7 +322,7 @@ fn stopped(error: io::Error) -> String {
 
 /// Turns a refusal code from the host into a sentence for the terminal; other
 /// refusals are already sentences.
-fn explain(error: &str, response: &Value) -> String {
+pub(super) fn explain(error: &str, response: &Value) -> String {
     match error {
         "permissionRequired" => match response["access"].as_str() {
             Some("gnomeExtension") => "Window management needs Nimble's GNOME extension, which is off. Turn it on in Nimble's Settings or GNOME's Extensions app.".into(),
@@ -586,6 +586,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_command_refused_from_the_tray_menu_reads_as_a_sentence() {
+        let manager = Arc::new(Manager::new(|| Observation {
+            supported: true,
+            permission: false,
+            focused: None,
+            displays: json!([]),
+        }));
+        assert_eq!(
+            super::super::menu_command(&manager, "enable", None).unwrap_err(),
+            "Window management needs Accessibility permission. Allow Nimble in Settings → Permissions."
+        );
     }
 
     #[test]
