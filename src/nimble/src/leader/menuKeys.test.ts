@@ -67,6 +67,8 @@ describe("key legends", () => {
     expect(keyCap(";")).toBe(";");
     expect(keyCap("F5")).toBe("F5");
     expect(keyCap("Numpad5", "windows")).toBe("Num 5");
+    expect(keyCap("ö")).toBe("Ö");
+    expect(keyCap("ß")).toBe("ß");
   });
 
   it("prints named keys as each platform does", () => {

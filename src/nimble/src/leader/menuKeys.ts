@@ -110,7 +110,8 @@ export function keyText(key: string, platform: Platform): string {
 export function keyCap(key: string, platform: Platform = "macos"): string {
   if ([...key].length !== 1) return keyText(key, platform);
   if (key.toUpperCase() === key && key.toLowerCase() !== key) return `⇧${key}`;
-  return key.toUpperCase();
+  const capital = key.toUpperCase();
+  return [...capital].length === 1 ? capital : key;
 }
 
 const SPOKEN: Record<string, string> = {
