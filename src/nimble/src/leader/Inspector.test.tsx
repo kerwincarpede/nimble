@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { replaceText } from "../test/replaceText";
@@ -13,6 +14,7 @@ import { NO_LAYOUT } from "../live-workspaces/keyStyles";
 import { forgetInstalledApps } from "../workspace/apps";
 import type { Profile } from "../workspace/api";
 import { resetSettings } from "../runtime/settingStore";
+import { CAPS_LOCK_EVENT } from "./api";
 import { ItemSettings, LeaderSettings } from "./Inspector";
 import type { Leader, LeaderStatus, MenuItem } from "./types";
 import { physicalMenuKey } from "./workspaceLayerModel";
@@ -542,6 +544,26 @@ describe("LeaderSettings", () => {
     fireEvent.keyDown(key, { code: "MetaRight", key: "Meta", metaKey: true });
     expect(screen.getByRole("alert")).toHaveTextContent("Right Win is reserved for Hyper.");
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("records Caps Lock while it is the Hyper key, or says why not", async () => {
+    const user = userEvent.setup();
+    backend();
+    const hyper = { supported: true, enabled: true, active: true, error: null };
+    const { onChange } = showLeader({ status: { ...status, hyper } });
+    await listen(user);
+    await act(() => emit(CAPS_LOCK_EVENT));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...main, trigger: { ...main.trigger, key: "CapsLock" } });
+    expect(bigKey()).toHaveAccessibleName(/Main leader key/);
+    await act(() => emit(CAPS_LOCK_EVENT));
+    expect(onChange).toHaveBeenCalledOnce();
+
+    cleanup();
+    const quick = showLeader({ status: { ...status, hyper: { ...hyper, quickPress: "escape" } } });
+    await listen(user);
+    await act(() => emit(CAPS_LOCK_EVENT));
+    expect(screen.getByRole("alert")).toHaveTextContent("set Quick Press to Does Nothing");
+    expect(quick.onChange).not.toHaveBeenCalled();
   });
 
   it("offers Caps Lock for Tap once Caps Lock as Hyper is on", async () => {

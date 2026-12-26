@@ -28,6 +28,7 @@ use model::{Leader, LeaderConfig, LeaderTrigger, MenuItem};
 pub const OVERLAY: &str = "overlay";
 pub const ACTIVATE_EVENT: &str = "leader://activate";
 pub const TRIGGER_STATUS_EVENT: &str = "leader://trigger-status";
+pub const CAPS_LOCK_EVENT: &str = "leader://caps-lock";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const NATIVE_INPUT_EVENT: &str = "leader://native-input";
 pub const ERROR_EVENT: &str = "leader://error";
