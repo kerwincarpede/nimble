@@ -175,8 +175,12 @@ impl Originals {
         );
     }
 
-    pub fn restore(&mut self, id: WindowId) -> Option<Rect> {
-        self.0.remove(&id).map(|snapped| snapped.original)
+    pub fn original(&self, id: WindowId) -> Option<Rect> {
+        self.0.get(&id).map(|snapped| snapped.original)
+    }
+
+    pub fn forget(&mut self, id: WindowId) {
+        self.0.remove(&id);
     }
 
     pub fn retain(&mut self, open: impl Fn(WindowId) -> bool) {
@@ -268,15 +272,17 @@ mod tests {
         let mut originals = Originals::default();
         originals.snapped(1, FROM, at("left"), at("left"));
         originals.snapped(1, at("left"), at("right"), at("right"));
-        assert_eq!(originals.restore(1), Some(FROM));
-        assert_eq!(originals.restore(1), None);
+        assert_eq!(originals.original(1), Some(FROM));
+        originals.forget(1);
+        assert_eq!(originals.original(1), None);
         originals.snapped(1, FROM, at("left"), at("left"));
         let dragged = rect(500, 400, 300, 300);
         originals.snapped(1, dragged, at("left"), at("left"));
-        assert_eq!(originals.restore(1), Some(dragged));
+        assert_eq!(originals.original(1), Some(dragged));
+        originals.forget(1);
         originals.snapped(1, FROM, at("left"), at("left"));
         originals.retain(|id| id != 1);
-        assert_eq!(originals.restore(1), None);
+        assert_eq!(originals.original(1), None);
     }
 
     #[test]
@@ -294,7 +300,8 @@ mod tests {
             rect(600, 30, 500, 701),
         );
         originals.snapped(1, rect(600, 30, 500, 701), at("left"), at("left"));
-        assert_eq!(originals.restore(1), Some(FROM));
+        assert_eq!(originals.original(1), Some(FROM));
+        originals.forget(1);
     }
 
     #[test]

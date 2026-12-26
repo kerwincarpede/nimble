@@ -3711,7 +3711,14 @@ impl Manager {
         let screen = crate::tiling::screen_for(&screens, from);
         let area = |screen: &Screen| crate::bar::available_area(&screen.id, screen.work_area);
         let to = match snap {
-            Snap::Restore => originals.restore(id).ok_or("This window isn’t snapped.")?,
+            Snap::Restore => {
+                let original = originals.original(id).ok_or("This window isn’t snapped.")?;
+                if crate::tiling::display_of(&screens, original).is_some() {
+                    original
+                } else {
+                    crate::tiling::fit_frame(original, screen, &screens)
+                }
+            }
             Snap::PreviousDisplay | Snap::NextDisplay => {
                 let toward = if snap == Snap::NextDisplay {
                     Toward::Next
@@ -3725,13 +3732,14 @@ impl Manager {
                 .frame(from, area(screen))
                 .expect("the display snaps are handled above"),
         };
-        if to == from {
-            return Ok(());
+        if to != from {
+            tiler
+                .desktop()
+                .place(&[crate::tiling::Move { id, frame: to }])?;
         }
-        tiler
-            .desktop()
-            .place(&[crate::tiling::Move { id, frame: to }])?;
-        if snap != Snap::Restore {
+        if snap == Snap::Restore {
+            originals.forget(id);
+        } else if to != from {
             let settled = tiler.desktop().live_frame(id).unwrap_or(to);
             originals.snapped(id, from, to, settled);
         }
@@ -5561,6 +5569,8 @@ pub(crate) fn recover_before_exit(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     #[test]
     fn the_status_names_the_system_swipes_that_clash_while_swipes_are_on() {
         crate::tiling::swipe_clashes::assume_system_gestures(vec![
@@ -11421,7 +11431,7 @@ mod tests {
     }
 
     #[derive(Clone)]
-    struct SnapDesktop(Arc<Mutex<crate::tiling::Rect>>, i32);
+    struct SnapDesktop(Arc<Mutex<crate::tiling::Rect>>, i32, Arc<AtomicBool>);
 
     impl crate::tiling::Desktop for SnapDesktop {
         fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
@@ -11439,6 +11449,13 @@ mod tests {
         }
         fn live_frame(&self, _: crate::tiling::WindowId) -> Result<crate::tiling::Rect, String> {
             Ok(*self.0.lock().unwrap())
+        }
+        fn place(&mut self, moves: &[crate::tiling::Move]) -> Result<(), String> {
+            if self.2.load(Ordering::SeqCst) {
+                return Err("The window did not move.".into());
+            }
+            self.apply(moves);
+            Ok(())
         }
         fn apply(&mut self, moves: &[crate::tiling::Move]) {
             for change in moves {
@@ -11464,7 +11481,7 @@ mod tests {
             width: 300.max(least),
             height: 200,
         };
-        let desktop = SnapDesktop(Arc::new(Mutex::new(start)), least);
+        let desktop = SnapDesktop(Arc::new(Mutex::new(start)), least, Arc::default());
         let manager = Manager::with_config(
             move || Observation {
                 displays: two_displays(),
@@ -11495,6 +11512,58 @@ mod tests {
         manager.snap(Snap::NextDisplay).unwrap();
         assert!(!area.contains(frame().centre().0, frame().centre().1));
         assert!(!manager.state.lock().unwrap().tiling());
+    }
+
+    #[test]
+    fn a_failed_snap_restore_can_be_tried_again() {
+        let (manager, desktop, start) = snap_manager(true);
+        manager.snap(Snap::parse("left").unwrap()).unwrap();
+        desktop.2.store(true, Ordering::SeqCst);
+        assert_eq!(
+            manager.snap(Snap::Restore).unwrap_err(),
+            "The window did not move."
+        );
+        desktop.2.store(false, Ordering::SeqCst);
+        manager.snap(Snap::Restore).unwrap();
+        assert_eq!(*desktop.0.lock().unwrap(), start);
+    }
+
+    #[test]
+    fn snap_restore_keeps_a_window_on_a_connected_display_after_its_own_is_unplugged() {
+        let start = crate::tiling::Rect {
+            x: 1100,
+            y: 40,
+            width: 300,
+            height: 200,
+        };
+        let desktop = SnapDesktop(Arc::new(Mutex::new(start)), 0, Arc::default());
+        let unplugged = Arc::new(AtomicBool::new(false));
+        let gone = unplugged.clone();
+        let manager = Manager::with_config(
+            move || {
+                let mut displays = two_displays();
+                if gone.load(Ordering::SeqCst) {
+                    displays.as_array_mut().unwrap().pop();
+                }
+                Observation {
+                    displays,
+                    permission: true,
+                    ..observation()
+                }
+            },
+            || Ok(Default::default()),
+            Box::new(desktop.clone()),
+        );
+        manager.snap(Snap::parse("left").unwrap()).unwrap();
+        unplugged.store(true, Ordering::SeqCst);
+        desktop.0.lock().unwrap().x = 100;
+        manager.snap(Snap::Restore).unwrap();
+        let restored = *desktop.0.lock().unwrap();
+        assert_eq!((restored.width, restored.height), (300, 200));
+        assert!(
+            restored.x >= 0 && restored.x + restored.width <= 1000,
+            "{restored:?}"
+        );
     }
 
     #[test]

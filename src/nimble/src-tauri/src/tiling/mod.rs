@@ -3065,7 +3065,7 @@ pub(crate) fn screen_for(screens: &[Screen], frame: Rect) -> &Screen {
         .unwrap_or(&screens[0])
 }
 
-fn fit_frame(frame: Rect, target: &Screen, screens: &[Screen]) -> Rect {
+pub(crate) fn fit_frame(frame: Rect, target: &Screen, screens: &[Screen]) -> Rect {
     let area = target.work_area;
     let width = frame.width.min(area.width).max(0);
     let height = frame.height.min(area.height).max(0);
