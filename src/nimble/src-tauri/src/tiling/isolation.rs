@@ -1703,14 +1703,16 @@ impl Isolation {
             if desktop.recovery_topology()? != topology {
                 return Err(changed());
             }
-            let returned = match desktop.resolve_isolation(&entry.identity) {
+            let returned = match desktop.resolve_for_recovery(&entry.identity) {
                 Ok(None) => true,
-                Ok(Some(_)) => restore_frame(entry, &screens).is_ok_and(|after| {
+                Ok(Some((id, current))) => restore_frame(entry, &screens).is_ok_and(|after| {
                     if parks && hidden(after, &topology) {
                         return false;
                     }
                     let shown = parks || set_minimised(desktop, &entry.identity, false).is_ok();
-                    let _ = move_verified(desktop, &entry.identity, after, &topology);
+                    if !accepts_frame(after, current, &topology) {
+                        let _ = desktop.place(&[Move { id, frame: after }]);
+                    }
                     if shown {
                         restored.push((entry, after));
                         true
@@ -1725,7 +1727,7 @@ impl Isolation {
             }
         }
         for (entry, after) in restored {
-            match desktop.resolve_isolation(&entry.identity) {
+            match desktop.resolve_for_recovery(&entry.identity) {
                 Ok(None) => {}
                 Ok(Some((_, frame)))
                     if parks

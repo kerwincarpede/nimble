@@ -572,6 +572,7 @@ struct Known<E = CFType> {
     id: WindowId,
     number: Option<u32>,
     settable: bool,
+    dialog: bool,
 }
 
 fn adopt<E>(
@@ -957,6 +958,42 @@ fn focused_unlisted(known: &BTreeMap<WindowId, Known>) -> Option<Observed> {
     })
 }
 
+fn no_window_in_front(
+    focused: Result<Option<bool>, i32>,
+    main: impl FnOnce() -> Result<Option<bool>, i32>,
+) -> bool {
+    let minimised = match focused {
+        Ok(None) => main(),
+        read => read,
+    };
+    matches!(minimised, Ok(None | Some(true)))
+}
+
+fn front_app_shows_no_window() -> Option<bool> {
+    let system = system_wide_element()?;
+    set_timeout(&system).ok()?;
+    let app = match attribute(&system, "AXFocusedApplication").ok()? {
+        Some(app) => app,
+        None => application_element(autoreleasepool(|_| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .map(|app| app.processIdentifier())
+        })?)?,
+    };
+    set_timeout(&app).ok()?;
+    let minimised = |name: &str| {
+        attribute(&app, name)?
+            .map(|window| {
+                set_messaging_timeout(&window, APP_TIMEOUT);
+                flag(&window, "AXMinimized")
+            })
+            .transpose()
+    };
+    Some(no_window_in_front(minimised("AXFocusedWindow"), || {
+        minimised("AXMainWindow")
+    }))
+}
+
 fn matching_window<'a>(
     mut known: impl Iterator<Item = &'a Known> + Clone,
     window: &CFType,
@@ -1066,13 +1103,13 @@ fn subrole_kind(subrole: Option<&str>, dialogs: bool) -> Option<bool> {
 fn eligible_from_batch(
     values: &[CFTypeRef],
     overlay: bool,
+    dialogs: bool,
     is_settable: impl FnMut(&str) -> bool,
 ) -> Result<Option<Rect>, i32> {
-    Ok(eligible_window_from_batch(values, overlay, false, is_settable)?.map(|(frame, _)| frame))
+    Ok(eligible_window_from_batch(values, overlay, dialogs, is_settable)?.map(|(frame, _)| frame))
 }
 
-/// Like [`eligible_from_batch`], also taking dialogs when `dialogs` is set,
-/// and saying whether the window is one.
+/// Like [`eligible_from_batch`], also saying whether the window is a dialog.
 fn eligible_window_from_batch(
     values: &[CFTypeRef],
     overlay: bool,
@@ -1195,7 +1232,7 @@ fn identity_eligible_from_batch(
     if identifier != expected_identifier {
         return Ok(None);
     }
-    eligible_from_batch(&values[1..], false, is_settable)
+    eligible_from_batch(&values[1..], false, true, is_settable)
 }
 
 /// A window's frame if Nimble reads it, and whether it is a dialog, which
@@ -1222,10 +1259,10 @@ fn eligible_with_attributes(
     eligible_sequential(window, overlay, dialogs)
 }
 
-fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
-    let attributes = eligible_attributes(overlay);
+fn eligible(window: &CFType, dialogs: bool) -> Result<Option<Rect>, i32> {
+    let attributes = eligible_attributes(false);
     Ok(
-        eligible_with_attributes(window, overlay, false, &attributes, false)?
+        eligible_with_attributes(window, false, dialogs, &attributes, false)?
             .map(|(frame, _)| frame),
     )
 }
@@ -1328,6 +1365,7 @@ impl AxDesktop {
                 id: self.next,
                 number,
                 settable: false,
+                dialog: false,
             },
         );
         self.next
@@ -1578,16 +1616,44 @@ impl AxDesktop {
             .collect()
     }
 
+    fn resolve_identity(
+        &mut self,
+        identity: &Identity,
+        apps: Apps,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        let patient = self
+            .patient_until
+            .is_some_and(|until| Instant::now() < until);
+        if let Some(found) = self.known_isolation_window(identity, patient, apps) {
+            return Ok(Some(found));
+        }
+        loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            match identity_window(identity, patient, apps) {
+                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                found => {
+                    return Ok(found?
+                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
+                }
+            }
+        }
+    }
+
     fn known_isolation_window(
         &self,
         identity: &Identity,
         patient: bool,
+        apps: Apps,
     ) -> Option<(WindowId, Rect)> {
         let known = self
             .known
             .values()
             .find(|known| known.pid == identity.pid && known.number == Some(identity.number))?;
-        known_identity_frame(identity, &known.element, known.settable, patient)
+        known_identity_frame(identity, &known.element, known.settable, patient, apps)
             .map(|frame| (known.id, frame))
     }
 
@@ -1651,11 +1717,9 @@ impl AxDesktop {
             if found.iter().any(|seen: &Observed| seen.id == id) {
                 continue;
             }
-            if !app.overlay
-                && !dialog
-                && let Some(known) = self.known.get_mut(&id)
-            {
-                known.settable = true;
+            if let Some(known) = self.known.get_mut(&id) {
+                known.dialog = dialog;
+                known.settable |= !app.overlay && !dialog;
             }
             found.push(Observed {
                 app_ids: Vec::new(),
@@ -1850,23 +1914,30 @@ fn in_original_process<T>(
     Ok(window)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Apps {
+    Shown,
+    ShownOrHidden,
+}
+
 fn identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
     if !process_trusted() {
         return Err(IdentityError::Read(ACCESSIBILITY.into()));
     }
     in_original_process(identity, process_start, || {
-        eligible_identity_window(identity, patient)
+        eligible_identity_window(identity, patient, apps)
     })
 }
 
-fn identity_app_eligible(identity: &Identity) -> bool {
+fn identity_app_eligible(identity: &Identity, apps: Apps) -> bool {
     autoreleasepool(|_| {
         objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(identity.pid)
             .is_some_and(|app| {
-                !app.isHidden()
+                (apps == Apps::ShownOrHidden || !app.isHidden())
                     && !app.isTerminated()
                     && app
                         .bundleIdentifier()
@@ -1896,12 +1967,13 @@ fn known_identity_frame(
     element: &CFType,
     confirmed: bool,
     patient: bool,
+    apps: Apps,
 ) -> Option<Rect> {
     if !process_trusted() {
         return None;
     }
     in_original_process(identity, process_start, || {
-        if !identity_app_eligible(identity) {
+        if !identity_app_eligible(identity, apps) {
             return Ok(None);
         }
         let _restore = RestoreTimeout(element);
@@ -1932,7 +2004,7 @@ fn known_identity_frame(
         let matches = string(element, "AXIdentifier")
             .is_ok_and(|found| found.unwrap_or_default() == identity.identifier);
         Ok(matches
-            .then(|| eligible(element, false).ok().flatten())
+            .then(|| eligible(element, true).ok().flatten())
             .flatten())
     })
     .ok()
@@ -1942,8 +2014,9 @@ fn known_identity_frame(
 fn eligible_identity_window(
     identity: &Identity,
     patient: bool,
+    apps: Apps,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
-    if !identity_app_eligible(identity) {
+    if !identity_app_eligible(identity, apps) {
         return Err(
             identity.refusal("The original app is not currently eligible for Workspace recovery.")
         );
@@ -1979,7 +2052,7 @@ fn eligible_identity_window(
     let Some(element) = match_number(identity, candidates, server_has_window)? else {
         return Ok(None);
     };
-    let frame = eligible(&element, false)
+    let frame = eligible(&element, true)
         .map_err(|_| unavailable())?
         .ok_or_else(|| {
             identity.refusal("The original window is minimised, fullscreen or otherwise protected.")
@@ -2141,7 +2214,7 @@ impl Desktop for AxDesktop {
                 let items = array.get_all_values();
                 if items.len() == attributes.len() as usize {
                     batch_string(decode_batch_item(items[0])).map(|identifier| {
-                        let frame = eligible_from_batch(&items[1..], false, |name| {
+                        let frame = eligible_from_batch(&items[1..], false, true, |name| {
                             confirmed || settable(&element, name)
                         })
                         .ok()
@@ -2150,13 +2223,13 @@ impl Desktop for AxDesktop {
                     })
                 } else {
                     string(&element, "AXIdentifier").map(|identifier| {
-                        let frame = eligible(&element, false).ok().flatten();
+                        let frame = eligible(&element, true).ok().flatten();
                         (identifier.unwrap_or_default(), frame)
                     })
                 }
             } else {
                 string(&element, "AXIdentifier").map(|identifier| {
-                    let frame = eligible(&element, false).ok().flatten();
+                    let frame = eligible(&element, true).ok().flatten();
                     (identifier.unwrap_or_default(), frame)
                 })
             };
@@ -2243,26 +2316,14 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        let patient = self
-            .patient_until
-            .is_some_and(|until| Instant::now() < until);
-        if let Some(found) = self.known_isolation_window(identity, patient) {
-            return Ok(Some(found));
-        }
-        loop {
-            let patient = self
-                .patient_until
-                .is_some_and(|until| Instant::now() < until);
-            match identity_window(identity, patient) {
-                Err(IdentityError::Read(_) | IdentityError::Unanswered) if patient => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                found => {
-                    return Ok(found?
-                        .map(|(element, frame)| (self.identify(identity.pid, element), frame)));
-                }
-            }
-        }
+        self.resolve_identity(identity, Apps::Shown)
+    }
+
+    fn resolve_for_recovery(
+        &mut self,
+        identity: &Identity,
+    ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+        self.resolve_identity(identity, Apps::ShownOrHidden)
     }
 
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
@@ -2537,6 +2598,9 @@ impl Desktop for AxDesktop {
     fn focused_unlisted(&self) -> Option<Observed> {
         focused_unlisted(&self.known)
     }
+    fn reports_no_active_window(&self) -> bool {
+        front_app_shows_no_window().unwrap_or(false)
+    }
     fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
         let known = self.known.get(&id)?;
         if u32::try_from(known.pid) == Ok(std::process::id()) && !crate::main_window::managed() {
@@ -2650,7 +2714,7 @@ impl Desktop for AxDesktop {
         if !visible {
             return Err("Window is no longer visible.".into());
         }
-        eligible(&known.element, false)
+        eligible(&known.element, known.dialog)
             .ok()
             .flatten()
             .ok_or("Could not confirm the window's current frame.".into())
@@ -3413,7 +3477,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&standard, false, |_| true),
+            eligible_from_batch(&standard, false, false, |_| true),
             Ok(Some(Rect {
                 x: 10,
                 y: 21,
@@ -3422,7 +3486,7 @@ mod tests {
             }))
         );
         assert_eq!(
-            eligible_from_batch(&standard, false, |attr| attr != "AXSize"),
+            eligible_from_batch(&standard, false, false, |attr| attr != "AXSize"),
             Ok(None)
         );
 
@@ -3434,7 +3498,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&overlay, true, |attr| attr == "AXPosition"),
+            eligible_from_batch(&overlay, true, false, |attr| attr == "AXPosition"),
             Ok(Some(Rect {
                 x: 10,
                 y: 21,
@@ -3451,7 +3515,10 @@ mod tests {
             pos_val.as_CFTypeRef(),
             size_val.as_CFTypeRef(),
         ];
-        assert_eq!(eligible_from_batch(&dialog, false, |_| true), Ok(None));
+        assert_eq!(
+            eligible_from_batch(&dialog, false, false, |_| true),
+            Ok(None)
+        );
         // With a float rule that could match it, a dialog is read and needs
         // only a position Nimble can set.
         assert_eq!(
@@ -3482,7 +3549,10 @@ mod tests {
             pos_val.as_CFTypeRef(),
             size_val.as_CFTypeRef(),
         ];
-        assert_eq!(eligible_from_batch(&minimized, false, |_| true), Ok(None));
+        assert_eq!(
+            eligible_from_batch(&minimized, false, false, |_| true),
+            Ok(None)
+        );
 
         let short_circuited = [
             role_button.as_CFTypeRef(),
@@ -3493,7 +3563,7 @@ mod tests {
             ptr::null(),
         ];
         assert_eq!(
-            eligible_from_batch(&short_circuited, false, |_| unreachable!()),
+            eligible_from_batch(&short_circuited, false, false, |_| unreachable!()),
             Ok(None)
         );
 
@@ -3506,7 +3576,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&errored, false, |_| true),
+            eligible_from_batch(&errored, false, false, |_| true),
             Err(API_DISABLED)
         );
     }
@@ -3579,6 +3649,7 @@ mod tests {
             id,
             number,
             settable: true,
+            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "before", Some(62))),
@@ -3602,6 +3673,7 @@ mod tests {
             id,
             number,
             settable: true,
+            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "busy", None)),
@@ -3630,6 +3702,7 @@ mod tests {
             id,
             number,
             settable: true,
+            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "busy", None)),
@@ -4110,6 +4183,19 @@ mod tests {
             identity_eligible_from_batch(&batch, "OtherWindow", |_| unreachable!()),
             Ok(None)
         );
+        let subrole_dialog = CFString::from_static_string("AXDialog").as_CFType();
+        let mut dialog = batch;
+        dialog[2] = subrole_dialog.as_CFTypeRef();
+        assert_eq!(
+            identity_eligible_from_batch(&dialog, "MainWindow", |name| name == "AXPosition"),
+            Ok(Some(Rect {
+                x: 10,
+                y: 20,
+                width: 800,
+                height: 600,
+            })),
+            "a dialog a rule manages hides with its Workspace"
+        );
         let missing_id = [
             ptr::null(),
             role_window.as_CFTypeRef(),
@@ -4128,6 +4214,17 @@ mod tests {
                 height: 600,
             }))
         );
+    }
+
+    #[test]
+    fn an_app_shows_no_window_only_when_it_answers_so_or_its_window_is_minimised() {
+        assert!(no_window_in_front(Ok(None), || Ok(None)));
+        assert!(no_window_in_front(Ok(Some(true)), || unreachable!()));
+        assert!(no_window_in_front(Ok(None), || Ok(Some(true))));
+        assert!(!no_window_in_front(Ok(Some(false)), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Ok(Some(false))));
+        assert!(!no_window_in_front(Err(CANNOT_COMPLETE), || unreachable!()));
+        assert!(!no_window_in_front(Ok(None), || Err(CANNOT_COMPLETE)));
     }
 
     #[test]

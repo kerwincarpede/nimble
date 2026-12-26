@@ -170,6 +170,14 @@ impl Desks {
             .is_some_and(|desk| desk != self.current() && self.config.index(desk).is_some())
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn is_on_unselected_desk(&self, id: WindowId, screens: &[Screen]) -> bool {
+        !self.is_excluded(id)
+            && self.members.get(&id).is_some_and(|desk| {
+                self.config.index(desk).is_some() && !self.is_selected(desk, screens)
+            })
+    }
+
     #[cfg(any(not(target_os = "macos"), test))]
     pub(super) fn windows_elsewhere(&self, screens: &[Screen]) -> Vec<WindowId> {
         let showing: BTreeSet<_> = screens
