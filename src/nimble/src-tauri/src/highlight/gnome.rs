@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use super::{HighlightSettings, Placement, Roundness};
+use super::{HighlightSettings, Placement, Roundness, paint};
 use crate::gnome::client::Shell;
 use crate::tiling::Rect;
 use crate::wayland::model::Window;
@@ -62,8 +62,20 @@ pub(super) fn colour(setting: &str, opacity: u8) -> String {
     format!("{rgb}{alpha:02x}")
 }
 
+fn workspace_colour(settings: &HighlightSettings, desk: Option<&str>) -> Option<String> {
+    if settings.color != super::DESK_COLOUR {
+        return None;
+    }
+    let rgb = paint::resolve_color(settings, Some(desk?), None, super::is_dark(), None);
+    Some(format!("#{:02x}{:02x}{:02x}", rgb.r, rgb.g, rgb.b))
+}
+
 /// The border for the focused window, or none when it should not show.
-pub(super) fn border(settings: &HighlightSettings, focused: Option<&Window>) -> Option<Border> {
+pub(super) fn border(
+    settings: &HighlightSettings,
+    focused: Option<&Window>,
+    desk: Option<&str>,
+) -> Option<Border> {
     let window = focused.filter(|window| {
         window.normal
             && !window.transient
@@ -96,7 +108,12 @@ pub(super) fn border(settings: &HighlightSettings, focused: Option<&Window>) -> 
         },
         width,
         radius: corner + width - inset,
-        colour: colour(&settings.color, settings.opacity),
+        colour: colour(
+            workspace_colour(settings, desk)
+                .as_deref()
+                .unwrap_or(&settings.color),
+            settings.opacity,
+        ),
     })
 }
 
@@ -113,6 +130,7 @@ pub(super) fn start() {
             return;
         };
         let mut shown: Option<Border> = None;
+        let mut desk: Option<String> = None;
         let mut seen = u64::MAX;
         while !stop.load(Ordering::SeqCst) {
             let (settings, hidden) = {
@@ -129,7 +147,13 @@ pub(super) fn start() {
                         .into_iter()
                         .find(|window| window.id == id)
                 });
-                border(&settings, focused.as_ref())
+                if let Some(context) = focused
+                    .as_ref()
+                    .and_then(|window| crate::manager::highlight_context(window.id))
+                {
+                    desk = context.desk_color;
+                }
+                border(&settings, focused.as_ref(), desk.as_deref())
             };
             if next != shown {
                 let _ = match &next {
@@ -188,6 +212,19 @@ mod tests {
     }
 
     #[test]
+    fn the_border_takes_the_colour_of_its_workspace() {
+        let settings = HighlightSettings {
+            color: super::super::DESK_COLOUR.into(),
+            opacity: 100,
+            ..HighlightSettings::default()
+        };
+        let drawn = |desk| border(&settings, Some(&window()), desk).unwrap().colour;
+        assert_eq!(drawn(Some("#aa3344")), "#aa3344ff");
+        assert_ne!(drawn(Some("var(--c2)")), "#3584e4ff");
+        assert_eq!(drawn(None), "#3584e4ff");
+    }
+
+    #[test]
     fn the_border_follows_width_roundness_and_placement() {
         let mut settings = HighlightSettings {
             width: 4,
@@ -195,16 +232,16 @@ mod tests {
             placement: Placement::Outside,
             ..HighlightSettings::default()
         };
-        let outside = border(&settings, Some(&window())).unwrap();
+        let outside = border(&settings, Some(&window()), None).unwrap();
         assert_eq!((outside.frame.x, outside.frame.width), (100, 400));
         assert_eq!((outside.width, outside.radius), (4, 10));
         settings.placement = Placement::Inside;
-        let inside = border(&settings, Some(&window())).unwrap();
+        let inside = border(&settings, Some(&window()), None).unwrap();
         assert_eq!((inside.frame.x, inside.frame.width), (104, 392));
         assert_eq!(inside.radius, 6);
         settings.placement = Placement::Center;
         settings.roundness = Roundness::Auto(super::super::Auto::Auto);
-        let center = border(&settings, Some(&window())).unwrap();
+        let center = border(&settings, Some(&window()), None).unwrap();
         assert_eq!((center.frame.x, center.radius), (102, AUTO_RADIUS + 2));
     }
 
@@ -229,7 +266,7 @@ mod tests {
                     placement,
                     ..HighlightSettings::default()
                 };
-                let drawn = border(&settings, Some(&window())).unwrap();
+                let drawn = border(&settings, Some(&window()), None).unwrap();
                 assert_eq!(drawn.radius, corner + outside, "{settings:?}");
                 assert_eq!(drawn.frame.x - drawn.width, 100 - outside, "{settings:?}");
             }
@@ -242,12 +279,12 @@ mod tests {
         full.fullscreen = true;
         let settings = HighlightSettings::default();
         assert!(settings.hide_in_full_screen);
-        assert_eq!(border(&settings, Some(&full)), None);
+        assert_eq!(border(&settings, Some(&full), None), None);
         let shown = HighlightSettings {
             hide_in_full_screen: false,
             ..HighlightSettings::default()
         };
-        assert!(border(&shown, Some(&full)).is_some());
+        assert!(border(&shown, Some(&full), None).is_some());
     }
 
     #[test]
@@ -256,10 +293,13 @@ mod tests {
             ignore: vec!["Editor".into()],
             ..HighlightSettings::default()
         };
-        assert_eq!(border(&settings, Some(&window())), None);
+        assert_eq!(border(&settings, Some(&window()), None), None);
         let mut hidden = window();
         hidden.minimised = true;
-        assert_eq!(border(&HighlightSettings::default(), Some(&hidden)), None);
-        assert_eq!(border(&HighlightSettings::default(), None), None);
+        assert_eq!(
+            border(&HighlightSettings::default(), Some(&hidden), None),
+            None
+        );
+        assert_eq!(border(&HighlightSettings::default(), None, None), None);
     }
 }
