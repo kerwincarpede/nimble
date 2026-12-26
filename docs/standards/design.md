@@ -62,7 +62,7 @@ Motion answers something you did, then stops. At rest, nothing moves.
 
 - **Tokens.** `--ease` for most moves; `--snap`, which overshoots, for things settling into place; durations `--d1` (120 ms) for presses and hovers, `--d2` (180 ms) for colour, `--d3` (260 ms) for views and panels arriving.
 - **Small and quick.** Prefer transform and opacity. Keep a move under 300 ms unless it is a deliberate moment, such as the mark shuffling.
-- **Reduced motion.** Under `prefers-reduced-motion`, `App.css` turns animations and transitions off everywhere; feature stylesheets set `transition: none` on what they animate.
+- **Reduced motion.** Under `prefers-reduced-motion`, `App.css` turns animations and transitions off everywhere; feature stylesheets set `transition: none` on what they animate. Write the query as `@media (prefers-reduced-motion: reduce)`, never nested in another rule, and ask `reducedMotion()` in code: on macOS, Nimble passes on the system setting itself and switches those rules (`src/app/motion.ts`).
 
 ### How the Workspace bar moves
 

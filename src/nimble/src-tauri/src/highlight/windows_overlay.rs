@@ -3,7 +3,10 @@ use std::{
     collections::BTreeMap,
     ffi::c_void,
     mem::size_of,
-    sync::{Mutex, OnceLock},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -23,8 +26,9 @@ use windows::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, KillTimer, RegisterClassExW,
             SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE,
             SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowPos, ShowWindow,
-            SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+            SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WM_DWMCOLORIZATIONCOLORCHANGED,
+            WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+            WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
     core::{BOOL, PCWSTR, w},
@@ -267,6 +271,10 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if message == WM_DWMCOLORIZATIONCOLORCHANGED {
+        COLOURS_CHANGED.store(true, Ordering::SeqCst);
+        super::windows::post_draw();
+    }
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
@@ -328,6 +336,7 @@ struct RenderBatch {
 }
 
 static PENDING: Mutex<Option<RenderBatch>> = Mutex::new(None);
+static COLOURS_CHANGED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static SURFACES: RefCell<BTreeMap<String, Surface>> = const { RefCell::new(BTreeMap::new()) };
@@ -370,6 +379,11 @@ pub(super) fn drain() {
         .take();
     if let Some(batch) = pending {
         render(batch.seq, &batch.entries, batch.dark);
+    }
+    if COLOURS_CHANGED.swap(false, Ordering::SeqCst)
+        && super::forget_system_colour(&mut super::lock())
+    {
+        super::publish_overlays();
     }
 }
 

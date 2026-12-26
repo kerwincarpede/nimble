@@ -21,7 +21,7 @@ it("keeps the name of a new look when it could not be saved", async () => {
     overrides: { width: 6 }, accent: { dark: "#f4a259", light: "#b0611a" },
   } as ThemeFocus;
   render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider>
-    <FocusRow theme={theme} onChange={() => {}} focus={focus} />
+    <FocusRow theme={theme} onChange={() => {}} onSwitches={() => {}} focus={focus} />
   </ToastProvider></HostContext.Provider>);
   await user.click(await screen.findByRole("button", { name: "Change window focus" }));
   await user.click(screen.getByRole("button", { name: "Save look…" }));

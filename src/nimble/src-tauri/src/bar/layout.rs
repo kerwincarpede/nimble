@@ -283,7 +283,7 @@ pub(super) fn fit_full(
     full: Frame,
     notch_height: f64,
     desktop_top: f64,
-    thickness: f64,
+    Row { thickness, gap }: Row,
 ) -> Geometry {
     let top = full.y + full.height;
     if geometry.reservation.bottom.is_some() {
@@ -296,7 +296,7 @@ pub(super) fn fit_full(
                 ..geometry.frame
             },
             reservation: Reservation {
-                bottom: Some((desktop_top - bottom - height).floor() as i32),
+                bottom: Some((desktop_top - bottom - height - gap).floor() as i32),
                 ..geometry.reservation
             },
         };
@@ -309,7 +309,7 @@ pub(super) fn fit_full(
             ..geometry.frame
         },
         reservation: Reservation {
-            top: Some((desktop_top - top + height).ceil() as i32),
+            top: Some((desktop_top - top + height + gap).ceil() as i32),
             ..geometry.reservation
         },
     }
@@ -329,6 +329,12 @@ pub(super) fn clear_of_camera(
         top: Some(reservation.top.map_or(under, |top| top.max(under))),
         ..reservation
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Row {
+    pub thickness: f64,
+    pub gap: f64,
 }
 
 /// A side bar's size from its preset, in points.

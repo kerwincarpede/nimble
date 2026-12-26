@@ -169,15 +169,15 @@ pub(super) fn plan_in(
                 };
                 (frame, reservation)
             };
-            let gap_of = |rail: Option<layout::Rail>| rail.map_or(0.0, |rail| rail.gap);
-            let gap = gap_of(chosen.side_bar);
             let layout = chosen.layout;
-            let (frame, reservation) = frame_for(Placed {
+            let placed = Placed {
                 layout,
                 side_bar: chosen.side_bar,
                 row: chosen.row,
                 capsule_row: chosen.capsule_row,
-            });
+            };
+            let gap = placed.gap_past_frame();
+            let (frame, reservation) = frame_for(placed);
             let window_sides = sides(&id, bar_area.x, bar_area.width);
             let display = Display {
                 id,
@@ -198,6 +198,7 @@ pub(super) fn plan_in(
                 shape: Some(chosen.shape),
                 kind: chosen.kind,
                 drawn_notch: chosen.drawn_notch,
+                more_bars: !chosen.extras.is_empty(),
                 hidden_percentages: saved.hidden_percentages(),
             };
             let extras: Vec<Screen> = chosen
@@ -219,7 +220,7 @@ pub(super) fn plan_in(
                         frame,
                         visible,
                         reservation,
-                        gap: gap_of(extra.placed.side_bar),
+                        gap: extra.placed.gap_past_frame(),
                         full_screen,
                     }
                 })
@@ -285,8 +286,8 @@ pub(super) struct Chosen {
     pub fallback: Option<String>,
     /// A side bar's thickness, gap to windows and margin, from the preset.
     pub side_bar: Option<layout::Rail>,
-    /// A full-length top bar's thickness from the preset, in points.
-    pub row: Option<f64>,
+    /// A full-length top or bottom bar's size from the preset, in points.
+    pub row: Option<layout::Row>,
     /// A floating, islands or fit bar's row: margin, thickness and gap.
     pub capsule_row: Option<f64>,
     /// How the bar window draws the first bar from the preset.
@@ -694,7 +695,7 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
         .collect();
     let bars = bars.as_slice();
     let unplaced = geometry::unplaced_reason(bars, &sides);
-    let beside = across(bars, &sides, screen);
+    let beside = across(bars, &sides, screen, notch_height);
     let first_bar = &bars[0];
     let first = place_beside(first_bar, sides[0], beside);
     let extras: Vec<Extra> = if top_only {
@@ -755,10 +756,17 @@ fn at_camera(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> bar_prese
 pub(super) struct Placed {
     pub layout: Layout,
     pub side_bar: Option<layout::Rail>,
-    pub row: Option<f64>,
+    pub row: Option<layout::Row>,
     /// A floating, islands or fit bar's row from the preset: its margin,
     /// thickness and gap to windows.
     pub capsule_row: Option<f64>,
+}
+
+impl Placed {
+    fn gap_past_frame(&self) -> f64 {
+        let rail = self.side_bar.map(|rail| rail.gap);
+        rail.or(self.row.map(|row| row.gap)).unwrap_or_default()
+    }
 }
 
 /// A bar after a display's first, with its own window.
@@ -805,13 +813,25 @@ fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
 
 /// The room a preset's top and bottom bars keep on a display, from where
 /// `geometry::place` puts them, so its side bars stop short of them.
-fn across(bars: &[bar_presets::Bar], sides: &[Side], screen: Rect) -> (f64, f64) {
+fn across(
+    bars: &[bar_presets::Bar],
+    sides: &[Side],
+    screen: Rect,
+    notch_height: f64,
+) -> (f64, f64) {
     let room = |edge: Side| {
         bars.iter()
             .zip(sides)
             .find(|(_, side)| **side == edge)
             .map_or(0.0, |(bar, side)| {
-                f64::from(geometry::place(bar, *side, screen, 0, 0).reserve)
+                let reserve = f64::from(geometry::place(bar, *side, screen, 0, 0).reserve);
+                if edge == Side::Bottom {
+                    reserve
+                } else if bar.length == Length::Full {
+                    reserve + (notch_height - f64::from(bar.thickness)).max(0.0)
+                } else {
+                    reserve.max(notch_height)
+                }
             })
     };
     (room(Side::Top), room(Side::Bottom))
@@ -843,7 +863,10 @@ fn place_beside(bar: &bar_presets::Bar, side: Side, (above, below): (f64, f64)) 
         below,
     });
     let row = (layout == Layout::Full || (layout == Layout::Bottom && bar.length == Length::Full))
-        .then(|| f64::from(bar.thickness));
+        .then(|| layout::Row {
+            thickness: f64::from(bar.thickness),
+            gap: f64::from(bar.gap),
+        });
     let own_row = matches!(layout, Layout::Bottom | Layout::Capsules) && row.is_none();
     let capsule_row = own_row.then(|| f64::from(bar.margin + bar.thickness + bar.gap));
     Placed {
@@ -1131,6 +1154,86 @@ mod tests {
             (28.0, Some(982 - 1440 + 28)),
             "Ember is 28 px"
         );
+    }
+
+    fn full_length(edge: Edge, thickness: u32, gap: u32) -> bar_presets::Bar {
+        bar_presets::Bar {
+            edge,
+            length: Length::Full,
+            thickness,
+            gap,
+            ..bar_presets::Bar::default()
+        }
+    }
+
+    fn file_theme_on(area: DisplayArea, bars: Vec<bar_presets::Bar>) -> Vec<Screen> {
+        let mut saved = top_bars();
+        saved.theme.id = "file".into();
+        let mut screens = plan_in(
+            vec![area],
+            982.0,
+            &saved,
+            &file("file", bars),
+            false,
+            |_, _, _| None,
+        );
+        screens.retain(|screen| screen.display.layout != Layout::NotchTab.name());
+        screens
+    }
+
+    #[test]
+    fn a_theme_file_s_gap_keeps_windows_away_from_a_full_length_bar_on_every_edge() {
+        let reserved = |edge, gap| {
+            let screens = file_theme_on(area("d", false, true), vec![full_length(edge, 40, gap)]);
+            assert_eq!(screens.len(), 1);
+            assert_eq!(screens[0].gap, f64::from(gap));
+            screens[0].reservation
+        };
+        assert_eq!(reserved(Edge::Top, 0).top, Some(40));
+        assert_eq!(reserved(Edge::Top, 32).top, Some(72));
+        assert_eq!(reserved(Edge::Bottom, 0).bottom, Some(942));
+        assert_eq!(reserved(Edge::Bottom, 32).bottom, Some(910));
+        assert_eq!(reserved(Edge::Left, 0).left, Some(40));
+        assert_eq!(reserved(Edge::Left, 32).left, Some(72));
+    }
+
+    #[test]
+    fn a_side_bar_starts_below_a_top_bar_that_grew_to_the_camera() {
+        for length in [Length::Full, Length::Floating] {
+            for (thickness, gap) in [(28, 0), (28, 8), (40, 0)] {
+                let top = bar_presets::Bar {
+                    length,
+                    margin: 1,
+                    ..full_length(Edge::Top, thickness, gap)
+                };
+                let bars = vec![top, full_length(Edge::Left, 40, 0)];
+                let screens = file_theme_on(area("d", true, true), bars);
+                let [top, side] = &screens[..] else {
+                    panic!("a top bar and a side bar");
+                };
+                assert_eq!(
+                    982.0 - side.frame.y - side.frame.height,
+                    f64::from(top.reservation.top.unwrap()),
+                    "{length:?}, {thickness} thick with a gap of {gap}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn each_bar_of_a_display_knows_whether_there_are_more() {
+        let told = |bars| {
+            file_theme_on(area("d", false, true), bars)
+                .iter()
+                .map(|screen| screen.display.more_bars)
+                .collect::<Vec<_>>()
+        };
+        let (top, bottom) = (
+            full_length(Edge::Top, 40, 0),
+            full_length(Edge::Bottom, 40, 0),
+        );
+        assert_eq!(told(vec![top.clone()]), [false]);
+        assert_eq!(told(vec![top, bottom]), [true, true]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
-import { reducedMotion } from "../app/motion";
+import { useReducedMotion } from "../app/motion";
 import { moveRadio } from "../app/radioGroup";
 import { useHost } from "../app/platform";
 import { leader as request } from "./api";
@@ -17,6 +17,7 @@ const MOTIONS: { value: MenuMotion; label: string; text: string }[] = [
 
 export default function MenuSettingsSection() {
   const { platform, wayland, compositor } = useHost();
+  const still = useReducedMotion();
   const [autosave, setAutosave] = useAutosave();
   const [settings, setSettings] = useState<MenuSettings | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -180,7 +181,7 @@ export default function MenuSettingsSection() {
           }} />
         </div>
       </section>
-      {settings && settings.motion !== "off" && reducedMotion() && <p className="msg warn">Your system asks for less motion, so the menu appears at once.</p>}
+      {settings && settings.motion !== "off" && still && <p className="msg warn">Your system asks for less motion, so the menu appears at once.</p>}
       {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
     </>
   );

@@ -180,10 +180,11 @@ function Bar() {
   const active = presetValues(state?.display.preset);
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   const runningBench = state?.bench && !isTerminal(state.bench) ? state.bench.id : null;
-  const failure = failed?.workspace === currentName && failed.bench === runningBench ? failed.message : null;
+  if (failed && (failed.workspace !== currentName || failed.bench !== runningBench)) setFailed(null);
+  const failure = failed?.message ?? null;
   const capsuleMotion = Boolean(state);
-  const paired = state?.display.layout === "notch-tab" || (state?.platform === "macos" && state.display.notchHeight > 0
-    && (state.display.layout === "rail-left" || state.display.layout === "rail-right"));
+  const paired = state?.display.layout === "notch-tab" || state?.display.moreBars
+    || (state?.platform === "macos" && state.display.notchHeight > 0 && ["bottom", "rail-left", "rail-right"].includes(state.display.layout));
   const panelSession = panel?.session ?? null;
   const [pointerSession, setPointerSession] = useState<number | null | undefined | "reported">(undefined);
   const hovering = pointerSession === "reported" || pointerSession === panelSession;
@@ -408,7 +409,7 @@ function Bar() {
     if (panel) {
       const island = islandOf(bar.current);
       const side = bar.current?.dataset.side ?? "top";
-      const across = !island || side === "top" || side === "bottom";
+      const across = side === "top" || side === "bottom";
       const [back, forward] = across ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
       const inward = { top: "ArrowDown", bottom: "ArrowUp", left: "ArrowRight", right: "ArrowLeft" }[side];
       if ((event.key === back || event.key === forward) && arrowsFree(active)) {

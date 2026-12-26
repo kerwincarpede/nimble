@@ -99,7 +99,7 @@ pub(super) fn strip_for(
         Layout::Bottom => {
             #[allow(clippy::cast_possible_truncation)]
             let room = ((SHADOW_BELOW * scale).round() as i32).min(window.height());
-            Some((Edge::Bottom, window.height() - room))
+            Some((Edge::Bottom, window.height() - room + gap))
         }
         _ => {
             let room = if layout == Layout::Capsules {
@@ -110,7 +110,7 @@ pub(super) fn strip_for(
             } else {
                 0
             };
-            Some((Edge::Top, window.bottom - room - clear.top))
+            Some((Edge::Top, window.bottom - room - clear.top + gap))
         }
     }
     .filter(|(_, thickness)| *thickness > 0)
@@ -1159,6 +1159,11 @@ mod tests {
         assert_eq!(
             strip_for(Layout::Full, window(0, 48), MONITOR, 1.5, 0.0),
             Some((Edge::Top, 48))
+        );
+        assert_eq!(
+            strip_for(Layout::Full, window(0, 48), MONITOR, 1.5, 8.0),
+            Some((Edge::Top, 60)),
+            "a theme file's gap"
         );
         // The Capsules window keeps 24pt of shadow room below its row.
         assert_eq!(

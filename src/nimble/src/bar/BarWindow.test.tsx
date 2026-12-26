@@ -186,6 +186,23 @@ describe("Workspace bar", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("forgets a bar error for good once another Workspace has shown", async () => {
+    const user = userEvent.setup();
+    const state = displayState(5, false);
+    mockCommands({
+      bar_state: () => state,
+      bar_switch_workspace: () => { throw new Error("Could not switch"); },
+    });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: "Workspace 4" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch");
+    const rows = state.workspaces.rows.map((row) => ({ ...row, showing: row.name === "4" ? true : row.name === "Code" ? false : row.showing }));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, workspaces: { ...state.workspaces, rows } }));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3 }));
+    expect(screen.getByRole("button", { name: "Workspace Code" })).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("steps through only this display's Workspaces with the wheel over them, a notch at a time", async () => {
     const state = displayState(5, false);
     const rows = state.workspaces.rows.map((row) => (row.name === "4" ? { ...row, showing: false } : row));
@@ -389,6 +406,53 @@ describe("Workspace bar", () => {
     await user.tab();
     await waitFor(() => expect(readings[0]).toHaveFocus());
     expect(rail).toHaveAttribute("data-keyboard", "true");
+  });
+
+  const readingsOf = (bar: HTMLElement) => Array.from(bar.querySelectorAll<HTMLButtonElement>(".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup"));
+
+  it("goes back from a bottom bar's first reading to the Workspaces round the camera", async () => {
+    const user = userEvent.setup();
+    const calls = mockCommands({
+      bar_state: () => displayState(4, true, "bottom"),
+      bar_release: () => null,
+      bar_focus_pass: () => true,
+    });
+    render(<BarWindow />);
+    const bar = await screen.findByRole("main");
+    await act(() => emit(BAR_FOCUS_EVENT, "first"));
+    await user.tab({ shift: true });
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_focus_pass", payload: { forward: false } }));
+    await waitFor(() => expect(bar).not.toHaveAttribute("data-keyboard"));
+  });
+
+  it("passes the keyboard on to the display's next bar when a theme file draws several", async () => {
+    const user = userEvent.setup();
+    const state = displayState(0, false, "full", [{ id: "workspaces", enabled: false }]);
+    const calls = mockCommands({
+      bar_state: () => ({ ...state, display: { ...state.display, moreBars: true } }),
+      bar_release: () => null,
+      bar_focus_pass: () => true,
+    });
+    render(<BarWindow />);
+    const bar = await screen.findByRole("main");
+    await act(() => emit(BAR_FOCUS_EVENT, "last"));
+    await waitFor(() => expect(readingsOf(bar).slice(-1)[0]).toHaveFocus());
+    await user.tab();
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_focus_pass", payload: { forward: true } }));
+    await waitFor(() => expect(bar).not.toHaveAttribute("data-keyboard"));
+    expect(calls.some((call) => call.cmd === "bar_release")).toBe(false);
+  });
+
+  it("gives the keyboard back when asked for the layout choices without Workspaces to show", async () => {
+    const calls = mockCommands({
+      bar_state: () => displayState(0, false, "full", [{ id: "workspaces", enabled: false }]),
+      bar_release: () => null,
+    });
+    render(<BarWindow />);
+    const bar = await screen.findByRole("main");
+    await act(() => emit(BAR_FOCUS_EVENT, "layout"));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ cmd: "bar_release" })));
+    expect(bar).not.toHaveAttribute("data-keyboard");
   });
 
   it("ignores keys until bar-focus gives it the keyboard", async () => {
@@ -1086,6 +1150,20 @@ describe("System panel", () => {
     fireEvent.keyDown(chart, { key: "ArrowLeft" });
     fireEvent.pointerMove(chart, { clientX: 10 });
     expect(chart.parentElement?.querySelector(".bar-system-readout")).toBeEmptyDOMElement();
+  });
+
+  it.each(["rail-left", "rail-right"] as const)("moves between open panels with Up and Down on the %s bar", async (layout) => {
+    const user = userEvent.setup();
+    const state = displayState(0, false, layout);
+    mockSystem(state);
+    await user.click(await screen.findByRole("button", { name: "CPU: 18%" }));
+    await screen.findByRole("dialog", { name: "CPU" });
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("dialog", { name: "CPU" })).toBeVisible();
+    await user.keyboard("{ArrowDown}");
+    expect(await screen.findByRole("dialog", { name: "Memory" })).toBeVisible();
+    await user.keyboard("{ArrowUp}");
+    expect(await screen.findByRole("dialog", { name: "CPU" })).toBeVisible();
   });
 
   it("keeps memory available on a narrow rail with window management off", async () => {

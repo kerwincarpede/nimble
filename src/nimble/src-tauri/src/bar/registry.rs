@@ -758,7 +758,6 @@ impl Registry {
         wanted: Option<&str>,
         start: Option<&str>,
     ) -> Option<String> {
-        // A rail can have a separate Workspaces tab. Readings live on the rail.
         let reading = reading_for(start);
         let layouts = start == Some("layout");
         let eligible = |panel: &PanelState| {
@@ -766,18 +765,20 @@ impl Registry {
                 && reading.is_none_or(|widget| super::opt_in::shows(&panel.display, widget.id))
                 && (!layouts || shows_workspaces_panel(&panel.display))
         };
-        let interactive = |label: &str| self.panels.get(label).is_some_and(eligible);
-        let first = |on: &dyn Fn(&PanelState) -> bool| {
-            self.panels
-                .iter()
-                .find(|(_, panel)| on(panel) && eligible(panel))
-                .map(|(label, _)| label.clone())
+        let on = |id: &str| {
+            let mut bars = self.bars_on(id);
+            bars.retain(|(_, panel)| eligible(panel));
+            bars.iter()
+                .find(|(_, panel)| reading.is_some() || shows_workspaces_panel(&panel.display))
+                .or(bars.first())
+                .map(|(label, _)| (*label).clone())
         };
         wanted
-            .and_then(|id| {
-                keyboard_label(id, interactive).or_else(|| first(&|panel| panel.display.id == id))
+            .and_then(on)
+            .or_else(|| {
+                let panel = self.panels.values().find(|panel| eligible(panel))?;
+                on(&panel.display.id)
             })
-            .or_else(|| first(&|_| true))
             .filter(|label| !layouts || self.has_current_workspace(label))
     }
 
@@ -789,6 +790,30 @@ impl Registry {
                 .iter()
                 .any(|row| row.showing && row.display_id.as_deref() == Some(&panel.display.id))
         })
+    }
+
+    fn bars_on(&self, id: &str) -> Vec<(&String, &PanelState)> {
+        let mut bars: Vec<_> = self
+            .panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && panel.display.id == id)
+            .collect();
+        bars.sort_by_key(|(_, panel)| {
+            (
+                panel.display.layout != Layout::NotchTab.name(),
+                panel.display.bar,
+            )
+        });
+        bars
+    }
+
+    #[cfg(any(test, target_os = "macos", target_os = "linux"))]
+    pub(super) fn keyboard_sibling(&self, label: &str, forward: bool) -> Option<String> {
+        let bars = self.bars_on(&self.panels.get(label)?.display.id);
+        let at = bars.iter().position(|(bar, _)| *bar == label)?;
+        let step = if forward { 1 } else { bars.len() - 1 };
+        let (next, _) = bars[(at + step) % bars.len()];
+        (next != label).then(|| next.clone())
     }
 
     pub(super) fn no_keyboard_target(&self, start: Option<&str>) -> String {
@@ -999,36 +1024,30 @@ pub(super) fn pass_start(forward: bool) -> &'static str {
     if forward { "first" } else { "last" }
 }
 
-pub(super) fn keyboard_sibling(label: &str) -> Option<String> {
+fn first_bar_label(label: &str) -> &str {
     if let Some(bar) = label.strip_suffix("-tab") {
-        return bar.starts_with("bar-").then(|| bar.to_owned());
+        return bar;
     }
-    label.starts_with("bar-").then(|| format!("{label}-tab"))
+    label
+        .rsplit_once(":bar")
+        .filter(|(_, index)| !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(label, |(bar, _)| bar)
 }
 
 /// Whether `label` is a display's first bar: not its Workspace tab and not
 /// one of its preset's further bars.
 pub(super) fn display_label_is_bar(label: &str) -> bool {
-    let extra = label.rsplit_once(":bar").is_some_and(|(_, index)| {
-        !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
-    });
-    !label.ends_with("-tab") && !extra
+    first_bar_label(label) == label
 }
 
 pub(super) fn steps_aside(label: &str, aside: Option<&str>) -> bool {
-    aside.is_some_and(|aside| label == aside || label.strip_suffix("-tab") == Some(aside))
+    aside == Some(first_bar_label(label))
 }
 
 fn reading_for(start: Option<&str>) -> Option<super::widgets::Widget> {
     start
         .filter(|start| !matches!(*start, "layout" | "overview"))
         .and_then(super::widgets::by_panel_name)
-}
-
-pub(super) fn keyboard_label(id: &str, interactive: impl Fn(&str) -> bool) -> Option<String> {
-    [tab_label(id), label(id)]
-        .into_iter()
-        .find(|label| interactive(label))
 }
 pub(super) fn commit_detail(
     registry: &Mutex<Registry>,
@@ -1111,6 +1130,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         shape: test_shape(Layout::Full),
         kind: "external",
         drawn_notch: false,
+        more_bars: false,
         hidden_percentages: Vec::new(),
     };
     (
@@ -1688,22 +1708,102 @@ mod tests {
     }
 
     #[test]
-    fn the_keyboard_goes_to_a_rails_notch_tab_where_its_workspaces_are() {
-        let both = |label: &str| label == "bar-a" || label == "bar-a-tab";
-        assert_eq!(keyboard_label("a", both).as_deref(), Some("bar-a-tab"));
-        let bar_only = |label: &str| label == "bar-a";
-        assert_eq!(keyboard_label("a", bar_only).as_deref(), Some("bar-a"));
-        assert_eq!(keyboard_label("b", both), None);
+    fn every_bar_of_a_theme_file_steps_under_the_menu_bar_on_its_display() {
+        let first = label("a");
+        let aside = Some(first.as_str());
+        assert!(steps_aside(&extra_label("a", 1), aside));
+        assert!(steps_aside(&extra_label("a", 12), aside));
+        assert!(!steps_aside(&extra_label("b", 1), aside));
+        assert!(!steps_aside(&extra_label("a", 1), None));
+    }
+
+    fn with_a_tab(registry: &mut Registry) {
+        let mut tab = registry.panels["bar-a"].clone();
+        tab.display.layout = Layout::NotchTab.name();
+        tab.display.shape = None;
+        registry.panels.insert(tab_label("a"), tab);
+    }
+
+    fn with_a_second_bar(registry: &mut Registry) {
+        let mut second = registry.panels["bar-a"].clone();
+        second.display.bar = 1;
+        registry.panels.insert(extra_label("a", 1), second);
     }
 
     #[test]
-    fn the_keyboard_passes_between_a_rail_and_its_notch_tab() {
-        assert_eq!(keyboard_sibling("bar-a-tab").as_deref(), Some("bar-a"));
-        assert_eq!(keyboard_sibling("bar-a").as_deref(), Some("bar-a-tab"));
-        assert_eq!(keyboard_sibling("main"), None);
-        assert_eq!(keyboard_sibling("settings-tab"), None);
+    fn the_keyboard_passes_between_a_bar_and_its_notch_tab() {
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32), panel("b", true, 32)]),
+            ..Registry::default()
+        };
+        assert_eq!(registry.keyboard_sibling("bar-a", true), None);
+        assert_eq!(registry.keyboard_sibling("main", true), None);
+        with_a_tab(&mut registry);
+        for forward in [true, false] {
+            let next = |label| registry.keyboard_sibling(label, forward);
+            assert_eq!(next("bar-a-tab").as_deref(), Some("bar-a"));
+            assert_eq!(next("bar-a").as_deref(), Some("bar-a-tab"));
+        }
+        registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
+        assert_eq!(registry.keyboard_sibling("bar-a", true), None);
         assert_eq!(pass_start(true), "first");
         assert_eq!(pass_start(false), "last");
+    }
+
+    #[test]
+    fn the_keyboard_passes_through_every_bar_of_a_display() {
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32), panel("b", true, 32)]),
+            ..Registry::default()
+        };
+        with_a_tab(&mut registry);
+        with_a_second_bar(&mut registry);
+        let order = ["bar-a-tab", "bar-a", "bar-a:bar1", "bar-a-tab"];
+        for step in order.windows(2) {
+            assert_eq!(
+                registry.keyboard_sibling(step[0], true).as_deref(),
+                Some(step[1])
+            );
+            assert_eq!(
+                registry.keyboard_sibling(step[1], false).as_deref(),
+                Some(step[0])
+            );
+        }
+    }
+
+    #[test]
+    fn the_keyboard_goes_to_the_bar_of_the_display_that_shows_the_workspaces() {
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32)]),
+            ..Registry::default()
+        };
+        with_a_second_bar(&mut registry);
+        let workspaces = |enabled| crate::bar::settings::WidgetSetting {
+            id: "workspaces".into(),
+            enabled,
+            zone: None,
+        };
+        let mut show = |label: &str, enabled| {
+            registry.panels.get_mut(label).unwrap().display.widgets = vec![workspaces(enabled)];
+        };
+        show("bar-a", false);
+        show("bar-a:bar1", true);
+        for wanted in [Some("a"), None] {
+            for start in [None, Some("layout"), Some("overview")] {
+                assert_eq!(
+                    registry.keyboard_target(wanted, start).as_deref(),
+                    Some("bar-a:bar1")
+                );
+            }
+        }
+        let mut show = |label: &str, enabled| {
+            registry.panels.get_mut(label).unwrap().display.widgets = vec![workspaces(enabled)];
+        };
+        show("bar-a:bar1", false);
+        assert_eq!(
+            registry.keyboard_target(Some("a"), None).as_deref(),
+            Some("bar-a")
+        );
     }
 
     #[test]
@@ -1785,6 +1885,7 @@ mod tests {
             shape: test_shape(Layout::RailLeft),
             kind: "external",
             drawn_notch: false,
+            more_bars: false,
             hidden_percentages: Vec::new(),
         };
         let mut tab = rail.clone();
@@ -1872,6 +1973,7 @@ mod tests {
                 shape: test_shape(layout),
                 kind: "external",
                 drawn_notch: false,
+                more_bars: false,
                 hidden_percentages: Vec::new(),
             };
         let mut registry = Registry::default();

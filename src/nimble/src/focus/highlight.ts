@@ -9,12 +9,17 @@ export interface SavedPreset extends Look {
   name: string;
 }
 
-export interface HighlightSettings {
+export const SWITCH_KEYS = ["enabled", "signals", "hideInFullScreen", "hideWhileMoving", "ignore"] as const;
+
+export interface HighlightSwitches {
   enabled: boolean;
   signals: boolean;
   hideInFullScreen: boolean;
   hideWhileMoving: boolean;
   ignore: string[];
+}
+
+export interface HighlightSettings extends HighlightSwitches {
   presets: SavedPreset[];
 }
 
@@ -153,18 +158,25 @@ function normaliseLook(raw: Record<string, unknown>): Look {
   };
 }
 
-function normalisePresets(value: unknown): SavedPreset[] {
-  if (!Array.isArray(value)) return [];
+function sortPresets(value: unknown): { listed: SavedPreset[]; unlisted: unknown[] } {
+  const listed: SavedPreset[] = [];
+  const unlisted: unknown[] = [];
   const seen = new Set<string>();
-  const presets: SavedPreset[] = [];
-  for (const item of value) {
+  for (const item of Array.isArray(value) ? value : []) {
     const raw = record(item);
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
-    if (presetNameProblem(name) || seen.has(name.toLowerCase())) continue;
+    if (presetNameProblem(name) || seen.has(name.toLowerCase())) {
+      unlisted.push(item);
+      continue;
+    }
     seen.add(name.toLowerCase());
-    presets.push({ name, ...normaliseLook(raw) });
+    listed.push({ name, ...normaliseLook(raw) });
   }
-  return presets;
+  return { listed, unlisted };
+}
+
+export function withUnlistedPresets(next: HighlightSettings, stored: unknown) {
+  return { ...next, presets: [...next.presets, ...sortPresets(record(stored).presets).unlisted] };
 }
 
 const KEPT_LOOK = "Custom look";
@@ -187,7 +199,7 @@ export function normalise(value: unknown): HighlightSettings {
     hideInFullScreen: typeof raw.hideInFullScreen === "boolean" ? raw.hideInFullScreen : d.hideInFullScreen,
     hideWhileMoving: typeof raw.hideWhileMoving === "boolean" ? raw.hideWhileMoving : d.hideWhileMoving,
     ignore: Array.isArray(raw.ignore) ? raw.ignore.filter((item): item is string => typeof item === "string" && item.trim() !== "").map((item) => item.trim()) : d.ignore,
-    presets: withKeptLook(normalisePresets(raw.presets), raw.custom),
+    presets: withKeptLook(sortPresets(raw.presets).listed, raw.custom),
   };
 }
 

@@ -1,7 +1,10 @@
-import { render, renderHook } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { reducedMotion, useFlip } from "./motion";
+import { readCss } from "../test/css";
+import { mockCommands } from "../test/mockCommands";
+import { followReducedMotion, REDUCED_MOTION_EVENT, reducedMotion, useFlip, useReducedMotion } from "./motion";
 
 function List({ order }: { order: string[] }) {
   const ref = useRef<HTMLUListElement>(null);
@@ -38,6 +41,96 @@ describe("reducedMotion", () => {
     expect(reducedMotion()).toBe(true);
     vi.stubGlobal("matchMedia", matchMedia(false));
     expect(reducedMotion()).toBe(false);
+  });
+});
+
+describe("followReducedMotion", () => {
+  const QUERY = "(prefers-reduced-motion: reduce)";
+  let stop = () => {};
+  let removeStyles: (() => void)[] = [];
+  afterEach(() => {
+    stop();
+    for (const remove of removeStyles) remove();
+    removeStyles = [];
+    vi.unstubAllGlobals();
+  });
+
+  function addStyles() {
+    const style = document.createElement("style");
+    style.textContent = `.moves { transition: opacity 1s; } @media ${QUERY} { .moves { transition: none; } } @media (min-width: 1px) { .moves { color: red; } }`;
+    document.head.append(style);
+    removeStyles.push(() => style.remove());
+    return () => [...style.sheet!.cssRules].slice(1).map((rule) => (rule as CSSMediaRule).media.mediaText);
+  }
+
+  function Page() {
+    return <p>{useReducedMotion() ? "still" : "moving"}</p>;
+  }
+
+  it("turns motion off and on without a reload when Nimble says the setting changed", async () => {
+    vi.stubGlobal("matchMedia", matchMedia(false));
+    mockCommands({ reduced_motion: () => false });
+    const queries = addStyles();
+    render(<Page />);
+    act(() => { stop = followReducedMotion(); });
+    await waitFor(() => expect(queries()).toEqual(["not all", "(min-width: 1px)"]));
+    expect(screen.getByText("moving")).toBeVisible();
+
+    await act(() => emit(REDUCED_MOTION_EVENT, true));
+    expect(screen.getByText("still")).toBeVisible();
+    expect(reducedMotion()).toBe(true);
+    expect(queries()).toEqual(["all", "(min-width: 1px)"]);
+
+    await act(() => emit(REDUCED_MOTION_EVENT, false));
+    expect(screen.getByText("moving")).toBeVisible();
+    expect(reducedMotion()).toBe(false);
+    expect(queries()).toEqual(["not all", "(min-width: 1px)"]);
+  });
+
+  it("starts from Nimble's answer when the web view's own is out of date, also in styles that load later", async () => {
+    vi.stubGlobal("matchMedia", matchMedia(true));
+    mockCommands({ reduced_motion: () => false });
+    render(<Page />);
+    expect(screen.getByText("still")).toBeVisible();
+    act(() => { stop = followReducedMotion(); });
+    expect(await screen.findByText("moving")).toBeVisible();
+    const queries = addStyles();
+    document.head.lastElementChild!.dispatchEvent(new Event("load"));
+    expect(queries()).toEqual(["not all", "(min-width: 1px)"]);
+  });
+
+  it("keeps a change that arrives before the first answer", async () => {
+    let answer: (reduced: boolean) => void = () => {};
+    const asked = new Promise<boolean>((resolve) => { answer = resolve; });
+    const calls = mockCommands({ reduced_motion: () => asked });
+    render(<Page />);
+    act(() => { stop = followReducedMotion(); });
+    await waitFor(() => expect(calls.some(({ cmd }) => cmd === "reduced_motion")).toBe(true));
+    await act(() => emit(REDUCED_MOTION_EVENT, true));
+    await act(async () => answer(false));
+    expect(screen.getByText("still")).toBeVisible();
+  });
+
+  it("leaves other systems to the media query", async () => {
+    vi.stubGlobal("matchMedia", matchMedia(true));
+    const calls = mockCommands({ reduced_motion: () => null });
+    const queries = addStyles();
+    act(() => { stop = followReducedMotion(); });
+    await waitFor(() => expect(calls.some(({ cmd }) => cmd === "reduced_motion")).toBe(true));
+    await act(async () => {});
+    expect(reducedMotion()).toBe(true);
+    expect(queries()).toEqual([QUERY, "(min-width: 1px)"]);
+  });
+
+  it("finds every reduced motion rule in the stylesheets", () => {
+    const files = Object.keys(import.meta.glob("../**/*.css"));
+    expect(files.length).toBeGreaterThan(30);
+    for (const file of files) {
+      const css = readCss(`src/app/${file}`);
+      const named = css.match(/prefers-reduced-motion/g)?.length ?? 0;
+      const reachable = css.match(/^@media \(prefers-reduced-motion: reduce\) \{/gm)?.length ?? 0;
+      expect(reachable, file).toBe(named);
+    }
   });
 });
 

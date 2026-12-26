@@ -29,6 +29,7 @@ export interface BarDisplay {
   fallback?: string;
   /** The bar draws a notch at the top of a display without one; the notch sizes describe it. */
   drawnNotch?: boolean;
+  moreBars?: boolean;
   /** The number widgets whose % numbers are hidden; missing while every one shows them. */
   hiddenPercentages?: CapsuleId[];
 }
