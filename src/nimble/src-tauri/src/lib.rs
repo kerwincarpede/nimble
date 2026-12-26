@@ -21,6 +21,7 @@ mod macos_ax;
 mod macos_windows;
 pub mod main_window;
 pub mod manager;
+mod region;
 pub mod runtime;
 mod startup;
 mod statistics;
@@ -87,6 +88,7 @@ pub fn run() {
             background::on_second_launch(app, &args);
         }))
         .plugin(startup::state_before_windows(startup::open_runtime))
+        .plugin(region::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())

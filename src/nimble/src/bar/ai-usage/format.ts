@@ -1,4 +1,4 @@
-import { ENGLISH_DATES } from "../../app/format";
+import { ENGLISH_DATES, time } from "../../app/format";
 import type { Platform } from "../../runtime/types";
 import type { AiBalance, AiLimit, AiProvider, AiSummary, AiWarning } from "./api";
 
@@ -55,13 +55,13 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 export function runsOutText(at: number, now: Date = new Date()): string {
   const when = new Date(at * 1000);
   if (sameDay(when, now)) {
-    return `at ${when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+    return `at ${time(when)}`;
   }
   return `on ${when.toLocaleDateString(ENGLISH_DATES, { weekday: "long" })}`;
 }
 
 export function nextCheckText(at: number): string {
-  return `Next check at ${new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`;
+  return `Next check at ${time(new Date(at * 1000))}.`;
 }
 
 export function warningText(warning: AiWarning, now: Date = new Date()): string {
@@ -92,7 +92,7 @@ export function balanceText(balance: AiBalance): string {
 
 /** A clock time such as "11:20" for a Unix time in seconds. */
 export function clockText(at: number): string {
-  return new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return time(new Date(at * 1000));
 }
 
 export function resetAtText(at: number, now: Date = new Date()): string {

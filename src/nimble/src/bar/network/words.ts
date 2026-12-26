@@ -1,3 +1,4 @@
+import { decimal } from "../../app/format";
 import type { NetworkConnection, NetworkKind } from "./api";
 
 const KIND_NAME: Record<NetworkKind, string> = { wifi: "Wi-Fi", wired: "Wired", other: "Connected", offline: "Offline" };
@@ -31,5 +32,5 @@ export function speedParts(bytesPerSecond: number): { value: string; unit: strin
     unit += 1;
   }
   const digits = value > 0 && value < 99.95 ? 1 : 0;
-  return { value: value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }), unit: UNITS[unit] };
+  return { value: decimal(value, digits), unit: UNITS[unit] };
 }

@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { number } from "../../app/format";
 import { keyLabel } from "../../app/keys";
 import { useHost } from "../../app/platform";
 import { audioOutputs, audioOutputsEvent, batteryHealth, batteryHistory, setAudioOutput, type DeviceAudio,type DeviceBatteryHealth, type DeviceBatterySample, type DeviceOutputChoice } from "./api";
@@ -117,7 +118,7 @@ function BatteryDetails() {
       value: capacity == null ? null : `${capacity}%`,
       extra: capacity == null ? null : <span className="bar-device-mini" aria-hidden="true"><i style={{ width: `${capacity}%`, "--v": capacity } as CSSProperties} /></span>,
     },
-    { name: "Cycle count", value: health?.cycleCount == null ? null : health.cycleCount.toLocaleString() },
+    { name: "Cycle count", value: health?.cycleCount == null ? null : number(health.cycleCount) },
     {
       name: "Condition",
       value: health?.condition ? conditionLabel[health.condition] : null,

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useId, useState, type CSSProperties } from "react";
-import { decimal } from "../../app/format";
+import { decimal, number } from "../../app/format";
 import { useHost } from "../../app/platform";
 import { initials, tileTone } from "../../workspace/apps";
 import { PanelHeader } from "../panels/PanelHeader";
@@ -84,7 +84,7 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
 }
 
 const BYTES_PER_GB = 1024 ** 3;
-const gb = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+const gb = (value: number) => number(value, { maximumFractionDigits: 1 });
 
 const pressureLabel: Record<SystemPressure, string> = {
   normal: "Normal pressure",
