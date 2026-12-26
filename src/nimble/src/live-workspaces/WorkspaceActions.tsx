@@ -297,11 +297,18 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
   const section = useRef<HTMLElement>(null);
   const returnFocus = useRef(false);
   const removedAt = useRef<number | null>(null);
+  const movedTo = useRef<number | null>(null);
   const { platform } = useHost();
   const hint = actions.length > 1 ? reorderHint(platform) : undefined;
   useEffect(() => {
     if (adding || disabled) return;
     const addButton = section.current?.querySelector<HTMLButtonElement>(".wp-card-h button");
+    if (movedTo.current !== null) {
+      const row = section.current?.querySelectorAll<HTMLElement>(".ws-act-list > li")[movedTo.current];
+      movedTo.current = null;
+      if (document.activeElement === document.body) row?.focus();
+      return;
+    }
     if (removedAt.current !== null) {
       const rows = section.current?.querySelectorAll<HTMLElement>(".ws-act-list > li") ?? [];
       const next = rows[Math.min(removedAt.current, rows.length - 1)];
@@ -365,7 +372,10 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
                 dragFrom.current = null;
                 setDropIndex(null);
               }}
-              onMove={(to) => reorder(index, to)}
+              onMove={(to) => {
+                movedTo.current = to;
+                reorder(index, to);
+              }}
               onRemove={() => {
                 removedAt.current = index;
                 removeAction({ kind: "removeAction", name: workspace, trigger, index });
