@@ -1207,18 +1207,29 @@ fn write_guard() -> MutexGuard<'static, ()> {
     WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The same file is named through a linked folder in one place and by its real
+/// path in another.
+fn real_path(file: &Path) -> PathBuf {
+    fs::canonicalize(file).unwrap_or_else(|_| {
+        file.parent()
+            .and_then(|folder| fs::canonicalize(folder).ok())
+            .zip(file.file_name())
+            .map_or_else(|| file.to_path_buf(), |(folder, name)| folder.join(name))
+    })
+}
+
 pub fn note_seen(file: &Path, revision: &str) {
     LAST_WRITTEN
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert(file.to_path_buf(), revision.to_owned());
+        .insert(real_path(file), revision.to_owned());
 }
 
 pub fn last_written(file: &Path) -> Option<String> {
     LAST_WRITTEN
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .get(file)
+        .get(&real_path(file))
         .cloned()
 }
 pub(super) static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);

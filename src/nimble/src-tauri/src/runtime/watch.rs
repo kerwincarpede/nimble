@@ -588,6 +588,27 @@ mod tests {
         announced(&events, "presets");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_save_seen_through_a_linked_folder_is_still_nimble_s_own() {
+        let root = tempfile::tempdir().unwrap();
+        let real = root.path().join("dotfiles");
+        let linked = root.path().join("config");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &linked).unwrap();
+        for exists in [false, true] {
+            if exists {
+                std::fs::write(real.join("tiling.toml"), "inner = 1\n").unwrap();
+            }
+            let saved = format!("saved, {exists}");
+            config::note_seen(&real.join("tiling.toml"), &saved);
+            assert_eq!(
+                config::last_written(&linked.join("tiling.toml")),
+                Some(saved)
+            );
+        }
+    }
+
     #[test]
     fn nimble_s_own_saves_are_not_announced() {
         assert_eq!(outside_revision("abc".into(), Some("abc")), None);
