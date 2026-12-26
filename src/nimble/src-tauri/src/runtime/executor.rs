@@ -436,7 +436,7 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
     );
     #[cfg(target_os = "macos")]
     if lacks_text_encoding(|name| std::env::var_os(name), &spec.env) {
-        command.env("LC_CTYPE", "UTF-8");
+        command.env("LC_CTYPE", "en_US.UTF-8");
     }
     for var in &spec.env {
         command.env(&var.name, &var.value);
@@ -1091,11 +1091,11 @@ mod tests {
     fn a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding() {
         const CHILD: &str = "NIMBLE_TEST_TEXT_ENCODING";
         if std::env::var_os(CHILD).is_some() {
-            let encoding = |env: Vec<crate::runtime::action::EnvVar>| {
+            let output = |command: &str, env: Vec<crate::runtime::action::EnvVar>| {
                 let spec = CommandSpec {
                     env,
                     max_output_bytes: 64,
-                    ..shell("locale charmap")
+                    ..shell(command)
                 };
                 let Ok(RunOutcome::Exited { stdout, .. }) = run_command(&spec, Platform::Macos)
                 else {
@@ -1103,12 +1103,17 @@ mod tests {
                 };
                 stdout.trim().to_owned()
             };
-            assert_eq!(encoding(Vec::new()), "UTF-8");
+            assert_eq!(output("locale charmap", Vec::new()), "UTF-8");
+            assert_eq!(
+                output("echo $LC_CTYPE", Vec::new()),
+                "en_US.UTF-8",
+                "a name other computers know"
+            );
             let own = crate::runtime::action::EnvVar {
                 name: "LANG".into(),
                 value: "en_US.ISO8859-1".into(),
             };
-            assert_eq!(encoding(vec![own]), "ISO8859-1");
+            assert_eq!(output("locale charmap", vec![own]), "ISO8859-1");
             return;
         }
         let child = Command::new(std::env::current_exe().unwrap())

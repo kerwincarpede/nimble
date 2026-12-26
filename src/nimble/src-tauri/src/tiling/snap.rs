@@ -204,6 +204,12 @@ impl Originals {
         );
     }
 
+    pub fn moved(&mut self, id: WindowId, settled: Rect) {
+        if let Some(last) = self.0.get_mut(&id) {
+            last.settled = settled;
+        }
+    }
+
     pub fn within_limits(&self, id: WindowId, from: Rect, to: Rect) -> Rect {
         let Some(last) = self.0.get(&id) else {
             return to;

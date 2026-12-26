@@ -532,7 +532,8 @@ fn pointer_hover(criterion: &mut Criterion) {
         b.iter(|| {
             turn ^= 1;
             hover.moved(black_box(spots[turn]), false, Some(1), now);
-            black_box(hover.due(Duration::from_millis(150), Holds::default(), Some(1), now))
+            let wait = Duration::from_millis(150);
+            black_box(hover.due(wait, Holds::default(), |_| false, Some(1), now))
         });
     });
     group.bench_function("refresh-50", |b| {

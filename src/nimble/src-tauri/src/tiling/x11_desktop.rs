@@ -1191,16 +1191,19 @@ impl Desktop for X11Desktop {
             .map_or((false, None, None), Connected::hover_input)
     }
 
-    fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
-        let Some(x) = self.x.as_ref() else {
-            return super::pointer::Holds::default();
-        };
-        super::pointer::Holds {
-            covered: x11::covered(x.shown_front_to_back(), at, |window| {
+    fn pointer_holds(&self, _: (i32, i32)) -> super::pointer::Holds {
+        self.x
+            .as_ref()
+            .map(Connected::pointer_holds)
+            .unwrap_or_default()
+    }
+
+    fn covered(&self, at: (i32, i32), _: WindowId) -> bool {
+        self.x.as_ref().is_some_and(|x| {
+            x11::covered(x.shown_front_to_back(), at, |window| {
                 self.known.contains_key(&WindowId::from(window))
-            }),
-            ..x.pointer_holds()
-        }
+            })
+        })
     }
 
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {

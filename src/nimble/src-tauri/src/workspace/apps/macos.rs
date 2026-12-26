@@ -1,12 +1,32 @@
 use std::{env, path::PathBuf};
 
 use objc2::rc::autoreleasepool;
-use objc2_app_kit::NSWorkspace;
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSBundle, NSString};
 
 use crate::runtime::action::AppId;
 
-use super::{InstalledApp, app_bundles, bundle_name, is_helper};
+use super::{InstalledApp, Presence, app_bundles, bundle_name, is_helper};
+
+pub(super) fn presence(app: &AppId) -> Presence {
+    let AppId::BundleId { id } = app else {
+        return Presence::default();
+    };
+    autoreleasepool(|_| {
+        let pids: Vec<i32> =
+            NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(id))
+                .iter()
+                .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+                .map(|app| app.processIdentifier())
+                .collect();
+        Presence {
+            in_dock: !pids.is_empty(),
+            on_screen: pids
+                .iter()
+                .any(|pid| crate::tiling::macos::has_window_on_screen(*pid)),
+        }
+    })
+}
 
 fn search_folders() -> Vec<PathBuf> {
     let mut folders = vec![
