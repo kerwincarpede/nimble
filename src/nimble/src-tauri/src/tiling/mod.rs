@@ -15485,4 +15485,51 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_window_tiled_by_undo_comes_back_from_the_dock_to_where_it_was_minimised() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        state.lock().unwrap().focused = 3;
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        undone(&mut tiler, &screens, &config);
+        for _ in 0..2 {
+            tiler
+                .action(Action::Move(Direction::Left), &screens, &config)
+                .unwrap();
+            settle_history(&mut tiler, &screens, &config);
+        }
+        assert_eq!(tiler.engine.trees["A"].windows(), [3, 1, 2]);
+
+        let minimised = {
+            let mut state = state.lock().unwrap();
+            state.minimised = Some(3);
+            state.focused = 1;
+            state.windows.remove(2)
+        };
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.trees["A"].windows(), [1, 2]);
+        state.lock().unwrap().windows.push(minimised);
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.trees["A"].windows(), [3, 1, 2]);
+    }
+
+    #[test]
+    fn a_window_floated_again_by_redo_tiles_back_into_its_place() {
+        use actions::Action;
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        let arranged = all_frames(&state);
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        undone(&mut tiler, &screens, &config);
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(!tiler.holds(1));
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), arranged);
+    }
 }

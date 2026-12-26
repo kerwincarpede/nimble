@@ -465,6 +465,9 @@ impl Engine {
             let mut arrived = Vec::new();
             for id in &live {
                 if floats.get(id) == Some(&true) || ruled.contains(id) {
+                    if let Some(slot) = self.float_slot(key, *id) {
+                        self.float_slots.insert(*id, slot);
+                    }
                     tree.remove(*id, orientation);
                 } else if !tree.holds(*id) {
                     arrived.push(*id);
@@ -492,6 +495,7 @@ impl Engine {
             for id in tree.windows() {
                 if floating_here.contains(&id) {
                     self.float_overrides.remove(&id);
+                    self.float_slots.remove(&id);
                     self.recheck_rules = true;
                     if let Some(tracked) = self.windows.get_mut(&id) {
                         tracked.tree = Some(key.into());
