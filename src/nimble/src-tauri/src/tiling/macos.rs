@@ -588,6 +588,84 @@ fn known_element<E: PartialEq>(
     Some(id)
 }
 
+struct TabRead<'a, E> {
+    pid: i32,
+    last: &'a [(WindowId, Rect)],
+    listed: &'a [E],
+    windows: &'a [(E, Rect)],
+    server_before: &'a [ServerWindow],
+    server: &'a [ServerWindow],
+}
+
+fn follow_tabs<E: PartialEq + Clone>(
+    known: &mut BTreeMap<WindowId, Known<E>>,
+    read: &TabRead<'_, E>,
+    read_number: impl Fn(&E) -> Option<u32>,
+    on_another_space: impl Fn(u32) -> bool,
+    parked: impl Fn(Rect) -> bool,
+) {
+    let server_window = |listed: &[ServerWindow], number: u32| {
+        listed
+            .iter()
+            .find(|(candidate, ..)| *candidate == number)
+            .copied()
+    };
+    let mut unlisted: Vec<(WindowId, u32, Rect)> = read
+        .last
+        .iter()
+        .filter_map(|&(id, frame)| {
+            let known = known.get(&id)?;
+            let number = known.number?;
+            (!read.listed.contains(&known.element) && !on_screen(number, read.server))
+                .then_some((id, number, frame))
+        })
+        .collect();
+    if unlisted.is_empty() {
+        return;
+    }
+    for (element, frame) in read.windows {
+        let Some(number) = read_number(element) else {
+            continue;
+        };
+        let seen_last_time = known.values().any(|known| {
+            known.pid == read.pid
+                && (known.element == *element || known.number == Some(number))
+                && read.last.iter().any(|(id, _)| *id == known.id)
+        });
+        if seen_last_time {
+            continue;
+        }
+        let same_place = |other: Rect| {
+            other.x.abs_diff(frame.x) <= 2
+                && other.y.abs_diff(frame.y) <= 2
+                && other.width.abs_diff(frame.width) <= 2
+        };
+        let found = unlisted.iter().position(|&(_, old, last)| {
+            let behind_the_new_tab = match server_window(read.server, old) {
+                Some((.., now)) => {
+                    (same_place(last) || now.is_some_and(same_place)) && !on_another_space(old)
+                }
+                None => same_place(last) && server_window(read.server_before, number).is_some(),
+            };
+            behind_the_new_tab && !parked(*frame)
+        });
+        let Some(found) = found else {
+            continue;
+        };
+        let (id, ..) = unlisted.swap_remove(found);
+        known.retain(|other, known| {
+            *other == id
+                || known.pid != read.pid
+                || (known.element != *element && known.number != Some(number))
+        });
+        if let Some(tab) = known.get_mut(&id) {
+            tab.element = element.clone();
+            tab.number = Some(number);
+            tab.settable = false;
+        }
+    }
+}
+
 fn withheld<E: PartialEq>(app: &E, mut windows: impl Iterator<Item = E>) -> bool {
     windows.any(|window| window == *app)
 }
@@ -1340,6 +1418,46 @@ impl AxDesktop {
         Ok(out)
     }
 
+    fn follow_tabs(&mut self, pid: i32, server: &[ServerWindow], read: &AppRead) {
+        let Some(last) = self.last.get(&pid) else {
+            return;
+        };
+        let last: Vec<_> = last
+            .iter()
+            .map(|window| (window.id, window.frame))
+            .collect();
+        let listed: Vec<_> = read
+            .listed
+            .iter()
+            .map(|SendElement(window)| window.clone())
+            .collect();
+        let windows: Vec<_> = read
+            .identified
+            .iter()
+            .filter(|(.., dialog)| !dialog)
+            .map(|(SendElement(window), frame, _)| (window.clone(), *frame))
+            .collect();
+        follow_tabs(
+            &mut self.known,
+            &TabRead {
+                pid,
+                last: &last,
+                listed: &listed,
+                windows: &windows,
+                server_before: self
+                    .scanned
+                    .get(&pid)
+                    .map_or(&[], |scan| scan.windows.as_slice()),
+                server,
+            },
+            window_number,
+            crate::highlight::on_another_space,
+            |frame| {
+                display_topology().is_ok_and(|topology| super::isolation::hidden(frame, &topology))
+            },
+        );
+    }
+
     fn missed(
         &mut self,
         pid: i32,
@@ -1390,6 +1508,11 @@ impl AxDesktop {
         server: Option<&[ServerWindow]>,
         read: AppRead,
     ) -> Vec<Observed> {
+        if !app.overlay
+            && let Some(server) = server
+        {
+            self.follow_tabs(app.pid, server, &read);
+        }
         let mut found = Vec::new();
         let now = Instant::now();
         for (SendElement(window), frame, dialog) in read.identified {
@@ -3418,6 +3541,163 @@ mod tests {
             Some(1)
         );
         assert_eq!(known[&1].number, None);
+    }
+
+    struct Tabbed {
+        known: BTreeMap<WindowId, Known<&'static str>>,
+        last: Vec<(WindowId, Rect)>,
+        server: Vec<ServerWindow>,
+        next: WindowId,
+    }
+
+    impl Tabbed {
+        const TILE: Rect = Rect {
+            x: 400,
+            y: 0,
+            width: 400,
+            height: 800,
+        };
+
+        fn number(element: &str) -> Option<u32> {
+            match element {
+                "first tab" => Some(61),
+                "second tab" => Some(62),
+                "other window" => Some(63),
+                _ => None,
+            }
+        }
+
+        fn new() -> Self {
+            let mut app = Self {
+                known: BTreeMap::new(),
+                last: Vec::new(),
+                server: Vec::new(),
+                next: 0,
+            };
+            assert_eq!(app.show(&["first tab"], &[], |_| false), [1]);
+            app
+        }
+
+        fn show(
+            &mut self,
+            shown: &[&'static str],
+            behind: &[&'static str],
+            on_another_space: impl Fn(u32) -> bool,
+        ) -> Vec<WindowId> {
+            let frames: Vec<_> = shown.iter().map(|&window| (window, Self::TILE)).collect();
+            self.read(&frames, shown, behind, on_another_space)
+        }
+
+        fn read(
+            &mut self,
+            windows: &[(&'static str, Rect)],
+            listed: &[&'static str],
+            behind: &[&'static str],
+            on_another_space: impl Fn(u32) -> bool,
+        ) -> Vec<WindowId> {
+            let entry =
+                |element: &str, shown| (Self::number(element).unwrap(), 0, shown, Some(Self::TILE));
+            let server: Vec<ServerWindow> = windows
+                .iter()
+                .map(|(window, _)| entry(window, true))
+                .chain(behind.iter().map(|window| entry(window, false)))
+                .collect();
+            follow_tabs(
+                &mut self.known,
+                &TabRead {
+                    pid: 7,
+                    last: &self.last,
+                    listed,
+                    windows,
+                    server_before: &self.server,
+                    server: &server,
+                },
+                |element| Self::number(element),
+                on_another_space,
+                |frame| frame.x >= 5000,
+            );
+            self.server = server;
+            self.last = windows
+                .iter()
+                .map(|&(element, frame)| {
+                    let id = known_element(&mut self.known, 7, &element, |element| {
+                        Self::number(element)
+                    })
+                    .unwrap_or_else(|| {
+                        self.next += 1;
+                        self.known.insert(
+                            self.next,
+                            Known {
+                                pid: 7,
+                                element,
+                                id: self.next,
+                                number: Self::number(element),
+                                settable: false,
+                            },
+                        );
+                        self.next
+                    });
+                    (id, frame)
+                })
+                .collect();
+            self.last.iter().map(|(id, _)| *id).collect()
+        }
+    }
+
+    #[test]
+    fn a_window_keeps_its_id_whichever_tab_is_selected() {
+        let mut app = Tabbed::new();
+        let here = |_| false;
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [1]);
+        assert_eq!(app.known[&1].number, Some(62));
+        assert_eq!(app.show(&["first tab"], &["second tab"], here), [1]);
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [1]);
+        assert_eq!(app.show(&["first tab"], &[], here), [1], "a closed tab");
+        assert_eq!(app.known.len(), 1);
+    }
+
+    #[test]
+    fn a_window_merged_into_another_as_a_tab_takes_its_place_when_selected() {
+        let mut app = Tabbed::new();
+        let here = |_| false;
+        let ids = app.show(&["first tab", "second tab"], &[], here);
+        assert_eq!(ids, [1, 2]);
+        assert_eq!(app.show(&["second tab"], &["first tab"], here), [2]);
+        assert_eq!(app.show(&["first tab"], &["second tab"], here), [2]);
+        assert_eq!(app.known.len(), 1);
+    }
+
+    #[test]
+    fn a_different_window_never_takes_another_window_s_id() {
+        let here = |_| false;
+        let ids = Tabbed::new().show(&["other window"], &["first tab"], |number| number == 61);
+        assert_eq!(ids, [2], "the other window is on another Space");
+
+        let ids = Tabbed::new().show(&["other window"], &[], here);
+        assert_eq!(ids, [2], "one window closed as another opened");
+
+        let ids = Tabbed::new().show(&["first tab", "other window"], &[], here);
+        assert_eq!(ids, [1, 2], "a second window opened on top");
+
+        let elsewhere = Rect {
+            x: 0,
+            ..Tabbed::TILE
+        };
+        let ids = Tabbed::new().read(
+            &[("other window", elsewhere)],
+            &["other window"],
+            &["first tab"],
+            here,
+        );
+        assert_eq!(ids, [2], "a window opened somewhere else");
+
+        let ids = Tabbed::new().read(
+            &[("other window", Tabbed::TILE)],
+            &["other window", "first tab"],
+            &["first tab"],
+            here,
+        );
+        assert_eq!(ids, [2], "the first window was minimised");
     }
 
     #[test]

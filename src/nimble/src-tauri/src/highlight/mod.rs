@@ -23,6 +23,8 @@ pub mod paint;
 #[cfg(target_os = "macos")]
 mod skylight;
 #[cfg(target_os = "macos")]
+pub(crate) use skylight::on_another_space;
+#[cfg(target_os = "macos")]
 pub(crate) mod wake;
 #[cfg(target_os = "macos")]
 use macos as platform;
