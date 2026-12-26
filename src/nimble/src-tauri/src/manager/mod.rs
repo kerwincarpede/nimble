@@ -11664,6 +11664,53 @@ mod tests {
     }
 
     #[test]
+    fn a_floating_window_a_rule_sends_to_a_workspace_showing_elsewhere_opens_there() {
+        for (manage, side_floats) in [("float", false), ("tile", true)] {
+            for takes_focus in [false, true] {
+                let setup = two_display_setup();
+                let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                    "inner": 0, "outer": 0,
+                    "rules": [{"bundleId": "test.chat", "manage": manage, "workspace": "side"}],
+                })))
+                .unwrap();
+                settle_with(&setup, &config);
+                if side_floats {
+                    setup
+                        .manager
+                        .tiler
+                        .lock()
+                        .unwrap()
+                        .set_workspace_mode("Side", crate::tiling::tree::Mode::Float)
+                        .unwrap();
+                }
+                {
+                    let mut desktop = setup.desktop.lock().unwrap();
+                    desktop
+                        .windows
+                        .push(observed_win(7, "test.chat", "Chat", 100, 60, 300, 200));
+                    if takes_focus {
+                        desktop.focused = Some(7);
+                    }
+                }
+                settle_with(&setup, &config);
+                assert_eq!(members_of(&setup)[&7], "Side");
+                assert!(
+                    on_the_second_display(&setup, 7),
+                    "{manage}, {takes_focus}: {:?}",
+                    frame_in(&setup.desktop, 7)
+                );
+                setup
+                    .manager
+                    .desk_command(DeskVerb::Switch, Some("Media"), false)
+                    .unwrap();
+                settle_with(&setup, &config);
+                let state = setup.manager.state.lock().unwrap();
+                assert!(state.isolation.parked_frame(7).is_some());
+            }
+        }
+    }
+
+    #[test]
     fn a_window_sent_from_scrolling_to_a_float_workspace_on_another_display_goes_there() {
         for verb in [DeskVerb::Send, DeskVerb::SendAndFollow] {
             for (id, target, second) in [(2, "Code", false), (1, "Side", true)] {

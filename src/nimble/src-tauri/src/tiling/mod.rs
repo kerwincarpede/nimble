@@ -2025,6 +2025,10 @@ impl Engine {
                         .filter(|screen| screen.id != here)
                         .map(|screen| fit_frame(window.frame, screen, screens))
                         .or_else(|| self.back_on_display(window, screens))
+                        .or_else(|| {
+                            let desk = member.as_deref().filter(|_| member != joined)?;
+                            self.onto_shown_desk(window, desk, here, screens)
+                        })
                         .unwrap_or(window.frame);
                     let frame = if new && !overlay && !free {
                         rule_floating_frame(config, app, screens, landing)
@@ -2622,6 +2626,22 @@ impl Engine {
         self.forget_strips(screens);
         moves.sort_by_key(|m| m.id);
         moves
+    }
+
+    fn onto_shown_desk(
+        &self,
+        window: &Observed,
+        desk: &str,
+        here: &str,
+        screens: &[Screen],
+    ) -> Option<Rect> {
+        if !self.desks.is_desk(desk) || !self.desks.shown(desk) || self.desks.display(desk) == here
+        {
+            return None;
+        }
+        let home = self.desks.display(desk);
+        let screen = screens.iter().find(|screen| screen.id == home)?;
+        Some(fit_frame(window.frame, screen, screens))
     }
 
     fn awaiting_drop(&self) -> bool {
