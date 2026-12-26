@@ -446,6 +446,12 @@ impl State {
         }
     }
 
+    #[cfg(any(target_os = "macos", test))]
+    fn is_out_of_place(&self, id: crate::tiling::WindowId) -> bool {
+        self.isolation.parked_frame(id).is_some()
+            || (self.rehide == Rehide::Idle && self.desks.is_on_unselected_desk(id, self.screens()))
+    }
+
     fn recovery_pending(&self) -> bool {
         self.isolation.needs_recovery() || !self.pending_exclusion_releases.is_empty()
     }
@@ -2122,9 +2128,8 @@ impl Manager {
             .filter(|owner| state.focus_trail.rests_on(*owner))
             .or_else(|| tiler.desktop().focus_owner());
         let change = state.focus_trail.sample(owner, std::time::Instant::now());
-        state.focus_change = change.filter(|change| {
-            isolated && state.tiling() && state.isolation.parked_frame(change.window).is_some()
-        });
+        state.focus_change = change
+            .filter(|change| isolated && state.tiling() && state.is_out_of_place(change.window));
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -2224,9 +2229,7 @@ impl Manager {
                 return Ok(DeskOutcome::OpenApp);
             }
             #[cfg(any(target_os = "macos", test))]
-            DeskRequest::Window { id, .. }
-                if !state.tiling() || state.isolation.parked_frame(id).is_none() =>
-            {
+            DeskRequest::Window { id, .. } if !state.tiling() || !state.is_out_of_place(id) => {
                 return Ok(DeskOutcome::Done);
             }
             DeskRequest::App(_) => ("desk-switch", None, false, false),
@@ -7935,6 +7938,51 @@ mod tests {
                 .hidden_or_protected
                 .contains(&2)
         );
+    }
+
+    #[test]
+    fn choosing_a_window_that_was_away_when_its_workspace_left_switches_back_to_it() {
+        let journey = FocusJourney::start();
+        let away = |ids: &[crate::tiling::WindowId]| {
+            journey.desktop.lock().unwrap().hidden_or_protected = ids.iter().copied().collect();
+        };
+        away(&[1]);
+        journey.focus(3);
+        journey.wait_and_tick();
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(!journey.parked(1) && journey.parked(3));
+
+        away(&[]);
+        journey.focus(1);
+        journey.tick();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.parked(2));
+        assert!(!journey.parked(1) && !journey.parked(3));
+    }
+
+    #[test]
+    fn a_window_in_view_on_another_displays_workspace_needs_no_switch() {
+        let journey = FocusJourney::start();
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("6"), false)
+            .unwrap();
+        journey.wait_and_tick();
+        let written = journey.desktop.lock().unwrap().written.len();
+        journey.focus(1);
+        journey.wait_and_tick();
+        journey.focus(3);
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "6");
+        assert!(!journey.parked(1) && !journey.parked(3) && journey.parked(2));
+        assert_eq!(journey.desktop.lock().unwrap().written.len(), written);
     }
 
     #[test]
