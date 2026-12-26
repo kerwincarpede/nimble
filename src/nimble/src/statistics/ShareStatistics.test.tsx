@@ -43,6 +43,26 @@ describe("ShareStatistics", () => {
     expect(screen.getByText(/Nothing is sent while sharing is off/)).toBeVisible();
   });
 
+  it("keeps the keyboard on the switch while it saves, and saves once", async () => {
+    const user = userEvent.setup();
+    let answer = () => {};
+    const calls = mockCommands({
+      statistics: () => ({ confirmed: true, share: true, doNotTrack: false, sends: true }),
+      statistics_preview: () => "{}",
+      set_share_statistics: () => new Promise<null>((resolve) => { answer = () => resolve(null); }),
+    });
+    render(<Harness />);
+    const share = await toggle();
+    await waitFor(() => expect(share).toBeEnabled());
+    act(() => share.focus());
+    await user.keyboard(" ");
+    expect(share).toBeEnabled();
+    expect(share).toHaveFocus();
+    await user.keyboard(" ");
+    await act(async () => answer());
+    expect(calls.filter(({ cmd }) => cmd === "set_share_statistics")).toHaveLength(1);
+  });
+
   it("shows off, says why and can’t be changed when DO_NOT_TRACK is set", async () => {
     const user = userEvent.setup();
     const { calls } = backend({ share: false, doNotTrack: true });
