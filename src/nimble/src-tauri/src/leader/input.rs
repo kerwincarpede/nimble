@@ -930,6 +930,12 @@ impl InputGate {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn reconcile_taken(&mut self, is_down: impl Fn(u32) -> bool) {
+        self.swallowed.retain(|&key| is_down(key));
+        self.holding.take_if(|holding| !is_down(holding.key));
+    }
+
     #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     fn update_deferred<E>(
         &self,
@@ -2275,6 +2281,29 @@ mod tests {
                 .decision,
             Decision::Consume
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keys_let_go_in_a_password_prompt_are_typed_again() {
+        use Decision::{Consume, Defer, Pass};
+        let chosen = Arc::new(Mutex::new(Vec::new()));
+        let driver = menu_driver(chosen.clone());
+        let mut gate = InputGate::default();
+        let decide = |gate: &mut InputGate, event| driver.event(gate, event).0.decision;
+        assert_eq!(decide(&mut gate, right_command(true)), Defer);
+        assert_eq!(decide(&mut gate, typing(1, true, 'w')), Consume);
+        gate.reconcile_taken(|_| true);
+        assert_eq!(decide(&mut gate, typing(1, false, 'w')), Consume);
+        assert_eq!(decide(&mut gate, typing(1, true, 'w')), Consume);
+        assert_eq!(lock(&chosen).len(), 2);
+
+        gate.reconcile_down(|_| false);
+        gate.reconcile_taken(|_| false);
+        assert_eq!(decide(&mut gate, typing(1, true, 'w')), Pass);
+        assert_eq!(decide(&mut gate, typing(1, false, 'w')), Pass);
+        assert_eq!(lock(&chosen).len(), 2);
+        assert_eq!(decide(&mut gate, right_command(true)), Defer);
     }
 
     #[test]

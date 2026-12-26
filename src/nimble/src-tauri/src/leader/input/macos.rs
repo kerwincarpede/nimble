@@ -241,6 +241,15 @@ fn key_is_down(key: u32) -> bool {
     unsafe { CGEventSourceKeyState(KEY_STATE, key as u16) }
 }
 
+fn right_modifier(key: u32) -> bool {
+    [
+        KeyCode::RIGHT_COMMAND,
+        KeyCode::RIGHT_OPTION,
+        KeyCode::RIGHT_CONTROL,
+    ]
+    .contains(&(key as u16))
+}
+
 fn button_is_down() -> bool {
     (0..=4).any(|button| unsafe { CGEventSourceButtonState(KEY_STATE, button) })
 }
@@ -514,8 +523,11 @@ fn run(driver: &Driver) {
             }
             if down && !repeat {
                 let current = u32::from(key);
-                gate.borrow_mut()
-                    .reconcile_down(|held| held != current && key_is_down(held));
+                let mut gate = gate.borrow_mut();
+                gate.reconcile_down(|held| held != current && key_is_down(held));
+                gate.reconcile_taken(|held| {
+                    held != current && (right_modifier(held) || key_is_down(held))
+                });
             }
             let reads_text = gate
                 .borrow()
