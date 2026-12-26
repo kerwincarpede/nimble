@@ -212,5 +212,6 @@ export interface KeyLayout {
   places: Partial<Record<string, number>>;
   recorded: Partial<Record<string, string | null>>;
   cutPlaces?: Partial<Record<string, string>>;
+  characters?: Partial<Record<string, [string, string]>>;
   typed?: Partial<Record<string, TypedKey[]>>;
 }

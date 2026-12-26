@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
+import { readKeyLayout } from "../app/keyLayout";
 import { runtime } from "../runtime/api";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, MENU_LOOK_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT, leader as request } from "./api";
@@ -35,6 +36,14 @@ export default function OverlayWindow() {
   useEffect(() => {
     runtime({ kind: "platform" }).then(setSystem).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (system !== "macos") return;
+    const read = () => void readKeyLayout().catch(() => {});
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [system]);
 
   useEffect(() => {
     document.documentElement.classList.add("overlay-window");

@@ -2,9 +2,10 @@ import { listen } from "@tauri-apps/api/event";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
+import { characterOf } from "../app/keys";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, leader as request } from "./api";
-import { keyCap, menuKeyOf } from "./menuKeys";
+import { isReservedKey, keyCap, menuKeyOf } from "./menuKeys";
 import { boundsOf, changeMenu, closeMenu, leaveMs, leavingFor, openMenu, resizing, revealHelp, shake, stopResize, themeCurve, type Bounds, type Leaving } from "./menuMotion";
 import { placePanel } from "./menuPlace";
 import { DEFAULT_MENU_SETTINGS, effectiveMotion, menuDress, type MenuLook, type MenuSettings } from "./menuSettings";
@@ -203,7 +204,10 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     event.preventDefault();
     if (stillHeld(event)) return;
     const key = isModifierKey(event.key) ? null : menuKeyOf(event, platform);
-    if (key) press(key);
+    const plain = platform === "macos" && event.altKey ? characterOf(event.code, event.shiftKey) : null;
+    const has = (wanted: string) => items.some((item) => item.key === wanted);
+    if (plain && !(key && has(key)) && (has(plain) || isReservedKey(plain))) press(plain);
+    else if (key) press(key);
   };
 
   const items = itemsAt(leader.items, path) ?? [];
