@@ -1358,6 +1358,10 @@ impl ConfigStore {
                 })
     }
 
+    pub(super) fn forget_last_good(&self) {
+        let _ = fs::remove_file(self.last_good(LAST_GOOD));
+    }
+
     pub(crate) fn set_last_good_aside(&self) -> Result<(), ConfigError> {
         fs::rename(self.last_good(LAST_GOOD), self.last_good(LAST_GOOD_ASIDE)).map_err(io)
     }

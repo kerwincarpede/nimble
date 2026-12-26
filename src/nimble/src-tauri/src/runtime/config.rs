@@ -1628,7 +1628,7 @@ impl ConfigStore {
             target.load()?;
             return Ok(target);
         }
-        if self.uses_includes() || target.uses_includes() {
+        if self.uses_includes() || (target.uses_includes() && !target.has_no_files()) {
             if self.uses_includes() {
                 self.relocate_included(&target)?;
             }
@@ -1638,6 +1638,9 @@ impl ConfigStore {
         }
         let from = Self::active_files(Some(self.bench_file()?));
         let target_benches = target.bench_file()?;
+        if target.has_no_files() {
+            target.forget_last_good();
+        }
         for (name, _) in from {
             if (bench_file(name) && target.present(target_benches)?) || target.present(name)? {
                 continue;

@@ -1781,4 +1781,31 @@ mod tests {
             Some("settings")
         );
     }
+
+    #[test]
+    fn a_paused_setup_moved_to_an_emptied_folder_does_not_bring_its_old_one_back() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let other = opened.home.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(
+            other.join("settings.toml"),
+            "version = 2\n[settings]\ntextScale = 90\n",
+        )
+        .unwrap();
+        ConfigStore::new(&other)
+            .with_local(opened.local())
+            .load()
+            .unwrap();
+        std::fs::remove_file(other.join("settings.toml")).unwrap();
+        config::during_upgrade(config::UpgradeMoment::AfterWriting, || {
+            Err(config::ConfigError::Io("simulated read failure".into()))
+        });
+        let state = opened.open();
+        assert!(config::held_upgrade(&opened.folder).is_some());
+        let moved = state.relocate(&other).unwrap();
+        assert_eq!(moved.recovered_from, None);
+        assert_eq!(moved.document.namespaces["settings"]["textScale"], 120);
+        assert_eq!(moved.document.namespaces["tiling"]["inner"], 8);
+        state.set_setting("textScale", json!(130)).unwrap();
+    }
 }
