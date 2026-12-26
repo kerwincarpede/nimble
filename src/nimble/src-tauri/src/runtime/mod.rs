@@ -231,6 +231,7 @@ impl RuntimeState {
     ) -> Self {
         let folder = config::read_location(&app_config, default);
         let _ = std::fs::remove_file(app_data.join(RETIRED_TRUST_FILE));
+        crate::bar::ai_usage::accounts::sweep_sign_ins(&app_data);
         let store = ConfigStore::new(folder).with_local(&workspace_data);
         let state = Self {
             default_folder: default.to_path_buf(),
@@ -1897,5 +1898,18 @@ mod tests {
                 }
             })
             .sum()
+    }
+
+    #[test]
+    fn a_sign_in_cut_short_by_a_crash_is_removed_at_the_next_start() {
+        let opened = Opened::new(&[]);
+        let profiles = opened.home.path().join("data/ai-usage/codex");
+        for folder in [".sign-in-a1b2c3", "codex-1"] {
+            std::fs::create_dir_all(profiles.join(folder)).unwrap();
+            std::fs::write(profiles.join(folder).join("auth.json"), "{}").unwrap();
+        }
+        opened.open();
+        assert!(!profiles.join(".sign-in-a1b2c3").exists());
+        assert!(profiles.join("codex-1/auth.json").exists());
     }
 }
