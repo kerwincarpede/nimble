@@ -1,7 +1,6 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
-import { focusClickedButtons } from "../app/clickFocus";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -119,8 +118,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
   });
 
   it("records a shortcut after a mouse click where the web view leaves the button unfocused", async () => {
-    const stop = [leaveClickedButtonsUnfocused(), focusClickedButtons(window)];
-    onTestFinished(() => stop.forEach((end) => end()));
+    onTestFinished(leaveClickedButtonsUnfocused());
     const user = userEvent.setup();
     const { recording } = backend();
     await open();

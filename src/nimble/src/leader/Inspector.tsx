@@ -359,7 +359,10 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   return (
     <>
       <div className="insp-key">
-        <button type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={listen} onKeyDown={recordKey} onBlur={() => setListening(false)}>
+        <button type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={(event) => {
+          event.currentTarget.focus();
+          listen();
+        }} onKeyDown={recordKey} onBlur={() => setListening(false)}>
           {listening ? "…" : item.key ? keyText(item.key, platform) : "?"}
         </button>
         <div>
