@@ -49,15 +49,15 @@ export function isModifierKey(key: string): boolean {
   return MODIFIER_KEYS.has(key);
 }
 
-export function step(items: MenuItem[], path: string[], key: string): Step {
+export function step(items: MenuItem[], path: string[], key: string, latin?: string | null): Step {
   if (key === "Escape") return { kind: "cancel" };
   if (key === "?") return { kind: "help" };
   if (key === "Backspace") return path.length ? { kind: "up", path: path.slice(0, -1) } : { kind: "cancel" };
   const here = itemsAt(items, path) ?? [];
-  const item = here.find((candidate) => candidate.key === key);
+  const item = here.find((candidate) => candidate.key === key) ?? here.find((candidate) => candidate.key === latin);
   if (!item) return { kind: "unknown", key };
-  if (item.type === "submenu") return { kind: "enter", path: [...path, key] };
-  return { kind: "run", keys: [...path, key], label: itemLabel(item) };
+  if (item.type === "submenu") return { kind: "enter", path: [...path, item.key] };
+  return { kind: "run", keys: [...path, item.key], label: itemLabel(item) };
 }
 
 export function itemLabel(item: MenuItem): string {

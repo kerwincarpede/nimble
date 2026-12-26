@@ -133,13 +133,11 @@ impl DesktopMenu {
 pub(super) enum MenuInput {
     Key {
         key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        latin: Option<char>,
     },
     #[cfg(target_os = "windows")]
-    Pointer {
-        down: bool,
-        x: f64,
-        y: f64,
-    },
+    Pointer { down: bool, x: f64, y: f64 },
 }
 
 #[cfg(test)]

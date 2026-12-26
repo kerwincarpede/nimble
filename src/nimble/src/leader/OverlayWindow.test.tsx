@@ -104,15 +104,15 @@ describe("OverlayWindow", () => {
     ]));
   });
 
-  it("takes keys for a menu that opened before the window was listening", async () => {
+  it("takes keys, in any script, for a menu that opened before the window was listening", async () => {
     const { leaderRequests } = start(() => ({
       ...loaded([leader("main", "Main")]),
       activation: { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 8 },
     }));
     expect(await screen.findByRole("dialog", { name: "Code leader menu" })).not.toHaveFocus();
     await act(async () => {
-      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "m" } });
-      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } });
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "ь", latin: "M" } });
+      await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "е", latin: "T" } });
     });
     await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8, leaveMs: 180 }));
   });

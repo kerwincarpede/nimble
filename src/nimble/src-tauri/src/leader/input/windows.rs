@@ -470,6 +470,10 @@ fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) 
     typed_char(&buffer, count)
 }
 
+fn latin_letter(vk: u32) -> Option<char> {
+    char::from_u32(vk).filter(char::is_ascii_uppercase)
+}
+
 fn menu_key(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<String> {
     let extended = event.flags.contains(LLKHF_EXTENDED);
     let key = match event.vkCode {
@@ -940,7 +944,13 @@ impl Hook {
         if event.vkCode == u32::from(VK_ESCAPE.0) {
             self.driver.close_menu(menu.id);
         } else if let Some(key) = menu_key(event, is_down) {
-            (self.driver.menu_input)(menu.id, MenuInput::Key { key });
+            (self.driver.menu_input)(
+                menu.id,
+                MenuInput::Key {
+                    key,
+                    latin: latin_letter(event.vkCode),
+                },
+            );
         }
         self.menu_keys.insert(key, event);
         Some(Output::Consume(Vec::new()))
@@ -1386,7 +1396,7 @@ mod tests {
         let (mut hook, _) = test_hook(None, &[]);
         let (send, chosen) = mpsc::channel();
         hook.driver.menu_input = Arc::new(move |_, input| {
-            if let MenuInput::Key { key } = input {
+            if let MenuInput::Key { key, .. } = input {
                 let _ = send.send(key);
             }
         });
@@ -1532,6 +1542,13 @@ mod tests {
         }
         assert_eq!(state[usize::from(VK_CAPITAL.0)], 0);
         assert_eq!(state[usize::from(VK_NUMLOCK.0)], 1);
+    }
+
+    #[test]
+    fn a_letter_key_names_its_latin_letter_in_every_layout() {
+        assert_eq!(latin_letter(0x53), Some('S'));
+        assert_eq!(latin_letter(0x31), None);
+        assert_eq!(latin_letter(0x70), None);
     }
 
     #[test]

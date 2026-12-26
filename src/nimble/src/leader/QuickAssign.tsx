@@ -8,7 +8,7 @@ import { workspace, type InstalledApp } from "../workspace/api";
 import { useInstalledApps } from "../workspace/apps";
 import { plural } from "../workspace/profile";
 import { labelOf } from "./keymap";
-import { keyCap } from "./menuKeys";
+import { keyCap, latinKeyOf, letterPlace } from "./menuKeys";
 import LeaderCaps from "./LeaderCaps";
 import { suggestKey } from "./triggers";
 import type { Leader, MenuItem } from "./types";
@@ -121,7 +121,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
       return;
     }
     if ((event.target as HTMLElement).closest("button") && (event.key === "Enter" || event.key === " ")) return;
-    const letter = event.key.toLowerCase();
+    const letter = (latinKeyOf(event.key, letterPlace(event.code)) ?? event.key).toLowerCase();
     if (LETTERS.includes(letter)) {
       event.preventDefault();
       press(letter);

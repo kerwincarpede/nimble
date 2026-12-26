@@ -64,7 +64,7 @@ export interface NativeMenuError {
 }
 
 export type NativeMenuInput =
-  | { kind: "key"; key: string }
+  | { kind: "key"; key: string; latin?: string }
   | { kind: "pointer"; down: boolean; x: number; y: number };
 
 export type PortalStatus = { state: "notUsed" } | { state: "pending" } | { state: "bound" } | { state: "unavailable"; reason: string };

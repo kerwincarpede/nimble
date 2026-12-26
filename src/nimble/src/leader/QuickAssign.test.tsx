@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -92,6 +92,15 @@ describe("QuickAssign", () => {
     expect(message()).toMatch(/^F already opens Terminal\..* to move Terminal to T\.$/);
     await user.keyboard(" ");
     expect(keys()).toEqual({ f: "Firefox", t: "Terminal" });
+  });
+
+  it("takes the Latin letter of a key a Russian layout types ы with", async () => {
+    const user = userEvent.setup();
+    const keys = show([]);
+    await screen.findByRole("option", { name: /Firefox/ });
+    await user.keyboard("fire{Enter}");
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search installed apps" }), { key: "ы", code: "KeyS" });
+    expect(keys()).toEqual({ s: "Firefox" });
   });
 
   it("goes back to search with Escape and removes a key", async () => {
