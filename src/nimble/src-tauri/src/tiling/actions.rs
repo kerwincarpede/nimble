@@ -433,6 +433,7 @@ impl DeskCommand {
 pub(super) const RESIZE_STEP: f64 = 50.0;
 pub(super) const LEAVES_SCROLLING: &str =
     "This shortcut switches between Tiles and Accordion. Choose one of them first.";
+pub(super) const ROTATES_GROUPS: &str = "Rotate split works in Split and in groups in Tiles.";
 pub(super) const NOTHING_THERE: &str = "No tiled window in that direction.";
 pub(super) const NO_ZONE_THERE: &str = "No zone in that direction.";
 
@@ -800,6 +801,12 @@ impl Container {
                 let order: Vec<WindowId> = frames.iter().map(|(w, _)| *w).collect();
                 self.arrange_again(&order);
                 self.mode = Mode::Tiles;
+            }
+            RotateSplit
+                if self.mode == Mode::MainAndStack
+                    && self.children.iter().any(|c| c.node == Node::Window(id)) =>
+            {
+                return Err(ROTATES_GROUPS.into());
             }
             RotateSplit => super::split::rotate(self, id, area)?,
             MakeMain | MoreInMain | FewerInMain => {
