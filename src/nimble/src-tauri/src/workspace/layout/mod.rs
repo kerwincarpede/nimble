@@ -1203,7 +1203,7 @@ fn match_window<D: WindowAccess>(
         .iter()
         .enumerate()
         .filter(|(_, window)| match folder {
-            _ if !title.is_empty() => window.title == title,
+            _ if !title.is_empty() => window.title.trim() == title,
             Some(folder) => names_folder(&window.title, folder),
             None => true,
         })

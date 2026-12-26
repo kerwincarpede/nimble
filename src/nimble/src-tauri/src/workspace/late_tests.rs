@@ -1009,3 +1009,18 @@ fn switch_brings_the_first_window_you_can_see_to_the_front() {
     assert_eq!(front(all(&[1, 2, 3], &[]), &slots), Some(1));
     assert_eq!(front(all(&[1], &[2]), &[]), Some(3));
 }
+
+#[test]
+fn a_title_with_a_space_at_either_end_still_finds_its_window() {
+    let mut slots = [slot("code", None)];
+    slots[0].title = "Notes ".into();
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "Notes ".into()), (2, "Other".into())]),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let (_, placed) = restore_existing_item(&plan, &item("code", None), Platform::Macos, || Ok(()));
+    assert_eq!(log(&plan), ["place 1"], "{placed:?}");
+}
