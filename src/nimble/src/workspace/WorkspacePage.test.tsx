@@ -93,6 +93,7 @@ interface Options {
   refuse?: string | (() => string | undefined);
   apps?: InstalledApp[];
   excluded?: string[];
+  saveWait?: Promise<void>;
 }
 
 function backend(options: Options = {}) {
@@ -111,7 +112,7 @@ function backend(options: Options = {}) {
           if (reason) throw new Error(reason);
           revision += 1;
           config = request.config;
-          return snapshot();
+          return options.saveWait ? options.saveWait.then(snapshot) : snapshot();
         }
         case "deskNames":
           return ["Code", "Mail"];
@@ -1846,4 +1847,22 @@ it("launches a Bench once its new name is saved", async () => {
   await user.click(within(inspector()).getByRole("button", { name: "Launch" }));
   await waitFor(() => expect(requests(calls, "activate")).toHaveLength(1));
   expect(lastSaved(calls)[0].name).toBe("Studio");
+});
+
+it("drops a waiting Launch when the Bench changes again before it is saved", async () => {
+  const user = userEvent.setup();
+  let finish = () => {};
+  const calls = backend({ saveWait: new Promise<void>((resolve) => { finish = resolve; }) });
+  renderPage();
+  await loaded();
+  await user.click(orderItem("Figma"));
+  const include = within(itemDetails()).getByRole("switch", { name: "Include Figma when this Bench runs" });
+  await user.click(include);
+  await user.click(within(inspector()).getByRole("button", { name: "Launch" }));
+  await user.click(include);
+  expect(await screen.findByText("Client work changed, so it didn't run. Choose Launch again when you're ready.")).toBeVisible();
+  finish();
+  await waitFor(() => expect(requests(calls, "save")).toHaveLength(2));
+  await within(inspector()).findByText("Saved");
+  expect(requests(calls, "activate")).toEqual([]);
 });

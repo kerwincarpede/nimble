@@ -67,6 +67,8 @@ interface Props {
   onShowLeader: (focus: LeaderFocus) => void;
 }
 
+const RUN_NAMES = { onLaunch: "Launch", onSwitch: "Switch", onRearrange: "Rearrange" } as const;
+
 export default function Inspector(props: Props) {
   const { profile, profiles, displays, save, activation, running, busy, arrive } = props;
   const host = useHost();
@@ -120,16 +122,21 @@ export default function Inspector(props: Props) {
   const panelRun = visibleRun && needsRunPanel(visibleRun) ? visibleRun : null;
   const keys = workspacePaths(config?.leaders ?? [], profile.id);
   const blocked = !profile.items.some(({ id }) => !isOff(profile, id)) || running || busy || (save.state !== "saved" && save.state !== "saving") || !!props.damaged;
-  const waitingRun = useRef<"onLaunch" | "onSwitch" | "onRearrange" | null>(null);
+  const waitingRun = useRef<{ action: "onLaunch" | "onSwitch" | "onRearrange"; profile: Profile } | null>(null);
   const runNow = useEffectEvent((action: "onLaunch" | "onSwitch" | "onRearrange") => { if (!blocked) props[action](); });
   useEffect(() => {
-    const action = waitingRun.current;
-    if (!action || save.state === "saving") return;
-    waitingRun.current = null;
-    runNow(action);
-  }, [save.state]);
+    const waiting = waitingRun.current;
+    if (!waiting) return;
+    if (save.state !== "saving") {
+      waitingRun.current = null;
+      runNow(waiting.action);
+    } else if (waiting.profile !== profile) {
+      waitingRun.current = null;
+      toast(`${profile.name} changed, so it didn't run. Choose ${RUN_NAMES[waiting.action]} again when you're ready.`, "info");
+    }
+  }, [save.state, profile, toast]);
   const run = (action: "onLaunch" | "onSwitch" | "onRearrange") => {
-    if (save.state === "saving") waitingRun.current = action;
+    if (save.state === "saving") waitingRun.current = { action, profile };
     else props[action]();
   };
   const runnable = enabledProfile(profile);
