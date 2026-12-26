@@ -111,9 +111,9 @@ impl Snap {
 
 fn resized(from: Rect, area: Rect, step: i32) -> Rect {
     let side = |start: i32, length: i32, low: i32, room: i32| {
-        let length = (length + 2 * step).clamp(LEAST.min(length).min(room), room);
-        let start = start - step;
-        (start.clamp(low, low + room - length), length)
+        let next = (length + 2 * step).clamp(LEAST.min(length).min(room), room);
+        let start = start - (next - length) / 2;
+        (start.clamp(low, low + room - next), next)
     };
     let (x, width) = side(from.x, from.width, area.x, area.width);
     let (y, height) = side(from.y, from.height, area.y, area.height);
@@ -258,7 +258,8 @@ mod tests {
         assert_eq!(Snap::Grow.frame(AREA, AREA), Some(AREA));
         let small = rect(300, 300, 210, 180);
         let next = Snap::Shrink.frame(small, AREA).unwrap();
-        assert_eq!((next.width, next.height), (200, 180));
+        assert_eq!(next, rect(305, 300, 200, 180));
+        assert_eq!(Snap::Shrink.frame(next, AREA), Some(next));
     }
 
     #[test]
