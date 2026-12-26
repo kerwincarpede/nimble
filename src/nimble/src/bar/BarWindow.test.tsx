@@ -1313,9 +1313,11 @@ describe("Workspaces overview", () => {
     await user.keyboard("{ArrowRight}");
     expect(empty).toHaveFocus();
     await user.keyboard("{ArrowDown}");
+    expect(within(overview).getByRole("button", { name: "Other Workspace 4" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
     expect(showing).toHaveFocus();
     expect(scroll).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
-    await user.keyboard("{ArrowUp}");
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}");
     expect(currentCard).toHaveFocus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(calls).toContainEqual({
