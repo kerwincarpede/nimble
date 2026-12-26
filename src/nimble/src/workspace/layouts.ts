@@ -530,6 +530,18 @@ export function connectedSetup(platform: SavedLayout["platform"], displays: Work
   };
 }
 
+function holdsOnlyPlace(placement: Placement, placements: Placement[], items: Profile["items"], platform: SavedLayout["platform"]): boolean {
+  const appOf = ({ itemId }: Placement) => {
+    const target = items.find(({ id }) => id === itemId)?.targets[platform];
+    return target?.type === "app" ? target.app : undefined;
+  };
+  const app = appOf(placement);
+  return !!app && placements.every((other) => {
+    const otherApp = appOf(other);
+    return other.id === placement.id || !otherApp || !sameAppIdentity(otherApp, app);
+  });
+}
+
 export function placeFromWindows(
   profile: Profile,
   platform: SavedLayout["platform"],
@@ -551,10 +563,13 @@ export function placeFromWindows(
     const item = profile.items.find(({ id }) => id === placement.itemId);
     const target = item?.targets[platform];
     if (!target || target.type !== "app") return placement;
+    const peers = windows.filter((candidate) => sameAppIdentity(candidate.app, target.app));
+    const only = peers.length === 1 && !peers[0].excluded && !used.has(peers[0].id) && showsItem(peers[0], target)
+      && holdsOnlyPlace(placement, layout.placements, profile.items, platform) ? peers[0] : undefined;
     const window = windows.find((candidate) => !candidate.excluded
       && !used.has(candidate.id)
       && (placement.title.trim() ? sameAppIdentity(candidate.app, target.app) : showsItem(candidate, target))
-      && (!placement.title.trim() || candidate.title === placement.title.trim()));
+      && (!placement.title.trim() || candidate.title === placement.title.trim())) ?? only;
     if (!window) return placement;
     used.add(window.id);
     placed += 1;
@@ -660,9 +675,11 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
     const wildcard = placements.filter((other) => !used.has(other.id) && other.itemId === itemId && !other.title.trim());
     const peers = open.windows.filter((other) => sameAppIdentity(other.app, window.app));
     const folder = byFolder(row);
-    const match = candidates.length === 1 ? candidates[0] : folder ? wildcard[0] : peers.length === 1 && wildcard.length === 1 ? wildcard[0] : undefined;
+    const renamed = peers.length === 1 && !candidates.length && !wildcard.length
+      ? placements.find((other) => !used.has(other.id) && other.itemId === itemId && holdsOnlyPlace(other, placements, items, platform)) : undefined;
+    const match = candidates.length === 1 ? candidates[0] : folder && wildcard.length ? wildcard[0] : peers.length === 1 && wildcard.length === 1 ? wildcard[0] : renamed;
     const where = destination(window.displayId, match);
-    const next = match ? { ...match, ...where, rect: placement.rect,
+    const next = match ? { ...match, ...where, rect: placement.rect, ...(match === renamed ? { title: "" } : {}),
       ...(placement.desk ? { desk: placement.desk } : {}) }
       : { ...placement, ...where, itemId, title: folder ? "" : peers.length > 1 || before.placements.some((other) => other.itemId === itemId) ? window.title : placement.title };
     used.add(next.id);

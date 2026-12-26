@@ -442,6 +442,14 @@ fn front_windows() -> Option<Vec<FrontWindow>> {
     Some(windows.collect())
 }
 
+pub(crate) fn has_window_on_screen(pid: i32) -> bool {
+    front_windows().is_none_or(|windows| {
+        windows
+            .iter()
+            .any(|(owner, _)| *owner == Some(i64::from(pid)))
+    })
+}
+
 pub(crate) fn front_window_visible(pid: i32) -> bool {
     let focused = if process_trusted() {
         application_element(pid)

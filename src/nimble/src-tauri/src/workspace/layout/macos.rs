@@ -586,11 +586,18 @@ impl WindowAccess for Desktop {
             );
         }
         let position = CGPoint::new(f64::from(rect.x), f64::from(rect.y));
-        let size = CGSize::new(f64::from(rect.width), f64::from(rect.height));
-        crate::tiling::macos::with_enhanced_off(*pid, || {
-            set_geometry(window, "AXPosition", POSITION, &position)?;
+        let resize = |rect: Rect| {
+            let size = CGSize::new(f64::from(rect.width), f64::from(rect.height));
             set_geometry(window, "AXSize", SIZE, &size)?;
             set_geometry(window, "AXPosition", POSITION, &position)
+        };
+        crate::tiling::macos::with_enhanced_off(*pid, || {
+            set_geometry(window, "AXPosition", POSITION, &position)?;
+            resize(rect)?;
+            match super::one_step_smaller(frame(window)?, rect) {
+                Some(smaller) => resize(smaller),
+                None => Ok(()),
+            }
         })?;
         if super::settled_near(frame(window)?, rect) {
             Ok(())
