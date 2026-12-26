@@ -171,6 +171,7 @@ fn plan(desktop: Scripted, slots: &[Placement]) -> LayoutPlan<'_, BenchDesktop<S
         }],
         placements: slots,
         ambiguous: Default::default(),
+        lone: Default::default(),
         exact_topology: true,
         tiling: Default::default(),
     }
@@ -831,6 +832,210 @@ fn the_main_window_takes_its_place_after_a_splash_screen() {
         ));
         assert_eq!(late.focus.as_ref().map(|(_, window)| *window), Some(2));
     }
+}
+
+#[test]
+fn a_launched_app_whose_only_window_stays_fixed_does_not_hold_the_run() {
+    let slots = [slot("code", None)];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "Calculator".into())]),
+            kinds: vec![(1, WindowKind::Fixed)],
+            ..Default::default()
+        },
+        &slots,
+    );
+    let started = std::time::Instant::now();
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.settle = Duration::from_millis(30);
+    late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    late.finish(|| Ok(()), |_, _| {});
+    let took = started.elapsed();
+    assert!(
+        took >= Duration::from_millis(30) && took < PATIENT,
+        "{took:?}"
+    );
+    assert_eq!(log(&plan), ["place 1"]);
+}
+
+#[test]
+fn windows_that_cannot_be_told_apart_after_a_splash_screen_are_reported() {
+    let slots = [slot("code", None)];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "Splash".into())]),
+            kinds: vec![(1, WindowKind::Fixed)],
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    let first = late.place(
+        &item("code", None),
+        &ItemResult::HandedOff,
+        Duration::ZERO,
+        PATIENT,
+        || Ok(()),
+    );
+    assert!(matches!(&first[0], PlacementResult::Restored { .. }));
+    let LayoutPlan::Selected { desktop, .. } = &plan else {
+        unreachable!()
+    };
+    *desktop.desktop.windows.borrow_mut() = vec![(2, "a".into()), (3, "b".into())];
+    late.finish(|| Ok(()), |_, _| {});
+    assert!(
+        matches!(&late.results()[0], PlacementResult::Skipped { message } if message.starts_with("Several windows match.")),
+        "{:?}",
+        late.results()
+    );
+}
+
+fn renamed(windows: &[(u32, &str)], kinds: Vec<(u32, WindowKind)>) -> Scripted {
+    Scripted {
+        windows: RefCell::new(
+            windows
+                .iter()
+                .map(|(id, title)| (*id, (*title).to_owned()))
+                .collect(),
+        ),
+        kinds,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn an_only_window_whose_title_changed_still_takes_the_apps_only_place() {
+    let mut slots = [slot("code", None)];
+    slots[0].title = "Inbox".into();
+    let with_lone = |desktop: Scripted, is_lone: bool| {
+        let mut plan = plan(desktop, &slots);
+        if let LayoutPlan::Selected { lone, .. } = &mut plan
+            && is_lone
+        {
+            lone.insert("code-slot".into());
+        }
+        plan
+    };
+    let palette = vec![(2, WindowKind::Other)];
+    for (windows, folder, is_lone, expected) in [
+        (vec![(1, "Drafts"), (2, "Find")], None, true, true),
+        (vec![(1, "Drafts"), (2, "Find")], None, false, false),
+        (vec![(1, "Drafts"), (3, "Sent")], None, true, false),
+        (vec![(1, "a — nimble")], Some("/dev/nimble"), true, true),
+        (vec![(1, "a — other")], Some("/dev/nimble"), true, false),
+    ] {
+        let code = item("code", folder);
+        let want: &[&str] = if expected { &["place 1"] } else { &[] };
+
+        let running = with_lone(renamed(&windows, palette.clone()), is_lone);
+        let mut late = LatePlacements::new(&running, Platform::Macos, POLL);
+        late.place(
+            &code,
+            &ItemResult::Reused,
+            Duration::ZERO,
+            Duration::ZERO,
+            || Ok(()),
+        );
+        late.finish(|| Ok(()), |_, _| {});
+        assert_eq!(log(&running), want, "launch {windows:?} {folder:?}");
+
+        let switched = with_lone(renamed(&windows, palette.clone()), is_lone);
+        let (_, focus) = switch_item_placements(
+            &switched,
+            &code,
+            Platform::Macos,
+            &ItemResult::Reused,
+            false,
+            || Ok(()),
+        );
+        assert_eq!(
+            focus.map(|(_, window)| window),
+            expected.then_some(1),
+            "switch {windows:?} {folder:?}"
+        );
+    }
+}
+
+#[test]
+fn a_launched_apps_only_window_waits_briefly_for_the_saved_title() {
+    let mut slots = [slot("code", None)];
+    slots[0].title = "Inbox".into();
+    for (arrives, settle, expected) in [
+        (None, Duration::from_millis(30), "place 1"),
+        (Some((3, 2, "Inbox".into())), PATIENT, "place 2"),
+    ] {
+        let mut plan = plan(
+            Scripted {
+                arrives: RefCell::new(arrives),
+                ..renamed(&[(1, "Loading")], Vec::new())
+            },
+            &slots,
+        );
+        if let LayoutPlan::Selected { lone, .. } = &mut plan {
+            lone.insert("code-slot".into());
+        }
+        let started = std::time::Instant::now();
+        let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+        late.settle = settle;
+        late.place(
+            &item("code", None),
+            &ItemResult::HandedOff,
+            Duration::ZERO,
+            PATIENT,
+            || Ok(()),
+        );
+        late.finish(|| Ok(()), |_, _| {});
+        assert!(started.elapsed() < PATIENT);
+        assert_eq!(log(&plan), [expected]);
+    }
+}
+
+#[test]
+fn only_an_app_with_one_place_in_the_setup_counts_as_lone() {
+    let mut profile = bench(None, None);
+    let mut other = item("mail", None);
+    other.targets.macos = Target::App {
+        app: AppId::BundleId {
+            id: "com.apple.mail".into(),
+        },
+        folder: None,
+        args: Vec::new(),
+    };
+    profile
+        .items
+        .extend([item("again", Some("/dev/nimble")), other]);
+    let lone = |slots: Vec<Placement>| {
+        let layout = layout::SavedLayout {
+            platform: Platform::Macos,
+            displays: vec!["screen".into()],
+            display_names: Default::default(),
+            display_work_areas: Default::default(),
+            placements: slots,
+        };
+        let mut ids: Vec<String> = layout::lone_placements(&profile, &layout)
+            .into_iter()
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(
+        lone(vec![slot("code", None), slot("mail", None)]),
+        ["code-slot", "mail-slot"]
+    );
+    assert_eq!(
+        lone(vec![
+            slot("code", None),
+            slot("again", None),
+            slot("mail", None)
+        ]),
+        ["mail-slot"]
+    );
 }
 
 #[test]

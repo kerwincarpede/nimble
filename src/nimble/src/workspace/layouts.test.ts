@@ -829,7 +829,21 @@ describe("captureItems", () => {
     expect(ambiguousPlacements(next, next.layouts![0]).size).toBe(0);
     const closedPeer = { ...open, windows: [open.windows[0]] };
     const afterClose = mergeCapturedWindows(profile, closedPeer, new Set(["w1"]), "linux", false);
-    expect(afterClose.layouts![0].placements.map((p) => p.title)).toEqual(["Notes", "Docs"]);
+    expect(afterClose.layouts![0].placements).toMatchObject([{ id: untouched.id, title: "", rect: open.windows[0].rect }]);
+    const bothSaved = mergeCapturedWindows(next, { ...open, windows: [{ ...open.windows[0], title: "Renamed" }] }, new Set(["w1"]), "linux", false);
+    expect(bothSaved.layouts![0].placements.map((p) => p.title)).toEqual(["Notes", "Docs", "Renamed"]);
+  });
+
+  it("moves an app's only place to its only window after the title changes", () => {
+    const profile: Profile = { id: "work", name: "Work", ...captureItems(open, new Set(["w2"]), "linux") };
+    const [saved] = profile.layouts![0].placements;
+    const update = (windows: OpenWindow[]) => placeFromWindows(profile, "linux", open.displays, windows);
+    const moved = { ...open.windows[0], title: "Renamed", rect: { x: 10, y: 10, width: 40, height: 40 } };
+    const alone = update([moved]);
+    expect(alone.placed).toBe(1);
+    expect(alone.layouts[0].placements).toMatchObject([{ id: saved.id, title: saved.title, rect: moved.rect }]);
+    expect(update([moved, { ...moved, id: "w9", title: "Other" }]).placed).toBe(0);
+    expect(update([{ ...moved, excluded: true }]).placed).toBe(0);
   });
 
   it("adds chosen apps and setups, reuses a unique wildcard and handles absent displays", () => {

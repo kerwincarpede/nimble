@@ -635,6 +635,34 @@ pub(super) fn ambiguous_placements(profile: &Profile, layout: &SavedLayout) -> H
     ambiguous
 }
 
+pub(super) fn lone_placements(profile: &Profile, layout: &SavedLayout) -> HashSet<String> {
+    let placed: Vec<(&Placement, &AppId)> = layout
+        .placements
+        .iter()
+        .filter_map(|placement| {
+            let item = profile
+                .items
+                .iter()
+                .find(|item| item.id == placement.item_id)?;
+            match item.targets.for_platform(layout.platform) {
+                Target::App { app, .. } => Some((placement, app)),
+                _ => None,
+            }
+        })
+        .collect();
+    placed
+        .iter()
+        .filter(|(_, app)| {
+            placed
+                .iter()
+                .filter(|(_, other)| apps::same_identity(app, other))
+                .count()
+                == 1
+        })
+        .map(|(placement, _)| placement.id.clone())
+        .collect()
+}
+
 pub(super) fn validate(profile: &Profile) -> Result<(), String> {
     if let Some(command) = &profile.wayland_command {
         Target::Command {
@@ -1214,7 +1242,6 @@ fn match_window<D: WindowAccess>(
     windows: &[Window<D::Handle>],
     title: &str,
     folder: Option<&str>,
-    main_only: bool,
 ) -> Result<Option<(usize, WindowKind)>, String> {
     let matches: Vec<(usize, WindowKind)> = windows
         .iter()
@@ -1226,11 +1253,7 @@ fn match_window<D: WindowAccess>(
         })
         .map(|(index, window)| (index, desktop.kind(&window.handle)))
         .collect();
-    let best = matches
-        .iter()
-        .copied()
-        .min_by_key(|(_, kind)| *kind)
-        .filter(|(_, kind)| !main_only || *kind == WindowKind::Main);
+    let best = matches.iter().copied().min_by_key(|(_, kind)| *kind);
     let Some((_, kind)) = best else {
         return Ok(None);
     };
@@ -1244,6 +1267,78 @@ fn match_window<D: WindowAccess>(
         });
     }
     Ok(best)
+}
+
+fn only_main_window<D: WindowAccess>(
+    desktop: &D,
+    windows: &[Window<D::Handle>],
+    folder: Option<&str>,
+) -> Option<usize> {
+    let mut main = windows
+        .iter()
+        .enumerate()
+        .filter(|(_, window)| desktop.kind(&window.handle) == WindowKind::Main);
+    let (index, window) = main.next()?;
+    (main.next().is_none() && folder.is_none_or(|folder| names_folder(&window.title, folder)))
+        .then_some(index)
+}
+
+#[derive(Default)]
+pub(super) struct Seeking {
+    pub(super) lone: HashSet<String>,
+    pub(super) title_grace: Duration,
+    pub(super) stopgaps: HashMap<String, Instant>,
+    other_title_since: HashMap<String, Instant>,
+}
+
+impl Seeking {
+    pub(super) fn once(lone: &HashSet<String>) -> Self {
+        Self::patient(lone, Duration::ZERO)
+    }
+
+    pub(super) fn patient(lone: &HashSet<String>, title_grace: Duration) -> Self {
+        Self {
+            lone: lone.clone(),
+            title_grace,
+            ..Self::default()
+        }
+    }
+
+    fn find<D: WindowAccess>(
+        &mut self,
+        desktop: &D,
+        windows: &[Window<D::Handle>],
+        placement: &Placement,
+        folder: Option<&str>,
+    ) -> Result<Option<usize>, String> {
+        let (id, title) = (&placement.id, placement.title.trim());
+        let found = match_window(desktop, windows, title, folder)
+            .inspect_err(|_| {
+                self.stopgaps.remove(id);
+            })?
+            .or_else(|| {
+                let only = self
+                    .lone
+                    .contains(id)
+                    .then(|| only_main_window(desktop, windows, folder))
+                    .flatten()?;
+                let since = self
+                    .other_title_since
+                    .entry(id.clone())
+                    .or_insert_with(Instant::now);
+                (since.elapsed() >= self.title_grace).then_some((only, WindowKind::Main))
+            });
+        let Some((index, kind)) = found else {
+            self.stopgaps.remove(id);
+            return Ok(None);
+        };
+        if !kind.may_precede_the_main_window() {
+            self.stopgaps.remove(id);
+        } else if self.stopgaps.contains_key(id) {
+            return Ok(None);
+        }
+        Ok(Some(index))
+    }
 }
 
 fn no_window(title: &str, folder: Option<&str>) -> String {
@@ -1295,6 +1390,7 @@ pub(super) fn restore_on_with_focus<D: WindowAccess>(
     waiting: bool,
     platform: Platform,
     tiling: &crate::tiling::TilingConfig,
+    lone: &HashSet<String>,
     check: impl Fn() -> Result<(), String>,
 ) -> (Vec<PlacementResult>, Option<D::Handle>) {
     restore_with_focus(
@@ -1307,7 +1403,7 @@ pub(super) fn restore_on_with_focus<D: WindowAccess>(
         POLL,
         platform,
         tiling,
-        &mut HashSet::new(),
+        &mut Seeking::once(lone),
         check,
     )
 }
@@ -1332,7 +1428,7 @@ pub(super) fn restore_with(
         poll,
         Platform::Linux,
         &crate::tiling::TilingConfig::default(),
-        &mut HashSet::new(),
+        &mut Seeking::default(),
         check,
     )
     .0
@@ -1349,7 +1445,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
     poll: Duration,
     platform: Platform,
     tiling: &crate::tiling::TilingConfig,
-    stopgaps: &mut HashSet<String>,
+    seeking: &mut Seeking,
     check: impl Fn() -> Result<(), String>,
 ) -> (Vec<PlacementResult>, Option<D::Handle>) {
     if let Err(reason) = check() {
@@ -1380,14 +1476,9 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
             let listing = desktop.windows(app);
             let ready = listing.as_ref().is_ok_and(|windows| {
                 !placements.iter().any(|placement| {
-                    match_window(
-                        desktop,
-                        windows,
-                        placement.title.trim(),
-                        folder,
-                        stopgaps.contains(&placement.id),
-                    )
-                    .is_ok_and(|window| window.is_none())
+                    seeking
+                        .find(desktop, windows, placement, folder)
+                        .is_ok_and(|window| window.is_none())
                 })
             });
             if ready || Instant::now() >= deadline {
@@ -1402,18 +1493,16 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
             .iter()
             .map(|placement| {
                 let mut place = || {
-                    let (idx, kind) = match_window(
-                        desktop,
-                        &windows,
-                        placement.title.trim(),
-                        folder,
-                        stopgaps.contains(&placement.id),
-                    )?
-                    .ok_or_else(|| no_window(placement.title.trim(), folder))?;
-                    if kind.may_precede_the_main_window() {
-                        stopgaps.insert(placement.id.clone());
-                    } else {
-                        stopgaps.remove(&placement.id);
+                    let idx = seeking
+                        .find(desktop, &windows, placement, folder)?
+                        .ok_or_else(|| no_window(placement.title.trim(), folder))?;
+                    if desktop
+                        .kind(&windows[idx].handle)
+                        .may_precede_the_main_window()
+                    {
+                        seeking
+                            .stopgaps
+                            .insert(placement.id.clone(), Instant::now());
                     }
                     let window = &windows[idx];
                     if is_app_excluded(
@@ -1494,6 +1583,7 @@ pub(super) fn inspect_existing_on<D: WindowAccess>(
     placements: &[&Placement],
     platform: Platform,
     tiling: &crate::tiling::TilingConfig,
+    lone: &HashSet<String>,
     check: impl Fn() -> Result<(), String>,
 ) -> (Vec<PlacementResult>, Option<D::Handle>) {
     if let Err(reason) = check() {
@@ -1527,10 +1617,11 @@ pub(super) fn inspect_existing_on<D: WindowAccess>(
         }
     };
     let mut focus_index = None;
+    let mut seeking = Seeking::once(lone);
     let results = placements
         .iter()
-        .map(|placement| match match_window(desktop, &windows, placement.title.trim(), folder, false) {
-            Ok(Some((idx, _))) => {
+        .map(|placement| match seeking.find(desktop, &windows, placement, folder) {
+            Ok(Some(idx)) => {
                 if is_app_excluded(
                     tiling,
                     platform,
@@ -3047,6 +3138,7 @@ mod tests {
             &[&p_matched, &p_missing, &p_ambiguous],
             Platform::Linux,
             &crate::tiling::TilingConfig::default(),
+            &HashSet::new(),
             || Ok(()),
         );
         assert!(desktop.placed.borrow().is_empty());
@@ -3066,7 +3158,7 @@ mod tests {
             Duration::ZERO,
             Platform::Linux,
             &crate::tiling::TilingConfig::default(),
-            &mut HashSet::new(),
+            &mut Seeking::default(),
             || Ok(()),
         );
         assert!(matches!(placed_res[0], PlacementResult::Restored { .. }));
