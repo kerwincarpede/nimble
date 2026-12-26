@@ -236,7 +236,8 @@ function portableTriggerProblem(trigger: Trigger, platform: Platform): string | 
   return null;
 }
 
-export function leadersProblem(leaders: Leader[], platform: Platform, profiles?: readonly Profile[]): string | null {
+export function leadersProblem(leaders: Leader[], platform: Platform, profiles?: readonly Profile[], saved: readonly Leader[] = []): string | null {
+  const savedItems = saved.flatMap((leader) => leader.items);
   const ids = new Set<string>();
   for (const leader of leaders) {
     if (!leader.id || ids.has(leader.id)) return "Each leader needs its own ID.";
@@ -247,7 +248,7 @@ export function leadersProblem(leaders: Leader[], platform: Platform, profiles?:
     if (leader.trigger.mode === "hyper" && leader.items.some((item) => !hyperShortcutKey(item.key))) {
       return `${leader.name}: use a letter, number, unshifted punctuation or a named key for a Hyper shortcut.`;
     }
-    const menu = menuProblem(leader.items, profiles);
+    const menu = menuProblem(leader.items, profiles, savedItems);
     if (menu) return `${leader.name}: ${menu}`;
   }
   const clash = leaders.find((leader) => conflicts(leaders).has(leader.id));

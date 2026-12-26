@@ -31,9 +31,9 @@ type Selected = { chord: string } | { path: string[] } | null;
 
 const FREE_KEYS = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
 
-function unfinished(settings: TilingSettings): string | null {
+function unfinished(settings: TilingSettings, saved: TilingSettings): string | null {
   if (Object.values(settings.shortcuts?.direct ?? {}).some((value) => typeof value !== "string" && !value.run.trim())) return "Enter a command to run.";
-  return menuProblem(workspaceLayer(settings).items);
+  return menuProblem(workspaceLayer(settings).items, undefined, workspaceLayer(saved).items);
 }
 
 export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspaceSnapshot>, [draft, setDraft]: WorkspaceLayerDraftState) {
@@ -64,7 +64,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const items = itemsAt(layer.items, path) ?? [];
   const folderChanged = !!draft && !!snapshot && draft.folder !== snapshot.folder;
   const problem = loadError ?? snapshot?.problem ?? (folderChanged ? "The configuration folder changed. Discard these edits before changing Workspace shortcuts here." : null);
-  const incomplete = draft ? unfinished(draft.settings) : null;
+  const incomplete = draft ? unfinished(draft.settings, snapshot?.tiling ?? {}) : null;
   const held = problem ?? saveError ?? incomplete;
 
   const latest = useRef({ draft, snapshot, accept, saveable: false });

@@ -178,6 +178,16 @@ describe("SaveBar with autosave on", () => {
     expect(bar()).not.toBeInTheDocument();
   });
 
+  it("saves another edit beside an older link without https", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const target = { type: "url" as const, url: "localhost:3000" };
+    const items: Leader["items"] = [{ type: "action", key: "l", action: { id: "local", label: "Local", targets: { windows: target, macos: target, linux: target } } }];
+    const { requests } = start(() => ({ revision: "rev-2" }), [{ config: { leaders: [{ ...leader("Main"), items }] }, revision: "rev-1", recoveredFrom: null }]);
+    await rename(user, "Code");
+    await passTime(600);
+    expect(saves(requests)).toEqual([{ kind: "saveConfig", config: { leaders: [{ ...leader("Code"), items }] }, basedOn: "rev-1" }]);
+  });
+
   it("waits while a problem blocks saving and says why", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { requests } = start(() => ({ revision: "rev-2" }));

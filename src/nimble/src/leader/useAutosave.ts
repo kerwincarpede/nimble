@@ -51,8 +51,8 @@ export interface SaveBlock {
 export function useSaveBlock(): SaveBlock {
   const { platform } = useHost();
   const { profiles } = useWorkspaces();
-  const { config, changedOutside, error } = useLeaders();
-  const problem = config ? leadersProblem(config.leaders, platform, profiles) : null;
+  const { config, saved, changedOutside, error } = useLeaders();
+  const problem = config ? leadersProblem(config.leaders, platform, profiles, saved?.leaders) : null;
   const reason = changedOutside
     ? "The configuration changed outside Nimble. Reload to get the latest, then make your changes again."
     : error ?? problem;
