@@ -26,6 +26,7 @@ import { useGlass } from "./glass";
 import { closeIntoCapsule, LEAVING, useWorkspaceSwitch } from "./barMotion";
 import { growsIsland, islandOf } from "./island";
 import { partsKey, useDrawnParts } from "./parts";
+import { useNativeTooltips } from "./tooltips";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, markPointed, panelTriggerFor } from "./hover";
 import "./bar.css";
 import "./themes/styles";
@@ -621,6 +622,7 @@ function Bar() {
   });
   const partsShape = state && !parked ? partsKey(state.display.shape) : null;
   useDrawnParts(bar, partsShape && failure ? `${partsShape}:failed` : partsShape);
+  useNativeTooltips(bar, state?.platform === "macos" && !parked);
 
   const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
   const activeState = state && !parked ? state : null;

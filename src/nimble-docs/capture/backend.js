@@ -74,7 +74,7 @@
   const provider = (pid, name, detail, limits) => ({ id: pid, name, detail, status: 'fresh', ageMinutes: 1, message: null, limits, warning: null });
   const balance = (pid, name, percent, lim, tone = 'ok') => ({ id: pid, name, percent, tone, stale: false, ageMinutes: 1, limit: lim });
   const bar = {
-    bar_state: () => barState(null), bar_panel_fit: () => null, bar_tooltip: () => null, bar_pointer_position: () => [0, 0], bar_release: () => null,
+    bar_state: () => barState(null), bar_panel_fit: () => null, bar_tooltips: () => null, bar_pointer_position: () => [0, 0], bar_release: () => null,
     bar_panel_open: ({ id: panel }) => void setTimeout(() => emit('bar://state-changed', barState({ id: panel, session: 1, width: panel === 'aiUsage' ? 440 : 400, height: 800, inset: 6, lastStart: innerWidth - (panel === 'aiUsage' ? 446 : 406), overview: null }, 2))),
     device_reading: () => ({ revision: 1, clock: { time: '09:41', minuteMs: NOW, offsetSeconds: 0, firstWeekday: 1 }, battery: { percent: 84, power: { kind: 'discharging', minutes: 402 } }, audio: { outputId: 1, name: 'Studio Display', volume: 46, volumeSettable: true, muted: false, muteSettable: true }, displayAwake: null }),
     audio_outputs: () => [{ id: 1, name: 'Studio Display' }, { id: 2, name: 'Built-in speakers' }, { id: 3, name: 'Headphones' }],
