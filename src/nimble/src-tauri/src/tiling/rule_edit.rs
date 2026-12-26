@@ -194,6 +194,9 @@ impl RuleChange {
         let fields = namespace
             .as_object_mut()
             .ok_or("The tiling settings are not a table.")?;
+        if title.is_none() && title_regex.is_none() && self.kind.is_none() {
+            remove_older_app_rules(fields, &apps)?;
+        }
         let list = fields
             .entry("rules")
             .or_insert_with(|| json!([]))
@@ -380,6 +383,28 @@ impl RuleChange {
         })?;
         Ok(namespace)
     }
+}
+
+fn remove_older_app_rules(
+    fields: &mut serde_json::Map<String, Value>,
+    apps: &[AppRule],
+) -> Result<(), String> {
+    for table in ["float", "exclude"] {
+        let Some(list) = fields.get_mut(table) else {
+            continue;
+        };
+        let list = list
+            .as_array_mut()
+            .ok_or_else(|| format!("[[{table}]] is not a list of rules."))?;
+        list.retain(|entry| {
+            serde_json::from_value::<AppRule>(entry.clone())
+                .map_or(true, |old| !apps.iter().any(|app| same_identity(app, &old)))
+        });
+        if list.is_empty() {
+            fields.remove(table);
+        }
+    }
+    Ok(())
 }
 
 /// The `[[rules]]` keys that place a window, which the page keeps when it
@@ -569,6 +594,26 @@ mod tests {
             sent,
             [(None, Some("mail")), (Some("Huddle"), Some("calls"))]
         );
+    }
+
+    #[test]
+    fn a_placing_rule_for_a_whole_app_replaces_its_older_float_and_exclude_rules() {
+        let chat = "com.tinyspeck.slackmacgap";
+        let older = json!({
+            "float": [{"bundleId": "com.example.other"}],
+            "exclude": [{"bundleId": chat}],
+        });
+        let mut rule = change("Slack", vec![bundle(chat)], FloatOnWorkspace);
+        rule.workspace = Some("chat".into());
+        let saved = rule.apply(Some(older.clone())).unwrap();
+        assert_eq!(saved["float"], older["float"]);
+        assert!(saved.get("exclude").is_none());
+        let config = TilingConfig::from_namespace(Some(&saved)).unwrap();
+        assert!(config.floats(Some(chat), "Slack"));
+
+        rule.title = Some("Huddle".into());
+        let titled = rule.apply(Some(older.clone())).unwrap();
+        assert_eq!(titled["exclude"], older["exclude"]);
     }
 
     #[test]
