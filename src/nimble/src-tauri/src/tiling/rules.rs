@@ -530,6 +530,42 @@ impl PartialEq for TitlePattern {
 
 impl Eq for TitlePattern {}
 
+const APP_KEYS: [&str; 8] = [
+    "platform",
+    "bundleId",
+    "appName",
+    "exe",
+    "aumid",
+    "desktopId",
+    "wmClass",
+    "label",
+];
+
+const WINDOW_KEYS: [&str; 10] = [
+    "title",
+    "titleRegex",
+    "kind",
+    "manage",
+    "workspace",
+    "windows",
+    "width",
+    "height",
+    "minWidth",
+    "minHeight",
+];
+
+fn known_keys(entry: &serde_json::Value, known: &[&str]) -> Result<(), String> {
+    let unknown = entry
+        .as_object()
+        .and_then(|rule| rule.keys().find(|key| !known.contains(&key.as_str())));
+    match unknown {
+        Some(key) => Err(format!(
+            "`{key}` is not a key this rule knows. Check its spelling."
+        )),
+        None => Ok(()),
+    }
+}
+
 /// A `[[tiling.rules]]` entry: an optional app, title, title pattern and
 /// kind, and what to do with the windows that match all of them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -938,7 +974,10 @@ impl TilingConfig {
                 Some(serde_json::Value::Array(entries)) => {
                     for (index, entry) in entries.into_iter().enumerate() {
                         let number = index + 1;
-                        match serde_json::from_value::<AppRule>(entry) {
+                        match known_keys(&entry, &APP_KEYS).and_then(|()| {
+                            serde_json::from_value::<AppRule>(entry)
+                                .map_err(|error| error.to_string())
+                        }) {
                             Ok(rule) => {
                                 if let Err(error) = rule.validate() {
                                     problems.push(format!("[[{table}]] rule {number}: {error}"));
@@ -964,8 +1003,11 @@ impl TilingConfig {
             Some(serde_json::Value::Array(entries)) => {
                 for (index, entry) in entries.into_iter().enumerate() {
                     let number = index + 1;
-                    match serde_json::from_value::<WindowRule>(entry)
-                        .map_err(|error| error.to_string())
+                    match known_keys(&entry, &[&APP_KEYS[..], &WINDOW_KEYS[..]].concat())
+                        .and_then(|()| {
+                            serde_json::from_value::<WindowRule>(entry)
+                                .map_err(|error| error.to_string())
+                        })
                         .and_then(WindowRule::prepare)
                     {
                         Ok(rule) => window_rules.push(rule),
@@ -2609,6 +2651,54 @@ mod tests {
         ]));
         assert!(placement(&config, "Commit", &["code"]).is_empty());
         assert!(!placement(&config, "main.rs", &["code"]).is_empty());
+    }
+
+    #[test]
+    fn a_misspelt_key_in_an_app_rule_is_a_problem_and_the_rule_matches_nothing() {
+        let config = TilingConfig::from_namespace(Some(&serde_json::json!({
+            "rules": [
+                {"appName": "Mail", "titel": "Drafts", "manage": "exclude"},
+                {"appName": "Notes", "manage": "exclude"},
+            ],
+            "float": [{"appName": "Chat", "tittle": "Call"}],
+        })))
+        .unwrap();
+        let problems = config.rule_problems();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(
+            problems[0].starts_with("[[float]] rule 1: `tittle`"),
+            "{problems:?}"
+        );
+        assert!(
+            problems[1].starts_with("[[rules]] rule 1: `titel`"),
+            "{problems:?}"
+        );
+        assert_eq!(config.rules.len(), 1);
+        assert!(config.float.is_empty());
+    }
+
+    #[test]
+    fn every_key_of_an_app_rule_is_known() {
+        let keys = |schema: schemars::Schema| {
+            let mut keys: Vec<String> = schema.as_value()["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+            keys.sort();
+            keys
+        };
+        let sorted = |known: &[&str]| {
+            let mut known: Vec<String> = known.iter().map(|key| (*key).to_owned()).collect();
+            known.sort();
+            known
+        };
+        assert_eq!(keys(schemars::schema_for!(AppRule)), sorted(&APP_KEYS));
+        assert_eq!(
+            keys(schemars::schema_for!(WindowRule)),
+            sorted(&[&APP_KEYS[..], &WINDOW_KEYS[..]].concat())
+        );
     }
 
     #[test]
