@@ -267,7 +267,8 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     <>
       <div className="insp-key">
         <button type="button" className={`kc lg${recording ? " listening" : ""}`} aria-label={recording ? "Press keys…" : `Change shortcut ${keyLabel(chord, platform)}`}
-          onClick={() => {
+          onClick={(event) => {
+            event.currentTarget.focus();
             setError(null);
             setReady(false);
             setRecording(true);
