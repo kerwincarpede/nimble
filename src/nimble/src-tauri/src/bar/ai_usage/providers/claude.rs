@@ -11,9 +11,12 @@ pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
         .as_ref()
         .and_then(|home| std::fs::read(home.join(".claude/.credentials.json")).ok())
         .and_then(|file| serde_json::from_slice::<Value>(&file).ok());
-    let credentials = match saved.filter(|value| token(value).is_some()) {
-        Some(saved) => saved,
-        None => system_login(machine)?,
+    let credentials = match (machine.claude_keychain)(machine) {
+        Ok(login) if token(&login).is_some() => login,
+        missing => match saved.filter(|value| token(value).is_some()) {
+            Some(saved) => saved,
+            None => missing?,
+        },
     };
     if waits_for_claude_code(&credentials) {
         return Err(Error::Renew);
@@ -32,7 +35,7 @@ pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
 }
 
 #[cfg(target_os = "macos")]
-fn system_login(machine: &Machine) -> Result<Value, Error> {
+pub(super) fn system_login(machine: &Machine) -> Result<Value, Error> {
     let bytes = super::transport::capture(
         machine.command("/usr/bin/security")?.args([
             "find-generic-password",
@@ -46,7 +49,7 @@ fn system_login(machine: &Machine) -> Result<Value, Error> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn system_login(_: &Machine) -> Result<Value, Error> {
+pub(super) fn system_login(_: &Machine) -> Result<Value, Error> {
     Err(Error::SignIn)
 }
 

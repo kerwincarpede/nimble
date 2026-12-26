@@ -70,6 +70,7 @@ impl Fake {
             home: Some(folder.path().to_owned()),
             path: folder.path().into(),
             fetch: answer,
+            claude_keychain: |_| Err(Error::SignIn),
             longest_wait: Duration::MAX,
             codex_home: None,
         };
@@ -203,12 +204,27 @@ fn a_missing_tool_is_reported() {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 #[test]
 fn claude_asks_for_sign_in_without_a_saved_login() {
     assert_eq!(Fake::new().error(Claude), Some(Error::SignIn));
     let blank = Fake::new().with_claude_login(" ");
     assert_eq!(blank.error(Claude), Some(Error::SignIn));
+}
+
+#[test]
+fn the_keychain_login_comes_before_an_old_file() {
+    let mut fake = Fake::new().with_claude_login("expired-token");
+    fake.machine.claude_keychain =
+        |_| Ok(json!({"claudeAiOauth": {"accessToken": "fixture-token"}}));
+    assert_eq!(fake.remaining(Claude), 75.0);
+
+    let mut file_only = Fake::new().with_claude_login("fixture-token");
+    file_only.machine.claude_keychain = |_| Err(Error::TimedOut);
+    assert_eq!(file_only.remaining(Claude), 75.0);
+
+    let mut neither = Fake::new();
+    neither.machine.claude_keychain = |_| Err(Error::TimedOut);
+    assert_eq!(neither.error(Claude), Some(Error::TimedOut));
 }
 
 #[test]
