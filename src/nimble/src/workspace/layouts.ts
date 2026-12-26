@@ -306,7 +306,7 @@ export function folderName(folder: string): string {
 }
 
 export function namesFolder(title: string, folder: string): boolean {
-  const plain = (text: string) => text.toLowerCase().replace(/ [—–] /g, " - ");
+  const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/ [—–] /g, " - ");
   const name = plain(folderName(folder));
   const padded = ` - ${plain(title.trim())} - `;
   return !!name && [" - ", "/", "\\"].some((before) => padded.includes(`${before}${name} - `));
@@ -318,7 +318,8 @@ function slotsClash(left: { title: string; folder?: string | null }, right: { ti
   if (a && b) return a === b;
   if (a) return namesFolder(a, right.folder!);
   if (b) return namesFolder(b, left.folder!);
-  return folderName(left.folder!).toLowerCase() === folderName(right.folder!).toLowerCase();
+  const plain = (folder: string) => folderName(folder).normalize("NFC").toLowerCase();
+  return plain(left.folder!) === plain(right.folder!);
 }
 
 export function showsItem(window: OpenWindow, target: Extract<Action["targets"]["macos"], { type: "app" }>): boolean {
@@ -662,7 +663,7 @@ export function mergeCapturedWindows(profile: Profile, open: OpenWindows, chosen
     const match = candidates.length === 1 ? candidates[0] : folder ? wildcard[0] : peers.length === 1 && wildcard.length === 1 ? wildcard[0] : undefined;
     const where = destination(window.displayId, match);
     const next = match ? { ...match, ...where, rect: placement.rect,
-      ...(placement.desk ? { desk: placement.desk, title: folder ? match.title : window.title } : {}) }
+      ...(placement.desk ? { desk: placement.desk } : {}) }
       : { ...placement, ...where, itemId, title: folder ? "" : peers.length > 1 || before.placements.some((other) => other.itemId === itemId) ? window.title : placement.title };
     used.add(next.id);
     if (match) placements[placements.indexOf(match)] = next;
@@ -721,7 +722,7 @@ export function captureItems(open: OpenWindows, chosen: Set<string>, platform: S
     return {
       id: crypto.randomUUID(),
       itemId: items[index].id,
-      title: open.windows.filter((other) => sameAppIdentity(other.app, window.app)).length > 1 || assignments ? window.title : "",
+      title: open.windows.filter((other) => sameAppIdentity(other.app, window.app)).length > 1 ? window.title : "",
       ...destination(window.displayId),
       rect: clampRect(window.rect),
       ...(assignments && !captureAssignmentProblem(window, open.windows) && window.assignment?.state === "managed" ? { desk: workspaceRef(window.assignment.desk) } : {}),

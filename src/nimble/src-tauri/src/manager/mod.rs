@@ -5193,6 +5193,18 @@ pub(crate) fn show_leader_app(
     })
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn hidden_window_number(number: u64) -> bool {
+    MANAGER.get().is_some_and(|manager| {
+        manager
+            .state
+            .lock()
+            .unwrap()
+            .isolation
+            .is_parked_native(number)
+    })
+}
+
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn hidden_windows() -> HiddenWindows {
     MANAGER

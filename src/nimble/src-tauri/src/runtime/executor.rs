@@ -298,6 +298,11 @@ struct Output {
 }
 
 impl Output {
+    #[cfg(unix)]
+    fn still_open(&self) -> bool {
+        self.ended.try_recv() == Err(mpsc::TryRecvError::Empty)
+    }
+
     fn after(&self, wait: Duration) -> (String, bool) {
         let _ = self.ended.recv_timeout(wait);
         let kept = self.kept.lock().unwrap();
@@ -323,6 +328,27 @@ fn read_bounded(mut stream: impl Read + Send + 'static, limit: usize) -> Output 
         }
     });
     Output { kept, ended }
+}
+
+#[cfg(unix)]
+fn keep_reading_after_nimble_quits(stream: std::os::fd::OwnedFd) {
+    use std::os::unix::process::CommandExt;
+
+    let reader = Command::new("cat")
+        .current_dir("/")
+        .stdin(Stdio::from(stream))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn();
+    match reader {
+        Ok(mut reader) => {
+            thread::spawn(move || {
+                let _ = reader.wait();
+            });
+        }
+        Err(error) => eprintln!("Nimble could not keep reading a background command: {error}"),
+    }
 }
 
 const DRAIN_AFTER_EXIT: Duration = Duration::from_millis(250);
@@ -408,6 +434,10 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
             std::env::var_os("HOME").as_deref(),
         ),
     );
+    #[cfg(target_os = "macos")]
+    if lacks_text_encoding(|name| std::env::var_os(name), &spec.env) {
+        command.env("LC_CTYPE", "UTF-8");
+    }
     for var in &spec.env {
         command.env(&var.name, &var.value);
     }
@@ -428,8 +458,18 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
                 CommandMode::Shell { .. } => e.to_string(),
             })
         })?;
-    let stdout = read_bounded(child.stdout.take().expect("piped"), spec.max_output_bytes);
-    let stderr = read_bounded(child.stderr.take().expect("piped"), spec.max_output_bytes);
+    let stdout = child.stdout.take().expect("piped");
+    let stderr = child.stderr.take().expect("piped");
+    #[cfg(unix)]
+    let streams = {
+        use std::os::fd::AsFd;
+        [
+            stdout.as_fd().try_clone_to_owned(),
+            stderr.as_fd().try_clone_to_owned(),
+        ]
+    };
+    let stdout = read_bounded(stdout, spec.max_output_bytes);
+    let stderr = read_bounded(stderr, spec.max_output_bytes);
     let deadline = Instant::now() + Duration::from_millis(spec.timeout_ms);
     let status = loop {
         match child
@@ -448,19 +488,38 @@ pub fn run_command(spec: &CommandSpec, platform: Platform) -> Result<RunOutcome,
         }
     };
     let drained = Instant::now() + DRAIN_AFTER_EXIT;
-    let collect = |output: Output| {
+    let collect = |output: &Output| {
         let left = deadline
             .min(drained)
             .saturating_duration_since(Instant::now());
         output.after(left)
     };
-    let (stdout, out_cut) = collect(stdout);
-    let (stderr, err_cut) = collect(stderr);
+    let (out, out_cut) = collect(&stdout);
+    let (err, err_cut) = collect(&stderr);
+    #[cfg(unix)]
+    for (output, stream) in [stdout, stderr].iter().zip(streams) {
+        if output.still_open()
+            && let Ok(stream) = stream
+        {
+            keep_reading_after_nimble_quits(stream);
+        }
+    }
     Ok(RunOutcome::Exited {
         code: status.code(),
-        stdout,
-        stderr,
+        stdout: out,
+        stderr: err,
         truncated: out_cut || err_cut,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn lacks_text_encoding(
+    inherited: impl Fn(&str) -> Option<std::ffi::OsString>,
+    own: &[super::action::EnvVar],
+) -> bool {
+    !["LC_ALL", "LC_CTYPE", "LANG"].iter().any(|name| {
+        inherited(name).is_some_and(|value| !value.is_empty())
+            || own.iter().any(|var| var.name == *name)
     })
 }
 
@@ -981,6 +1040,93 @@ mod tests {
             panic!("{outcome:?}");
         };
         assert_eq!(code, Some(0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_background_child_outlives_the_nimble_that_started_it() {
+        const FOLDER: &str = "NIMBLE_TEST_BACKGROUND_CHILD";
+        if let Some(folder) = std::env::var_os(FOLDER) {
+            let mut spec = shell(
+                "(while [ ! -e quit ]; do sleep 0.05; done; echo one; echo two >&2; echo three; touch survived) &",
+            );
+            spec.cwd = Some(folder.to_string_lossy().into_owned());
+            run_command(&spec, Platform::Linux).unwrap();
+            std::process::exit(0);
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let nimble = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runtime::executor::tests::a_background_child_outlives_the_nimble_that_started_it",
+            ])
+            .env(FOLDER, folder.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(nimble.success());
+        std::fs::write(folder.path().join("quit"), "").unwrap();
+        let survived = folder.path().join("survived");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !survived.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(survived.exists(), "its first line of output ended it");
+    }
+
+    #[test]
+    fn macos_can_ask_whether_a_command_may_control_another_app() {
+        let entitlements = include_str!("../../Entitlements.plist");
+        let info = include_str!("../../Info.plist");
+        let allowed = entitlements
+            .split_once("<key>com.apple.security.automation.apple-events</key>")
+            .is_some_and(|(_, value)| value.trim_start().starts_with("<true/>"));
+        assert!(allowed);
+        assert!(info.contains("<key>NSAppleEventsUsageDescription</key>"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding() {
+        const CHILD: &str = "NIMBLE_TEST_TEXT_ENCODING";
+        if std::env::var_os(CHILD).is_some() {
+            let encoding = |env: Vec<crate::runtime::action::EnvVar>| {
+                let spec = CommandSpec {
+                    env,
+                    max_output_bytes: 64,
+                    ..shell("locale charmap")
+                };
+                let Ok(RunOutcome::Exited { stdout, .. }) = run_command(&spec, Platform::Macos)
+                else {
+                    panic!("the command did not run");
+                };
+                stdout.trim().to_owned()
+            };
+            assert_eq!(encoding(Vec::new()), "UTF-8");
+            let own = crate::runtime::action::EnvVar {
+                name: "LANG".into(),
+                value: "en_US.ISO8859-1".into(),
+            };
+            assert_eq!(encoding(vec![own]), "ISO8859-1");
+            return;
+        }
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runtime::executor::tests::a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding",
+            ])
+            .env(CHILD, "1")
+            .env_remove("LC_ALL")
+            .env_remove("LC_CTYPE")
+            .env_remove("LANG")
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
     }
 
     #[cfg(unix)]

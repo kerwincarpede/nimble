@@ -563,6 +563,12 @@ pub(super) fn relative_rect(area: Rect, frame: Rect) -> RelativeRect {
     }
 }
 
+fn plain_name(text: &str) -> String {
+    icu_normalizer::ComposingNormalizer::new_nfc()
+        .normalize(text)
+        .to_lowercase()
+}
+
 fn folder_name(folder: &str) -> &str {
     folder
         .trim_end_matches(['/', '\\'])
@@ -573,7 +579,7 @@ fn folder_name(folder: &str) -> &str {
 
 pub(super) fn names_folder(title: &str, folder: &str) -> bool {
     let plain = |text: &str| {
-        text.to_lowercase()
+        plain_name(text)
             .replace(" \u{2014} ", " - ")
             .replace(" \u{2013} ", " - ")
     };
@@ -591,7 +597,7 @@ fn slots_clash(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> bool 
     match (left, right) {
         (("", None), _) | (_, ("", None)) => true,
         (("", Some(left)), ("", Some(right))) => {
-            folder_name(left).to_lowercase() == folder_name(right).to_lowercase()
+            plain_name(folder_name(left)) == plain_name(folder_name(right))
         }
         (("", Some(folder)), (title, _)) | ((title, _), ("", Some(folder))) => {
             names_folder(title, folder)
@@ -910,10 +916,44 @@ impl Rect {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+const LARGEST_RESIZE_STEP: u32 = 32;
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn settled_near(frame: Rect, asked: Rect) -> bool {
+    let moved = Rect {
+        x: frame.x,
+        y: frame.y,
+        ..asked
+    };
+    moved.near(asked, 2)
+        && frame.width.abs_diff(asked.width) <= LARGEST_RESIZE_STEP
+        && frame.height.abs_diff(asked.height) <= LARGEST_RESIZE_STEP
+}
+
 pub(super) struct Window<T> {
     pub(super) handle: T,
     pub(super) title: String,
     pub(super) frame: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) enum WindowKind {
+    Main,
+    Fixed,
+    Minimised,
+    Other,
+}
+
+impl WindowKind {
+    const fn may_precede_the_main_window(self) -> bool {
+        matches!(self, Self::Fixed | Self::Other)
+    }
+}
+
+pub(super) fn in_view<D: WindowAccess>(desktop: &D, window: &D::Handle) -> bool {
+    !desktop.hidden_by_nimble(window) && desktop.kind(window) != WindowKind::Minimised
 }
 
 pub(super) trait WindowAccess {
@@ -975,6 +1015,10 @@ pub(super) trait WindowAccess {
     fn hidden_by_nimble(&self, _window: &Self::Handle) -> bool {
         false
     }
+    fn kind(&self, _window: &Self::Handle) -> WindowKind {
+        WindowKind::Main
+    }
+    fn unhide_app(&self, _app: &AppId) {}
     fn app_identity(&self, _app: &AppId) -> WindowIdentity {
         WindowIdentity::default()
     }
@@ -1001,6 +1045,15 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
             return Ok(());
         }
         self.desktop.focus(window, app)
+    }
+    fn hidden_by_nimble(&self, window: &Self::Handle) -> bool {
+        self.desktop.hidden_by_nimble(window)
+    }
+    fn kind(&self, window: &Self::Handle) -> WindowKind {
+        self.desktop.kind(window)
+    }
+    fn unhide_app(&self, app: &AppId) {
+        self.desktop.unhide_app(app);
     }
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         self.desktop.select_desk(desk)
@@ -1139,12 +1192,14 @@ fn current_display(displays: &[Display], window: Rect) -> Option<&Display> {
         .or_else(|| usable().next())
 }
 
-fn match_window_index<T>(
-    windows: &[Window<T>],
+fn match_window<D: WindowAccess>(
+    desktop: &D,
+    windows: &[Window<D::Handle>],
     title: &str,
     folder: Option<&str>,
-) -> Result<Option<usize>, String> {
-    let mut matches = windows
+    main_only: bool,
+) -> Result<Option<(usize, WindowKind)>, String> {
+    let matches: Vec<(usize, WindowKind)> = windows
         .iter()
         .enumerate()
         .filter(|(_, window)| match folder {
@@ -1152,9 +1207,17 @@ fn match_window_index<T>(
             Some(folder) => names_folder(&window.title, folder),
             None => true,
         })
-        .map(|(index, _)| index);
-    let first = matches.next();
-    if matches.next().is_some() {
+        .map(|(index, window)| (index, desktop.kind(&window.handle)))
+        .collect();
+    let best = matches
+        .iter()
+        .copied()
+        .min_by_key(|(_, kind)| *kind)
+        .filter(|(_, kind)| !main_only || *kind == WindowKind::Main);
+    let Some((_, kind)) = best else {
+        return Ok(None);
+    };
+    if matches.iter().filter(|(_, other)| *other == kind).count() > 1 {
         return Err(match folder {
             Some(folder) if title.is_empty() => format!(
                 "Several windows show the folder '{}'. Set a unique, exact window title in the Bench.",
@@ -1163,7 +1226,7 @@ fn match_window_index<T>(
             _ => "Several windows match. Set a unique, exact window title in the Bench.".into(),
         });
     }
-    Ok(first)
+    Ok(best)
 }
 
 fn no_window(title: &str, folder: Option<&str>) -> String {
@@ -1227,6 +1290,7 @@ pub(super) fn restore_on_with_focus<D: WindowAccess>(
         POLL,
         platform,
         tiling,
+        &mut HashSet::new(),
         check,
     )
 }
@@ -1251,6 +1315,7 @@ pub(super) fn restore_with(
         poll,
         Platform::Linux,
         &crate::tiling::TilingConfig::default(),
+        &mut HashSet::new(),
         check,
     )
     .0
@@ -1267,6 +1332,7 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
     poll: Duration,
     platform: Platform,
     tiling: &crate::tiling::TilingConfig,
+    stopgaps: &mut HashSet<String>,
     check: impl Fn() -> Result<(), String>,
 ) -> (Vec<PlacementResult>, Option<D::Handle>) {
     if let Err(reason) = check() {
@@ -1297,8 +1363,14 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
             let listing = desktop.windows(app);
             let ready = listing.as_ref().is_ok_and(|windows| {
                 !placements.iter().any(|placement| {
-                    match_window_index(windows, placement.title.trim(), folder)
-                        .is_ok_and(|window| window.is_none())
+                    match_window(
+                        desktop,
+                        windows,
+                        placement.title.trim(),
+                        folder,
+                        stopgaps.contains(&placement.id),
+                    )
+                    .is_ok_and(|window| window.is_none())
                 })
             });
             if ready || Instant::now() >= deadline {
@@ -1313,8 +1385,19 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
             .iter()
             .map(|placement| {
                 let mut place = || {
-                    let idx = match_window_index(&windows, placement.title.trim(), folder)?
-                        .ok_or_else(|| no_window(placement.title.trim(), folder))?;
+                    let (idx, kind) = match_window(
+                        desktop,
+                        &windows,
+                        placement.title.trim(),
+                        folder,
+                        stopgaps.contains(&placement.id),
+                    )?
+                    .ok_or_else(|| no_window(placement.title.trim(), folder))?;
+                    if kind.may_precede_the_main_window() {
+                        stopgaps.insert(placement.id.clone());
+                    } else {
+                        stopgaps.remove(&placement.id);
+                    }
                     let window = &windows[idx];
                     if is_app_excluded(
                         tiling,
@@ -1429,8 +1512,8 @@ pub(super) fn inspect_existing_on<D: WindowAccess>(
     let mut focus_index = None;
     let results = placements
         .iter()
-        .map(|placement| match match_window_index(&windows, placement.title.trim(), folder) {
-            Ok(Some(idx)) => {
+        .map(|placement| match match_window(desktop, &windows, placement.title.trim(), folder, false) {
+            Ok(Some((idx, _))) => {
                 if is_app_excluded(
                     tiling,
                     platform,
@@ -1439,7 +1522,8 @@ pub(super) fn inspect_existing_on<D: WindowAccess>(
                 ) {
                     return PlacementResult::skipped(EXCLUDED_PLACEMENT);
                 }
-                if focus_index.is_none() {
+                let shown = |idx: usize| in_view(desktop, &windows[idx].handle);
+                if focus_index.is_none_or(|held| !shown(held) && shown(idx)) {
                     focus_index = Some(idx);
                 }
                 let mut message = "Kept existing window.".to_owned();
@@ -2758,6 +2842,33 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_snaps_to_rows_and_columns_counts_as_placed() {
+        let area = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let asked = area(100, 50, 503, 407);
+        for landed in [
+            asked,
+            area(101, 49, 505, 402),
+            area(100, 50, 497, 385),
+            area(100, 50, 510, 430),
+        ] {
+            assert!(settled_near(landed, asked), "{landed:?}");
+        }
+        for elsewhere in [
+            area(110, 50, 503, 407),
+            area(100, 60, 503, 407),
+            area(100, 50, 700, 407),
+            area(100, 50, 503, 500),
+        ] {
+            assert!(!settled_near(elsewhere, asked), "{elsewhere:?}");
+        }
+    }
+
+    #[test]
     fn titles_name_a_folder_the_way_editors_write_them() {
         let folder = "/Volumes/data/dev/nimble";
         for title in [
@@ -2774,6 +2885,12 @@ mod tests {
             assert!(!names_folder(title, folder), "{title}");
         }
         assert!(!names_folder("anything", "/"));
+        assert!(names_folder("main.rs — Caf\u{e9}", "/Users/me/Cafe\u{301}"));
+        assert!(names_folder("main.rs — Cafe\u{301}", "/Users/me/Caf\u{e9}"));
+        assert!(slots_clash(
+            ("", Some("/a/Cafe\u{301}")),
+            ("", Some("/b/Caf\u{e9}"))
+        ));
         assert!(slots_clash(("", None), ("", Some("/a/one"))));
         assert!(slots_clash(("", Some("/a/one")), ("", Some("/b/One"))));
         assert!(slots_clash(("x — one", None), ("", Some("/a/one"))));
@@ -2915,6 +3032,7 @@ mod tests {
             Duration::ZERO,
             Platform::Linux,
             &crate::tiling::TilingConfig::default(),
+            &mut HashSet::new(),
             || Ok(()),
         );
         assert!(matches!(placed_res[0], PlacementResult::Restored { .. }));
