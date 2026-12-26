@@ -1797,3 +1797,16 @@ describe.each<{ platform: "windows" | "linux"; editor: AppId; chat: AppId }>([
     expect(within(settings()).queryByRole("region", { name: "Workspace layouts" })).not.toBeInTheDocument();
   });
 });
+
+it("launches a Bench once its new name is saved", async () => {
+  const user = userEvent.setup();
+  const calls = backend();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Client work. Rename" }));
+  const field = within(inspector()).getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "Studio");
+  await user.click(within(inspector()).getByRole("button", { name: "Launch" }));
+  await waitFor(() => expect(requests(calls, "activate")).toHaveLength(1));
+  expect(lastSaved(calls)[0].name).toBe("Studio");
+});

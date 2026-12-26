@@ -119,7 +119,19 @@ export default function Inspector(props: Props) {
   const visibleRun = activation && (mine || isRunning(activation)) ? activation : null;
   const panelRun = visibleRun && needsRunPanel(visibleRun) ? visibleRun : null;
   const keys = workspacePaths(config?.leaders ?? [], profile.id);
-  const blocked = !profile.items.some(({ id }) => !isOff(profile, id)) || running || busy || save.state !== "saved" || !!props.damaged;
+  const blocked = !profile.items.some(({ id }) => !isOff(profile, id)) || running || busy || (save.state !== "saved" && save.state !== "saving") || !!props.damaged;
+  const waitingRun = useRef<"onLaunch" | "onSwitch" | "onRearrange" | null>(null);
+  const runNow = useEffectEvent((action: "onLaunch" | "onSwitch" | "onRearrange") => { if (!blocked) props[action](); });
+  useEffect(() => {
+    const action = waitingRun.current;
+    if (!action || save.state === "saving") return;
+    waitingRun.current = null;
+    runNow(action);
+  }, [save.state]);
+  const run = (action: "onLaunch" | "onSwitch" | "onRearrange") => () => {
+    if (save.state === "saving") waitingRun.current = action;
+    else props[action]();
+  };
   const runnable = enabledProfile(profile);
   const allOff = profile.items.length > 0 && !runnable.items.length;
   const { available, managed } = workspaceControls(platform, displays);
@@ -129,7 +141,7 @@ export default function Inspector(props: Props) {
     .some((name) => benchWorkspaceLayout(runnable, name) !== "unchanged");
   const runBlocked = props.damaged ?? (allOff ? "Every item is off. Turn one on to run this Bench." : save.state === "waiting" ? `${save.problem} Fix that, then run the Bench.`
     : save.state === "failed" ? "Your changes aren't saved. Retry save or discard unsaved edits, then run the Bench."
-    : save.state === "saving" ? "Saving your changes…" : null);
+    : save.state === "saving" ? "Saves your changes first, then runs the Bench." : null);
   const apps = runnable.items.some((item) => item.targets[platform].type === "app");
   const savedPlaces = layouts.some(({ placements }) => placements.some(({ itemId }) => runnable.items.some(({ id }) => id === itemId)));
   const windowsHint = !apps ? "Opens everything in order."
@@ -470,15 +482,15 @@ export default function Inspector(props: Props) {
         </div>
       </div>
       <div className="wi-actions" role="group" aria-label="Run this Bench">
-        <button ref={launchButton} type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={props.onLaunch}>
+        <button ref={launchButton} type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={run("onLaunch")}>
           <Icon name="launch" />
           Launch
         </button>
-        <button type="button" className="btn" disabled={blocked || !profile.items.length} {...hintOn("switch")} title={switchHint} aria-description={switchHint} onClick={props.onSwitch}>
+        <button type="button" className="btn" disabled={blocked || !profile.items.length} {...hintOn("switch")} title={switchHint} aria-description={switchHint} onClick={run("onSwitch")}>
           <Icon name="follow" />
           Switch
         </button>
-        <button type="button" className="btn" disabled={blocked || !rearrange} {...hintOn("rearrange")} title={rearrangeHint} aria-description={rearrangeHint} onClick={props.onRearrange}>
+        <button type="button" className="btn" disabled={blocked || !rearrange} {...hintOn("rearrange")} title={rearrangeHint} aria-description={rearrangeHint} onClick={run("onRearrange")}>
           <Icon name="tiles" />
           Rearrange
         </button>
