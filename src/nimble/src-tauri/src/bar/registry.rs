@@ -1785,7 +1785,6 @@ mod tests {
                     showing: true,
                     windows: 1,
                 }],
-                ..Workspaces::default()
             },
             ..Registry::default()
         };
