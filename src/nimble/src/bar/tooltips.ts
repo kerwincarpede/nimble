@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { barTooltips, type BarTooltip } from "./api";
+import { barTooltips, type BarTooltip, type BarTooltipSide } from "./api";
 
 const NAMED = [".bar-workspace", ".bar-front-app", ".bar-status", ".bar-error", ".bar-device-cup"].map((name) => `${name}[title]`).join(", ");
 const SIZED = ".bar-cap, .bar-workspace, .bar-front-app, .bar-status, .bar-error";
@@ -19,10 +19,11 @@ export function useNativeTooltips(root: RefObject<HTMLElement | null>, enabled: 
   useEffect(() => {
     const element = root.current;
     const send = (tooltips: BarTooltip[]) => {
-      const next = JSON.stringify(tooltips);
+      const side = (element?.dataset.side ?? "top") as BarTooltipSide;
+      const next = tooltips.length > 0 ? JSON.stringify([side, tooltips]) : "[]";
       if (next === sent.current) return;
       sent.current = next;
-      void barTooltips(tooltips).catch(() => {});
+      void barTooltips(tooltips, side).catch(() => {});
     };
     if (!enabled || !element) {
       send([]);

@@ -1,13 +1,15 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { mockCommands } from "../test/mockCommands";
-import type { BarTooltip } from "./api";
+import type { BarTooltip, BarTooltipSide } from "./api";
 import { TOOLTIP_SETTLE_MS, useNativeTooltips } from "./tooltips";
 
 let sent: BarTooltip[][] = [];
+let sides: BarTooltipSide[] = [];
 beforeEach(() => {
   sent = [];
-  mockCommands({ bar_tooltips: ({ tooltips }) => { sent.push(tooltips); return null; } });
+  sides = [];
+  mockCommands({ bar_tooltips: ({ tooltips, side }) => { sent.push(tooltips); sides.push(side); return null; } });
 });
 afterEach(() => document.body.replaceChildren());
 
@@ -39,6 +41,13 @@ it("gives macOS the name and place of each Workspace number and the front app, a
 
   rerender({ enabled: false });
   await waitFor(() => expect(sent[2]).toEqual([]));
+});
+
+it("says which edge the bar sits on, so the names stay with it when its window grows", async () => {
+  const main = bar();
+  main.dataset.side = "bottom";
+  renderHook(() => useNativeTooltips({ current: main }, true));
+  await waitFor(() => expect(sides).toEqual(["bottom"]), settled);
 });
 
 it("leaves the tooltips to the page on other systems", async () => {

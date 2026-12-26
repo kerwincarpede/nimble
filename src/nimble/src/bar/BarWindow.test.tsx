@@ -240,7 +240,7 @@ describe("Workspace bar", () => {
     off.getBoundingClientRect = () => new DOMRect(10, 4, 24, 24);
     await waitFor(() => expect(calls).toContainEqual({
       cmd: "bar_tooltips",
-      payload: { tooltips: [{ x: 10, y: 4, width: 24, height: 24, text: expect.stringMatching(/^Window management is off/) }] },
+      payload: { tooltips: [{ x: 10, y: 4, width: 24, height: 24, text: expect.stringMatching(/^Window management is off/) }], side: "top" },
     }), { timeout: 2000 });
     expect(screen.queryByRole("button", { name: "Workspace 2" })).not.toBeInTheDocument();
   });
