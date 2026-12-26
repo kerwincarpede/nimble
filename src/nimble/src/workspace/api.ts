@@ -167,6 +167,7 @@ export interface AppRulesSnapshot {
   exclude: AppRule[];
   builtInExclusions: BuiltInGroup[];
   returnReopenedApps: boolean;
+  unlisted: number;
   pendingReleases: PendingExclusionRelease[];
   problems: string[];
 }

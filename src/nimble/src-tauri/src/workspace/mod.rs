@@ -159,6 +159,7 @@ struct AppRulesSnapshot {
     exclude: Vec<crate::tiling::AppRule>,
     built_in_exclusions: Vec<crate::tiling::built_in::BuiltInGroup>,
     return_reopened_apps: bool,
+    unlisted: usize,
     pending_releases: Vec<crate::tiling::PendingExclusionRelease>,
     problems: Vec<String>,
 }
@@ -210,6 +211,7 @@ fn app_rules(
         problems,
         built_in_exclusions: tiling.built_in_exclusions.listed_for(Platform::current()),
         return_reopened_apps: tiling.return_reopened_apps,
+        unlisted: tiling.unlisted_rules(),
         float: tiling.app_rules(crate::tiling::Manage::Float),
         exclude: tiling.app_rules(crate::tiling::Manage::Exclude),
         pending_releases: pending,

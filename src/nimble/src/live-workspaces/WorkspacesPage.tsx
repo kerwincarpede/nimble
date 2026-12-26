@@ -399,7 +399,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     + windowCells().reduce((count, cell) => count + chordsFor(tiling, cell, platform).length, 0);
   const hookCount = [tiling?.hooks?.deskChanged, tiling?.hooks?.focusChanged].filter((hook) => hook?.trim()).length;
   const failedHooks = EVENTS.filter(({ hook, field }) => tiling?.hooks?.[field]?.trim() && status.hooks?.[hook]?.ok === false).length;
-  const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : 0;
+  const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length + rules.rules.unlisted : 0;
   const blockedReleases = (status.pendingExclusionReleases ?? rules.rules?.pendingReleases ?? []).filter((release) => release.state === "blocked").length;
   const emptyRules = rules.rules?.problems.length ?? 0;
   // Count connected displays whose own layout differs from the shared one, not every saved rule.
