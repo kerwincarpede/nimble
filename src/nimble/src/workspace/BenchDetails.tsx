@@ -180,7 +180,7 @@ function AppField({ item, platform, target, changeButton, onPick, onTarget }: {
     </div>}
     {takesArgs(target.app) && <div className="field">
       <label htmlFor={`${ids}-args`}>Arguments, one per line (optional)</label>
-      <textarea id={`${ids}-args`} className="mono" rows={3} value={target.args?.join("\n") ?? ""} onChange={(event) => set({ args: event.target.value ? event.target.value.split("\n") : [] })} />
+      <textarea id={`${ids}-args`} className="mono" rows={3} spellCheck={false} value={target.args?.join("\n") ?? ""} onChange={(event) => set({ args: event.target.value ? event.target.value.split("\n") : [] })} />
       {platform === "macos" && <p className="bench-help">macOS passes these only when it starts the app.</p>}
     </div>}
   </>;

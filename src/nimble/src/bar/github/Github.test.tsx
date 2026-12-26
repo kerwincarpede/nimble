@@ -282,6 +282,7 @@ describe("Configure GitHub", () => {
     render(<GithubChoices />);
     await user.click(screen.getByRole("button", { name: "Add repository" }));
     const dialog = screen.getByRole("dialog", { name: "Add repository" });
+    expect(within(dialog).getByRole("textbox", { name: "Repository" })).toHaveAttribute("spellcheck", "false");
     await user.type(within(dialog).getByRole("textbox", { name: "Repository" }), "northwind/relay{Enter}");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await act(async () => answer({ name: "northwind/relay", problem: null }));

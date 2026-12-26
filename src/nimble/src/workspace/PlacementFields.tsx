@@ -53,7 +53,7 @@ export function ExactPosition({ placement, name, disabled = false, onChange, onR
         <div className="field wide">
           <label htmlFor={`${id}-title`}>Window title (optional)</label>
           <input id={`${id}-title`} type="text" disabled={disabled} value={placement.title} placeholder="Leave empty when the app has one window"
-            autoComplete="off" onChange={(event) => onChange({ title: event.target.value }, true)} />
+            autoComplete="off" spellCheck={false} onChange={(event) => onChange({ title: event.target.value }, true)} />
         </div>
         <div className="wide row">
           <button type="button" className="btn sm" onClick={onRemove}>Remove from this layout</button>

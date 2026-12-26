@@ -1,8 +1,10 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
+import { focusClickedButtons } from "../app/clickFocus";
 import { replaceText } from "../test/replaceText";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { HostContext, useHost } from "../app/platform";
 import type { ManagementStatus, WorkspaceSnapshot } from "../live-workspaces/api";
 import { NO_LAYOUT } from "../live-workspaces/keyStyles";
@@ -114,6 +116,19 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({
       "Alt+2": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back",
     }));
+  });
+
+  it("records a shortcut after a mouse click where the web view leaves the button unfocused", async () => {
+    const stop = [leaveClickedButtonsUnfocused(), focusClickedButtons(window)];
+    onTestFinished(() => stop.forEach((end) => end()));
+    const user = userEvent.setup();
+    const { recording } = backend();
+    await open();
+    await user.click(key(/^4, Switch to Mail/));
+    await user.click(inspector().getByRole("button", { name: /^Change shortcut/ }));
+    await waitFor(() => expect(recording).toEqual(["workspace:true", "leader:true"]));
+    await user.keyboard("{Alt>}[Digit2]{/Alt}");
+    expect(key(/^2, Switch to Mail/)).toBeVisible();
   });
 
   it("records the letter a German keyboard types on Linux, and says when a key can't be used", async () => {

@@ -1364,6 +1364,7 @@ describe("WorkspacePage", () => {
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects" })), { timeout: 2000 });
     expect(orderItem("Figma")).toHaveAccessibleName(/folder Projects/);
     expect(edit.queryByText("Advanced")).not.toBeInTheDocument();
+    expect(edit.getByLabelText("Arguments, one per line (optional)")).toHaveAttribute("spellcheck", "false");
     await replaceText(user, edit.getByLabelText("Arguments, one per line (optional)"), "--profile\nWork");
     await waitFor(() => expect(lastSaved(calls)[0].items[0].targets.macos).toEqual(target({ folder: "/Users/me/Projects", args: ["--profile", "Work"] })), { timeout: 2000 });
     await user.click(edit.getByRole("button", { name: "Clear the folder to open" }));
