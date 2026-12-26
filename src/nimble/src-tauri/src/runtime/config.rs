@@ -545,6 +545,7 @@ fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
 fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize) {
     let mut old: Vec<Option<Table>> = tables.iter().cloned().map(Some).collect();
     let mut merged = ArrayOfTables::new();
+    let mut added = Vec::new();
     let mut previous = None;
     let mut reordered = false;
     let names: Vec<&toml::Value> = values
@@ -634,12 +635,23 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
             }
             None => new_table_entry(),
         };
+        added.push(found.is_none());
         merge_table(&mut table, fields, depth);
         merged.push(table);
     }
     if reordered {
         for table in merged.iter_mut() {
             clear_positions(table);
+        }
+    } else {
+        let mut next = None;
+        let rows = merged.iter_mut().zip(added).collect::<Vec<_>>();
+        for (table, added) in rows.into_iter().rev() {
+            if added {
+                table.set_position(next);
+            } else {
+                next = table.position();
+            }
         }
     }
     *tables = merged;

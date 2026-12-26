@@ -2272,4 +2272,37 @@ wmClass = "Gimp"
         write(&store, ROOT, "version = [");
         assert_eq!(store.load().unwrap().document, after.document);
     }
+
+    #[test]
+    fn a_workspace_put_first_is_saved_when_its_section_is_split_around_the_list() {
+        for (above, below) in [
+            (
+                "[tiling.shortcuts.direct]\n\"Alt+1\" = \"workspace-switch mail\"\n",
+                "[tiling.shortcuts.service]\nf = \"float\"\n",
+            ),
+            (
+                "[settings]\ntheme = \"dark\"\n",
+                "[settings.menu]\nkeyboard = \"iso\"\n",
+            ),
+        ] {
+            let (_dir, store) = fixture();
+            let rows = "# Post\n[[tiling.workspaces.named]]\nid = \"mail\"\nname = \"Mail\"\n\n# Music\n[[tiling.workspaces.named]]\nid = \"play\"\nname = \"Play\"\n";
+            write(
+                &store,
+                ROOT,
+                &format!("version = 2\n\n{above}\n{rows}\n{below}"),
+            );
+            let mut desks = store.peek_namespace("desks").unwrap().unwrap();
+            desks["named"].as_array_mut().unwrap().insert(
+                0,
+                json!({"id": "code", "name": "Code", "enter": [{"url": "https://example.com"}]}),
+            );
+            store
+                .modify_namespace("desks", |value| *value = Some(desks.clone()))
+                .unwrap();
+            assert_eq!(store.peek_namespace("desks").unwrap(), Some(desks));
+            let saved = fs::read_to_string(store.folder.join(ROOT)).unwrap();
+            assert!(saved.ends_with(&format!("{rows}\n{below}")), "{saved}");
+        }
+    }
 }
