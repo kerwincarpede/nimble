@@ -7,7 +7,7 @@
 use std::{
     cell::{Cell, RefCell},
     sync::{Once, mpsc},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use core_foundation::base::CFType;
@@ -32,6 +32,8 @@ use crate::runtime::action::Platform;
 
 const ESCAPE: i64 = 53;
 
+const ANSWER_WAIT: Duration = Duration::from_millis(100);
+
 /// How far smooth scrolling from a trackpad or a free-spinning wheel
 /// travels, in points, for one step.
 const POINTS_PER_STEP: f64 = 60.0;
@@ -53,7 +55,7 @@ const fn scroll_phase(phase: i64, momentum: i64) -> ScrollPhase {
 }
 
 enum Event {
-    Press(Gesture, (i32, i32), Box<TilingConfig>),
+    Press(Gesture, (i32, i32), Box<TilingConfig>, mpsc::Sender<bool>),
     Motion((i32, i32), Modifiers),
     Release(Modifiers),
     Escape(Modifiers),
@@ -153,6 +155,16 @@ fn wheel(
     )
 }
 
+fn finds_window(wait: Duration, ask: impl FnOnce(mpsc::Sender<bool>)) -> bool {
+    let (sender, answer) = mpsc::channel();
+    ask(sender);
+    match answer.recv_timeout(wait) {
+        Ok(found) => found,
+        Err(mpsc::RecvTimeoutError::Timeout) => true,
+        Err(mpsc::RecvTimeoutError::Disconnected) => false,
+    }
+}
+
 fn tap(sender: &mpsc::Sender<Event>) {
     let bindings = RefCell::new(Bindings::default());
     loop {
@@ -248,8 +260,14 @@ fn tap(sender: &mpsc::Sender<Event>) {
                         else {
                             return CallbackResult::Keep;
                         };
+                        if !finds_window(ANSWER_WAIT, |answer| {
+                            let press = Event::Press(gesture, at, Box::new(config), answer);
+                            let _ = sender.send(press);
+                        }) {
+                            return CallbackResult::Keep;
+                        }
                         pressed.set(Some(button));
-                        send(Event::Press(gesture, at, Box::new(config)))
+                        CallbackResult::Drop
                     }
                     (
                         CGEventType::LeftMouseDown | CGEventType::RightMouseDown,
@@ -291,12 +309,13 @@ fn follow(mut events: Events<Event>) {
     let mut config = TilingConfig::default();
     while let Some(event) = events.next() {
         match event {
-            Event::Press(gesture, at, settings) => {
+            Event::Press(gesture, at, settings, answer) => {
                 config = *settings;
                 drag.cancel(&Windows, &Ax);
                 if let Some((window, _)) = super::macos::window_at(at) {
                     drag.press(&Ax, gesture, WindowHandle::new(window), at);
                 }
+                let _ = answer.send(drag.active());
                 pointer::set_dragging(drag.active());
             }
             Event::Motion(at, held) => drag.motion(&Windows, &Ax, at, || {
@@ -316,5 +335,25 @@ fn follow(mut events: Events<Event>) {
                 pointer::set_dragging(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_with_the_move_key_is_taken_only_when_a_window_is_there_to_drag() {
+        let answers = |found: bool| {
+            finds_window(Duration::from_secs(5), |answer| {
+                std::thread::spawn(move || answer.send(found));
+            })
+        };
+        assert!(answers(true));
+        assert!(!answers(false));
+        assert!(!finds_window(Duration::from_secs(5), drop));
+
+        let mut asked = None;
+        assert!(finds_window(Duration::ZERO, |answer| asked = Some(answer)));
     }
 }
