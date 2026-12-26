@@ -140,6 +140,8 @@ mod endpoint;
 pub(crate) use endpoint::wait_until_listening;
 #[cfg(any(test, target_os = "macos"))]
 mod focus;
+#[cfg(any(test, target_os = "macos"))]
+mod hand_over;
 mod hooks;
 #[cfg_attr(windows, path = "install_windows.rs")]
 mod install;

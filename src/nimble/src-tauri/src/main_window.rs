@@ -511,7 +511,7 @@ pub fn come_forward<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn bundle_of(program: &std::path::Path) -> Option<String> {
+pub(crate) fn bundle_of(program: &std::path::Path) -> Option<String> {
     let contents = program.parent()?.parent()?;
     let bundle = contents.parent()?;
     (contents.ends_with("Contents") && bundle.extension()? == "app")

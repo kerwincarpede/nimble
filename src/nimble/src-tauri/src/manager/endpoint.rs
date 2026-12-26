@@ -348,6 +348,11 @@ pub(super) fn explain(error: &str, response: &Value) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn running() -> bool {
+    transport::connect().is_ok()
+}
+
 pub(super) fn client(
     command: &str,
     target: Option<&str>,

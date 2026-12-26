@@ -816,7 +816,12 @@ pub fn dispatch() -> Option<i32> {
         install::clean_up();
         return Some(0);
     }
-    let request = parse(&words)?;
+    let request = parse(&words);
+    #[cfg(target_os = "macos")]
+    if request.is_none() && super::hand_over::to_launch_services(&args) {
+        return Some(0);
+    }
+    let request = request?;
     #[cfg(windows)]
     super::console::attach();
     Some(run(request))
