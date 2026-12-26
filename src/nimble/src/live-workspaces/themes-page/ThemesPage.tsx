@@ -46,11 +46,11 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
   const host = useHost();
   const barShown = showsBar(host);
   const { status, save } = bar;
-  const [highlight] = useHighlight();
+  const [highlight, saveHighlight] = useHighlight();
   const support = useHighlightSupport();
   const [chosen, setChosen] = useState(start ?? null);
   const [trying, setTrying] = useState<string | null>(null);
-  const { make, undoOf, said } = useChanges(save);
+  const { make, keep, undoOf, said } = useChanges(save, (switches) => saveHighlight({ ...highlight, ...switches }));
   const change = (request: BarSettingsRequest) => void save(request);
 
   if (!status) return <div className="wp-page tp-page"><PageHead title="Themes" saveStatus={saveStatus} sub="Loading…" /></div>;
@@ -121,7 +121,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
             <div className="tp-rows">
               {preset && focus && <FocusRow key={preset.id} theme={preset} focus={focus} undo={undoOf(`focus ${preset.id}`, "window focus change")} onChange={(overrides, text, visit) => void make({
                 part: `focus ${preset.id}`, request: { focus: { theme: preset.id, overrides } }, undo: { focus: { theme: preset.id, overrides: focus.overrides } }, text, visit,
-              })} />}
+              })} onSwitches={(switches, saving, visit) => void keep({ part: `focus ${preset.id}`, switches, visit }, saving, "Window focus changed.")} />}
               {barShown && <SettingRow title="Workspace bar" line={on ? "On every display" : "Off"} picture={<BarPicture on={on} bar={themeBar} />}>
                 <Switch label="Show the Workspace bar" checked={on} onChange={(enabled) => change({ enabled })} />
               </SettingRow>}

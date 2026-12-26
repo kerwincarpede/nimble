@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { useToast } from "../app/toast";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
 import { normalise, type HighlightSettings } from "./highlight";
 
@@ -14,8 +15,12 @@ function stored(): HighlightSettings {
   return lastValue;
 }
 
-export function useHighlight(): [HighlightSettings, (next: HighlightSettings) => Promise<void>] {
+export function useHighlight(): [HighlightSettings, (next: HighlightSettings) => Promise<boolean>] {
+  const toast = useToast();
   const settings = useSyncExternalStore(subscribeSettings, stored);
-  const save = useCallback((next: HighlightSettings) => saveSetting("highlight", next), []);
+  const save = useCallback((next: HighlightSettings) => saveSetting("highlight", next).then(() => true, (error: unknown) => {
+    toast(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`, "warn");
+    return false;
+  }), [toast]);
   return [settings, save];
 }

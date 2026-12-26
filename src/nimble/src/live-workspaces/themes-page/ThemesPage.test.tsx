@@ -338,6 +338,45 @@ describe("window focus", () => {
     expect(row("Window focus")).toHaveTextContent("From Monolith");
   });
 
+  it("takes back the switches and skipped apps with the look in one Undo, and keeps a look saved meanwhile", async () => {
+    const user = userEvent.setup();
+    const bar = backend(ownerSetup());
+    resetSettings({ highlight: { enabled: true, ignore: ["com.example.kept"] } });
+    open();
+    await themes();
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Change window focus" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("switch", { name: "Hide while moving" }));
+    await user.click(dialog.getByRole("radio", { name: "Inside" }));
+    await user.click(dialog.getByRole("switch", { name: "Show signals" }));
+    await user.click(dialog.getByRole("button", { name: "Save look…" }));
+    await user.type(dialog.getByRole("textbox", { name: "Look name" }), "Slim{Enter}");
+    await user.type(dialog.getByRole("textbox", { name: "Skip these apps" }), "{Enter}com.example.added");
+    await user.click(dialog.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(setting("highlight")).toMatchObject({ hideWhileMoving: true, signals: false, ignore: ["com.example.kept", "com.example.added"] }));
+    await waitFor(() => expect(bar.setup().focus.monolith).toEqual({ placement: "inside" }));
+
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Undo window focus change" }));
+    await waitFor(() => expect(bar.setup().focus.monolith).toEqual({}));
+    await waitFor(() => expect(setting("highlight")).toMatchObject({
+      enabled: true, hideWhileMoving: false, signals: true, ignore: ["com.example.kept"], presets: [{ name: "Slim" }],
+    }));
+    expect(within(row("Window focus")).queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("offers Undo after a visit that changed only a switch", async () => {
+    const user = userEvent.setup();
+    const bar = backend(ownerSetup());
+    open();
+    await themes();
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Change window focus" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("switch", { name: "Hide while moving" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
+    await user.click(within(row("Window focus")).getByRole("button", { name: "Undo window focus change" }));
+    await waitFor(() => expect(setting("highlight")).toMatchObject({ hideWhileMoving: false }));
+    expect(sent(bar)).toEqual([]);
+  });
+
   it("undoes only the last of two dialog visits, even after the theme changed in between", async () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());

@@ -9,12 +9,17 @@ export interface SavedPreset extends Look {
   name: string;
 }
 
-export interface HighlightSettings {
+export const SWITCH_KEYS = ["enabled", "signals", "hideInFullScreen", "hideWhileMoving", "ignore"] as const;
+
+export interface HighlightSwitches {
   enabled: boolean;
   signals: boolean;
   hideInFullScreen: boolean;
   hideWhileMoving: boolean;
   ignore: string[];
+}
+
+export interface HighlightSettings extends HighlightSwitches {
   presets: SavedPreset[];
 }
 
