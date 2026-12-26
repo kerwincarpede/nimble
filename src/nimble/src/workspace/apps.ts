@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { keepUnchanged } from "../app/keepUnchanged";
 import { unquoted, type AppId, type Platform } from "../runtime/types";
-import { workspace, type InstalledApp } from "./api";
+import { workspace, type InstalledApp, type OpenWindow } from "./api";
+import { sameAppIdentity } from "./layouts";
 
 let cached: Promise<InstalledApp[]> | null = null;
 
@@ -45,6 +46,15 @@ export function useInstalledApps(): InstalledApp[] | null {
     };
   }, []);
   return apps;
+}
+
+export function appMatches({ name, fileName }: InstalledApp, query: string): boolean {
+  const wanted = query.trim().toLowerCase();
+  return [name, fileName].some((text) => text?.toLowerCase().includes(wanted));
+}
+
+export function hasOpenWindow(app: InstalledApp, windows: OpenWindow[]): boolean {
+  return windows.some((window) => sameAppIdentity(window.app, app.app) || window.appName === app.name);
 }
 
 export function initials(name: string): string {

@@ -75,6 +75,18 @@ describe("AppPicker", () => {
     expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
   });
 
+  it("finds an app by the name macOS shows or the name of its file", async () => {
+    const user = userEvent.setup();
+    backend({}, [...APPS, { name: "Notizen", fileName: "Notes", app: { kind: "bundleId", id: "com.apple.Notes" } }]);
+    render(<AppPicker platform="macos" title="Choose an app" onPick={() => {}} onClose={() => {}} />);
+    await appButton("Figma");
+    for (const query of ["notiz", "notes"]) {
+      await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), query);
+      expect(await appButton("Notizen")).toBeInTheDocument();
+      expect(screen.queryByText("Figma")).not.toBeInTheDocument();
+    }
+  });
+
   it("scrolls itself into view and shows each app's full name on hover", async () => {
     backend();
     const scroll = vi.fn();

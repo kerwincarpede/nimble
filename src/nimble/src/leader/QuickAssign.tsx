@@ -5,7 +5,7 @@ import { useHost } from "../app/platform";
 import { appItem, LETTERS, opens } from "../onboarding/setup";
 import { AppTile } from "../runtime/TargetFields";
 import { workspace, type InstalledApp } from "../workspace/api";
-import { useInstalledApps } from "../workspace/apps";
+import { appMatches, useInstalledApps } from "../workspace/apps";
 import { plural } from "../workspace/profile";
 import { labelOf } from "./keymap";
 import { keyCap } from "./menuKeys";
@@ -39,8 +39,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   useEffect(() => {
     workspace({ kind: "openWindows" }).then(({ windows }) => setRunning(new Set(windows.map((window) => window.appName)))).catch(() => {});
   }, []);
-  const wanted = query.trim().toLowerCase();
-  const found = (installed ?? []).filter(({ name }) => name.toLowerCase().includes(wanted))
+  const found = (installed ?? []).filter((app) => appMatches(app, query))
     .sort((a, b) => Number(running.has(b.name)) - Number(running.has(a.name)));
   const row = Math.min(cursor, Math.max(0, found.length - 1));
   useEffect(() => {

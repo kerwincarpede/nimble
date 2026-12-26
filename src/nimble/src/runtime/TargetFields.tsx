@@ -3,7 +3,7 @@ import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { fileManager, hereName, useHost } from "../app/platform";
 import type { InstalledApp } from "../workspace/api";
-import { APP_ID_HELP, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
+import { APP_ID_HELP, appMatches, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
 import { appIdText } from "../workspace/profile";
 import Dropdown from "../app/Dropdown";
@@ -64,8 +64,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
   useEffect(() => {
     root.current?.scrollIntoView?.({ block: "nearest" });
   }, [apps]);
-  const q = query.trim().toLowerCase();
-  const shown = (apps ?? []).filter((app) => app.name.toLowerCase().includes(q));
+  const shown = (apps ?? []).filter((app) => appMatches(app, query));
   const isTaken = (app: InstalledApp) => taken.some((other) => sameAppIdentity(other, app.app));
   const highlighted = cursor >= 0 && cursor < shown.length ? cursor : -1;
   const isPicked = (app: InstalledApp) => picked.some((other) => sameAppIdentity(other.app, app.app));

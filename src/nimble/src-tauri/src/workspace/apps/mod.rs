@@ -20,6 +20,8 @@ pub(super) const MAX_CHECKS: usize = 1000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(in crate::workspace) struct InstalledApp {
     pub(in crate::workspace) name: String,
+    #[serde(rename = "fileName", skip_serializing_if = "Option::is_none")]
+    pub(in crate::workspace) file_name: Option<String>,
     pub(in crate::workspace) app: AppId,
 }
 
@@ -190,6 +192,7 @@ mod tests {
     fn app(name: &str, app: AppId) -> InstalledApp {
         InstalledApp {
             name: name.into(),
+            file_name: None,
             app,
         }
     }

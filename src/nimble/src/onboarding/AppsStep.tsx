@@ -16,6 +16,7 @@ import { plural } from "../workspace/profile";
 import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
+import { appMatches } from "../workspace/apps";
 import { letterFor, LETTERS, opens, sameApp, suggestLetters } from "./setup";
 
 const SHOWN = 8;
@@ -84,7 +85,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
   const wanted = query.trim().toLowerCase();
   const chosen = Object.values(apps);
   const first = [...running, ...(installed ?? []).filter((app) => !running.some((other) => sameApp(app, other)))].slice(0, SHOWN);
-  const listed = wanted ? (installed ?? []).filter(({ name }) => name.toLowerCase().includes(wanted)).slice(0, FOUND)
+  const listed = wanted ? (installed ?? []).filter((app) => appMatches(app, query)).slice(0, FOUND)
     : [...first, ...chosen.filter((app) => !first.some((other) => sameApp(app, other)))];
   const letters = suggestLetters(apps, listed, menu);
   const count = chosen.length;
