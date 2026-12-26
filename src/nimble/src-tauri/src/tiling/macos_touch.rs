@@ -72,6 +72,7 @@ struct Calls {
     unregister: unsafe extern "C" fn(Device, Callback),
     start: unsafe extern "C" fn(Device, i32),
     stop: unsafe extern "C" fn(Device),
+    service: Option<unsafe extern "C" fn(Device) -> u32>,
 }
 
 fn calls() -> Option<&'static Calls> {
@@ -107,6 +108,11 @@ fn calls() -> Option<&'static Calls> {
                     stop: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device)>(find(
                         c"MTDeviceStop",
                     )?),
+                    service: find(c"MTDeviceGetService").map(|found| {
+                        std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device) -> u32>(
+                            found,
+                        )
+                    }),
                 })
             }
         })
@@ -116,6 +122,11 @@ fn calls() -> Option<&'static Calls> {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+}
+
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IORegistryEntryGetRegistryEntryID(entry: u32, id: *mut u64) -> i32;
 }
 
 /// The combined session's button state: a click on the trackpad itself.
@@ -188,20 +199,58 @@ unsafe extern "C" fn frame(_: Device, touches: *const Touch, count: i32, _: f64,
     0
 }
 
+fn connected(calls: &Calls) -> Option<CFArray<CFType>> {
+    let list = unsafe { (calls.devices)() };
+    if list.is_null() {
+        return None;
+    }
+    let devices = unsafe { CFArray::<CFType>::wrap_under_create_rule(list) };
+    (!devices.is_empty()).then_some(devices)
+}
+
+fn connections(calls: &Calls, devices: &CFArray<CFType>) -> Vec<u64> {
+    let mut found: Vec<u64> = devices
+        .iter()
+        .map(|device| {
+            let mut id = 0;
+            if let Some(service) = calls.service {
+                unsafe {
+                    let service = service(device.as_CFTypeRef().cast_mut());
+                    IORegistryEntryGetRegistryEntryID(service, &raw mut id);
+                }
+            }
+            id
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    Start,
+    Restart,
+    Stop,
+    Keep,
+}
+
+fn step(listening: Option<&[u64]>, wanted: bool, connections: impl FnOnce() -> Vec<u64>) -> Step {
+    match (listening, wanted) {
+        (None, true) => Step::Start,
+        (Some(_), false) => Step::Stop,
+        (Some(heard), true) if heard != connections() => Step::Restart,
+        _ => Step::Keep,
+    }
+}
+
 struct Listening {
     devices: CFArray<CFType>,
+    connections: Vec<u64>,
 }
 
 impl Listening {
     fn start(calls: &Calls) -> Option<Self> {
-        let list = unsafe { (calls.devices)() };
-        if list.is_null() {
-            return None;
-        }
-        let devices = unsafe { CFArray::<CFType>::wrap_under_create_rule(list) };
-        if devices.is_empty() {
-            return None;
-        }
+        let devices = connected(calls)?;
         *SWIPES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Swipes::default());
@@ -212,7 +261,11 @@ impl Listening {
                 (calls.start)(device, 0);
             }
         }
-        Some(Self { devices })
+        let connections = connections(calls, &devices);
+        Some(Self {
+            devices,
+            connections,
+        })
     }
 
     fn stop(self, calls: &Calls) {
@@ -252,18 +305,27 @@ fn follow() {
             off.saturating_add(1)
         };
         let wanted = off < 2 && (listening.is_some() || off == 0);
-        match (&listening, wanted) {
-            (None, true) => {
+        let next = step(
+            listening.as_ref().map(|open| open.connections.as_slice()),
+            wanted,
+            || {
+                calls()
+                    .and_then(|calls| Some(connections(calls, &connected(calls)?)))
+                    .unwrap_or_default()
+            },
+        );
+        if matches!(next, Step::Stop | Step::Restart)
+            && let (Some(open), Some(calls)) = (listening.take(), calls())
+        {
+            open.stop(calls);
+        }
+        match next {
+            Step::Start | Step::Restart => {
                 listening = calls().and_then(Listening::start);
                 pointer::set_swipes_unavailable(listening.is_none().then_some(UNAVAILABLE));
             }
-            (Some(_), false) => {
-                if let (Some(open), Some(calls)) = (listening.take(), calls()) {
-                    open.stop(calls);
-                }
-                pointer::set_swipes_unavailable(None);
-            }
-            _ => {}
+            Step::Stop => pointer::set_swipes_unavailable(None),
+            Step::Keep => {}
         }
         std::thread::sleep(RECHECK);
     }
@@ -299,6 +361,20 @@ mod tests {
             reserved: [0; 2],
             density: 0.0,
         }
+    }
+
+    #[test]
+    fn a_trackpad_that_connects_or_reconnects_is_listened_to() {
+        let step = |listening: Option<&[u64]>, wanted, connections: &[u64]| {
+            step(listening, wanted, || connections.to_vec())
+        };
+        assert_eq!(step(None, true, &[1]), Step::Start);
+        assert_eq!(step(Some(&[1]), true, &[1]), Step::Keep);
+        assert_eq!(step(Some(&[1]), true, &[1, 2]), Step::Restart);
+        assert_eq!(step(Some(&[1, 2]), true, &[1, 3]), Step::Restart);
+        assert_eq!(step(Some(&[1, 2]), true, &[]), Step::Restart);
+        assert_eq!(step(Some(&[1]), false, &[1, 2]), Step::Stop);
+        assert_eq!(step(None, false, &[1]), Step::Keep);
     }
 
     #[test]
