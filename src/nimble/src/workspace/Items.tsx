@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { focusAfterClick } from "../app/focusAfterClick";
 import { Grip, Icon, type IconName } from "../app/icons";
 import { hereName, useHost } from "../app/platform";
 import { AppPicker, AppTile, TargetFields } from "../runtime/TargetFields";
@@ -110,6 +111,7 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
           type="button"
           className="grip"
           aria-label={`Move ${item.label}. Use the arrow keys.`}
+          onClick={focusAfterClick}
           onKeyDown={onKey}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

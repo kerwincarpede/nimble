@@ -413,6 +413,36 @@ describe("WorkspacePage", () => {
     expect(orderItem("Notes")).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("reorders the clicked item with Alt and the arrow keys while its details have focus", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    const names = () => lastSaved(calls)[0].items.map(({ label }) => label);
+    await user.click(orderItem("Figma"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Figma", level: 2 })).toHaveFocus());
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Slack", "Figma"]));
+    expect(screen.getByText("Figma moved to position 2 of 2.")).toBeInTheDocument();
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}{ArrowUp}");
+    await user.click(await screen.findByRole("button", { name: "Edit Figma" }));
+    await user.click(await screen.findByRole("textbox", { name: "Name" }));
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}{Escape}");
+    expect(requests(calls, "save")).toHaveLength(1);
+    await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    await waitFor(() => expect(names()).toEqual(["Figma", "Slack"]));
+  });
+
+  it("reorders with the arrow keys after a click on a handle that the browser does not focus", async () => {
+    const user = userEvent.setup();
+    const calls = backend();
+    renderPage();
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: /^Move Figma/ }), { detail: 1 });
+    await user.keyboard("{ArrowDown}");
+    await waitFor(() => expect(lastSaved(calls)[0].items.map(({ label }) => label)).toEqual(["Slack", "Figma"]));
+  });
+
   it("keeps focus on the order buttons when a move reaches either end", async () => {
     const user = userEvent.setup();
     const extra = Array.from({ length: 6 }, (_, index) => ({ ...notes, id: `folder-${index}`, label: `Folder ${index + 1}` }));
