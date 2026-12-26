@@ -46,6 +46,14 @@ impl Machine {
     pub(in crate::bar) fn command(&self, program: &str) -> Result<Command, Error> {
         #[cfg(windows)]
         let program = find_program(&self.path, program).ok_or(Error::Missing)?;
+        #[cfg(target_os = "macos")]
+        let mut command = crate::runtime::executor::command_without_fork(
+            program,
+            &self.path,
+            Some(&work_folder()),
+        )
+        .map_err(|_| Error::Missing)?;
+        #[cfg(not(target_os = "macos"))]
         let mut command = Command::new(program);
         command.env("PATH", &self.path).current_dir(work_folder());
         #[cfg(windows)]
