@@ -3,7 +3,7 @@ import type { BarState, LayoutNotice } from "../api";
 import { noticeRoom, tideRoom, TIGHTER, type Gone, type TideSide } from "./tideFit";
 import { noticeWords } from "../notice/layoutNotice";
 import { useRoom } from "./useRoom";
-import { hideWidgets, showWidgets } from "./widgetRoom";
+import { fitWidgets, forgetWidgets } from "./widgetRoom";
 
 const FIGURES = ".bar-system-reading:not([data-level]) > .bar-system-value, .bar-device-battery:not([data-power=\"low\"]) > .bar-reading-ring + span, .bar-device-volume > .bar-reading-ring + span";
 const ALERTS = ".bar-system-reading[data-level] > .bar-system-value";
@@ -128,14 +128,11 @@ function fitGlyphs(bar: HTMLElement) {
 }
 
 function fit(bar: HTMLElement) {
-  showWidgets(bar);
-  const refit = () => fitGlyphs(bar);
-  refit();
-  hideWidgets(bar, refit);
+  fitWidgets(bar, () => fitGlyphs(bar));
 }
 
 function clear(bar: HTMLElement) {
-  showWidgets(bar);
+  forgetWidgets(bar);
   delete bar.dataset.gone;
   bar.style.removeProperty("--tide-notice");
 }
