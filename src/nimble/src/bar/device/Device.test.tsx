@@ -653,8 +653,11 @@ it("switches between output devices from the Volume panel and follows the new de
   expect(screen.getByRole("slider", { name: "Volume" })).toHaveValue("30");
 
   fail = true;
+  const lists = () => calls.filter(({ cmd }) => cmd === "audio_outputs").length;
+  const before = lists();
   await user.click(within(outputs).getByRole("button", { name: /MacBook Pro Speakers/ }));
   expect(await within(outputs).findByRole("alert")).toHaveTextContent("There is no default sound output.");
+  await waitFor(() => expect(lists()).toBe(before + 1));
 });
 
 it("lists an output that connects while the Volume panel is open", async () => {

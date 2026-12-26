@@ -188,7 +188,7 @@ pub(in crate::bar::device) fn choose_output(id: u32) -> Result<(), DeviceError> 
         .unwrap_or_default()
         .into_iter()
         .find(|(endpoint, _)| number_for(endpoint) == id)
-        .ok_or(DeviceError::NoOutput)?;
+        .ok_or(DeviceError::OutputGone)?;
     change_or_open_settings(
         || set_default_endpoint(&HSTRING::from(endpoint)).is_ok(),
         open_sound_settings,
@@ -368,6 +368,6 @@ mod tests {
 
     #[test]
     fn choosing_an_unknown_output_changes_nothing() {
-        assert_eq!(choose_output(u32::MAX), Err(DeviceError::NoOutput));
+        assert_eq!(choose_output(u32::MAX), Err(DeviceError::OutputGone));
     }
 }

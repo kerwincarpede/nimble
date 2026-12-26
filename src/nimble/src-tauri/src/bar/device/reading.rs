@@ -193,6 +193,7 @@ pub(super) fn power_status(
 pub(super) enum DeviceError {
     InvalidVolume,
     NoOutput,
+    OutputGone,
     OutputChanged,
     NoControl(&'static str),
     WriteFailed(&'static str),
@@ -203,6 +204,7 @@ impl std::fmt::Display for DeviceError {
         match self {
             Self::InvalidVolume => formatter.write_str("Volume must be between 0 and 100."),
             Self::NoOutput => formatter.write_str("There is no default sound output."),
+            Self::OutputGone => formatter.write_str("That sound output is no longer connected."),
             Self::OutputChanged => formatter.write_str("The default sound output has changed."),
             Self::NoControl(name) => write!(formatter, "This output has no {name} control."),
             Self::WriteFailed(name) => {

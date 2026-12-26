@@ -135,7 +135,7 @@ fn choose_output_at(paths: &[PathBuf], id: u32) -> Result<(), DeviceError> {
         .unwrap_or_default()
         .into_iter()
         .find(|sink| sink.index == id)
-        .ok_or(DeviceError::NoOutput)?;
+        .ok_or(DeviceError::OutputGone)?;
     client
         .set_default_sink(&sink.name)
         .map_err(|_| DeviceError::WriteFailed("output"))
@@ -376,7 +376,7 @@ mod tests {
         );
         assert_eq!(
             choose_output_at(&sound.paths(), 9),
-            Err(DeviceError::NoOutput)
+            Err(DeviceError::OutputGone)
         );
     }
 
