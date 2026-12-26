@@ -2261,6 +2261,13 @@ impl Desktop for AxDesktop {
             .ok_or("No focused window.")?;
         known(number).ok_or_else(|| "Focus an eligible visible window first.".into())
     }
+    fn is_in_front(&self, id: WindowId) -> bool {
+        let window = match self.focused_window_app() {
+            Some(app) => app.window,
+            None => self.focus_owner().and_then(|owner| owner.window),
+        };
+        window == Some(id)
+    }
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
     }

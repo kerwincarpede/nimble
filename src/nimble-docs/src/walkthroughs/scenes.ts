@@ -212,7 +212,7 @@ export const scenes = {
 		label: 'Focusing, moving and resizing windows from the keyboard',
 		start: { windows: row(['editor', 'browser', 'chat']), focus: 'editor' },
 		steps: [
-			{ text: '[[Alt+L]] focuses the window on the right. [[J]], [[I]] and [[K]] go left, up and down, like arrow keys.', keys: ['Alt', 'L'], frames: [{ at: 300, focus: 'browser' }] },
+			{ text: '[[Alt+L]] focuses the window on the right. [[H]], [[J]] and [[K]] go left, down and up.', keys: ['Alt', 'L'], frames: [{ at: 300, focus: 'browser' }] },
 			{ text: 'Add [[Shift]] to move the window. It swaps places with its neighbour.', keys: ['Alt', 'Shift', 'L'], frames: [{ at: 300, windows: row(['editor', 'chat', 'browser']) }] },
 			{ text: '[[Alt+=]] grows the window and [[Alt+-]] shrinks it. The window beside it makes up the difference.', keys: ['Alt', '='], frames: [{ at: 300, windows: row(['editor', 'chat', 'browser'], [1, .8, 1.2]) }] },
 			{ text: '[[Alt+0]] makes every window the same size again.', keys: ['Alt', '0'], frames: [{ at: 300, windows: row(['editor', 'chat', 'browser']) }] },
@@ -223,9 +223,9 @@ export const scenes = {
 		label: 'Making a group of windows and taking it apart',
 		start: { windows: row(['editor', 'browser', 'chat']), focus: 'chat' },
 		steps: [
-			{ text: 'Tiles starts as one row. With Chat focused, **Join left** stacks it under the window on its left. Press [[Alt+Shift+;]], then [[J]].', keys: ['Alt', 'Shift', ';', 'then', 'J'], frames: [{ at: 400, windows: { editor: left, browser: stacked(right, 0, 2), chat: stacked(right, 1, 2) } }] },
-			{ text: '**Tiles or Accordion** ([[Alt+T]]) changes only that group. Its windows now overlap, and the editor stays put.', keys: ['Alt', 'T'], frames: [{ at: 400, windows: place(['browser', 'chat'], accordion(right, 2, 1, 34, true)) }] },
-			{ text: '**Flatten the layout** puts every window back in one row. Press [[Alt+Shift+;]], then [[F]].', keys: ['Alt', 'Shift', ';', 'then', 'F'], frames: [{ at: 400, windows: row(['editor', 'browser', 'chat']) }] },
+			{ text: 'Tiles starts as one row. With Chat focused, **Join left** stacks it under the window on its left. Press [[Alt+Shift+;]], then [[H]].', keys: ['Alt', 'Shift', ';', 'then', 'H'], frames: [{ at: 400, windows: { editor: left, browser: stacked(right, 0, 2), chat: stacked(right, 1, 2) } }] },
+			{ text: '**Tiles or Accordion** ([[Alt+/]]) changes only that group. Its windows now overlap, and the editor stays put.', keys: ['Alt', '/'], frames: [{ at: 400, windows: place(['browser', 'chat'], accordion(right, 2, 1, 34, true)) }] },
+			{ text: '**Flatten the layout** puts every window back in one row. Press [[Alt+Shift+;]], then [[R]].', keys: ['Alt', 'Shift', ';', 'then', 'R'], frames: [{ at: 400, windows: row(['editor', 'browser', 'chat']) }] },
 		],
 	},
 	drag: {
@@ -245,7 +245,7 @@ export const scenes = {
 		label: 'Floating a window above the tiles and tiling it again',
 		start: { windows: row(['editor', 'browser', 'chat']), focus: 'chat' },
 		steps: [
-			{ text: '**Float or tile** takes the window out of the layout: [[Alt+X]] with the Nimble keys. It floats above, and the others share its space.', keys: ['Alt', 'X'], frames: [{ at: 300, windows: { ...row(['editor', 'browser']), chat: floating } }] },
+			{ text: '**Float or tile** takes the window out of the layout: [[Alt+X]]. It floats above, and the others share its space.', keys: ['Alt', 'X'], frames: [{ at: 300, windows: { ...row(['editor', 'browser']), chat: floating } }] },
 			{ text: 'Drag it wherever you like. It stays above the tiles, and hides and comes back with its Workspace.', frames: drag('chat', floating, { x: 300, y: 70 }, null, { windows: { chat: { ...held(floating, { x: 300, y: 70 }), z: 5 } } }) },
 			{ text: 'Press [[Alt+X]] again to tile it in its old place.', keys: ['Alt', 'X'], frames: [{ pointer: null }, { at: 300, windows: row(['editor', 'browser', 'chat']) }] },
 		],
@@ -255,7 +255,7 @@ export const scenes = {
 		start: { windows: place(['editor', 'browser', 'chat', 'notes'], strip(area, 4, 1)), focus: 'browser' },
 		steps: [
 			{ text: 'The window you’re using sits in the centre. [[Alt+L]] scrolls the next one in.', keys: ['Alt', 'L'], frames: [{ at: 300, windows: place(['editor', 'browser', 'chat', 'notes'], strip(area, 4, 2)), focus: 'chat' }] },
-			{ text: '[[Alt+H]] goes back the other way. With Nimble keys, it’s [[Alt+J]].', keys: ['Alt', 'H'], frames: [{ at: 300, windows: place(['editor', 'browser', 'chat', 'notes'], strip(area, 4, 1)), focus: 'browser' }] },
+			{ text: '[[Alt+H]] goes back the other way.', keys: ['Alt', 'H'], frames: [{ at: 300, windows: place(['editor', 'browser', 'chat', 'notes'], strip(area, 4, 1)), focus: 'browser' }] },
 			{ text: 'Or click a window at the side to bring it to the centre.', frames: [{ pointer: { x: 760, y: 210 } }, { at: 650, pointer: { x: 760, y: 210, down: true } }, { at: 850, pointer: { x: 760, y: 210 }, windows: place(['editor', 'browser', 'chat', 'notes'], strip(area, 4, 2)), focus: 'chat' }] },
 			{ text: '[[Alt+=]] gives the main window more room and [[Alt+-]] gives it less.', keys: ['Alt', '='], frames: [{ pointer: null }, { at: 300, windows: place(['editor', 'browser', 'chat', 'notes'], strip(area, 4, 2, .06)) }] },
 		],

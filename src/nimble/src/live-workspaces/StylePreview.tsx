@@ -5,7 +5,7 @@ import DemoDesktop from "./DemoDesktop";
 import KeyboardView from "./KeyboardView";
 import { Caps, Chord } from "./KeyCaps";
 import {
-  directionKeys, HYPER, joinChord, keyCapText, modifierCaps, previewRows, shownDirections,
+  directionKeys, DIRECTIONS, HYPER, joinChord, keyCapText, modifierCaps, previewRows,
   type BoundKey, type StyleChoice, type StyleContext, type StylePlan,
 } from "./keyStyles";
 import { useDemo } from "./useDemo";
@@ -26,7 +26,7 @@ export function DirectionKeys({ choice, plan, context, pressed, onPress, large =
   const keys = directionKeys(choice.style, context);
   const snap = choice.style === "snap";
   const verb = snap ? "Snap" : move ? "Move" : "Focus";
-  const found = shownDirections(choice.style).map((direction) => {
+  const found = DIRECTIONS.map((direction) => {
     const command = snap ? { left: "snap left", down: "snap bottom", up: "snap top", right: "snap right" }[direction] : `${move ? "move" : "focus"} ${direction}`;
     return { direction, cap: keyCapText(keys[direction], platform), key: plan.bound.find((key) => !key.own && key.command === command) };
   });

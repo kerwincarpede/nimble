@@ -164,6 +164,11 @@ pub const CASES: &[(&str, Case)] = &[
         "focus follows the pointer into another window",
         focus_follows_pointer,
     ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Close window closes the window in front and no other",
+        close_window_in_front,
+    ),
     #[cfg(target_os = "windows")]
     (
         "a focus key gives the keyboard to the dialog a window waits on",
@@ -1716,6 +1721,22 @@ fn open_dialog(
     wait_until("the dialog opens", || system.shown(DIALOG))
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn close_window_in_front() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    settled("two windows share the display", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
+    system.focus(&title(2))?;
+    nimble.cli(&["close-window"])?;
+    wait_until("the window in front closes", || {
+        Ok(system.frame(&title(2))?.is_none())
+    })?;
+    std::thread::sleep(Duration::from_millis(500));
+    require(&system, 1).map(|_| ())
+}
+
 #[cfg(target_os = "windows")]
 fn focus_reaches_a_dialog() -> Result<(), String> {
     let system = System::open()?;
@@ -1736,7 +1757,11 @@ fn focus_reaches_a_dialog() -> Result<(), String> {
             Err(format!("{focused:?} has the keyboard."))
         }
     })?;
+    if nimble.cli(&["close-window"]).is_ok() {
+        return Err("Close window reached past the dialog.".into());
+    }
     std::thread::sleep(Duration::from_millis(1500));
+    require(&system, 1)?;
     let back = if toward == "left" { "right" } else { "left" };
     nimble.cli(&["focus", back])?;
     wait_until("the window beside the blocked one takes focus", || {

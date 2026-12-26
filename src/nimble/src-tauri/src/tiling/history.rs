@@ -183,6 +183,7 @@ pub(crate) fn records(action: Action) -> bool {
         Action::Focus(_)
             | Action::Next
             | Action::Previous
+            | Action::CloseWindow
             | Action::CloseOthers
             | Action::Reload
             | Action::Service

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
-import { saveTiling } from "../live-workspaces/api";
+import { liveWorkspaces, saveTiling } from "../live-workspaces/api";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
+import type { StyleContext } from "../live-workspaces/keyStyles";
+import { resetKeys, withShortcutsOf } from "../live-workspaces/resetKeys";
 import type { ShortcutValue, TilingSettings } from "../live-workspaces/tiling";
 import type { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { useKeyClipboard } from "./clipboard";
@@ -129,6 +131,25 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
       settings: next, folder: before?.folder ?? snapshot.folder, revision: before?.revision ?? snapshot.revision,
       base: before?.base ?? snapshot.tiling ?? {}, leaderKeys: before?.leaderKeys ?? snapshot.leaderKeys,
     }));
+  };
+  const changeNow = useRef(change);
+  const settingsNow = useRef(settings);
+  useEffect(() => {
+    changeNow.current = change;
+    settingsNow.current = settings;
+  });
+  const undoReset = async (before: TilingSettings) => {
+    if (!gone.current) return changeNow.current(withShortcutsOf(settingsNow.current, before));
+    if (latest.current.draft) return setDraft((held) => held && { ...held, settings: withShortcutsOf(held.settings, before) });
+    const now = await liveWorkspaces({ kind: "load" });
+    await saveTiling(withShortcutsOf(now.tiling ?? {}, before), now.revision, true);
+  };
+  const resetAll = (context: StyleContext) => {
+    const before = settings;
+    change(resetKeys(settings, context).settings);
+    toast(autosave ? "Keys reset." : "Keys reset. Save to keep them.", "ok", {
+      label: "Undo", run: () => void undoReset(before).catch((failure: unknown) => toast(String(failure).replace(/^Error: /, ""), "warn")),
+    });
   };
   const changeItems = (next: MenuItem[]) => change(withWorkspaceLayer(settings, { ...layer, items: next }));
   const apply = (result: { settings: TilingSettings } | { problem: string }): boolean => {
@@ -322,6 +343,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     },
     keepShift, setHoldingShift, setError, change, goTo, show, reset, selectShortcut, selectItem, remove, copy, paste, moveKey, moveItem, addItem, addShortcut,
     updateItem, removeItem, rebind, convert, replaceItem, discard, save,
+    resetKeys: resetAll,
     setShortcut: (chord: string, value: ShortcutValue) => change(setShortcut(settings, chord, value)),
     removeShortcut: (chord: string) => { change(setShortcut(settings, chord, null)); reset(); },
   };

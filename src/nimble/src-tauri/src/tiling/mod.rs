@@ -3191,6 +3191,10 @@ pub trait Desktop: Send {
     fn focused(&self) -> Result<WindowId, String> {
         Err("No eligible focused window.".into())
     }
+    /// Whether the keyboard is in this window itself, not in its dialog or panel.
+    fn is_in_front(&self, id: WindowId) -> bool {
+        self.focused() == Ok(id)
+    }
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         None
     }
@@ -5011,7 +5015,7 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<(), String> {
-        use actions::Action::{CloseOthers, Float, Fullscreen, Layout};
+        use actions::Action::{CloseOthers, CloseWindow, Float, Fullscreen, Layout};
         if screens.is_empty() {
             return Err("No displays available.".into());
         }
@@ -5045,6 +5049,12 @@ impl Tiler {
             focused_window = tiled;
         }
         let id = focused_window.id;
+        if action == CloseWindow {
+            if !self.desktop.is_in_front(id) {
+                return Err("Focus the window to close first.".into());
+            }
+            return self.desktop.close(id);
+        }
         let _accordion_focus_change;
         if action == CloseOthers {
             let Some(own) = self.engine.windows.get(&id).and_then(|w| w.tree.clone()) else {
@@ -6943,6 +6953,8 @@ mod tests {
         stale: BTreeSet<WindowId>,
         minimised: Option<WindowId>,
         in_front: Option<WindowId>,
+        closed: Vec<WindowId>,
+        dialog_in_front: bool,
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -6978,6 +6990,13 @@ mod tests {
             state.focused = id;
             state.unmanaged_in_front = false;
             state.no_active_window = false;
+            Ok(())
+        }
+        fn is_in_front(&self, id: WindowId) -> bool {
+            !self.0.lock().unwrap().dialog_in_front && self.focused() == Ok(id)
+        }
+        fn close(&self, id: WindowId) -> Result<(), String> {
+            self.0.lock().unwrap().closed.push(id);
             Ok(())
         }
         fn reports_no_active_window(&self) -> bool {
@@ -7563,6 +7582,7 @@ mod tests {
         use actions::{Action, Direction};
         for action in [
             Action::Snap(snap::Snap::LeftHalf),
+            Action::CloseWindow,
             Action::CloseOthers,
             Action::Reload,
             Action::Focus(Direction::Left),
@@ -8075,6 +8095,8 @@ mod tests {
             stale: BTreeSet::new(),
             minimised: None,
             in_front: None,
+            closed: Vec::new(),
+            dialog_in_front: false,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &config);
@@ -8119,6 +8141,8 @@ mod tests {
             stale: BTreeSet::new(),
             minimised: None,
             in_front: None,
+            closed: Vec::new(),
+            dialog_in_front: false,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &accordion);
@@ -8743,6 +8767,58 @@ mod tests {
     }
 
     #[test]
+    fn close_window_closes_the_window_in_front_tiled_or_floating() {
+        use actions::Action;
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        tiler
+            .action(Action::CloseWindow, &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().closed, [1]);
+
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        tiler
+            .action(Action::CloseWindow, &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().closed, [1, 1]);
+    }
+
+    #[test]
+    fn close_window_leaves_the_last_focused_window_open_when_another_is_in_front() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        for desktop_in_front in [false, true] {
+            let (state, mut tiler, screens) = navigation(&config);
+            {
+                let mut state = state.lock().unwrap();
+                state.unmanaged_in_front = !desktop_in_front;
+                state.no_active_window = desktop_in_front;
+                state.reports_no_active_window = desktop_in_front;
+            }
+            assert_eq!(
+                tiler.action(Action::CloseWindow, &screens, &config),
+                Err("Focus the window to close first.".into())
+            );
+            assert!(state.lock().unwrap().closed.is_empty());
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn close_window_leaves_a_window_open_while_its_dialog_is_in_front() {
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        state.lock().unwrap().dialog_in_front = true;
+        assert_eq!(
+            tiler.action(actions::Action::CloseWindow, &screens, &config),
+            Err("Focus the window to close first.".into())
+        );
+        assert!(state.lock().unwrap().closed.is_empty());
+    }
+
+    #[test]
     fn window_keys_on_an_empty_display_stepped_onto_find_no_window() {
         use actions::{Action, Direction};
         let config = no_gaps();
@@ -8750,6 +8826,7 @@ mod tests {
         let frame = state.lock().unwrap().windows[0].frame;
         for action in [
             Action::Float,
+            Action::CloseWindow,
             Action::CloseOthers,
             Action::Next,
             Action::Move(Direction::Left),
@@ -11310,6 +11387,7 @@ mod tests {
         for action in [
             Action::Float,
             Action::Fullscreen,
+            Action::CloseWindow,
             Action::CloseOthers,
             Action::Grow,
             Action::Focus(Direction::Right),

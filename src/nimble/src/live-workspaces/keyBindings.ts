@@ -14,7 +14,7 @@ export const WINDOW_COMMANDS = [
   "move left", "move down", "move up", "move right",
   "join left", "join down", "join up", "join right",
   "previous", "next", "resize shrink", "resize grow", "balance",
-  "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "rotate-split", "make-main", "more-in-main", "fewer-in-main", "close-others", "undo", "redo", "bar-focus",
+  "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "rotate-split", "make-main", "more-in-main", "fewer-in-main", "close-window", "close-others", "undo", "redo", "bar-focus",
   "toggle-display-awake", "toggle-nimble", "show-keys", "rule-from-window", "service",
   "toggle-pointer-focus", "toggle-pointer-focus on", "toggle-pointer-focus off",
   "focus-display next", "focus-display previous", "focus-display left", "focus-display right", "focus-display up", "focus-display down",
@@ -51,7 +51,7 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   balance: "Even out sizes", "toggle-layout": "Tiles or Accordion", "toggle-float": "Float or tile",
   "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout",
   "rotate-split": "Rotate split", "make-main": "Make main", "more-in-main": "More in main", "fewer-in-main": "Fewer in main",
-  "close-others": "Close other windows",
+  "close-window": "Close window", "close-others": "Close other windows",
   undo: "Undo layout change", redo: "Redo layout change",
   "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
   "toggle-nimble": "Show or hide Nimble", "show-keys": "Show your keys", "rule-from-window": "New rule from this window", service: "Service mode",
@@ -356,7 +356,7 @@ const WINDOW_WORDS: Record<string, string> = {
   "choose-layout": "opens the Workspace layout picker",
   "cycle-layout": "switches the Workspace to the next layout",
   "toggle-layout": "switches between Tiles and Accordion", "toggle-float": "floats or tiles the window",
-  "toggle-fullscreen": "makes the window fill the display", "close-others": "closes the other windows",
+  "toggle-fullscreen": "makes the window fill the display", "close-window": "closes the window", "close-others": "closes the other windows",
   undo: "undoes the last layout change", redo: "redoes the layout change you undid",
   reload: "reloads the tiling rules", service: "starts service mode", "bar-focus": "moves the keyboard to the Workspace bar",
   "toggle-display-awake": "keeps the display awake or lets it sleep", "toggle-nimble": "shows or hides Nimble",
@@ -527,14 +527,17 @@ const WINDOW_SUGGESTIONS: [WindowCommand, string][] = [
   ["focus left", "Alt+H"], ["focus down", "Alt+J"], ["focus up", "Alt+K"], ["focus right", "Alt+L"],
   ["move left", "Alt+Shift+H"], ["move down", "Alt+Shift+J"], ["move up", "Alt+Shift+K"], ["move right", "Alt+Shift+L"],
   ["previous", "Alt+BracketLeft"], ["next", "Alt+BracketRight"],
-  ["resize shrink", "Alt+Minus"], ["resize grow", "Alt+Equal"], ["balance", "Alt+Shift+Equal"],
-  ["toggle-layout", "Alt+Slash"], ["toggle-float", "Alt+Shift+Space"], ["toggle-fullscreen", "Alt+Shift+F"],
+  ["resize shrink", "Alt+Minus"], ["resize grow", "Alt+Equal"], ["balance", "Alt+0"],
+  ["toggle-layout", "Alt+Slash"], ["toggle-float", "Alt+X"], ["toggle-fullscreen", "Alt+F"],
+  ["rotate-split", "Alt+V"], ["make-main", "Alt+Shift+Enter"], ["close-window", "Alt+Shift+Q"],
   ["bar-focus", "Alt+B"], ["toggle-display-awake", "Alt+C"],
 ];
 
-/** Whether a window command does anything here: on Windows the Workspace bar cannot take the keyboard. */
-export function offered(command: WindowCommand, platform: Platform): boolean {
-  return platform !== "windows" || (!command.startsWith("bar-panel ") && command !== "bar-focus" && command !== "choose-layout");
+export const BACK_KEYS: Record<Platform, string> = { macos: "Tab", windows: "Backquote", linux: "D" };
+
+/** Whether a window command does anything here: some commands need a Workspace bar that takes the keyboard. */
+export function offered(command: WindowCommand, barTakesKeys: boolean): boolean {
+  return barTakesKeys || (!command.startsWith("bar-panel ") && command !== "bar-focus" && command !== "choose-layout");
 }
 
 export function suggestions(
@@ -544,6 +547,7 @@ export function suggestions(
   platform: Platform,
   group: "workspace" | "window" = "workspace",
   labels = placeLabels(workspaces),
+  barTakesKeys = platform !== "windows",
 ): Planned[] {
   const spare = freeDigits(settings, leaderKeys, platform).filter((digit) => !labels.includes(digit));
   const keyFor = (workspace: string, index: number): string | null => {
@@ -554,7 +558,7 @@ export function suggestions(
     return set ? null : spare.shift() ?? null;
   };
   const wanted: [KeyCell, string][] = group === "window"
-    ? WINDOW_SUGGESTIONS.filter(([command]) => offered(command, platform)).map(([command, chord]) => [{ kind: "window", command }, chord])
+    ? WINDOW_SUGGESTIONS.filter(([command]) => offered(command, barTakesKeys)).map(([command, chord]) => [{ kind: "window", command }, chord])
     : [
       ...workspaces.flatMap((workspace, index): [KeyCell, string][] => {
         const key = keyFor(workspace, index);
@@ -562,21 +566,32 @@ export function suggestions(
       }),
       [{ kind: "previous" }, "Alt+Comma"],
       [{ kind: "next" }, "Alt+Period"],
-      [{ kind: "back" }, "Alt+Tab"],
+      [{ kind: "back" }, `Alt+${BACK_KEYS[platform]}`],
     ];
   return wanted
     .filter(([cell]) => !chordsFor(settings, cell, platform).length)
     .map(([cell, chord]) => {
-      const verdict = assess(settings, cell, chord, leaderKeys, platform);
+      const verdict = assessWorkspaceKey(settings, cell, chord, leaderKeys, platform);
       if (verdict.kind === "refused") return { cell, chord, skipped: verdict.message };
       if (verdict.kind === "clash") return { cell, chord, skipped: `Already ${verdict.does}.` };
       return { cell, chord };
     });
 }
 
+function yieldsToWorkspace(value: ShortcutValue): boolean {
+  return typeof value === "string" && (PANEL_COMMANDS as readonly string[]).includes(value.trim().replace(/\s+/g, " "));
+}
+
+function assessWorkspaceKey(settings: TilingSettings | null, cell: KeyCell, chord: string, leaderKeys: { name: string; key: string }[], platform: Platform): Assessment {
+  const verdict = assess(settings, cell, chord, leaderKeys, platform);
+  if (verdict.kind !== "clash" || (cell.kind !== "switch" && cell.kind !== "send")) return verdict;
+  const held = directKeys(settings, platform)[verdict.chord];
+  return held !== undefined && yieldsToWorkspace(held) ? { kind: "ok" } : verdict;
+}
+
 export function applyPlan(settings: TilingSettings | null, plan: Planned[], stop: boolean, leaderKeys: { name: string; key: string }[], platform: Platform): TilingSettings {
   return plan.reduce((next, { cell, chord, skipped }) => {
-    if (skipped || chordsFor(next, cell, platform).length || assess(next, cell, chord, leaderKeys, platform).kind !== "ok") return next;
+    if (skipped || chordsFor(next, cell, platform).length || assessWorkspaceKey(next, cell, chord, leaderKeys, platform).kind !== "ok") return next;
     return bind(next, cell, chord, stop, platform);
   }, settings ?? {});
 }
@@ -623,7 +638,7 @@ function renumberMoves(settings: TilingSettings | null, workspaces: string[], pl
   const open = (keys: (typeof held)[number], key: string) => keys.every(({ cell, to }) => {
     const id = chordId(to(key));
     const value = fixed.get(id);
-    return (value === undefined || holds(cell, value)) && !actions.has(id) && !leaders.has(id) && !reservedBy(to(key), platform)
+    return (value === undefined || holds(cell, value) || yieldsToWorkspace(value)) && !actions.has(id) && !leaders.has(id) && !reservedBy(to(key), platform)
       && !(id === chordId(DEFAULT_TOGGLE_NIMBLE) && defaultToggleActive(settings, platform))
       && !(id === chordId(DEFAULT_CYCLE_LAYOUT) && defaultCycleActive(settings, platform));
   });
@@ -658,7 +673,9 @@ export function renumber(settings: TilingSettings | null, workspaces: string[], 
     const direct = Object.fromEntries(original.filter(([chord]) => !moving.has(chord)));
     const survivors = proposed.filter(({ cell, to }) => {
       const id = chordId(to);
-      const taken = Object.keys(direct).find((key) => chordId(key) === id);
+      const held = Object.keys(direct).find((key) => chordId(key) === id);
+      if (held && yieldsToWorkspace(direct[held])) delete direct[held];
+      const taken = held && held in direct ? held : undefined;
       if (taken || layerChords.has(id)) {
         skipped.push({ cell, chord: to, skipped: taken ? `Already ${describe(direct[taken])}.` : "Used by an action in Workspace shortcuts." });
         return false;
@@ -689,7 +706,7 @@ export function keyBlocker(
 ): { chord: string; does: string } | null {
   for (const [cell, chord] of keyCells(workspace, key, modifiers)) {
     if (!isKey(key)) return { chord, does: "isn’t a key Nimble can use" };
-    const verdict = assess(settings, cell, chord, leaderKeys, platform);
+    const verdict = assessWorkspaceKey(settings, cell, chord, leaderKeys, platform);
     if (verdict.kind === "clash") return { chord, does: `already ${verdict.does}` };
     if (verdict.kind === "ok" || verdict.kind === "same") continue;
     const leader = leaderKeys.find((leader) => chordId(leader.key) === chordId(chord));

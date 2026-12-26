@@ -24,6 +24,24 @@ niri doesn't let other apps move its windows, so Nimble doesn't tile there. The 
 - **[Benches](/nimble/benches/).** A Bench opens a project's apps, and can run a [compositor command](/nimble/place-windows/#use-a-compositor-command) such as `niri msg` to arrange them.
 - **[Window focus](/nimble/focus-highlight/).** **Change…** turns your chosen mark into lines for niri's config, with **Copy**.
 
+## Your keys
+
+If you also use Nimble on a Mac, on Windows or on X11, most of your habits carry over. These compare each window manager's default config with Nimble's [key styles](/nimble/workspace-shortcuts/#key-styles), as of December 2026. `Mod` is the key each config picks, `Super` or `Alt`. On a Mac, read `Alt` as `⌥`.
+
+| What it does | i3 and Sway | Hyprland | niri | Nimble (Vim) |
+| --- | --- | --- | --- | --- |
+| Focus a window | i3: `Mod+J` `K` `L` `;`<br />Sway: `Mod+H` `J` `K` `L` | `Super` with an arrow | `Mod+H` `J` `K` `L` | `Alt+H` `J` `K` `L` |
+| Move a window | Add `Shift` | | Add `Ctrl` | Add `Shift` |
+| Go to a Workspace | `Mod+1` to `9` | `Super+1` to `9` | `Mod+1` to `9` | `Alt+1` to `9` |
+| Send a window there | Add `Shift` | Add `Shift` | Add `Ctrl` | Add `Shift`. Nimble follows the window. |
+| Close the window | `Mod+Shift+Q` | `Super+C` | `Mod+Q` | `Alt+Shift+Q` |
+| Fill the display | `Mod+F` | | `Mod+Shift+F` | `Alt+F` |
+| Float or tile | `Mod+Shift+Space` | `Super+V` | `Mod+V` | `Alt+Shift+Space` or `Alt+X` |
+| Change the split | i3: `Mod+H` and `V`<br />Sway: `Mod+B` and `V` | `Super+J` | | `Alt+V` |
+| Shrink or grow | `Mod+R` for resize mode | | `Mod+-` and `Mod+=` | `Alt+-` and `Alt+=` |
+
+From niri, choose **Scrolling**. It keeps niri's `F` to maximise the column, `Shift+F` to fill the display, `R` to cycle widths and `C` to centre, and moves with `Ctrl`, except on Windows.
+
 ## Other Wayland desktops
 
 On KDE Plasma 6 Nimble manages windows as on Hyprland and Sway, and on GNOME 50 and 51 it does so with [Nimble's extension](/nimble/gnome/). On any other Wayland desktop it works as on niri. See [what works on each system](/nimble/platforms/).

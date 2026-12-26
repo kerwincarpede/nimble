@@ -28,7 +28,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 | **[Zones](/nimble/zones/)** | Fills numbered areas that you draw. | Wide monitors |
 | **[Float](#leave-a-display-or-workspace-alone)** | Leaves every window where you put it. | A display or Workspace you arrange yourself |
 
-Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` with the Vim or Scrolling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `D` (Split), `M` (Main and stack), `A`, `S` or `Z`. You can also click the current Workspace on the bar and pick one; the Workspace keeps it until you choose another or **Use default layout**. To pick from the keyboard, see [Use the bar from the keyboard](/nimble/workspace-bar/#use-the-bar-from-the-keyboard).
+Press `⌥ T` (`Alt+T` on Windows and Linux) for the next layout, with either tiling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `D` (Split), `M` (Main and stack), `A`, `S` or `Z`. You can also click the current Workspace on the bar and pick one; the Workspace keeps it until you choose another or **Use default layout**. To pick from the keyboard, see [Use the bar from the keyboard](/nimble/workspace-bar/#use-the-bar-from-the-keyboard).
 
 ## Split
 
@@ -89,7 +89,7 @@ Tiles starts as a single row. To stack two windows, focus one and use **Join lef
 - **Flatten the layout** undoes every group and puts all the windows back in one row, in Tiles.
 - A group left with one window goes away by itself.
 
-The key styles put Join and Flatten in [service mode](/nimble/workspace-shortcuts/#service-mode). On Wayland, or if you'd rather press one key, set them in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding). In Scrolling, Join puts the window in its neighbour's [column](#work-in-columns). In Zones, change the layout in the [zone editor](/nimble/zones/) instead.
+The key styles put Join and Flatten in [service mode](/nimble/workspace-shortcuts/#service-mode). On Wayland, which has no service mode, they're `Alt+Shift` with an arrow key and `Alt+Shift+R`. If you'd rather press one key elsewhere, set them in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding). In Scrolling, Join puts the window in its neighbour's [column](#work-in-columns). In Zones, change the layout in the [zone editor](/nimble/zones/) instead.
 
 ## Float a window
 
@@ -125,7 +125,7 @@ To stop arranging windows everywhere for a while, pause window management instea
 
 <Walkthrough scene="scrolling" />
 
-In **Scrolling**, your windows sit in a strip with the focused one in the centre. Use your keys for **Focus right** and **Focus left** to scroll the next or previous window into the centre: `⌥ L` and `⌥ H` with the Scrolling or Vim [key style](/nimble/workspace-shortcuts/#key-styles), or `⌥ L` and `⌥ J` with Nimble's. On Windows and Linux, hold `Alt`. You can also click a side window; it moves once you let go of the mouse button. With [focus following the pointer](/nimble/mouse-and-trackpad/#focus-follows-the-pointer), side windows and Accordion's back windows still take a click, so passing the strip's edge doesn't scroll it. A new window opens in the centre, after the one you were using.
+In **Scrolling**, your windows sit in a strip with the focused one in the centre. Use your keys for **Focus right** and **Focus left** to scroll the next or previous window into the centre: `⌥ L` and `⌥ H` with the Scrolling or Vim [key style](/nimble/workspace-shortcuts/#key-styles). On Windows and Linux, hold `Alt`. You can also click a side window; it moves once you let go of the mouse button. With [focus following the pointer](/nimble/mouse-and-trackpad/#focus-follows-the-pointer), side windows and Accordion's back windows still take a click, so passing the strip's edge doesn't scroll it. A new window opens in the centre, after the one you were using.
 
 The left window tucks behind the main one and the right one runs off the edge of the display. Both show their left side, where most apps keep their title and sidebar. They usually stay the same size as the main window, so scrolling moves windows without resizing them. Only a window beside another display, or beside windows that share the main area, gets narrower. Windows further along wait behind the main one.
 

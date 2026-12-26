@@ -20,6 +20,7 @@ const LAYOUTS: Record<Platform, Record<string, KeyLayout>> = {
   linux: {
     us: REAL["x11-us"], german: REAL["x11-de"], french: REAL["x11-fr"], czech: REAL["x11-cz"],
     "gnome us": { ...REAL["x11-us"], gnome: true }, "gnome german": { ...REAL["x11-de"], gnome: true }, "gnome french": { ...REAL["x11-fr"], gnome: true }, "gnome czech": { ...REAL["x11-cz"], gnome: true },
+    "wayland us": REAL["x11-us"], "wayland german": REAL["x11-de"], "wayland gnome": { ...REAL["x11-us"], gnome: true },
   },
 };
 
@@ -36,16 +37,15 @@ function keys(choice: StyleChoice, where: StyleContext): Record<string, string> 
 }
 
 describe("key styles", () => {
-  it.each([
-    ["nimble", ["Alt+J", "Alt+K", "Alt+I", "Alt+L"], { "toggle-layout": "Alt+T", "cycle-layout": "Alt+Slash", "toggle-fullscreen": "Alt+F", "toggle-float": "Alt+X", balance: "Alt+0" }],
-    ["vim", ["Alt+H", "Alt+J", "Alt+K", "Alt+L"], { "toggle-layout": "Alt+Slash", "cycle-layout": "Alt+T", "toggle-fullscreen": "Alt+Shift+F", "toggle-float": "Alt+Shift+Space", balance: "Alt+Shift+Equal" }],
-  ] as const)("gives %s its focus, move and layout keys", (style, focus, others) => {
-    const bound = keys(pick(style), context("macos"));
+  it("gives Vim its focus, move and layout keys", () => {
+    const bound = keys(pick("vim"), context("macos"));
     const directions = ["left", "down", "up", "right"];
+    const focus = ["Alt+H", "Alt+J", "Alt+K", "Alt+L"];
     expect(directions.map((direction) => bound[`focus ${direction}`])).toEqual(focus);
     expect(directions.map((direction) => bound[`move ${direction}`])).toEqual(focus.map((chord) => chord.replace("Alt+", "Alt+Shift+")));
     expect(bound).toMatchObject({
-      ...others,
+      "toggle-layout": "Alt+Slash", "cycle-layout": "Alt+T", "toggle-fullscreen": "Alt+F", balance: "Alt+0", "rotate-split": "Alt+V", "make-main": "Alt+Shift+Enter",
+      "close-window": "Alt+Shift+Q", "workspace-move-to-display next": "Alt+Shift+Tab",
       previous: "Alt+BracketLeft", next: "Alt+BracketRight", "resize shrink": "Alt+Minus", "resize grow": "Alt+Equal",
       "workspace-switch 1": "Alt+1", "workspace-send-and-follow 4": "Alt+Shift+4",
       "workspace-previous --no-wrap": "Alt+Comma", "workspace-next --no-wrap": "Alt+Period",
@@ -56,10 +56,55 @@ describe("key styles", () => {
     });
   });
 
+  it("floats with X, and with Shift and Space as other window managers do", () => {
+    for (const style of TILING_STYLES) {
+      const chords = styleKeys(pick(style), context("macos")).filter(({ group, command }) => group !== "Service mode" && command === "toggle-float").map(({ chord }) => chord);
+      expect(chords, style).toEqual(["Alt+X", "Alt+Shift+Space"]);
+    }
+  });
+
+  it("shares full screen, even out and close with Scrolling where its columns leave them free", () => {
+    const bound = keys(pick("scrolling"), context("macos"));
+    expect(bound).toMatchObject({ "column maximise": "Alt+F", "toggle-fullscreen": "Alt+Shift+F", balance: "Alt+0", "close-window": "Alt+Shift+Q", "bar-panel cpu": "Alt+Shift+P" });
+    expect(bound["rotate-split"]).toBeUndefined();
+    expect(bound["make-main"]).toBeUndefined();
+  });
+
+  it("opens every bar panel with Shift and its letter, except on Windows", () => {
+    const panels = { "bar-panel ai": "A", "bar-panel cpu": "P", "bar-panel memory": "M", "bar-panel battery": "B", "bar-panel volume": "V", "bar-panel clock": "D", "bar-panel overview": "W" };
+    for (const platform of ["macos", "linux"] as const) {
+      expect(keys(pick("vim"), context(platform)), platform).toMatchObject(Object.fromEntries(Object.entries(panels).map(([command, letter]) => [command, `Alt+Shift+${letter}`])));
+    }
+    expect(Object.keys(keys(pick("vim"), context("windows"))).filter((command) => command.startsWith("bar-panel"))).toEqual([]);
+  });
+
+  it("gives a panel's letter to the Workspace labelled with it, and says who has the key", () => {
+    const { bound, skipped } = planStyle(pick("vim"), context("macos", { workspaces: ["Code", "Mail"], labels: ["1", "M"] }));
+    expect(bound.find(({ chord }) => chord === "Alt+Shift+M")).toMatchObject({ command: "workspace-send-and-follow Mail" });
+    expect(skipped).toEqual([expect.objectContaining({ command: "bar-panel memory", by: "own", reason: "Used by Send to Mail and follow" })]);
+  });
+
+  it("moves a Workspace to the next display and goes back to the last one with keys each system leaves free", () => {
+    for (const style of TILING_STYLES) {
+      const wanted = { macos: ["Alt+Shift+Tab", "Alt+Tab"], windows: ["Alt+Shift+N", "Alt+Backquote"], linux: ["Alt+Shift+N", "Alt+D"] };
+      for (const platform of ["macos", "windows", "linux"] as const) {
+        const bound = keys(pick(style), context(platform));
+        expect([bound["workspace-move-to-display next"], bound["workspace-back"]], `${platform} ${style}`).toEqual(wanted[platform]);
+      }
+    }
+  });
+
+  it("leaves out the keys that need the bar's keyboard on Wayland desktops other than GNOME", () => {
+    const needsBar = (where: StyleContext) => Object.keys(keys(pick("vim"), where)).filter((command) => command.startsWith("bar-") || command === "choose-layout");
+    expect(needsBar(context("linux", { portal: true }))).toEqual([]);
+    expect(needsBar(context("linux", { portal: true, layout: { ...US, gnome: true } }))).toHaveLength(9);
+    expect(needsBar(context("linux"))).toHaveLength(9);
+  });
+
   it("gives each Workspace its label's keys, or the next free number when the style uses them", () => {
     const labelled = { workspaces: ["Code", "Mail", "Web"], labels: ["T", "M", "3"] };
-    expect(keys(pick("nimble"), context("macos", labelled))).toMatchObject({
-      "toggle-layout": "Alt+T", "workspace-switch Code": "Alt+1", "workspace-send-and-follow Code": "Alt+Shift+1",
+    expect(keys(pick("vim"), context("macos", labelled))).toMatchObject({
+      "cycle-layout": "Alt+T", "workspace-switch Code": "Alt+1", "workspace-send-and-follow Code": "Alt+Shift+1",
       "workspace-switch Mail": "Alt+M", "workspace-send-and-follow Mail": "Alt+Shift+M", "workspace-switch Web": "Alt+3",
     });
     expect(keys(pick("scrolling"), context("macos", { ...labelled, labels: ["S", "M", "3"] }))).toMatchObject({
@@ -69,20 +114,20 @@ describe("key styles", () => {
 
   it("keeps the user's own key on a label's letter and moves label keys between styles", () => {
     const where = context("macos", { workspaces: ["Code", "Mail"], labels: ["M", "2"] });
-    const start = applyStyle({ shortcuts: { direct: { "Alt+M": "make-main" } } }, planStyle(pick("nimble"), where, { shortcuts: { direct: { "Alt+M": "make-main" } } }), where);
-    expect(start.shortcuts?.direct).toMatchObject({ "Alt+M": "make-main", "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code" });
+    const start = applyStyle({ shortcuts: { direct: { "Alt+M": "more-in-main" } } }, planStyle(pick("vim"), where, { shortcuts: { direct: { "Alt+M": "more-in-main" } } }), where);
+    expect(start.shortcuts?.direct).toMatchObject({ "Alt+M": "more-in-main", "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code" });
     const current = currentStyle(start, where);
-    expect(current).toEqual(pick("nimble"));
-    const hyper = applyStyle(start, planStyle(pick("nimble", HYPER), where, start, current), where);
+    expect(current).toEqual(pick("vim"));
+    const hyper = applyStyle(start, planStyle(pick("vim", HYPER), where, start, current), where);
     const switches = Object.entries(hyper.shortcuts?.direct ?? {}).filter(([, value]) => value === "workspace-switch Code").map(([chord]) => chord);
     expect(switches).toEqual(["Control+Alt+Super+M"]);
   });
 
   it("keeps a Workspace key on a letter that is no label, which may be the user's own", () => {
     const where = context("macos", { workspaces: ["Code"], labels: ["M"] });
-    const start = applyStyle(null, planStyle(pick("nimble"), where), where);
+    const start = applyStyle(null, planStyle(pick("vim"), where), where);
     const own = { shortcuts: { ...start.shortcuts, direct: { ...start.shortcuts?.direct, "Alt+G": "workspace-switch Code" } } };
-    const hyper = applyStyle(own, planStyle(pick("nimble", HYPER), where, own, pick("nimble")), where);
+    const hyper = applyStyle(own, planStyle(pick("vim", HYPER), where, own, pick("vim")), where);
     expect(hyper.shortcuts?.direct).toMatchObject({ "Alt+G": "workspace-switch Code", "Control+Alt+Super+M": "workspace-switch Code" });
   });
 
@@ -104,7 +149,7 @@ describe("key styles", () => {
   });
 
   it("leaves out the Workspace bar keys on Windows and goes back with Alt and the backtick", () => {
-    const bound = keys(pick("nimble"), context("windows"));
+    const bound = keys(pick("vim"), context("windows"));
     expect(bound["choose-layout"]).toBeUndefined();
     expect(bound["bar-focus"]).toBeUndefined();
     expect(bound["toggle-nimble"]).toBeUndefined();
@@ -115,9 +160,9 @@ describe("key styles", () => {
     for (const style of TILING_STYLES) {
       const service = Object.fromEntries(styleKeys(pick(style), context("macos")).filter((key) => key.group === "Service mode").map((key) => [key.chord, key.command]));
       expect(service).toMatchObject({
-        T: "layout tiles", D: "layout split", M: "layout main-and-stack", A: "layout accordion", S: "layout scrolling", Z: "layout zones", R: "balance", F: "flatten",
+        T: "layout tiles", D: "layout split", M: "layout main-and-stack", A: "layout accordion", S: "layout scrolling", Z: "layout zones", R: "flatten", F: "toggle-float", 0: "balance",
         Backspace: "close-others", P: "pause", Minus: "resize shrink --stay", Equal: "resize grow --stay",
-        [style === "nimble" ? "I" : "K"]: "join up",
+        H: "join left", J: "join down", K: "join up", L: "join right", ArrowLeft: "join left", ArrowDown: "join down", ArrowUp: "join up", ArrowRight: "join right",
       });
     }
   });
@@ -143,7 +188,7 @@ describe("key styles", () => {
     for (const [name, layout] of Object.entries(LAYOUTS[platform])) {
       for (const style of [...TILING_STYLES, "snap"] as StyleId[]) {
         for (const modifier of modifiersFor(platform, style)) {
-          const { bound, skipped } = planStyle({ style, modifier }, context(platform, { layout, workspaces: NINE }));
+          const { bound, skipped } = planStyle({ style, modifier }, context(platform, { layout, workspaces: NINE, portal: name.startsWith("wayland") }));
           const ids = bound.map((key) => `${key.group === "Service mode"} ${placeId(key.chord, layout)}`);
           expect(new Set(ids).size, `${name} ${style} ${modifier}`).toBe(ids.length);
           expect(skipped.every(({ reason }) => reason), `${name} ${style} ${modifier}`).toBe(true);
@@ -161,7 +206,7 @@ describe("key styles", () => {
         }
       }
     }
-    const { bound } = planStyle(pick("nimble"), context("macos"));
+    const { bound } = planStyle(pick("vim"), context("macos"));
     expect(bound.filter(({ command }) => command === "undo" || command === "redo").map(({ label }) => label))
       .toEqual(["Undo layout change", "Redo layout change"]);
   });
@@ -169,7 +214,7 @@ describe("key styles", () => {
   it("binds the chords the Rust shortcut tests check on each platform", async () => {
     const chords = Object.fromEntries((["macos", "windows", "linux"] as const).map((platform) => [platform, Object.fromEntries(
       Object.entries(LAYOUTS[platform]).flatMap(([name, layout]) => ([...TILING_STYLES, "snap"] as StyleId[]).flatMap((style) => modifiersFor(platform, style).map((modifier) => {
-        const { bound } = planStyle({ style, modifier }, context(platform, { layout, workspaces: NINE }));
+        const { bound } = planStyle({ style, modifier }, context(platform, { layout, workspaces: NINE, portal: name.startsWith("wayland") }));
         const list = (service: boolean) => bound.filter((key) => (key.group === "Service mode") === service).map(({ chord }) => chord).join(" ");
         return [`${name} ${style} ${modifier}`, { direct: list(false), service: list(true) }];
       }))),
@@ -179,18 +224,18 @@ describe("key styles", () => {
 
   it("moves a key to a spare one when another key sits on the same physical key", () => {
     const german = context("linux", { layout: REAL["x11-de"], workspaces: NINE });
-    const bound = keys(pick("nimble"), german);
+    const bound = keys(pick("vim"), german);
     expect(REAL["x11-de"].places.Slash).toBe(REAL["x11-de"].places["7"]);
-    expect(bound).toMatchObject({ "workspace-switch 7": "Alt+7", "cycle-layout": "Alt+N", "resize grow": "Alt+Equal", balance: "Alt+Shift+0" });
-    const { skipped } = planStyle(pick("nimble"), german);
+    expect(bound).toMatchObject({ "workspace-switch 7": "Alt+7", "toggle-layout": "Alt+N", "resize grow": "Alt+Equal", balance: "Alt+Shift+0" });
+    const { skipped } = planStyle(pick("vim"), german);
     expect(skipped.find(({ command }) => command === "previous")).toMatchObject({ by: "keyboard", reason: "Same key as Go to 8 on your keyboard" });
-    expect(skipped.find(({ command }) => command === "workspace-back")?.reason).toBe("Your keyboard has no key for this");
+    expect(bound["workspace-back"]).toBe("Alt+D");
   });
 
   it("opens the key list with the question mark’s own key, and only calls that shortcut a question mark", () => {
     const shown = (platform: Platform, name: string) => {
       const where = context(platform, { layout: LAYOUTS[platform][name], workspaces: NINE });
-      const { bound } = planStyle(pick("nimble"), where);
+      const { bound } = planStyle(pick("vim"), where);
       return { chord: bound.find(({ command }) => command === "show-keys")?.chord, caps: helpCaps(bound, platform, where.layout), where, bound };
     };
     expect(shown("linux", "german").chord).toBe("Alt+Shift+Backslash");
@@ -208,24 +253,24 @@ describe("key styles", () => {
   });
 
   it("names no other app in the styles", () => {
-    expect(Object.keys(STYLE_NAMES)).toEqual(["nimble", "vim", "scrolling", "snap", "none"]);
+    expect(Object.keys(STYLE_NAMES)).toEqual(["vim", "scrolling", "snap", "none"]);
     expect([...Object.values(STYLE_NAMES), ...Object.values(STYLE_HINTS)].join(" ")).not.toMatch(/i3|yabai|AeroSpace|niri|Rectangle|Magnet|Hyprland/i);
   });
 
   it("skips the keys the system, a leader or the keyboard can’t give, with a reason", () => {
-    const plan = planStyle(pick("nimble"), context("linux", { layout: { ...US, gnome: true, missing: ["Semicolon", "Quote", "Backslash", "Backspace"] }, leaderKeys: [{ name: "Main", key: "Alt+O" }] }));
+    const plan = planStyle(pick("vim"), context("linux", { layout: { ...US, gnome: true, missing: ["Semicolon", "Quote", "Backslash", "Backspace"] }, leaderKeys: [{ name: "Main", key: "Alt+O" }] }));
     const outside = plan.skipped.filter((key) => key.group !== "Service mode");
     const reasons = Object.fromEntries(outside.map((key) => [key.command, key.reason]));
     expect(reasons).toEqual({
-      "workspace-back": "Switches windows of one app", "focus-display next": "Opens your Main menu", service: "Your keyboard has no key for this",
+      "focus-display next": "Opens your Main menu", service: "Your keyboard has no key for this",
     });
     const inside = plan.skipped.filter((key) => key.group === "Service mode");
-    expect(inside).toHaveLength(16);
+    expect(inside).toHaveLength(21);
     expect(new Set(inside.map(({ reason }) => reason))).toEqual(new Set(["Service mode has no key"]));
   });
 
   it("skips a service key the keyboard doesn’t have", () => {
-    const french = planStyle(pick("nimble"), context("windows", { layout: REAL["windows-fr"] }));
+    const french = planStyle(pick("vim"), context("windows", { layout: REAL["windows-fr"] }));
     expect(REAL["windows-fr"].missing).toEqual(["Minus"]);
     expect(french.skipped.find(({ command }) => command === "resize shrink --stay")).toMatchObject({ group: "Service mode", by: "keyboard", reason: "Your keyboard has no key for this" });
     expect(french.bound.some(({ command }) => command === "resize grow --stay")).toBe(true);
@@ -235,14 +280,18 @@ describe("key styles", () => {
     const plan = planStyle(pick("vim"), context("linux", { portal: true }));
     expect(plan.bound.some((key) => key.group === "Service mode" || key.command === "service")).toBe(false);
     expect(plan.skipped.find((key) => key.command === "service")?.reason).toMatch(/Wayland/);
+    const joins = { "Alt+Shift+ArrowLeft": "join left", "Alt+Shift+ArrowDown": "join down", "Alt+Shift+ArrowUp": "join up", "Alt+Shift+ArrowRight": "join right", "Alt+Shift+R": "flatten" };
+    const chords = (where: StyleContext) => Object.fromEntries(planStyle(pick("vim"), where).bound.map(({ chord, command }) => [chord, command]));
+    expect(chords(context("linux", { portal: true }))).toMatchObject(joins);
+    for (const chord of Object.keys(joins)) expect(chords(context("linux"))[chord]).toBeUndefined();
   });
 
   it("picks Control and Option where Option types characters", () => {
     expect(defaultModifier("macos", US)).toBe("Alt");
     expect(defaultModifier("macos", GERMAN)).toBe("Control+Alt");
     expect(defaultModifier("windows", GERMAN)).toBe("Alt");
-    expect(styleNotes(pick("nimble"), context("macos", { layout: GERMAN }))).toContainEqual(expect.objectContaining({ tone: "warn" }));
-    expect(said(styleNotes(pick("nimble"), context("macos"))[0])).toMatch(/⌥I and ⌥` normally start accents/);
+    expect(styleNotes(pick("vim"), context("macos", { layout: GERMAN }))).toContainEqual(expect.objectContaining({ tone: "warn" }));
+    expect(said(styleNotes(pick("vim"), context("macos"))[0])).toMatch(/⌥` normally starts an accent/);
     expect(said(styleNotes(pick("scrolling"), context("macos"))[0])).toBe("⌥` normally starts an accent. Nimble uses it to show or hide its window. ⌥U and ⌥I also start accents, so previous and next Workspace use Page Up and Page Down.");
     expect(said(styleNotes(pick("vim"), context("windows"))[0])).toMatch(/open menus with Alt and a letter/);
     expect(said(styleNotes(pick("snap", "Control+Alt"), context("windows", { layout: GERMAN }))[0])).toMatch(/every letter adds Shift/);
@@ -250,7 +299,7 @@ describe("key styles", () => {
 
   it("shows the key list as a question mark wherever that sits", () => {
     expect(chordCaps("Alt+Shift+Slash", "macos", US, false, "show-keys")).toEqual(["⌥", "?"]);
-    expect(keys(pick("nimble"), context("macos", { layout: GERMAN }))["show-keys"]).toBe("Alt+Shift+Minus");
+    expect(keys(pick("vim"), context("macos", { layout: GERMAN }))["show-keys"]).toBe("Alt+Shift+Minus");
     expect(chordCaps("Alt+Shift+Minus", "macos", GERMAN, false, "show-keys")).toEqual(["⌥", "?"]);
     expect(chordCaps("Control+Alt+Super+H", "macos", US, true)).toEqual(["Hyper", "H"]);
   });
@@ -265,49 +314,51 @@ describe("key styles", () => {
 
 describe("changing key style", () => {
   const where = context("macos");
-  const nimble = pick("nimble");
-  const saved = () => applyStyle(null, planStyle(nimble, where), where);
+  const vim = pick("vim");
+  const scrolling = pick("scrolling");
+  const saved = () => applyStyle(null, planStyle(vim, where), where);
 
   it("recognises the saved style and its modifier", () => {
-    expect(currentStyle(saved(), where)).toEqual(nimble);
+    expect(currentStyle(saved(), where)).toEqual(vim);
     const hyper = pick("vim", HYPER);
     expect(currentStyle(applyStyle(null, planStyle(hyper, where), where), where)).toEqual(hyper);
     expect(currentStyle({ shortcuts: { direct: { "Alt+G": "balance" } } }, where)).toBeNull();
     expect(currentStyle(null, where)).toBeNull();
   });
 
-  it("shows what is added, replaced, kept and removed, and replaces service mode too", () => {
+  it("shows what is added, replaced, kept and removed", () => {
     const settings = saved();
-    const vim = planStyle(pick("vim"), where, settings, nimble);
-    const changes = compareKeys(boundNow(settings, nimble, where), vim.bound);
-    expect(changes.replaced.find((key) => key.command === "focus left")).toMatchObject({ chord: "Alt+H", was: { chord: "Alt+J" } });
+    const plan = planStyle(scrolling, where, settings, vim);
+    const changes = compareKeys(boundNow(settings, vim, where), plan.bound);
+    expect(changes.replaced.find((key) => key.command === "move left")).toMatchObject({ chord: "Control+Alt+H", was: { chord: "Alt+Shift+H" } });
     expect(changes.kept.map((key) => key.command)).toContain("focus right");
-    const next = applyStyle(settings, vim, where);
-    expect(next.shortcuts?.direct?.["Alt+I"]).toBeUndefined();
+    expect(changes.added.map((key) => key.command)).toContain("column cycle-width");
+    expect(changes.removed.map((key) => key.command)).toContain("toggle-layout");
+    const next = applyStyle(settings, plan, where);
+    expect(next.shortcuts?.direct?.["Alt+V"]).toBeUndefined();
     expect(next.shortcuts?.service).toMatchObject({ H: "join left", K: "join up", T: "layout tiles" });
-    expect(next.shortcuts?.service?.I).toBeUndefined();
-    expect(currentStyle(next, where)).toEqual(pick("vim"));
-    expect(compareKeys(boundNow(next, pick("vim"), where), vim.bound)).toMatchObject({ added: [], replaced: [], removed: [] });
+    expect(currentStyle(next, where)).toEqual(scrolling);
+    expect(compareKeys(boundNow(next, scrolling, where), plan.bound)).toMatchObject({ added: [], replaced: [], removed: [] });
   });
 
   it("keeps Same key again on Go back when the style changes", () => {
     const settings = setToggle(saved(), true, "macos");
     expect(toggleState(settings, "macos")).toBe("back");
-    const next = applyStyle(settings, planStyle(pick("vim"), where, settings, nimble), where);
+    const next = applyStyle(settings, planStyle(scrolling, where, settings, vim), where);
     expect(toggleState(next, "macos")).toBe("back");
-    expect(currentStyle(next, where)).toEqual(pick("vim"));
+    expect(currentStyle(next, where)).toEqual(scrolling);
   });
 
   it("keeps the user’s key on a clash, or moves its action to a free key when they give it up", () => {
-    const settings = { ...saved(), shortcuts: { ...saved().shortcuts, direct: { ...saved().shortcuts?.direct, "Alt+H": { run: "echo hi" }, "Alt+G": "flatten" } } };
-    const kept = planStyle(pick("vim"), where, settings, nimble);
-    expect(kept.clashes).toEqual([{ id: chordId("Alt+H"), chord: "Alt+H", label: "Focus left", own: "Run echo hi" }]);
-    expect(applyStyle(settings, kept, where).shortcuts?.direct).toMatchObject({ "Alt+H": { run: "echo hi" }, "Alt+G": "flatten" });
-    const given = planStyle(pick("vim"), where, settings, nimble, new Set([chordId("Alt+H")]));
+    const settings = { ...saved(), shortcuts: { ...saved().shortcuts, direct: { ...saved().shortcuts?.direct, "Alt+R": { run: "echo hi" }, "Alt+G": "flatten" } } };
+    const kept = planStyle(scrolling, where, settings, vim);
+    expect(kept.clashes).toEqual([{ id: chordId("Alt+R"), chord: "Alt+R", label: "Cycle widths", own: "Run echo hi" }]);
+    expect(applyStyle(settings, kept, where).shortcuts?.direct).toMatchObject({ "Alt+R": { run: "echo hi" }, "Alt+G": "flatten" });
+    const given = planStyle(scrolling, where, settings, vim, new Set([chordId("Alt+R")]));
     const moved = given.clashes[0].movedTo;
-    expect(moved).toBe("Alt+A");
+    expect(moved).toBe("Alt+Shift+R");
     const direct = applyStyle(settings, given, where).shortcuts?.direct ?? {};
-    expect(direct["Alt+H"]).toBe("focus left");
+    expect(direct["Alt+R"]).toBe("column cycle-width");
     expect(direct[moved ?? ""]).toEqual({ run: "echo hi" });
   });
 
@@ -315,34 +366,34 @@ describe("changing key style", () => {
     const german = context("linux", { layout: REAL["x11-de"] });
     expect(REAL["x11-de"].places.Equal).toBe(REAL["x11-de"].places["0"]);
     const settings: TilingSettings = { shortcuts: { direct: { "Alt+0": { run: "echo a" }, "Alt+Equal": { run: "echo b" } }, service: {} } };
-    const own = (given?: ReadonlySet<string>) => Object.values(applyStyle(settings, planStyle(nimble, german, settings, null, given), german).shortcuts?.direct ?? {});
-    const plan = planStyle(nimble, german, settings);
+    const own = (given?: ReadonlySet<string>) => Object.values(applyStyle(settings, planStyle(vim, german, settings, null, given), german).shortcuts?.direct ?? {});
+    const plan = planStyle(vim, german, settings);
     expect(own()).toEqual(expect.arrayContaining([{ run: "echo a" }, { run: "echo b" }]));
     expect(own(new Set(plan.clashes.map(({ id }) => id)))).toEqual(expect.arrayContaining([{ run: "echo a" }, { run: "echo b" }]));
   });
 
-  it("adds, replaces, keeps and removes service keys, and leaves the user’s own ones alone", () => {
+  it("adds, keeps and removes service keys, and leaves the user’s own ones alone", () => {
     const base = saved();
     const settings: TilingSettings = { ...base, shortcuts: { ...base.shortcuts, service: { ...base.shortcuts?.service, X: "toggle-float" } } };
-    const plan = planStyle(pick("vim"), where, settings, nimble);
-    const changes = compareKeys(boundNow(settings, nimble, where), plan.bound);
+    const plan = planStyle(scrolling, where, settings, vim);
+    const changes = compareKeys(boundNow(settings, vim, where), plan.bound);
     const service = (each: { group: string; command: string }[]) => each.filter(({ group }) => group === "Service mode").map(({ command }) => command);
     expect(service(changes.kept)).toEqual(expect.arrayContaining(["toggle-float", "layout tiles", "join right"]));
-    expect(service(changes.replaced)).toEqual(["join left", "join down", "join up"]);
+    expect(service(changes.replaced)).toEqual([]);
     expect(applyStyle(settings, plan, where).shortcuts?.service).toMatchObject({ X: "toggle-float", K: "join up" });
     const bare: TilingSettings = { shortcuts: { direct: base.shortcuts?.direct, service: { X: "toggle-float" } } };
-    expect(service(compareKeys(boundNow(bare, nimble, where), planStyle(nimble, where, bare, nimble).bound).added)).toContain("layout tiles");
-    expect(service(compareKeys(boundNow(settings, nimble, where), planStyle(pick("snap", "Control+Alt"), where, settings, nimble).bound).removed)).toContain("layout tiles");
+    expect(service(compareKeys(boundNow(bare, vim, where), planStyle(vim, where, bare, vim).bound).added)).toContain("layout tiles");
+    expect(service(compareKeys(boundNow(settings, vim, where), planStyle(pick("snap", "Control+Alt"), where, settings, vim).bound).removed)).toContain("layout tiles");
   });
 
   it("asks about a clash in service mode, and moves the user’s action to a free letter", () => {
     const base = saved();
     const settings: TilingSettings = { ...base, shortcuts: { ...base.shortcuts, service: { ...base.shortcuts?.service, H: "toggle-float" } } };
-    const plan = planStyle(pick("vim"), where, settings, nimble);
+    const plan = planStyle(scrolling, where, settings, vim);
     const id = "service h";
     expect(plan.clashes).toEqual([{ id, chord: "H", label: "Join group left", own: "Floats or tiles the window", service: true }]);
     expect(applyStyle(settings, plan, where).shortcuts?.service).toMatchObject({ H: "toggle-float" });
-    const given = planStyle(pick("vim"), where, settings, nimble, new Set([id]));
+    const given = planStyle(scrolling, where, settings, vim, new Set([id]));
     const moved = given.clashes[0].movedTo ?? "";
     expect(applyStyle(settings, given, where).shortcuts?.service).toMatchObject({ H: "join left", [moved]: "toggle-float" });
     expect(given.bound.filter(({ group, chord }) => group === "Service mode" && chord === moved)).toHaveLength(1);
@@ -350,6 +401,6 @@ describe("changing key style", () => {
 
   it("turns the Workspace shortcut layer back on when the style needs its keys", () => {
     const off = { shortcuts: { workspaceLayer: { enabled: false } } };
-    expect(applyStyle(off, planStyle(nimble, where, off), where).shortcuts?.workspaceLayer?.enabled).toBe(true);
+    expect(applyStyle(off, planStyle(vim, where, off), where).shortcuts?.workspaceLayer?.enabled).toBe(true);
   });
 });

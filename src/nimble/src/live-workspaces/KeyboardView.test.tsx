@@ -9,7 +9,7 @@ const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, quest
 
 it("has a tab for each set of modifiers and moves between them with the arrow keys", async () => {
   const user = userEvent.setup();
-  const plan = planStyle({ style: "nimble", modifier: "Alt" }, { platform: "windows", layout, portal: false, workspaces: ["1", "2"], leaderKeys: [] });
+  const plan = planStyle({ style: "vim", modifier: "Alt" }, { platform: "windows", layout, portal: false, workspaces: ["1", "2"], leaderKeys: [] });
   render(<KeyboardView plan={plan} modifier="Alt" platform="windows" layout={layout} />);
   const tabs = screen.getAllByRole("tab");
   expect(tabs.length).toBeGreaterThan(1);

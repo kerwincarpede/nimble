@@ -10,7 +10,7 @@ import { planStyle } from "./keyStyles";
 const layout: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {}, recorded: {} };
 
 function show(leaders = false) {
-  const { bound } = planStyle({ style: "nimble", modifier: "Alt" }, { platform: "windows", layout, portal: false, workspaces: ["Code", "Web"], leaderKeys: [] });
+  const { bound } = planStyle({ style: "vim", modifier: "Alt" }, { platform: "windows", layout, portal: false, workspaces: ["Code", "Web"], leaderKeys: [] });
   const leader = { ...newLeader("Main"), trigger: { key: "Control+Alt+Space", mode: "shortcut" as const, holdMs: 300 },
     items: [appItem("f", { name: "Firefox", app: { kind: "path", path: "firefox.exe" } as never }, "windows")] };
   render(<KeySheet bound={bound} leaders={leaders ? [leader] : []} platform="windows" layout={layout} modifier="Alt" onClose={() => {}} />);
@@ -38,9 +38,9 @@ describe("KeySheet", () => {
 
   it("finds a key by any name for its modifier", async () => {
     const user = userEvent.setup();
-    const { bound } = planStyle({ style: "nimble", modifier: "Alt" }, { platform: "macos", layout, portal: false, workspaces: ["Code"], leaderKeys: [] });
-    render(<KeySheet bound={bound} leaders={[]} platform="macos" layout={layout} modifier="Alt" note="Nimble · Option ⌥" onClose={() => {}} />);
-    expect(screen.getByText("Nimble · Option ⌥")).toBeVisible();
+    const { bound } = planStyle({ style: "vim", modifier: "Alt" }, { platform: "macos", layout, portal: false, workspaces: ["Code"], leaderKeys: [] });
+    render(<KeySheet bound={bound} leaders={[]} platform="macos" layout={layout} modifier="Alt" note="Vim · Option ⌥" onClose={() => {}} />);
+    expect(screen.getByText("Vim · Option ⌥")).toBeVisible();
     for (const word of ["alt", "option", "opt"]) {
       await user.clear(screen.getByRole("searchbox"));
       await user.type(screen.getByRole("searchbox"), `${word} left`);

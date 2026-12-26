@@ -65,7 +65,7 @@ Where Nimble can't show the bar, **Themes** leaves out the switch and offers onl
 The bar runs on any Wayland desktop that offers layer-shell, other than GNOME. It needs the `gtk-layer-shell` library, which most of these desktops already install; if it's missing, **Workspaces** names the package to install.
 
 - The bar can sit on any edge. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar.
-- A panel you click takes your keys until you press `Esc` or click outside it. The bar can't take the keyboard any other way, so **Focus the Workspace bar**, **Choose Workspace layout** and the panel shortcuts say so instead.
+- A panel you click takes your keys until you press `Esc` or click outside it. The bar can't take the keyboard any other way, so **Focus the Workspace bar**, **Choose Workspace layout** and the panel shortcuts aren't offered.
 - The bar doesn't show Bench progress or layout changes.
 
 <span id="on-gnome"></span>
@@ -116,9 +116,9 @@ The bar's readings open a panel when you hover over them or click them. [Bar rea
 
 ### Open a panel with a shortcut
 
-On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Teams**, **Show GitHub**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. The key opens that panel on the display you're using, when its widget is in the bar there, and pressing it again or `Esc` closes it. Window management must be on.
+On macOS, X11 and GNOME, the tiling key styles [open seven panels](/nimble/workspace-shortcuts/#bar-panels), such as `⌥ ⇧ M` for **Memory** (`Alt+Shift+M` on Linux). To change those or add more, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Teams**, **Show GitHub**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. The key opens that panel on the display you're using, when its widget is in the bar there, and pressing it again or `Esc` closes it. Window management must be on.
 
-You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+A" = "bar-panel ai"`. See [the commands](/nimble/commands/).
+You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+N" = "bar-panel network"`. See [the commands](/nimble/commands/).
 
 ## See what changed at the notch
 

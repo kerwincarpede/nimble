@@ -20,7 +20,7 @@ import { Caps } from "../live-workspaces/KeyCaps";
 import KeySheet from "../live-workspaces/KeySheet";
 import StylePreview, { DirectionKeys } from "../live-workspaces/StylePreview";
 import {
-  currentStyle, defaultModifier, HYPER, joinChord, modifierCaps, modifiersFor, moveModifier, planStyle, STYLE_ABOUT, styleSummary, TILING_STYLES,
+  currentStyle, DEFAULT_STYLE, defaultModifier, HYPER, joinChord, modifierCaps, modifiersFor, moveModifier, planStyle, STYLE_ABOUT, STYLE_NAMES, styleSummary, TILING_STYLES,
   type StyleContext, type StyleId,
 } from "../live-workspaces/keyStyles";
 import { startDemo, useDemo } from "../live-workspaces/useDemo";
@@ -249,7 +249,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     onward(next);
   };
   const tile = (on: boolean) => setDraft((old) => {
-    const style: StyleId = on ? (TILING_STYLES.some((id) => id === old.style) ? old.style : "nimble") : "snap";
+    const style: StyleId = on ? (TILING_STYLES.some((id) => id === old.style) ? old.style : DEFAULT_STYLE) : "snap";
     return { ...old, tile: on, style, modifier: defaultModifier(platform, layout, style) };
   });
   const pickStyle = (style: StyleId) => setDraft((old) => ({
@@ -287,7 +287,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   let width = "";
   if (route === "welcome") body = null;
   else if (step === "windows") {
-    const demo = startDemo("nimble");
+    const demo = startDemo(DEFAULT_STYLE);
     const free = startDemo("none");
     const card = (on: boolean, name: string, text: string, picture: ReactNode) => (
       <button type="button" role="radio" aria-checked={draft.tile === on} tabIndex={draft.tile === on || (draft.tile === null && on) ? 0 : -1} aria-label={name} className="style-card ob-choice" onClick={() => tile(on)}>
@@ -307,7 +307,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     width = " wide";
     body = <>
       <div className="ob-pair">{heading("Choose a key style", STYLE_ABOUT[draft.style])}{choice && <ModifierSelect choice={choice} context={context} onChange={modify} />}</div>
-      <StyleCards styles={styles} value={draft.style} defaultStyle={draft.tile ? "nimble" : undefined} onChange={pickStyle} />
+      <StyleCards styles={styles} value={draft.style} defaultStyle={draft.tile ? DEFAULT_STYLE : undefined} onChange={pickStyle} />
       {choice ? <>
         <StyleNotes choice={choice} context={context} onModifier={modify} />
         <StylePreview key={choice.style} choice={choice} plan={plan} context={context} live={!sheet} onAllKeys={() => setSheet(true)} />
@@ -441,7 +441,7 @@ function Welcome({ draft, context, limited, bar, coversMenuBar, heading, permiss
           {limited ? <li className="notice info">This desktop doesn’t let apps move windows, so setup covers opening apps.</li> : <>
             <li><Icon name="tiles" /><span>{count === 4 ? "Four" : count} Workspace{count === 1 ? "" : "s"} with the Tiles layout</span></li>
             {bar && <li><Icon name="widgets" /><span>The Workspace bar{coversMenuBar ? " in place of the menu bar" : " to switch between them"}</span></li>}
-            <li><Icon name="key" /><span>Nimble keys with <Caps caps={modifierCaps(draft.modifier, platform)} />{platform === "macos" && draft.modifier === "Alt" && " Option"}</span></li>
+            <li><Icon name="key" /><span>{STYLE_NAMES[DEFAULT_STYLE]} keys with <Caps caps={modifierCaps(draft.modifier, platform)} />{platform === "macos" && draft.modifier === "Alt" && " Option"}</span></li>
           </>}
           {draft.trigger && <li><Icon name="stack" /><span><LeaderCaps trigger={draft.trigger} platform={platform} size="sm" /> for your menu</span></li>}
         </ul>
