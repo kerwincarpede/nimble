@@ -207,6 +207,12 @@ impl History {
         }
     }
 
+    fn clear_redo(&mut self, key: &str) {
+        if let Some(steps) = self.workspaces.get_mut(key) {
+            steps.redo.clear();
+        }
+    }
+
     fn take(&mut self, key: &str, way: Way) -> Option<Step> {
         let steps = self.workspaces.get_mut(key)?;
         match way {
@@ -718,11 +724,16 @@ impl Engine {
             && let Some(drag) = self.history.drag.take()
         {
             let home = self.history_key(drag.window, screens);
-            let changed_workspace = drag
+            let left = drag
                 .before
                 .iter()
-                .any(|(key, before)| before.holds(drag.window) && home.as_ref() != Some(key));
-            if !changed_workspace {
+                .find(|(key, before)| before.holds(drag.window) && home.as_ref() != Some(key))
+                .map(|(key, _)| key);
+            if let Some(left) = left {
+                for key in [Some(left), home.as_ref()].into_iter().flatten() {
+                    self.history.clear_redo(key);
+                }
+            } else {
                 self.record_all(&drag.name, drag.before, screens);
             }
         }

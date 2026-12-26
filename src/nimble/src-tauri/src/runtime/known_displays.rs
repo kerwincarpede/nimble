@@ -145,10 +145,14 @@ fn preferences(workspaces: &mut Value) -> impl Iterator<Item = &mut Value> {
         .as_object_mut()
         .into_iter()
         .flat_map(Map::values_mut)
-        .flat_map(|saved| match saved {
-            Value::Array(displays) => displays.iter_mut().collect::<Vec<_>>(),
-            display => vec![display],
-        })
+        .flat_map(displays_in)
+}
+
+fn displays_in(workspace: &mut Value) -> impl Iterator<Item = &mut Value> {
+    match workspace {
+        Value::Array(displays) => displays.iter_mut(),
+        display => std::slice::from_mut(display).iter_mut(),
+    }
 }
 
 pub fn connected_first(mut known: Vec<KnownDisplay>, displays: &mut Value) -> Vec<KnownDisplay> {
@@ -278,10 +282,13 @@ pub(crate) fn display_label(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+const NUMBERS_TWINS: bool = cfg!(target_os = "macos");
+
 fn model_label(name: &str) -> String {
     let label = display_label(name);
     let model = label
         .strip_suffix(')')
+        .filter(|_| NUMBERS_TWINS)
         .and_then(|label| label.rsplit_once(" ("))
         .filter(|(_, number)| {
             !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
@@ -310,33 +317,54 @@ fn tell_twins_apart(
     previous: &[(String, String)],
 ) -> bool {
     let mut remembered = Remembered::of(Some(settings));
+    let known_twins = remembered.identical.clone();
     remembered.identical.extend(shared_labels(connected));
     let Some(workspaces) = settings.get_mut(crate::manager::DESK_DISPLAYS) else {
         return false;
     };
     let mut changed = false;
-    for preference in preferences(workspaces) {
-        let Some(wanted) = preference.as_str() else {
-            continue;
-        };
-        if remembered.one_monitor(wanted) || remembered.names.contains_key(wanted) {
-            continue;
-        }
-        let label = display_label(wanted);
-        let mut twins: Vec<&String> = remembered
-            .names
-            .iter()
-            .filter(|(_, name)| display_label(name) == label)
-            .map(|(id, _)| id)
+    let present = if previous.is_empty() {
+        connected
+    } else {
+        previous
+    };
+    for workspace in workspaces
+        .as_object_mut()
+        .into_iter()
+        .flat_map(Map::values_mut)
+    {
+        let chosen: Vec<String> = displays_in(workspace)
+            .filter_map(|display| display.as_str().map(str::to_owned))
             .collect();
-        for present in [connected, previous] {
+        for preference in displays_in(workspace) {
+            let Some(wanted) = preference.as_str() else {
+                continue;
+            };
+            if remembered.one_monitor(wanted) || remembered.names.contains_key(wanted) {
+                continue;
+            }
+            let label = display_label(wanted);
+            let any_number = model_label(wanted) == label;
+            let mut twins: Vec<&String> = remembered
+                .names
+                .iter()
+                .filter(|(_, name)| {
+                    display_label(name) == label || any_number && model_label(name) == label
+                })
+                .map(|(id, _)| id)
+                .collect();
             if twins.len() > 1 {
+                if !previous.is_empty() && known_twins.contains(&model_label(wanted))
+                    || twins.iter().any(|id| chosen.contains(id))
+                {
+                    continue;
+                }
                 twins.retain(|id| present.iter().any(|(live, _)| live == *id));
             }
-        }
-        if let [id] = twins[..] {
-            *preference = Value::String(id.clone());
-            changed = true;
+            if let [id] = twins[..] {
+                *preference = Value::String(id.clone());
+                changed = true;
+            }
         }
     }
     changed
@@ -571,7 +599,8 @@ mod tests {
 
     #[test]
     fn a_second_monitor_of_the_same_model_leaves_the_first_one_s_workspaces_there() {
-        for [first, second] in [["DELL", "DELL"], ["DELL (1)", "DELL (2)"]] {
+        let numbered = [["DELL", "DELL"], ["DELL (1)", "DELL (2)"]];
+        for [first, second] in &numbered[..if NUMBERS_TWINS { 2 } else { 1 }] {
             let dir = tempfile::tempdir().unwrap();
             let store = ConfigStore::new(dir.path()).upgraded();
             let mut noted = Noted::default();
@@ -607,6 +636,62 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_name_twins_share_goes_to_the_only_one_connected_at_start() {
+        let numbered = [["DELL", "DELL"], ["DELL (1)", "DELL (2)"]];
+        for names in &numbered[..if NUMBERS_TWINS { 2 } else { 1 }] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = ConfigStore::new(dir.path()).upgraded();
+            let laptop = ("laptop", "Built-in");
+            let both = displays(&[laptop, ("one", names[0]), ("two", names[1])]);
+            Noted::default().note(&store, &both).unwrap();
+            super::super::settings::save(
+                &store,
+                crate::manager::DESK_DISPLAYS,
+                json!({"Code": "DELL"}),
+            )
+            .unwrap();
+            let saved =
+                || super::super::settings::resolve(&store, crate::manager::DESK_DISPLAYS).unwrap();
+
+            let mut noted = Noted::default();
+            noted.note(&store, &both).unwrap();
+            assert_eq!(saved(), json!({"Code": "DELL"}));
+            for only in ["two", "one"] {
+                noted
+                    .note(&store, &displays(&[laptop, (only, "DELL")]))
+                    .unwrap();
+                assert_eq!(saved(), json!({"Code": "DELL"}), "{only} left connected");
+                noted.note(&store, &both).unwrap();
+                assert_eq!(saved(), json!({"Code": "DELL"}), "{only} joined");
+            }
+            noted.note(&store, &displays(&[laptop])).unwrap();
+            noted
+                .note(&store, &displays(&[laptop, ("two", "DELL")]))
+                .unwrap();
+            assert_eq!(saved(), json!({"Code": "DELL"}));
+
+            Noted::default()
+                .note(&store, &displays(&[laptop, ("one", "DELL")]))
+                .unwrap();
+            assert_eq!(saved(), json!({"Code": "one"}));
+        }
+    }
+
+    #[test]
+    fn a_number_in_a_model_s_name_keeps_it_apart_except_on_macos() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let both = displays(&[("small", "Studio (27)"), ("large", "Studio (32)")]);
+        Noted::default().note(&store, &both).unwrap();
+        assert_eq!(
+            file(&store).contains(IDENTICAL_DISPLAYS),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(Noted::list(&store).len(), 2);
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_numbered_name_saved_beside_its_twin_stays_with_its_monitor() {
         let dir = tempfile::tempdir().unwrap();

@@ -448,6 +448,25 @@ impl Engine {
         }
     }
 
+    pub(super) fn leave_strip_for(&mut self, id: WindowId, from: Option<&str>, to: &str) {
+        if from.is_some_and(|key| self.scrolls(key)) || self.strips.left.contains_key(&id) {
+            let display = self.desks.display(to).to_owned();
+            self.strips.left.insert(id, display);
+        }
+    }
+
+    pub(super) fn leave_gone_strip(&mut self, tree: &Container) {
+        if tree.mode != Mode::Scrolling {
+            return;
+        }
+        for id in tree.windows() {
+            if let Some(desk) = self.desks.members.get(&id) {
+                let display = self.desks.display(desk).to_owned();
+                self.strips.left.insert(id, display);
+            }
+        }
+    }
+
     pub(super) fn leave_strips(&mut self, leaves: impl Fn(&str) -> bool) {
         for (key, tree) in &self.trees {
             if tree.mode == Mode::Scrolling && leaves(key) {

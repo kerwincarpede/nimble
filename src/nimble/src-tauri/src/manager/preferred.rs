@@ -286,4 +286,70 @@ mod tests {
         assert_eq!(json!(list(&["DELL"])), json!("DELL"));
         assert_eq!(json!(list(&["DELL", "LG"])), json!(["DELL", "LG"]));
     }
+
+    #[test]
+    fn a_workspace_put_on_one_of_two_twins_again_stays_there_from_then_on() {
+        use crate::runtime::config::ConfigStore;
+        use crate::runtime::known_displays::Noted;
+        use crate::runtime::settings;
+
+        for chosen in ["one", "two"] {
+            for later in [["one", "two"], ["two", "one"]] {
+                let dir = tempfile::tempdir().unwrap();
+                let store = ConfigStore::new(dir.path()).upgraded();
+                let connected = |ids: &[&str]| {
+                    let list: Vec<Value> = ["laptop"]
+                        .iter()
+                        .chain(ids)
+                        .enumerate()
+                        .map(|(index, id)| {
+                            json!({
+                                "id": id, "primary": index == 0,
+                                "name": if index == 0 { "Laptop" } else { "DELL" },
+                                "workArea": {"x": index * 1000, "y": 0, "width": 1000, "height": 800},
+                            })
+                        })
+                        .collect();
+                    json!(list)
+                };
+                let both = connected(&["one", "two"]);
+                Noted::default().note(&store, &both).unwrap();
+                let save = |displays: &PreferredDisplays| {
+                    settings::save(
+                        &store,
+                        super::super::DESK_DISPLAYS,
+                        json!({"Code": displays}),
+                    )
+                    .unwrap();
+                };
+                let goes = |displays: &Value| {
+                    let saved = settings::resolve(&store, super::super::DESK_DISPLAYS).unwrap();
+                    let saved: PreferredDisplays =
+                        serde_json::from_value(saved["Code"].clone()).unwrap();
+                    let screens = crate::tiling::screens(displays);
+                    saved.screen(&screens).map(|screen| screen.id.clone())
+                };
+                save(&"DELL".into());
+                let mut noted = Noted::default();
+                noted.note(&store, &both).unwrap();
+                assert_eq!(goes(&both), None);
+                let screens = crate::tiling::screens(&both);
+                let target = screens.iter().find(|screen| screen.id == chosen).unwrap();
+                save(&PreferredDisplays::from("DELL").preferring(target, &screens));
+                for left in later {
+                    noted.note(&store, &connected(&[left])).unwrap();
+                    noted.note(&store, &both).unwrap();
+                    assert_eq!(
+                        goes(&both).as_deref(),
+                        Some(chosen),
+                        "{left} left connected"
+                    );
+                    let mut restarted = Noted::default();
+                    restarted.note(&store, &connected(&[left])).unwrap();
+                    restarted.note(&store, &both).unwrap();
+                    assert_eq!(goes(&both).as_deref(), Some(chosen), "started with {left}");
+                }
+            }
+        }
+    }
 }

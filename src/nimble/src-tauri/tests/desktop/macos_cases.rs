@@ -1443,12 +1443,24 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
         ),
     )?;
     let (system, mut nimble) = start_managed_in(home)?;
+    let bounds = system.display_bounds();
     let mut windows = nimble.open_windows(&system, 1)?;
     wait_for_input(&mut nimble)?;
+    wait_stable("the test window is tiled", || {
+        Ok(require_frame(&system, &title(1))?.width > bounds.width - 80)
+    })?;
     system.focus(&title(1))?;
     system.tap("s")?;
     wait_until("the test window gets a key", || {
-        Ok(windows.field(1)?["text"] == "s")
+        let field = windows.field(1)?;
+        if field["text"] == "s" {
+            Ok(true)
+        } else {
+            Err(format!(
+                "Its field is {field}, and {:?} is in front.",
+                system.frontmost_bundle_id()
+            ))
+        }
     })?;
 
     let closing = [
@@ -1457,6 +1469,7 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
     ];
     for request in closing {
         let mut early = false;
+        let mut seen = Vec::new();
         for _ in 0..TRIES {
             let before = windows.field(1)?["text"].clone();
             let _ = fs::remove_file(&marker);
@@ -1466,12 +1479,17 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
             system.tap("s")?;
             let typed = windows.field(1)?["text"] != before;
             let shown = system.shown(LEADER_MENU)?;
+            let ran = request["kind"] == "dismiss" || marker.exists();
             let left = if request["kind"] == "dismiss" {
                 shown
             } else {
-                marker.exists() && !shown
+                ran && !shown
             };
-            early = typed && left && started.elapsed() < Duration::from_millis(FADE);
+            let elapsed = started.elapsed();
+            early = typed && left && elapsed < Duration::from_millis(FADE);
+            seen.push(format!(
+                "typed {typed}, ran {ran}, menu shown {shown} after {elapsed:?}"
+            ));
             wait_until("the leader menu has faded", || {
                 system.shown(LEADER_MENU).map(|shown| !shown)
             })?;
@@ -1481,7 +1499,8 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
         }
         if !early {
             return Err(format!(
-                "After {request} the keyboard or the menu did not leave in time."
+                "After {request} the keyboard or the menu did not leave in time: {}.",
+                seen.join("; ")
             ));
         }
     }
@@ -1948,7 +1967,9 @@ fn hiding_nimble_keeps_the_bar_and_highlight() -> Result<(), String> {
         Ok(system.normal_windows(pid) > 0)
     })?;
 
-    system.hide_app(pid)?;
+    system.bring_forward(pid)?;
+    system.command("H")?;
+    wait_until("⌘H hides Nimble", || Ok(system.is_process_hidden(pid)))?;
     wait_until("hiding Nimble puts its window away", || {
         Ok(system.normal_windows(pid) == 0)
     })?;
