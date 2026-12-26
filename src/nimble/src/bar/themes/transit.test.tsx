@@ -141,7 +141,9 @@ describe("Transit", () => {
         const caps = [...this.parentElement!.children] as HTMLElement[];
         return width - 8 - caps.slice(caps.indexOf(this)).reduce((sum, cap) => sum + widthOf(cap) + 10, -10);
       });
-      vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(150);
+      vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function get(this: Element) {
+        return this.parentElement?.matches(".bar-notice-label") ? 0 : 150;
+      });
       vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function get(this: Element) {
         const half = (this as HTMLElement).dataset.half;
         return half === "left" ? new DOMRect(width / 2 - 234, 0, 132, 40) : half === "right" ? new DOMRect(width / 2 + 102, 0, 88, 40) : new DOMRect(0, 0, 0, 0);

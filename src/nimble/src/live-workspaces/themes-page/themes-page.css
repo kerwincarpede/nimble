@@ -59,8 +59,8 @@
 .tp-name { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 4px 0; font-weight: 600; }
 .tp-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp-check { flex: none; width: 16px; height: 16px; margin-inline-start: auto; padding: 2px; box-sizing: border-box; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
-.tp-line { display: -webkit-box; overflow: hidden; padding: 0 4px; color: var(--ink-3); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.tp-tag { flex: none; padding: 0 6px; border-radius: 9px; background: var(--fill); color: var(--ink-3); font-size: 11px; font-weight: 500; line-height: 17px; white-space: nowrap; }
+.tp-line { display: -webkit-box; overflow: hidden; padding: 0 4px; color: var(--ink-2); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.tp-tag { flex: none; padding: 0 6px; border-radius: 9px; background: var(--fill); color: var(--ink-2); font-size: 11px; font-weight: 500; line-height: 17px; white-space: nowrap; }
 .tp-tag[data-changed] { background: var(--accent-soft); color: var(--accent); }
 
 .tp-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--ink-3); font-size: 12.5px; }

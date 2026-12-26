@@ -15,7 +15,7 @@ const CARD_WIDTH = 572;
 const rect = ({ left, right, top, bottom }: typeof BAR) =>
   ({ left, right, top, bottom, x: left, y: top, width: right - left, height: bottom - top, toJSON: () => null });
 
-function layOut(surface = BAR, readings = { left: 1200, right: 1500, top: 4, bottom: 34 }) {
+function layOut(surface = BAR, readings = { left: 1200, right: 1500, top: 4, bottom: 34 }, rightHalf = RIGHT_HALF) {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(CARD_WIDTH);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1512);
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
@@ -25,7 +25,7 @@ function layOut(surface = BAR, readings = { left: 1200, right: 1500, top: 4, bot
     if (this.matches(".bar-preset-workspaces:not([data-half])")) return rect({ left: 667, right: 845, top: 4, bottom: 34 });
     if (this.matches(".bar-preset-zone")) return rect({ ...LEFT_HALF, right: RIGHT_HALF.right });
     const half = this.getAttribute("data-half") ?? this.querySelector("[data-half]")?.getAttribute("data-half");
-    if (this.matches(".bar-preset-workspaces, .bar-preset-island") && half) return rect(half === "left" ? LEFT_HALF : RIGHT_HALF);
+    if (this.matches(".bar-preset-workspaces, .bar-preset-island") && half) return rect(half === "left" ? LEFT_HALF : rightHalf);
     return rect(BAR);
   });
 }
@@ -121,5 +121,44 @@ describe("where a layout notice sits", () => {
     const notice = draw("capsule", { notch: 38 });
     expect(notice).toHaveAttribute("data-join", "island");
     expect(notice.style.getPropertyValue("--notice-top")).toBe("50px");
+  });
+
+  const HIDDEN_HALF = { left: 0, right: 0, top: 0, bottom: 0 };
+  it.each(["halo", "capsule", "orchid"] as const)("stays beside the camera in %s when nothing sits right of it", (skin) => {
+    layOut({ left: 300, right: 1212, top: 0, bottom: 38 }, undefined, HIDDEN_HALF);
+    const width = Number.parseFloat(draw(skin, { notch: 38, style: "bar" }).style.getPropertyValue("--notice-canvas"));
+    expect(width).toBeGreaterThanOrEqual(CARD_WIDTH);
+    expect(width).toBeLessThan(700);
+  });
+
+  it("covers the whole of Monolith's camera tab when the tab is taller than the camera", () => {
+    layOut();
+    expect(draw("monolith", { notch: 32, style: "bar" }).style.getPropertyValue("--notice-h")).toBe("38px");
+  });
+
+  it("stays inside Dynamic Capsule's pill when it is wider than the Workspaces", () => {
+    layOut({ left: 660, right: 1400, top: 4, bottom: 34 });
+    const notice = draw("capsule", { style: "bar" });
+    const canvas = Number.parseFloat(notice.style.getPropertyValue("--notice-canvas"));
+    expect(notice.style.getPropertyValue("--notice-x")).toBe(`${660 + canvas / 2}px`);
+  });
+
+  it("hides a whole reading it would cut through, and shows it again once it closes", () => {
+    layOut({ left: 300, right: 1212, top: 0, bottom: 38 }, { left: 1000, right: 1100, top: 4, bottom: 34 });
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    const places = vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation()!;
+    let edge = 1050;
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      if (this.matches(".bar-notice-skin")) return rect({ left: 460, right: edge, top: 0, bottom: 38 });
+      if (this.matches(".bar-device-clock")) return rect({ left: 1000, right: 1100, top: 4, bottom: 34 });
+      return places.call(this);
+    });
+    draw("halo", { notch: 38, style: "bar" });
+    const clock = document.querySelector(".bar-device-clock")!;
+    expect(clock.closest("[data-covered]")).not.toBeNull();
+    cleanup();
+    edge = 990;
+    draw("halo", { notch: 38, style: "bar" });
+    expect(document.querySelector("[data-covered]")).toBeNull();
   });
 });

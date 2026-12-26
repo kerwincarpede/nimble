@@ -370,6 +370,7 @@ export function BarFace({
         capsules={theme?.bar.body === "capsules"}
         ears={theme?.bar.ears}
         floats={themeNotice?.floats}
+        covers={!measured}
       />}
     </> : null;
     return (
