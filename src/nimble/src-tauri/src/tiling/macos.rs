@@ -2134,6 +2134,9 @@ impl Desktop for AxDesktop {
         Some(self.known.keys().copied().collect())
     }
 
+    fn dialogs_only_float(&self) -> bool {
+        true
+    }
     fn set_dialog_rules(&mut self, rules: super::DialogRules) {
         if self.dialog_rules != rules {
             self.dialog_rules = rules;

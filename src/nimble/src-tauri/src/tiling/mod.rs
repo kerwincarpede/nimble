@@ -468,6 +468,7 @@ pub struct Engine {
     placed: BTreeSet<WindowId>,
     apps: BTreeMap<WindowId, Arc<TrackedApp>>,
     float_overrides: BTreeMap<WindowId, bool>,
+    dialogs_only_float: bool,
     /// Windows a zone drag floated, with the tree they left when it was known. A restored float has no origin.
     zone_floats: BTreeMap<WindowId, Option<String>>,
     overlay: String,
@@ -679,11 +680,23 @@ impl Engine {
     fn is_floating(&self, window: &Observed, config: &TilingConfig) -> bool {
         !self.is_excluded(window, config)
             && (self.is_overlay(window, config)
+                || self.only_floats(window)
                 || self
                     .float_overrides
                     .get(&window.id)
                     .copied()
                     .unwrap_or_else(|| config.floats_app(window.app())))
+    }
+
+    fn on(desktop: &dyn Desktop) -> Self {
+        Self {
+            dialogs_only_float: desktop.dialogs_only_float(),
+            ..Self::default()
+        }
+    }
+
+    fn only_floats(&self, window: &Observed) -> bool {
+        self.dialogs_only_float && window.traits.dialog
     }
 
     fn is_new(&self, window: &Observed, config: &TilingConfig) -> bool {
@@ -1924,6 +1937,7 @@ impl Engine {
             let free = destination.map_or(free_here, |_| free_opening);
             let floating = overlay
                 || free
+                || (self.dialogs_only_float && window.traits.dialog)
                 || self
                     .float_overrides
                     .get(&id)
@@ -3156,6 +3170,9 @@ pub trait Desktop: Send {
     fn support(&self) -> Support {
         Support::ALL
     }
+    fn dialogs_only_float(&self) -> bool {
+        false
+    }
     fn hiding(&self) -> Hiding {
         Hiding::Park
     }
@@ -3504,7 +3521,7 @@ impl Tiler {
     pub fn new(desktop: Box<dyn Desktop>) -> Self {
         Self {
             restart: restart::Restart::default(),
-            engine: Engine::default(),
+            engine: Engine::on(&*desktop),
             desktop,
             active: false,
             observed: Vec::new(),
@@ -3709,10 +3726,10 @@ impl Tiler {
 
     pub(crate) fn floats_window(&self, id: WindowId, config: &TilingConfig) -> bool {
         self.engine.floating_frames.contains_key(&id)
-            || self
-                .observed
-                .iter()
-                .any(|window| window.id == id && config.floats_app(window.app()))
+            || self.observed.iter().any(|window| {
+                window.id == id
+                    && (self.engine.only_floats(window) || config.floats_app(window.app()))
+            })
     }
 
     pub(crate) fn set_workspace_mode(&mut self, key: &str, mode: tree::Mode) -> Result<(), String> {
@@ -5114,6 +5131,9 @@ impl Tiler {
         if action == Float && self.engine.is_overlay(&focused_window, config) {
             return Err("The overlay always follows focus.".into());
         }
+        if action == Float && self.engine.only_floats(&focused_window) {
+            return Err("This window is a dialog, so it always floats.".into());
+        }
         self.engine.focus = Some(id);
         self.apply_action_layout(screens, &observed, config);
         let tree = self
@@ -5650,7 +5670,7 @@ impl Tiler {
                         }
                     }
                     if self.engine.placed.is_empty() {
-                        self.engine = Engine::default();
+                        self.engine = Engine::on(&*self.desktop);
                         self.active = false;
                         return Ok(0);
                     }
@@ -5672,7 +5692,7 @@ impl Tiler {
                     let after = self.desktop.windows()?;
                     let stranded = unplaced(screens, &moves, &after, &self.desktop.stale());
                     if !stranded.is_empty() {
-                        let mut kept = Engine::default();
+                        let mut kept = Engine::on(&*self.desktop);
                         for id in &stranded {
                             if let Some(frame) = self.engine.originals.get(id) {
                                 kept.originals.insert(*id, *frame);
@@ -5690,7 +5710,7 @@ impl Tiler {
                         });
                     }
                 }
-                self.engine = Engine::default();
+                self.engine = Engine::on(&*self.desktop);
                 self.active = false;
                 Ok(0)
             }
@@ -6977,6 +6997,23 @@ mod tests {
         in_front: Option<WindowId>,
         closed: Vec<WindowId>,
         dialog_in_front: bool,
+    }
+
+    struct FixedDialogs(NavigationDesktop);
+
+    impl Desktop for FixedDialogs {
+        fn dialogs_only_float(&self) -> bool {
+            true
+        }
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            self.0.windows()
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            self.0.apply(moves);
+        }
+        fn focused(&self) -> Result<WindowId, String> {
+            self.0.focused()
+        }
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -8463,6 +8500,44 @@ mod tests {
 
         state.lock().unwrap().no_active_window = true;
         assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
+    }
+
+    #[test]
+    fn a_dialog_on_macos_never_takes_a_tile() {
+        let ruled: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0, "outer": 0,
+            "rules": [{"app": "com.example.Editor", "kind": "dialog", "manage": "float"}],
+        }))
+        .unwrap();
+        let screens = [screen("A", "Built-in", rect(0, 0, 900, 500), true)];
+        let mut dialog = window(2, "Editor", rect(300, 100, 300, 200));
+        dialog.traits.dialog = true;
+        let state = Arc::new(Mutex::new(Navigation {
+            windows: vec![window(1, "Editor", rect(10, 10, 300, 300)), dialog],
+            focused: 2,
+            ..Navigation::default()
+        }));
+        let mut tiler = Tiler::new(Box::new(FixedDialogs(NavigationDesktop(state.clone()))));
+        let untouched = |state: &Arc<Mutex<Navigation>>| {
+            assert_eq!(frame_of(state, 1), rect(0, 0, 900, 500));
+            assert_eq!(frame_of(state, 2), rect(300, 100, 300, 200));
+        };
+        settle_history(&mut tiler, &screens, &ruled);
+        untouched(&state);
+
+        let refusal = tiler
+            .action(actions::Action::Float, &screens, &ruled)
+            .unwrap_err();
+        assert!(refusal.contains("dialog"), "{refusal}");
+        settle_history(&mut tiler, &screens, &ruled);
+        untouched(&state);
+
+        settle_history(&mut tiler, &screens, &no_gaps());
+        untouched(&state);
+
+        tiler.run(Command::Restore, &screens, &no_gaps()).unwrap();
+        settle_history(&mut tiler, &screens, &no_gaps());
+        untouched(&state);
     }
 
     #[test]
