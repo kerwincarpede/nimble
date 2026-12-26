@@ -1233,6 +1233,9 @@ impl ConfigStore {
     pub(crate) fn upgrade_configuration(&self) -> Result<(), ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if self.deleted() {
+            return self.restore_last_good();
+        }
         if self.uses_includes() {
             return Ok(());
         }
@@ -1294,6 +1297,33 @@ impl ConfigStore {
             return Err(error);
         }
         Ok(())
+    }
+
+    pub(crate) fn deleted(&self) -> bool {
+        self.last_good(LAST_GOOD).exists() && self.has_no_files()
+    }
+
+    fn restore_last_good(&self) -> Result<(), ConfigError> {
+        let (backup, bytes) = read_disk(&self.last_good(LAST_GOOD))?;
+        Graph::default().read(&backup, &mut |_| Ok((backup.clone(), bytes.clone())))?;
+        let mut contents = format!("#:schema {}\n", self.include_schema()).into_bytes();
+        contents.extend(bytes);
+        fs::create_dir_all(&self.folder).map_err(io)?;
+        let root = self.folder.join(ROOT);
+        let mut file = match fs::File::create_new(&root) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+            Err(error) => return Err(io(error)),
+        };
+        note_seen(&root, &revision(Some(&contents)));
+        let written = file.write_all(&contents).and_then(|()| file.sync_all());
+        drop(file);
+        note_disk_change();
+        if let Err(error) = written {
+            let _ = fs::remove_file(&root);
+            return Err(io(error));
+        }
+        self.include_snapshot(true).map(drop)
     }
 
     fn restore_root(&self, root: &Path, written: &[u8], original: Option<&[u8]>) {

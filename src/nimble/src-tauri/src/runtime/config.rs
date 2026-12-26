@@ -1191,10 +1191,14 @@ impl ConfigStore {
         }
     }
 
+    pub(crate) fn has_no_files(&self) -> bool {
+        FILES
+            .iter()
+            .all(|(name, _)| matches!(self.present(name), Ok(false)))
+    }
+
     pub fn is_new(&self) -> bool {
-        FILES.iter().all(|(name, _)| {
-            matches!(self.present(name), Ok(false)) && !self.last_good(name).exists()
-        })
+        self.has_no_files() && FILES.iter().all(|(name, _)| !self.last_good(name).exists())
     }
 
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, ConfigError> {

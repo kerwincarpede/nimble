@@ -230,11 +230,13 @@ impl RuntimeState {
         self.retry_pending.store(false, Ordering::Release);
     }
 
-    /// Upgrades a configuration that can't be saved to yet: one whose upgrade
-    /// failed, or one deleted with its last good copy while Nimble runs.
+    /// Upgrades or restores a configuration that can't be saved to yet: one
+    /// whose upgrade failed, or one deleted while Nimble runs.
     pub(crate) fn retry_upgrade(&self) -> Option<Result<String, String>> {
         let current = self.lock();
-        current.check_upgraded().err()?;
+        if !current.deleted() {
+            current.check_upgraded().err()?;
+        }
         Some(self.upgrade(&current))
     }
 
@@ -1489,5 +1491,39 @@ mod tests {
             &default,
         );
         assert_eq!(reopened.store().folder(), elsewhere.path());
+    }
+
+    #[test]
+    fn a_deleted_configuration_comes_back_from_its_last_good_copy_and_saves() {
+        for while_running in [true, false] {
+            let opened = Opened::new(&[]);
+            let mut state = opened.open();
+            state.set_setting("theme", json!("dark")).unwrap();
+            state.set_setting("textScale", json!(120)).unwrap();
+            std::fs::remove_dir_all(&opened.folder).unwrap();
+            if while_running {
+                state.retry_upgrade().unwrap().unwrap();
+            } else {
+                state = opened.open();
+            }
+            let snapshot = state.store().load().unwrap();
+            assert_eq!(snapshot.recovered_from, None);
+            assert_eq!(snapshot.upgrade_error, None);
+            assert_eq!(state.setting("theme"), Some(json!("dark")));
+            state.set_setting("theme", json!("light")).unwrap();
+            assert_eq!(opened.open().setting("theme"), Some(json!("light")));
+            assert_eq!(state.setting("textScale"), Some(json!(120)));
+            assert!(state.retry_upgrade().is_none());
+        }
+    }
+
+    #[test]
+    fn a_missing_root_beside_other_configuration_files_is_left_to_the_user() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let state = opened.open();
+        std::fs::remove_file(opened.folder.join("settings.toml")).unwrap();
+        assert!(state.retry_upgrade().is_none());
+        assert!(!opened.folder.join("settings.toml").exists());
+        assert!(state.store().load().unwrap().recovered_from.is_some());
     }
 }
