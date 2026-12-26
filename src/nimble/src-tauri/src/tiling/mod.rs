@@ -2474,7 +2474,7 @@ impl Engine {
                     .main_shapes
                     .get(&*key)
                     .cloned()
-                    .or_else(|| main_stack::infer(tree, side, settings.stack, *area));
+                    .or_else(|| main_stack::infer(tree, side, settings.stack, *area, *inner));
                 let windows = tree.windows().len();
                 let count = main.count.clamp(1, windows.saturating_sub(1).max(1));
                 // A changed Stack setting rebuilds the stack; a style chosen
@@ -2488,9 +2488,7 @@ impl Engine {
                     })
                     .and_then(|shape| {
                         let index = main_stack::main_index(tree, shape)?;
-                        let areas = (shape.area, *area);
-                        (!main_stack::crowding_changes(tree, index, side, areas, *inner))
-                            .then_some((index, shape.share, shape.area == *area))
+                        Some((index, shape.share, shape.area == *area))
                     });
                 if let Some((index, arranged, same_area)) = kept {
                     // Only the main size is the layout's: a gap from the
@@ -2504,11 +2502,13 @@ impl Engine {
                         main_stack::set_share(tree, index, size);
                     }
                     if let Some(shape) = shape {
+                        let room = main_stack::fit_stacks(tree, index, &shape, *area, *inner);
                         self.main_shapes.insert(
                             key.to_string(),
                             main_stack::Shape {
                                 area: *area,
                                 share: main_stack::share(tree, index),
+                                room,
                                 main: main_stack::main_area(tree, &shape)
                                     .map_or(shape.main.clone(), |(_, main)| main),
                                 windows: tree.windows(),
@@ -2529,7 +2529,7 @@ impl Engine {
                         *area,
                         *inner,
                     );
-                    match main_stack::infer(tree, side, settings.stack, *area) {
+                    match main_stack::infer(tree, side, settings.stack, *area, *inner) {
                         Some(shape) => self.main_shapes.insert(key.to_string(), shape),
                         None => self.main_shapes.remove(&*key),
                     };
@@ -7992,6 +7992,55 @@ mod tests {
         assert!(tiler.engine.trees["A"].has_accordion());
         settle_history(&mut tiler, &screens, &config);
         assert!(!tiler.engine.trees["A"].has_accordion());
+    }
+
+    #[test]
+    fn a_crowded_stack_goes_back_to_tiles_when_a_window_closes() {
+        let config = main_and_stack(60);
+        for grows in [false, true] {
+            let (state, mut tiler, _) = navigation_on(&config, rect(0, 0, 1000, 860));
+            let display = |height| [screen("A", "Built-in", rect(0, 0, 1000, height), true)];
+            let fourth = window(4, "Editor", rect(40, 10, 300, 300));
+            state.lock().unwrap().windows.push(fourth);
+            settle_history(&mut tiler, &display(860), &config);
+            assert!(tiler.engine.trees["A"].has_accordion());
+            state.lock().unwrap().windows.pop();
+            settle_history(&mut tiler, &display(if grows { 900 } else { 860 }), &config);
+            assert!(!tiler.engine.trees["A"].has_accordion(), "{grows}");
+        }
+    }
+
+    #[test]
+    fn a_stack_style_chosen_by_hand_stays_through_a_shortage_of_room() {
+        use actions::Action;
+        for style in ["tiles", "accordion"] {
+            for shrink_first in [false, true] {
+                let config: TilingConfig = serde_json::from_value(serde_json::json!({
+                    "inner": 0, "outer": 0, "layout": "main-and-stack",
+                    "mainAndStack": {"stack": style},
+                }))
+                .unwrap();
+                let (state, mut tiler, tall) = navigation_on(&config, rect(0, 0, 1000, 900));
+                let short = [screen("A", "Built-in", rect(0, 0, 1000, 560), true)];
+                state.lock().unwrap().focused = 2;
+                let now = if shrink_first { &short } else { &tall };
+                settle_history(&mut tiler, now, &config);
+                let before = tiler.engine.trees["A"].has_accordion();
+                tiler.action(Action::Layout, now, &config).unwrap();
+                settle_history(&mut tiler, now, &config);
+                assert_eq!(tiler.engine.trees["A"].has_accordion(), !before);
+                if style == "tiles" && shrink_first {
+                    tiler.action(Action::Layout, now, &config).unwrap();
+                }
+                settle_history(&mut tiler, &short, &config);
+                settle_history(&mut tiler, &tall, &config);
+                assert_eq!(
+                    tiler.engine.trees["A"].has_accordion(),
+                    style == "tiles",
+                    "{style} {shrink_first}"
+                );
+            }
+        }
     }
 
     #[test]
