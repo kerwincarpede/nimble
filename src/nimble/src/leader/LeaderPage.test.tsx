@@ -1054,6 +1054,17 @@ it("copies a key into a free key and cuts one to paste in another menu", async (
   expect(tools?.type === "submenu" && tools.items.map((item) => item.key)).toEqual(["t", "b"]);
 });
 
+it("keeps a key's menu on the cut it was opened for when ⌫ is pressed", async () => {
+  const user = userEvent.setup();
+  const deep: Leader = { ...main, items: [slack, { type: "submenu", key: "m", label: "Tools", items: [{ ...desk, key: "a" }] }] };
+  const { latest } = show({ config: { leaders: [deep] } });
+  await user.dblClick(within(map()).getByLabelText(/^M, Menu, Tools/));
+  await user.pointer({ keys: "[MouseRight]", target: within(map()).getByLabelText(/^A, Launch, Launch Desk/) });
+  await user.keyboard("{Backspace}");
+  await user.click(within(screen.getByRole("menu", { name: "Key a" })).getByRole("menuitem", { name: "Delete" }));
+  expect(latest()[0].items).toEqual([slack, { type: "submenu", key: "m", label: "Tools", items: [] }]);
+});
+
 it("says so when a paste has no free key left in the menu", async () => {
   const user = userEvent.setup();
   const keys = [..."abcdefghijklmnopqrstuvwxyz0123456789"];

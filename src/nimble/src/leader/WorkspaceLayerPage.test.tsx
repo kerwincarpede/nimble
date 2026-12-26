@@ -397,6 +397,10 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     await user.click(key(/^4, free/));
     expect(screen.queryByRole("menuitem", { name: "Workspace or window action" })).not.toBeInTheDocument();
     await menuItem(user, "Reapply Bench");
+    await user.pointer({ keys: "[MouseRight]", target: key(/^4, .*Reapply Bench/) });
+    await user.keyboard("{Backspace}");
+    expect(key(/^4, .*Reapply Bench/)).toBeVisible();
+    await user.keyboard("{Escape}");
     await user.keyboard("{Backspace}");
     expect(key(/^4, Switch to Mail/)).toBeVisible();
     await user.click(key(/^M, Menu/));

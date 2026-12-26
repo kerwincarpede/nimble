@@ -58,7 +58,7 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
     if (!path.length) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (event.key !== "Backspace" || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg")) return;
+      if (event.key !== "Backspace" || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg, [role='menu']")) return;
       event.preventDefault();
       goTo(path.slice(0, -1));
     };

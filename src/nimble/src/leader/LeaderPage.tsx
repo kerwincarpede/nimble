@@ -92,7 +92,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (event.key !== "Backspace" || !shownLevel.current.length || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg")) return;
+      if (event.key !== "Backspace" || !shownLevel.current.length || target?.closest("input, textarea, select, .kc.lg, .kc.xl, .dlg, [role='menu']")) return;
       event.preventDefault();
       setDirection(-1);
       setAdding(null);
