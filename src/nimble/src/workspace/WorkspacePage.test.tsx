@@ -784,6 +784,18 @@ describe("WorkspacePage", () => {
     expect(edit.getByText("Its window is the one with your home folder’s name in the title.")).toBeInTheDocument();
   });
 
+  it("keeps a Bench's failed item marked after another Bench runs", async () => {
+    const user = userEvent.setup();
+    backend({ activation: () => running("finished", { id: 8, profileId: "writing", profileName: "Writing", items: [], earlierFailures: { work: { figma: "Wrong folder" } } }) });
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(row("Client work")).toHaveTextContent("Needs attention"));
+    expect(row("Writing")).not.toHaveTextContent("Needs attention");
+    expect(orderItem("Figma")).toHaveTextContent("Failed last run");
+    await user.click(orderItem("Figma"));
+    expect(within(itemDetails()).getByText(/Wrong folder/)).toBeInTheDocument();
+  });
+
   it("forgets a refused launch once a newer run starts, but not the run that refused it", async () => {
     const user = userEvent.setup();
     let now: Activation | null = null;

@@ -1,5 +1,5 @@
-use std::collections::BTreeSet;
 use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -35,6 +35,8 @@ pub(super) struct Activation {
     items: Vec<ItemProgress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     layout: Option<LayoutOutcome>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    earlier_failures: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -182,6 +184,22 @@ impl Activation {
 }
 
 impl Activation {
+    fn failures_by_bench(&self) -> BTreeMap<String, BTreeMap<String, String>> {
+        let failed: BTreeMap<String, String> = self
+            .items
+            .iter()
+            .filter_map(|item| match &item.result {
+                ItemResult::Failed { reason } => Some((item.id.clone(), reason.clone())),
+                _ => None,
+            })
+            .collect();
+        let mut failures = self.earlier_failures.clone();
+        if !failed.is_empty() {
+            failures.insert(self.profile_id.clone(), failed);
+        }
+        failures
+    }
+
     fn display_fallback(&self) -> Option<&str> {
         let Some(LayoutOutcome::Restored { message }) = &self.layout else {
             return None;
@@ -601,6 +619,12 @@ impl Activations {
             state.generation = state.generation.wrapping_add(1);
             let generation = state.generation;
             Self::record_bench(state, &profile.id);
+            let mut earlier_failures = state
+                .active
+                .as_ref()
+                .map(Activation::failures_by_bench)
+                .unwrap_or_default();
+            earlier_failures.remove(&profile.id);
             let next = Activation {
                 id: state
                     .active
@@ -620,6 +644,7 @@ impl Activations {
                     })
                     .collect(),
                 layout: None,
+                earlier_failures,
             };
             state.active = Some(next.clone());
             state.meta = Some(meta);
@@ -1472,7 +1497,6 @@ pub(super) fn with_layout_note(
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
-    use std::collections::BTreeMap;
 
     use super::*;
     use crate::runtime::action::{CommandMode, CommandSpec, PlatformTargets};
@@ -2892,6 +2916,33 @@ mod tests {
             Some("WinOnly: unavailable on this platform")
         );
         assert_eq!(snap.detail_item.as_deref(), Some("WinOnly"));
+    }
+
+    #[test]
+    fn a_bench_keeps_its_failed_items_until_it_runs_again() {
+        let bench = |id: &str| Profile {
+            id: id.into(),
+            ..profile()
+        };
+        let activations = Activations::default();
+        let run = |id: &str, result: ItemResult| {
+            activations.start(&bench(id)).unwrap();
+            let earlier = serde_json::json!(activations.current())["earlierFailures"].clone();
+            activations.execute(bench(id), |_| result.clone());
+            earlier
+        };
+        let failed = || ItemResult::Failed {
+            reason: "No server.".into(),
+        };
+        let first = profile().items[0].id.clone();
+        assert!(run("dev", failed()).is_null());
+        for _ in 0..2 {
+            let earlier = run("mail", ItemResult::Completed);
+            assert_eq!(earlier["dev"][&first], "No server.");
+            assert!(earlier["mail"].is_null());
+        }
+        assert!(run("dev", ItemResult::Completed).is_null());
+        assert!(run("mail", ItemResult::Completed).is_null());
     }
 
     #[test]

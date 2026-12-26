@@ -234,6 +234,7 @@ export interface Activation {
   state: ActivationState;
   items: ItemProgress[];
   layout?: LayoutOutcome | null;
+  earlierFailures?: Record<string, Record<string, string>>;
   inBar?: boolean;
 }
 

@@ -54,6 +54,11 @@ export function settledCount(activation: Activation): number {
   return activation.items.filter(({ result }) => result.state !== "pending" && result.state !== "running").length;
 }
 
+export function failuresOf(profileId: string, lastRun: Activation | null): Map<string, string> {
+  if (lastRun?.profileId !== profileId) return new Map(Object.entries(lastRun?.earlierFailures?.[profileId] ?? {}));
+  return new Map(lastRun.items.flatMap(({ id, result }) => result.state === "failed" ? [[id, result.reason] as const] : []));
+}
+
 export function isRunning({ state }: Activation): boolean {
   return state === "running" || state === "cancelling";
 }
