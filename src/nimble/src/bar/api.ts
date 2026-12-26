@@ -165,6 +165,7 @@ export function barPanelOpen(id: BarPanelId, hover = false): Promise<void> {
 
 export const BAR_POINTER_LEFT_EVENT = "bar://pointer-left";
 export const BAR_POINTER_EVENT = "bar://pointer";
+export const BAR_WHEEL_EVENT = "bar://wheel";
 
 export function barPanelClose(): Promise<void> {
   return invoke("bar_panel_close");
@@ -263,8 +264,8 @@ export interface BarTooltip {
   text: string;
 }
 
-export function barTooltip(tooltip: BarTooltip | null): Promise<void> {
-  return invoke("bar_tooltip", { tooltip });
+export function barTooltips(tooltips: BarTooltip[]): Promise<void> {
+  return invoke("bar_tooltips", { tooltips });
 }
 
 export const BAR_FOCUS_EVENT = "bar://focus";

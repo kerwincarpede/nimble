@@ -20,6 +20,10 @@ static HANDLE: AtomicU64 = AtomicU64::new(0);
 /// Set while the main window is closed or hidden. The zone editor hides the
 /// window itself and never sets this, so editing on a display keeps the page.
 static AWAY: AtomicBool = AtomicBool::new(false);
+type AfterFullScreen = Box<dyn FnOnce() + Send>;
+static AFTER_FULL_SCREEN: Mutex<Option<AfterFullScreen>> = Mutex::new(None);
+#[cfg(target_os = "macos")]
+const FULL_SCREEN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 static OPENED: AtomicBool = AtomicBool::new(false);
 static FOCUSED: AtomicBool = AtomicBool::new(false);
 static FOCUSED_KNOWN: AtomicBool = AtomicBool::new(false);
@@ -443,6 +447,7 @@ pub(crate) fn was_opened() -> bool {
 }
 
 fn came_back<R: Runtime>(app: &AppHandle<R>) {
+    waiting_for_full_screen().take();
     if AWAY.swap(false, Ordering::Relaxed) {
         let _ = app.emit_to(crate::background::MAIN, SHOWN_EVENT, ());
     }
@@ -481,6 +486,22 @@ pub fn watch_app_hiding<R: Runtime>(app: &AppHandle<R>) {
             None,
             &on_unhide,
         );
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn watch_full_screen() {
+    let on_exit = block2::RcBlock::new(|_: std::ptr::NonNull<objc2_foundation::NSNotification>| {
+        left_full_screen()
+    });
+    unsafe {
+        objc2_foundation::NSNotificationCenter::defaultCenter()
+            .addObserverForName_object_queue_usingBlock(
+                Some(objc2_app_kit::NSWindowDidExitFullScreenNotification),
+                None,
+                None,
+                &on_exit,
+            );
     }
 }
 
@@ -556,7 +577,62 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
 /// Hides the main window, as closing it does, and gives focus back to the app
 /// in use when the window had it. Nimble keeps running in the background.
 pub fn put_away<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    put_away_from(window, cfg!(target_os = "macos") && full_screen(window))
+}
+
+fn put_away_from<R: Runtime>(window: &WebviewWindow<R>, own_space: bool) -> Result<(), String> {
     let had_focus = window.is_focused().unwrap_or(false);
+    if !own_space {
+        return hide(window, had_focus);
+    }
+    let leaving = window.clone();
+    after_full_screen(window, move || {
+        let _ = hide(&leaving, had_focus);
+    })
+}
+
+fn after_full_screen<R: Runtime>(
+    window: &WebviewWindow<R>,
+    work: impl FnOnce() + Send + 'static,
+) -> Result<(), String> {
+    *waiting_for_full_screen() = Some(Box::new(work));
+    window.set_fullscreen(false).map_err(|error| {
+        waiting_for_full_screen().take();
+        error.to_string()
+    })
+}
+
+fn waiting_for_full_screen() -> std::sync::MutexGuard<'static, Option<AfterFullScreen>> {
+    AFTER_FULL_SCREEN
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn left_full_screen() {
+    let work = waiting_for_full_screen().take();
+    if let Some(work) = work {
+        work();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn leave_full_screen<R: Runtime>(window: &WebviewWindow<R>) {
+    let (done, left) = std::sync::mpsc::channel();
+    let leaving = window.clone();
+    let asked = window.run_on_main_thread(move || {
+        if full_screen(&leaving) {
+            let _ = after_full_screen(&leaving, move || {
+                let _ = done.send(());
+            });
+        }
+    });
+    if asked.is_ok() {
+        let _ = left.recv_timeout(FULL_SCREEN_WAIT);
+    }
+}
+
+fn hide<R: Runtime>(window: &WebviewWindow<R>, had_focus: bool) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())?;
     went_away();
     #[cfg(target_os = "macos")]
@@ -633,8 +709,66 @@ mod tests {
         assert_eq!(bundle("/repo/Nimble.app/other/MacOS/nimble"), None);
     }
 
+    static MAIN_WINDOW: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_full_screen_window_is_put_away_only_once_it_has_left_full_screen() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::background::MAIN,
+            tauri::WebviewUrl::default(),
+        )
+        .build()
+        .unwrap();
+        AWAY.store(false, Ordering::Relaxed);
+
+        put_away_from(&main, true).unwrap();
+        assert!(!AWAY.load(Ordering::Relaxed));
+        left_full_screen();
+        assert!(AWAY.load(Ordering::Relaxed));
+
+        AWAY.store(false, Ordering::Relaxed);
+        left_full_screen();
+        assert!(!AWAY.load(Ordering::Relaxed));
+
+        put_away_from(&main, false).unwrap();
+        assert!(AWAY.swap(false, Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_window_shown_again_while_it_leaves_full_screen_stays() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let app = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(
+            &app,
+            crate::background::MAIN,
+            tauri::WebviewUrl::default(),
+        )
+        .build()
+        .unwrap();
+        AWAY.store(false, Ordering::Relaxed);
+
+        put_away_from(&main, true).unwrap();
+        came_back(app.handle());
+        left_full_screen();
+        assert!(!AWAY.load(Ordering::Relaxed));
+    }
+
     #[test]
     fn the_page_hears_the_window_come_back_only_after_it_went_away() {
+        let _turn = MAIN_WINDOW
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
         let app = tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();

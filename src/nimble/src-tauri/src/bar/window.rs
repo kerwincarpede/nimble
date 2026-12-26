@@ -214,6 +214,18 @@ pub(super) fn level_for(label: &str, menu_bar_hides: bool, aside: Option<&str>) 
 }
 
 #[cfg(any(test, target_os = "macos"))]
+pub(super) fn under_pointer<'a>(
+    bars: impl IntoIterator<Item = (&'a str, Frame)>,
+    pointer: (f64, f64),
+    menu_bar_hides: bool,
+    aside: Option<&str>,
+) -> Option<(&'a str, (f64, f64))> {
+    bars.into_iter()
+        .filter(|(label, _)| !(menu_bar_hides && super::registry::steps_aside(label, aside)))
+        .find_map(|(label, frame)| Some((label, layout::inside(frame, pointer)?)))
+}
+
+#[cfg(any(test, target_os = "macos"))]
 /// Puts every window at the level it should have.
 pub(super) fn apply_levels<'a, B: BarWindows>(
     backend: &mut B,
@@ -241,6 +253,31 @@ pub(super) fn show_or_hide<B: BarWindows>(
     } else {
         backend.hide(window);
     }
+}
+
+#[cfg(any(test, target_os = "macos"))]
+pub(super) fn hold_keyboard<B: BarWindows>(
+    backend: &mut B,
+    label: &str,
+    window: &B::Window,
+) -> bool {
+    let held = backend.take_keyboard(window);
+    if held {
+        backend.watch_click_away(label);
+    }
+    held
+}
+
+#[cfg(any(test, target_os = "macos"))]
+pub(super) fn pin_panel<B: BarWindows>(
+    backend: &mut B,
+    label: &str,
+    window: Option<&B::Window>,
+    open: bool,
+) -> bool {
+    window
+        .filter(|_| open)
+        .is_some_and(|window| hold_keyboard(backend, label, window))
 }
 
 #[cfg(test)]
@@ -427,6 +464,40 @@ mod tests {
                 "level bar-b AboveMenuBar",
             ]
         );
+    }
+
+    #[test]
+    fn a_bar_behind_the_menu_bar_does_not_hear_the_pointer() {
+        let frame = Frame {
+            x: 0.0,
+            y: 950.0,
+            width: 1512.0,
+            height: 32.0,
+        };
+        let under = |hides, aside| {
+            under_pointer([("bar-a", frame)], (300.0, 970.0), hides, aside).map(|(label, _)| label)
+        };
+        assert_eq!(under(true, Some("bar-a")), None);
+        assert_eq!(under(true, None), Some("bar-a"));
+        assert_eq!(under(true, Some("bar-b")), Some("bar-a"));
+        assert_eq!(under(false, Some("bar-a")), Some("bar-a"));
+    }
+
+    #[test]
+    fn a_click_on_a_panel_opened_by_hover_gives_it_the_keyboard() {
+        let mut backend = FakeWindows::default();
+        let bar = window("bar-a");
+        assert!(pin_panel(&mut backend, "bar-a", Some(&bar), true));
+        assert_eq!(backend.calls, ["keyboard bar-a", "click-away bar-a"]);
+    }
+
+    #[test]
+    fn a_click_that_arrives_after_the_panel_closed_leaves_the_keyboard_alone() {
+        let mut backend = FakeWindows::default();
+        let bar = window("bar-a");
+        assert!(!pin_panel(&mut backend, "bar-a", Some(&bar), false));
+        assert!(!pin_panel(&mut backend, "bar-a", None, true));
+        assert!(backend.calls.is_empty());
     }
 
     #[test]

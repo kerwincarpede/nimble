@@ -16,6 +16,7 @@ use self::geometry::{
 };
 pub(super) use self::server::lock;
 use self::server::{Connected, View, with_connection};
+use super::bar_presets::Followed;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Reservation};
 use super::notice::LayoutNotice;
@@ -80,6 +81,7 @@ struct Desktop {
     enabled: bool,
     settings: BarSettings,
     ai_configured: bool,
+    themes: Followed,
     bars: BTreeMap<String, Bar>,
 }
 
@@ -121,7 +123,9 @@ fn apply(app: &AppHandle) {
         let ai_configured = ai_usage::configured(&app);
         let saved_enabled = saved.enabled;
         let changed = desktop(|desktop| {
-            if desktop.enabled == saved.enabled
+            let themes_changed = desktop.themes.changed();
+            if !themes_changed
+                && desktop.enabled == saved.enabled
                 && desktop.settings == saved
                 && desktop.ai_configured == ai_configured
             {

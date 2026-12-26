@@ -43,6 +43,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR};
 
 use super::appbar::{self, AppWindow, Displaced, Edge, Place, Placed, ScreenRect, Shell};
+use super::bar_presets::Followed;
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout};
@@ -180,6 +181,7 @@ struct Desktop {
     closing: bool,
     settings: Option<BarSettings>,
     ai_configured: bool,
+    themes: Followed,
     measured: Vec<Monitor>,
     bars: BTreeMap<String, Bar>,
     /// When a bar or overlay came to the front without a clicked panel.
@@ -193,6 +195,7 @@ impl Desktop {
             closing: false,
             settings: None,
             ai_configured: false,
+            themes: Followed(None),
             measured: Vec::new(),
             bars: BTreeMap::new(),
             in_front: None,
@@ -342,7 +345,9 @@ fn apply(app: &AppHandle) {
     let ai_configured = false;
     {
         let mut desktop = desktop();
-        if desktop.enabled == saved.enabled
+        let themes_changed = desktop.themes.changed();
+        if !themes_changed
+            && desktop.enabled == saved.enabled
             && desktop.settings.as_ref() == Some(&saved)
             && desktop.ai_configured == ai_configured
         {

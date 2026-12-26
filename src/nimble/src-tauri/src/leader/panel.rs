@@ -286,6 +286,7 @@ mod macos {
     }
 
     pub(crate) fn keep_app_inactive(window: &NSWindow) {
+        window.setCanHide(false);
         window.setStyleMask(window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
         if window.respondsToSelector(sel!(_setPreventsActivation:)) {
             let _: () = unsafe { msg_send![window, _setPreventsActivation: true] };

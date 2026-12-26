@@ -116,7 +116,11 @@ pub(crate) async fn zone_overlay_open(
     let worker = app.clone();
     let work_area = tauri::async_runtime::spawn_blocking({
         let display = input.display.clone();
-        move || crate::workspace::zone_overlay_area(&worker, &display)
+        move || {
+            #[cfg(target_os = "macos")]
+            crate::main_window::leave_full_screen(&window);
+            crate::workspace::zone_overlay_area(&worker, &display)
+        }
     })
     .await
     .map_err(|error| error.to_string())??;

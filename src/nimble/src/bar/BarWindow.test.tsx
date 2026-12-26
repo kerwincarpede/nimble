@@ -10,7 +10,7 @@ import BarWindow from "./BarWindow";
 import "./bluetooth/BluetoothPanel";
 import "./network/NetworkPanel";
 import "./panels/PanelHost";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting, type BenchProgress } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WHEEL_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting, type BenchProgress } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
 import { HOVER_OPEN_MS } from "./hover";
 import type { GithubReading } from "./github/api";
@@ -205,6 +205,19 @@ describe("Workspace bar", () => {
     await waitFor(() => expect(switched()).toEqual([{ workspace: "4" }, { workspace: "Code" }]));
   });
 
+  it("switches on one small notch once macOS says the wheel clicks, and not on a trackpad's move", async () => {
+    const calls = mockCommands({ bar_state: () => displayState(5, false), bar_switch_workspace: () => null });
+    render(<BarWindow />);
+    const workspaces = await screen.findByRole("navigation", { name: "Workspaces" });
+    const switched = () => calls.filter((call) => call.cmd === "bar_switch_workspace").map((call) => call.payload);
+    await act(() => emit(BAR_WHEEL_EVENT, true));
+    fireEvent.wheel(workspaces, { deltaY: -40, deltaMode: 0 });
+    await waitFor(() => expect(switched()).toEqual([{ workspace: "4" }]));
+    await act(() => emit(BAR_WHEEL_EVENT, false));
+    fireEvent.wheel(workspaces, { deltaY: -40, deltaMode: 0 });
+    expect(switched()).toHaveLength(1);
+  });
+
   it("switches using the manager and follows its pushed states in the full bar", async () => {
     const user = userEvent.setup();
     const state = displayState(3, false);
@@ -223,10 +236,11 @@ describe("Workspace bar", () => {
 
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, workspaces: { managing: false, rows: [] } }));
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2 }));
-    expect(screen.getByRole("img", { name: /^Window management is off/ })).toBeInTheDocument();
+    const off = screen.getByRole("img", { name: /^Window management is off/ });
+    off.getBoundingClientRect = () => new DOMRect(10, 4, 24, 24);
     await waitFor(() => expect(calls).toContainEqual({
-      cmd: "bar_tooltip",
-      payload: { tooltip: expect.objectContaining({ text: expect.stringMatching(/^Window management is off/) }) },
+      cmd: "bar_tooltips",
+      payload: { tooltips: [{ x: 10, y: 4, width: 24, height: 24, text: expect.stringMatching(/^Window management is off/) }] },
     }), { timeout: 2000 });
     expect(screen.queryByRole("button", { name: "Workspace 2" })).not.toBeInTheDocument();
   });
@@ -708,7 +722,7 @@ const gb = (amount: number) => Math.round(amount * 1024 ** 3);
 const breakdown = { appsBytes: gb(12.6), wiredBytes: gb(3.6), compressedBytes: gb(3.3), cachedBytes: gb(6.1) };
 const systemDetail = {
   coreLoad: [33, null, 2],
-  coreCounts: { performance: 2, efficiency: 1 },
+  coreCounts: [{ kind: "performance", count: 2 }, { kind: "efficiency", count: 1 }],
   memory: breakdown,
   pressure: "normal",
   swap: { usedBytes: gb(1), totalBytes: gb(2) },

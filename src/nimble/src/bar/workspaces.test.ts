@@ -43,6 +43,12 @@ it("steps once per wheel notch, or per distance of smooth scrolling, and starts 
   expect(wheelSteps(travel, { deltaX: 0, deltaY: 0, deltaMode: 0 }, 2010)).toBe(0);
 });
 
+it("steps once per notch of a clicking wheel, however little macOS moves for it", () => {
+  const travel = { travelled: 0, at: 0 };
+  const steps = [40, 40, 4, -40, 0].map((deltaY, index) => wheelSteps(travel, { deltaX: 0, deltaY, deltaMode: 0 }, 1000 + index * 500, true));
+  expect(steps).toEqual([1, 1, 1, -1, 0]);
+});
+
 it("steps from the current Workspace among the slots given and stops at the ends", () => {
   const rows = ["1", "2", "3"].map((name, index) => ({ name, displayId: "local", showing: index === 1, windows: 1 }));
   const slots = workspaceSlots(rows, "local");

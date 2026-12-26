@@ -57,7 +57,7 @@ export interface WheelTravel {
  * per notch of a wheel, or one per {@link WHEEL_STEP_PX} of smooth scrolling.
  * Down or right is next. A change of direction or a rest starts over.
  */
-export function wheelSteps(travel: WheelTravel, event: { deltaX: number; deltaY: number; deltaMode: number }, now: number): number {
+export function wheelSteps(travel: WheelTravel, event: { deltaX: number; deltaY: number; deltaMode: number }, now: number, clicks = false): number {
   const across = Math.abs(event.deltaX) > Math.abs(event.deltaY);
   const raw = across ? event.deltaX : event.deltaY;
   if (raw === 0) return 0;
@@ -65,7 +65,7 @@ export function wheelSteps(travel: WheelTravel, event: { deltaX: number; deltaY:
   const rested = now - travel.at > WHEEL_REST_MS;
   travel.at = now;
   // A wheel that clicks sends a notch or more at a time: one step each.
-  if (Math.abs(notch) >= 1) {
+  if (clicks || Math.abs(notch) >= 1) {
     travel.travelled = 0;
     return Math.sign(notch);
   }

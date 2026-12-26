@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type WheelEvent } from "react";
+import { Fragment, memo, useMemo, useRef, useState, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type RefObject, type WheelEvent } from "react";
 import { Icon } from "../app/icons";
 import type { BarDisplay, BarState, CapsuleId } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
@@ -150,19 +150,20 @@ export interface BarFaceProps {
   keyboard?: boolean;
   hovering?: boolean;
   still?: boolean;
+  wheelClicks?: RefObject<boolean>;
   onPointerMove?: PointerEventHandler;
   onPointerLeave?: PointerEventHandler;
 }
 
 export function BarFace({
   state, actions = NO_ACTIONS, barRef, failure = null, bench = NO_BENCH, onOpenBenchDetails = ignore,
-  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, still = false, onPointerMove, onPointerLeave,
+  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, still = false, wheelClicks, onPointerMove, onPointerLeave,
 }: BarFaceProps) {
   const panel = state.panel;
   const { display, workspaces } = state;
   const travel = useRef<WheelTravel>({ travelled: 0, at: 0 });
   const onWorkspaceWheel = still || !workspaces.managing ? undefined : (event: WheelEvent<HTMLElement>) => {
-    const steps = wheelSteps(travel.current, event, event.timeStamp);
+    const steps = wheelSteps(travel.current, event, event.timeStamp, wheelClicks?.current);
     const name = steppedWorkspace(workspaceSlots(workspaces.rows, display.id).filter((slot) => slot.workspace.displayId === display.id), steps);
     if (name) actions.switchTo(name);
   };
