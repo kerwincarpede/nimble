@@ -5224,6 +5224,12 @@ impl Tiler {
                         tree.edit(action, id, area, gap, config.accordion_padding)?
                     {
                         let accordion = tree.has_accordion();
+                        let target = match action {
+                            actions::Action::Focus(_) if accordion => {
+                                self.front_of_accordion(&key, id, target)
+                            }
+                            _ => target,
+                        };
                         if accordion {
                             _accordion_focus_change = self.desktop.layout_change();
                         }
@@ -5247,6 +5253,7 @@ impl Tiler {
                 self.engine.areas.remove(&*key);
             }
             if action == actions::Action::Flatten
+                && let Some(tree) = self.engine.trees.get(&*key)
                 && let Some(mode) = self.engine.workspace_modes.get_mut(&*key)
             {
                 *mode = tree.mode;
@@ -5283,6 +5290,22 @@ impl Tiler {
             return None;
         }
         Some(search.finish())
+    }
+
+    fn front_of_accordion(&self, key: &str, from: WindowId, target: WindowId) -> WindowId {
+        let shown: Vec<WindowId> = self
+            .engine
+            .trees
+            .get(key)
+            .and_then(|tree| tree.accordion_entered(from, target))
+            .into_iter()
+            .flatten()
+            .filter(|window| !self.engine.parked.contains(window))
+            .collect();
+        if shown.len() < 2 {
+            return target;
+        }
+        self.desktop.frontmost(&shown).unwrap_or(target)
     }
 
     fn front_of_zone_in_tree(&self, tree: &Container, target: WindowId, zone: Rect) -> WindowId {
@@ -5507,7 +5530,10 @@ impl Tiler {
             _ => {
                 let tree = self.engine.trees.get_mut(key)?;
                 match tree.focus_target(action, id, area, gap, config.accordion_padding) {
-                    Ok(target) => target?,
+                    Ok(target) => {
+                        let (target, accordion) = target?;
+                        (self.front_of_accordion(key, id, target), accordion)
+                    }
                     Err(error) => return self.stopped_at_edge(id, error),
                 }
             }
@@ -6916,6 +6942,7 @@ mod tests {
         button: bool,
         stale: BTreeSet<WindowId>,
         minimised: Option<WindowId>,
+        in_front: Option<WindowId>,
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -6976,6 +7003,10 @@ mod tests {
         }
         fn stale(&self) -> BTreeSet<WindowId> {
             self.0.lock().unwrap().stale.clone()
+        }
+        fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+            let front = self.0.lock().unwrap().in_front?;
+            candidates.contains(&front).then_some(front)
         }
         fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
             let state = self.0.lock().unwrap();
@@ -7067,6 +7098,34 @@ mod tests {
         }
         settle_history(&mut tiler, &screens, config);
         [arranged, all_frames(&state).into_iter().collect()]
+    }
+
+    #[test]
+    fn moving_focus_into_an_accordion_group_lands_on_the_window_in_front() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        for settled in [true, false] {
+            let (state, mut tiler, screens) = navigation(&config);
+            state.lock().unwrap().focused = 2;
+            settle_history(&mut tiler, &screens, &config);
+            for action in [Action::Join(Direction::Right), Action::Layout] {
+                tiler.action(action, &screens, &config).unwrap();
+                settle_history(&mut tiler, &screens, &config);
+            }
+            for (front, other) in [(3, 2), (2, 3)] {
+                let mut held = state.lock().unwrap();
+                held.focused = 1;
+                held.in_front = Some(front);
+                drop(held);
+                if settled {
+                    settle_history(&mut tiler, &screens, &config);
+                }
+                tiler
+                    .action(Action::Focus(Direction::Right), &screens, &config)
+                    .unwrap();
+                assert_eq!(state.lock().unwrap().focused, front, "not {other}");
+            }
+        }
     }
 
     type Frames = BTreeMap<WindowId, Rect>;
@@ -8015,6 +8074,7 @@ mod tests {
             button: false,
             stale: BTreeSet::new(),
             minimised: None,
+            in_front: None,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &config);
@@ -8058,6 +8118,7 @@ mod tests {
             button: false,
             stale: BTreeSet::new(),
             minimised: None,
+            in_front: None,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &accordion);
