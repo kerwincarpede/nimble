@@ -295,3 +295,37 @@ it("says Paused for a paused account whose sign-in has expired", async () => {
   expect(within(row).queryByText("Needs sign-in")).not.toBeInTheDocument();
   expect(within(row).queryByRole("button", { name: "Reconnect Work" })).not.toBeInTheDocument();
 });
+
+it("keeps settings changed while a browser sign-in is open", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }], intervalMinutes: 5 } });
+  let connect: (connected: AiConnected) => void = () => {};
+  const calls = setup({ signIn: () => new Promise<AiConnected>((resolve) => { connect = resolve; }) });
+  render(<AiUsageChoices />);
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  const edited = [{ id: "claude", provider: "claude", nickname: "Home", paused: true }, { id: "copilot", provider: "copilot" }];
+  act(() => resetSettings({ aiUsage: { accounts: edited, intervalMinutes: 30, display: "numbers" } }));
+  await act(async () => connect(team));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  const request = last(calls.filter(({ cmd }) => cmd === "runtime_request"));
+  expect(request?.payload).toMatchObject({ request: { value: {
+    accounts: [...edited, { provider: "codex", identity: team.identity }], intervalMinutes: 30, display: "numbers",
+  } } });
+});
+
+it("refuses a subscription added to the settings while its browser sign-in was open", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [] } });
+  let connect: (connected: AiConnected) => void = () => {};
+  const calls = setup({ signIn: () => new Promise<AiConnected>((resolve) => { connect = resolve; }) });
+  render(<AiUsageChoices />);
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  act(() => resetSettings({ aiUsage: { accounts: [{ id: "codex", provider: "codex", nickname: "Team", identity: team.identity }] } }));
+  await act(async () => connect(team));
+  expect(screen.getByRole("alert")).toHaveTextContent("This subscription is already tracked as Team.");
+  expect(saves(calls)).toEqual([]);
+});

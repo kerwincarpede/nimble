@@ -24,6 +24,8 @@ function connection(account: AiAccount): string {
     : "Uses the Codex profile folder you chose.";
 }
 
+const savedAccounts = () => aiUsageSettings(setting("aiUsage")).accounts;
+
 type Dialogue = { kind: "add" } | { kind: "codex"; reconnect?: AiAccount } | { kind: "account"; id: string };
 
 function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
@@ -39,9 +41,11 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
     open.current = true;
     return () => { open.current = false; };
   }, []);
-  const others = accounts.filter(({ id }) => id !== reconnect?.id);
   const finish = (id: string, connected: AiConnected) => {
     if (!open.current) return;
+    const current = savedAccounts();
+    const others = current.filter((account) => account.id !== reconnect?.id);
+    const kept = current.find((account) => account.id === reconnect?.id) ?? reconnect;
     const twin = others.find((account) => account.profile === connected.profile
       || (connected.identity !== null && account.identity === connected.identity));
     if (twin) {
@@ -49,10 +53,10 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
       return;
     }
     onConnected({
-      ...reconnect,
+      ...kept,
       id,
       provider: "codex",
-      name: reconnect?.name ?? distinctName(connected.name ?? "Codex", others),
+      name: kept?.name ?? distinctName(connected.name ?? "Codex", others),
       profile: connected.profile,
       identity: connected.identity ?? undefined,
     });
@@ -179,12 +183,13 @@ export function AiUsageChoices() {
   const [attention, reconnected] = useAttention();
   const save = (change: Partial<AiUsageSettings>) => {
     setProblem(null);
-    return saveSetting("aiUsage", { ...stored, ...change }).then(() => true, (error: unknown) => {
+    return saveSetting("aiUsage", { ...aiUsageSettings(setting("aiUsage")), ...change }).then(() => true, (error: unknown) => {
       setProblem(String(error));
       return false;
     });
   };
   const replace = (account: AiAccount) => {
+    const accounts = savedAccounts();
     const at = accounts.findIndex(({ id }) => id === account.id);
     return save({ accounts: at < 0 ? [...accounts, account] : accounts.map((item, index) => index === at ? account : item) });
   };
@@ -192,7 +197,7 @@ export function AiUsageChoices() {
     const at = accounts.findIndex(({ id }) => id === account.id);
     opener.current = addButton.current;
     setDialogue(null);
-    void save({ accounts: accounts.filter(({ id }) => id !== account.id) }).then((saved) => {
+    void save({ accounts: savedAccounts().filter(({ id }) => id !== account.id) }).then((saved) => {
       const kept = account.profile ? "Its sign-in and profile folder are kept." : `Its sign-in in ${providerOf(account.provider).login} is untouched.`;
       if (saved) toast(`Stopped tracking ${accountName(account)}. ${kept}`, "ok", { label: "Undo", run: () => undo(account, at) });
     });
