@@ -1825,6 +1825,7 @@ impl Engine {
             self.zone_assignments.remove(&key);
             self.active_zones.remove(&key);
             if let Some(tree) = self.trees.remove(&key) {
+                self.leave_gone_strip(&tree);
                 for window in tree.windows() {
                     if let Some(tracked) = self.windows.get_mut(&window) {
                         tracked.tree = None;
@@ -2099,8 +2100,12 @@ impl Engine {
                 let joined = tracked.member.clone();
                 tracked.tree = None;
                 tracked.unsettle();
+                if member != joined {
+                    let home = self.desks.tree_key(member.as_deref(), landing).to_owned();
+                    self.leave_strip_for(id, current.as_deref(), &home);
+                }
                 if let Some(key) = current {
-                    if !self.float_overrides.contains_key(&id) && member == joined {
+                    if member == joined && !self.float_overrides.contains_key(&id) {
                         // A float rule now covers it, so bring it back onto its display.
                         self.leave_strip(id, &key);
                     }
@@ -7622,6 +7627,61 @@ mod tests {
             settle_history(&mut tiler, &screens, &config);
             assert_eq!(tiler.engine.trees["Code"].mode, left.mode);
             assert_eq!(tiler.engine.trees["Code"].windows(), [2, 1, 3]);
+        }
+    }
+
+    #[test]
+    fn a_scrolled_window_that_joins_a_float_workspace_comes_back_onto_the_display() {
+        let config = TilingConfig {
+            layout: tree::Mode::Scrolling,
+            ..no_gaps()
+        };
+        for (shown_at_once, removed) in [(true, true), (true, false), (false, true)] {
+            for tiled_by_hand in [true, false] {
+                let (state, mut tiler, screens) = workspace_navigation(&config);
+                tiler.set_workspace_mode("Mail", tree::Mode::Float).unwrap();
+                if tiled_by_hand {
+                    for id in [1, 2, 3] {
+                        tiler.engine.float_overrides.insert(id, false);
+                    }
+                }
+                settle_history(&mut tiler, &screens, &config);
+                let visible = |frame: Rect| {
+                    let area = screens[0].work_area;
+                    (frame.x + frame.width).min(area.x + area.width) - frame.x.max(area.x)
+                };
+                let frames = all_frames(&state);
+                assert!(
+                    frames
+                        .iter()
+                        .any(|(_, frame)| visible(*frame) < frame.width),
+                    "{frames:?}"
+                );
+                let members = [(1, "Mail"), (2, "Mail"), (3, "Mail")];
+                if !shown_at_once {
+                    tiler.engine.parked = [1, 2, 3].into();
+                    tiler.set_desks(desks(
+                        &members,
+                        &[("Code", "A"), ("Mail", "A")],
+                        &[("A", "Code")],
+                    ));
+                    settle_history(&mut tiler, &screens, &config);
+                    tiler.engine.parked.clear();
+                }
+                let mut left = vec![("Mail", "A")];
+                if !removed {
+                    left.push(("Code", "A"));
+                }
+                tiler.set_desks(desks(&members, &left, &[("A", "Mail")]));
+                settle_history(&mut tiler, &screens, &config);
+                for (id, frame) in all_frames(&state) {
+                    assert_eq!(
+                        visible(frame),
+                        frame.width,
+                        "at once: {shown_at_once}, removed: {removed}, by hand: {tiled_by_hand}, window {id}: {frame:?}"
+                    );
+                }
+            }
         }
     }
 
