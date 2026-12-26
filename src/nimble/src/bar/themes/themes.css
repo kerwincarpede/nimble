@@ -536,6 +536,10 @@
 .workspace-bar.bar-preset[data-skin="monolith"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-error-cap { min-width: calc(var(--error-least) + 8px); }
 .workspace-bar.bar-preset[data-skin="ember"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-error-cap { min-width: calc(var(--error-least) + 20px); }
 .workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]) .bar-error-cap .bar-error { flex: 0 1 auto; min-width: 0; }
+.workspace-bar.bar-preset[data-skin][data-length="fit"]:is([data-side="top"], [data-side="bottom"]):not([data-notch]) .bar-preset-surface { max-width: calc(100% - 16px); }
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]):not([data-notch]) .bar-preset-surface > .bar-preset-end:has(> .bar-error-cap) { max-width: 100%; }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface > .bar-preset-end:has(> .bar-error-cap) { max-width: calc(50vw - var(--bar-camera-offset) - var(--bar-camera-width) / 2 - 22px); }
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface > .bar-preset-end:has(> .bar-error-cap) { box-sizing: border-box; max-width: calc(50vw - var(--bar-camera-offset) - 8px); }
 .workspace-bar.bar-preset[data-skin]:is([data-side="left"], [data-side="right"]) .bar-error-cap .bar-error {
   justify-content: center;
   max-width: none;

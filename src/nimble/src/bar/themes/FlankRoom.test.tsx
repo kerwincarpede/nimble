@@ -75,3 +75,21 @@ it("measures nothing again for a Workspace switch, and starts over when a widget
   rerender(<Shown state={{ ...all, revision: 3, display: { ...all.display, widgets, shape } }} />);
   expect(without()).not.toEqual(crowded);
 });
+
+it("gives up the date and figures before it shortens a failure's message", () => {
+  const side = sideRoom(700);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function width(this: HTMLElement) {
+    return this.matches(".bar-error-text") ? 300 : 0;
+  });
+  const failure = "Nimble could not switch Workspaces: the display went away.";
+  const Failed = ({ revision }: { revision: number }) => <SampleReadings><BarFace state={ember(revision)} failure={failure} /></SampleReadings>;
+  const { rerender } = render(<Failed revision={1} />);
+  const end = document.querySelector<HTMLElement>(".bar-preset-end")!;
+  expect(end.dataset.without).toBeUndefined();
+  side.room = 400;
+  rerender(<Failed revision={2} />);
+  expect(end.dataset.without?.split(" ")).toEqual(expect.arrayContaining(["date", "figures"]));
+  expect(end.dataset.without?.split(" ")).not.toContain("cpu");
+  rerender(<Bar revision={3} />);
+  expect(end.dataset.without).toBeUndefined();
+});
