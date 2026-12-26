@@ -14096,6 +14096,54 @@ mod tests {
     }
 
     #[test]
+    fn a_window_a_rule_cannot_hide_yet_holds_back_no_other_window() {
+        for (stale, x) in [(true, 1100), (false, 300)] {
+            let ChatJourney {
+                desktop,
+                manager,
+                notices: _,
+                _dir,
+            } = chat_journey();
+            let mut config = Default::default();
+            manager.tile(&mut config, || Ok(chat_rule_config()));
+            {
+                let mut desktop = desktop.lock().unwrap();
+                for (id, x) in [(3, x), (4, 340)] {
+                    desktop
+                        .windows
+                        .push(observed_win(id, "test.chat", "Chat", x, 120, 360, 260));
+                }
+                if stale {
+                    desktop.stale.insert(3);
+                } else {
+                    desktop.unavailable.insert(3);
+                }
+            }
+            let parked = |id| {
+                let state = manager.state.lock().unwrap();
+                state.isolation.parked_frame(id).is_some()
+            };
+            for _ in 0..2 {
+                manager.tile(&mut config, || Ok(chat_rule_config()));
+                if stale {
+                    let mut desktop = desktop.lock().unwrap();
+                    let window = desktop.windows.iter_mut().find(|w| w.id == 3).unwrap();
+                    window.frame.x = x;
+                }
+            }
+            assert!(parked(4) && !parked(3), "stale: {stale}");
+            assert_eq!(snapshot(&manager)["deskMode"], "isolated");
+            if stale {
+                desktop.lock().unwrap().stale.clear();
+                for _ in 0..2 {
+                    manager.tile(&mut config, || Ok(chat_rule_config()));
+                }
+                assert!(parked(3) && parked(4));
+            }
+        }
+    }
+
+    #[test]
     fn a_hidden_workspace_refuses_keys_and_commands_but_opens_for_an_app_cut() {
         let ChatJourney {
             desktop,

@@ -3047,6 +3047,17 @@ mod tests {
     }
 
     #[test]
+    fn a_window_reaches_its_place_anywhere_on_the_display_it_was_sent_to() {
+        let topology = vec![(1, rect(0, 0, 1000, 640)), (2, rect(-300, 0, 300, 550))];
+        let sent = rect(-280, 100, 200, 200);
+        assert!(reached(sent, sent, &topology));
+        assert!(reached(sent, rect(-250, 60, 220, 300), &topology));
+        assert!(!reached(sent, rect(100, 100, 200, 200), &topology));
+        assert!(!reached(sent, rect(-299, 549, 200, 200), &topology));
+        assert!(reached(sent, rect(-280, 100, 900, 200), &topology));
+    }
+
+    #[test]
     fn a_window_left_unreachable_at_the_last_quit_comes_back_when_its_app_answers() {
         for minimises in [false, true] {
             let dir = tempfile::tempdir().unwrap();
