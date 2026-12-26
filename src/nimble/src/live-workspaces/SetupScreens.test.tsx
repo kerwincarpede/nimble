@@ -109,7 +109,7 @@ async function open(user: UserEvent, setup: RegExp) {
 const key = (name: string) => screen.getByLabelText(new RegExp(`^${name}:`), { selector: "button" });
 
 const STYLE_CONTEXT: StyleContext = { platform: "macos", layout: NO_LAYOUT, portal: false, workspaces: ["Code", "Web", "Mail"], leaderKeys: [] };
-const styled = (choice: StyleChoice, layout?: TilingSettings["layout"]): TilingSettings => ({ ...applyStyle(null, planStyle(choice, STYLE_CONTEXT), STYLE_CONTEXT), ...(layout && { layout }) });
+const styled = (choice: StyleChoice, layout?: TilingSettings["layout"]): TilingSettings => ({ ...applyStyle(null, planStyle(choice, STYLE_CONTEXT)), ...(layout && { layout }) });
 const VIM: StyleChoice = { style: "vim", modifier: "Alt" };
 
 async function changeStyle(user: UserEvent) {
@@ -432,6 +432,20 @@ describe("Keys", () => {
     await choose(user, screen.getByRole("combobox", { name: "Keys" }), "No number keys");
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout" });
+  });
+
+  it.each([["Tiles or Accordion", "toggle-layout"], ["Choose Workspace layout", "choose-layout"]])("gives ⌥T to %s on macOS when it is moved there", async (name, command) => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    page();
+    await open(user, /^Keys/);
+    expect(key("Cycle Workspace layout")).toHaveAccessibleName("Cycle Workspace layout: ⌥T. Press to record a new key.");
+    await user.click(key(name));
+    fireEvent.keyDown(key(name), { key: "†", code: "KeyT", altKey: true });
+    await user.click(await screen.findByRole("button", { name: "Use it here" }));
+    await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({ "Alt+T": command }));
+    await waitFor(() => expect(key(name)).toHaveAccessibleName(`${name}: ⌥T. Press to record a new key.`));
+    expect(key("Cycle Workspace layout")).toHaveAccessibleName("Cycle Workspace layout: No key. Press to record a new key.");
   });
 
   it("refuses a Shift key that would stop a capital letter from typing", async () => {
@@ -1131,8 +1145,8 @@ describe("Layout", () => {
     await waitFor(() => expect(saves).toHaveLength(1));
     const direct = saves[0].shortcuts?.direct ?? {};
     expect(Object.values(direct).filter((command) => typeof command === "string" && command.startsWith("workspace-"))).toEqual(["workspace-switch Code"]);
-    expect(direct).toMatchObject({ "Alt+1": "workspace-switch Code", "Alt+T": "cycle-layout", "Alt+BracketLeft": "previous", "Alt+BracketRight": "next" });
-    expect(direct).toHaveProperty("Alt+Slash", "toggle-layout");
+    expect(direct).toMatchObject({ "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout", "Alt+BracketLeft": "previous", "Alt+BracketRight": "next" });
+    expect(direct).not.toHaveProperty("Alt+Slash");
     expect(calls).toContainEqual({ cmd: "runtime_request", payload: { request: { kind: "saveNamespace", namespace: "tiling", value: saves[0], basedOn: "r1", checkLeaderRevision: true } } });
   });
 

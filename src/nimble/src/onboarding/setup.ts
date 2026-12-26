@@ -168,7 +168,7 @@ export async function applySetup(draft: SetupDraft, { platform, layout, portal, 
   if (draft.style !== "none") {
     const context: StyleContext = { platform, layout, portal, workspaces: draft.tile ? snapshot.workspaces.map(({ name }) => name) : [], labels: workspaceLabels(draft.tile ? snapshot.workspaces : []), leaderKeys: snapshot.leaderKeys };
     const current = currentStyle(snapshot.tiling, context);
-    const styled = applyStyle(snapshot.tiling, planStyle(draft, context, snapshot.tiling, current), context);
+    const styled = applyStyle(snapshot.tiling, planStyle(draft, context, snapshot.tiling, current));
     const tiling = draft.tile ? { ...styled, layout: draft.style === "scrolling" ? "scrolling" as const : "tiles" as const } : styled;
     if (draft.modifier === HYPER) await turnOnHyper();
     await saveTiling(tiling, snapshot.revision, true);

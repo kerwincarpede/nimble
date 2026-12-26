@@ -55,7 +55,7 @@ export function resetKeys(settings: TilingSettings | null, context: StyleContext
   const current = currentStyle(settings, context);
   const choice = current ?? { style: settings?.layout === "scrolling" ? "scrolling" : DEFAULT_STYLE, modifier: defaultModifier(platform, layout) };
   const layer = workspaceLayer(settings);
-  const commands = Object.fromEntries(Object.entries(directKeys(settings, platform)).filter(([, value]) => typeof value !== "string"));
+  const commands = Object.fromEntries(Object.entries(directKeys(settings)).filter(([, value]) => typeof value !== "string"));
   const bare: TilingSettings = {
     ...settings,
     shortcuts: { ...settings?.shortcuts, direct: commands, service: {}, workspaceLayer: { ...layer, modifier: LAYER_MODIFIER, enabled: true, items: [] } },
@@ -63,7 +63,7 @@ export function resetKeys(settings: TilingSettings | null, context: StyleContext
   const wanted = planStyle(choice, context, bare);
   const actions = new Set(layer.items.map(({ key }) => placeId(itemChord(LAYER_MODIFIER, key), layout)));
   const plan = planStyle(choice, context, bare, null, new Set(wanted.clashes.map(({ id }) => id)), actions);
-  const styled = applyStyle(bare, plan, context);
+  const styled = applyStyle(bare, plan);
   const { items, moved } = moveItems(layer, plan, context);
   return {
     current, choice, plan,

@@ -395,8 +395,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const ruleDisplays = (display: NotConnected) => everyDisplay.some((entry) => entry.id === display.id) ? everyDisplay : [...everyDisplay, awayInfo(display)];
 
   const refused = refusedChords(status.shortcutError).length;
-  const keyCount = workspaceKeyCount(tiling, rows.map((row) => row.name), platform)
-    + windowCells().reduce((count, cell) => count + chordsFor(tiling, cell, platform).length, 0);
+  const keyCount = workspaceKeyCount(tiling, rows.map((row) => row.name))
+    + windowCells().reduce((count, cell) => count + chordsFor(tiling, cell).length, 0);
   const hookCount = [tiling?.hooks?.deskChanged, tiling?.hooks?.focusChanged].filter((hook) => hook?.trim()).length;
   const failedHooks = EVENTS.filter(({ hook, field }) => tiling?.hooks?.[field]?.trim() && status.hooks?.[hook]?.ok === false).length;
   const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length + rules.rules.unlisted : 0;
@@ -526,13 +526,13 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
           onPreferHere={() => display && savePreferred(row.name, (displays) => preferring(displays, display, status.displays), `${row.name} also prefers ${display.name}`)} onForget={forgetDisplay}
           openZones={(scope) => setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown: shown ?? undefined })}
           keyDigit={macos || status.capabilities?.automation ? {
-            value: workspaceKey(tiling, row.name, platform, modifiers),
+            value: workspaceKey(tiling, row.name, modifiers),
             free: freeDigits(tiling, snapshot.leaderKeys, platform, row.name, modifiers).filter((digit) => digit === row.label || !rows.some((other) => other.label === digit)),
             modifiers,
             label: row.label ? {
-              key: row.label, set: hasKeys(tiling, row.name, row.label, platform, modifiers), blocker: keyBlocker(tiling, snapshot.leaderKeys, platform, row.name, row.label, modifiers),
+              key: row.label, set: hasKeys(tiling, row.name, row.label, modifiers), blocker: keyBlocker(tiling, snapshot.leaderKeys, platform, row.name, row.label, modifiers),
             } : null,
-            onChange: (digit) => void saveSettings((settings) => (digit ? bindKey(settings, row.name, digit, platform, modifiers) : unbindKey(settings, row.name, platform))),
+            onChange: (digit) => void saveSettings((settings) => (digit ? bindKey(settings, row.name, digit, modifiers) : unbindKey(settings, row.name))),
           } : undefined} />
       </div>
     );
@@ -593,7 +593,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onReload={() => void reload()} onClose={() => setZoneEditor(null)}
         onSaveDragKeys={macos || status.capabilities?.drag ? (keys) => saveSettings((current) => ({ ...current, ...keys })) : undefined} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null} modifiers={modifiers}
-        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindKey(settings, name, digit, platform, modifiers) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
+        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindKey(settings, name, digit, modifiers) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={async () => { if (await manage("recover")) setFailure(null); }} />}
     </div>
   );

@@ -7,7 +7,7 @@ import type { TilingSettings } from "./tiling";
 
 const where: StyleContext = { platform: "macos", layout: NO_LAYOUT, portal: false, workspaces: ["Code", "Mail"], labels: ["1", "2"], leaderKeys: [] };
 const vim: StyleChoice = { style: "vim", modifier: "Alt" };
-const styled = (choice = vim, context = where) => applyStyle(null, planStyle(choice, context), context);
+const styled = (choice = vim, context = where) => applyStyle(null, planStyle(choice, context));
 const defaults = styled();
 const tools = (key: string): MenuItem => ({ type: "submenu", key, label: `Tools ${key}`, items: [] });
 const withKeys = (direct: NonNullable<TilingSettings["shortcuts"]>["direct"], items: MenuItem[] = []): TilingSettings => ({
@@ -66,9 +66,9 @@ describe("resetting keys", () => {
   });
 
   it("puts Same key again back to Stay", () => {
-    const back = setToggle(defaults, true, "macos");
-    expect(toggleState(back, "macos")).toBe("back");
-    expect(toggleState(resetKeys(back, where).settings, "macos")).toBe("stay");
+    const back = setToggle(defaults, true);
+    expect(toggleState(back)).toBe("back");
+    expect(toggleState(resetKeys(back, where).settings)).toBe("stay");
   });
 
   it("keeps the style and modifier in use, and falls back to the default style for the layout", () => {
