@@ -12,9 +12,9 @@ import "./github-choices.css";
 import { githubAccount, githubCheckRepository, type GithubAccount, type GithubBuildAnimation, type GithubCount } from "./github/api";
 import { GITHUB_BUILD_ANIMATIONS, GITHUB_COUNTS, GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
 
-function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (name: string) => void; onClose: () => void }) {
+function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (name: string) => Promise<string | null>; onClose: () => void }) {
   const [text, setText] = useState("");
-  const [problem, setProblem] = useState<keyof typeof PROBLEM_TEXT | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const open = useRef(false);
   useEffect(() => {
@@ -24,12 +24,12 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setChecking(true);
-    githubCheckRepository(text).then(({ name, problem: found }) => {
+    githubCheckRepository(text).then(async ({ name, problem: found }) => {
       if (!open.current) return;
-      if (found) setProblem(found);
-      else if (taken.some((each) => each.toLowerCase() === name.toLowerCase())) setProblem("duplicate");
-      else onAdd(name);
-    }, () => setProblem("unavailable")).finally(() => setChecking(false));
+      if (found) setProblem(PROBLEM_TEXT[found]);
+      else if (taken.some((each) => each.toLowerCase() === name.toLowerCase())) setProblem(PROBLEM_TEXT.duplicate);
+      else setProblem(await onAdd(name));
+    }, () => setProblem(PROBLEM_TEXT.unavailable)).finally(() => setChecking(false));
   };
   return (
     <Dialog top title="Add repository" className="github-add-dialog" onClose={onClose}
@@ -43,7 +43,7 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
           aria-invalid={problem !== null} aria-describedby="github-repository-note"
           onChange={(event) => { setText(event.currentTarget.value); setProblem(null); }} />
         {problem
-          ? <p id="github-repository-note" className="msg bad" role="alert">{PROBLEM_TEXT[problem]}</p>
+          ? <p id="github-repository-note" className="msg bad" role="alert"><FileText text={problem} /></p>
           : <p id="github-repository-note">Enter owner/name or paste a github.com URL. Nimble checks the repository once when you add it.</p>}
       </form>
     </Dialog>
@@ -141,8 +141,12 @@ export function GithubChoices() {
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
       {adding && <AddRepository taken={repositories} onClose={() => setAdding(false)}
         onAdd={(name) => {
-          setAdding(false);
-          void save({ repositories: [...githubSettings(setting("github")).repositories, name] });
+          const { repositories: current, ...rest } = githubSettings(setting("github"));
+          setProblem(null);
+          return saveSetting("github", { ...rest, repositories: [...current, name] }).then(() => {
+            setAdding(false);
+            return null;
+          }, String);
         }} />}
     </div>
   );
