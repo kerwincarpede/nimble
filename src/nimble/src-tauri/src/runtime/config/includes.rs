@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::*;
+use crate::bar::bar_presets;
 
 pub(super) const ROOT: &str = "settings.toml";
 pub(super) const VERSION: i64 = 2;
@@ -1234,9 +1235,6 @@ impl ConfigStore {
     pub(crate) fn upgrade_configuration(&self) -> Result<(), ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
-        if self.deleted() {
-            return self.restore_last_good();
-        }
         if self.uses_includes() {
             return Ok(());
         }
@@ -1301,7 +1299,48 @@ impl ConfigStore {
     }
 
     pub(crate) fn deleted(&self) -> bool {
-        self.last_good(LAST_GOOD).exists() && self.has_no_files()
+        self.last_good(LAST_GOOD).exists() && matches!(self.present("settings"), Ok(false))
+    }
+
+    fn holds_other_files(&self) -> bool {
+        let known = |name: &str| {
+            FILES.iter().any(|(file, _)| name == file_name(file))
+                || name.ends_with(".schema.json")
+                || name.ends_with(".last-good.toml")
+                || [
+                    bar_presets::FOLDER,
+                    "computers.toml",
+                    ".DS_Store",
+                    "desktop.ini",
+                    "Thumbs.db",
+                ]
+                .contains(&name)
+        };
+        match fs::read_dir(&self.folder) {
+            Ok(entries) => entries
+                .into_iter()
+                .any(|entry| entry.is_ok_and(|entry| !known(&entry.file_name().to_string_lossy()))),
+            Err(_) => fs::symlink_metadata(&self.folder).is_ok(),
+        }
+    }
+
+    pub(crate) fn nothing_left(&self) -> bool {
+        self.has_no_files() && !self.holds_other_files()
+    }
+
+    pub(crate) fn missing_reason(&self) -> String {
+        let folder = shown(&self.folder);
+        let (problem, fix) = if self.nothing_left() {
+            (
+                "is empty or missing",
+                "Connect its drive or put the folder back",
+            )
+        } else {
+            ("has no settings.toml", "Put the file back")
+        };
+        format!(
+            "{folder} {problem}, so Nimble is using your last working configuration and saves nothing. {fix}, or choose another folder in Settings → Configuration."
+        )
     }
 
     pub(crate) fn holds_earlier_version(&self) -> bool {
@@ -1327,27 +1366,23 @@ impl ConfigStore {
         let _ = fs::rename(self.last_good(LAST_GOOD_ASIDE), self.last_good(LAST_GOOD));
     }
 
-    fn restore_last_good(&self) -> Result<(), ConfigError> {
+    pub(crate) fn restore_last_good(&self) -> Result<(), ConfigError> {
+        let _guard = write_guard();
+        self.write_last_good_into(self)?;
+        self.include_snapshot(true).map(drop)
+    }
+
+    pub(super) fn write_last_good_into(&self, target: &Self) -> Result<(), ConfigError> {
         let (backup, bytes) = read_disk(&self.last_good(LAST_GOOD))?;
         Graph::default().read(&backup, &mut |_| Ok((backup.clone(), bytes.clone())))?;
         let mut contents = format!("#:schema {}\n", self.include_schema()).into_bytes();
         contents.extend(bytes);
-        fs::create_dir_all(&self.folder).map_err(io)?;
-        let root = self.folder.join(ROOT);
-        let mut file = match fs::File::create_new(&root) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
-            Err(error) => return Err(io(error)),
-        };
-        note_seen(&root, &revision(Some(&contents)));
-        let written = file.write_all(&contents).and_then(|()| file.sync_all());
-        drop(file);
-        note_disk_change();
-        if let Err(error) = written {
-            let _ = fs::remove_file(&root);
-            return Err(io(error));
+        let root = target.folder.join(ROOT);
+        if target.present("settings")? {
+            return Ok(());
         }
-        self.include_snapshot(true).map(drop)
+        note_seen(&root, &revision(Some(&contents)));
+        write_atomic(&root, &contents)
     }
 
     fn restore_root(&self, root: &Path, written: &[u8], original: Option<&[u8]>) {

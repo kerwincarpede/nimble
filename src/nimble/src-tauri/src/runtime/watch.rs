@@ -10,6 +10,24 @@ use super::config::{self, ConfigStore, FILES};
 use crate::bar::bar_presets;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
+const RETURN_CHECK: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+fn next_batch(
+    store: &ConfigStore,
+    receiver: &mpsc::Receiver<Option<DebounceEventResult>>,
+) -> Option<Option<DebounceEventResult>> {
+    if !store.deleted() {
+        return receiver.recv().ok()?.map(Some);
+    }
+    loop {
+        match receiver.recv_timeout(RETURN_CHECK) {
+            Ok(batch) => return batch.map(Some),
+            Err(mpsc::RecvTimeoutError::Timeout) if store.deleted() => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => return Some(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
 
 pub struct ConfigWatch {
     _debouncer: Option<Debouncer<RecommendedWatcher>>,
@@ -99,7 +117,9 @@ pub fn start(
     store: ConfigStore,
     changed: impl Fn(Option<&str>, String) + Send + 'static,
 ) -> Result<ConfigWatch, String> {
-    let _ = std::fs::create_dir_all(bar_presets::folder(store.folder()));
+    if !store.deleted() {
+        let _ = std::fs::create_dir_all(bar_presets::folder(store.folder()));
+    }
     bar_presets::reload(store.folder());
     if store.uses_includes() {
         return start_includes(store, changed);
@@ -179,15 +199,17 @@ fn start_includes(
     std::thread::Builder::new()
         .name("nimble-config-watch".into())
         .spawn(move || {
-            while let Ok(Some(result)) = receiver.recv() {
+            while let Some(result) = next_batch(&store, &receiver) {
+                let returned = result.is_none();
                 if result
                     .as_ref()
-                    .is_ok_and(|batch| touches_presets(batch, &folder))
+                    .and_then(|result| result.as_ref().ok())
+                    .is_some_and(|batch| touches_presets(batch, &folder))
                 {
                     reload_presets(&store, &changed);
                 }
                 let affected = match result {
-                    Ok(DebouncedEventBatch::Events(events)) => events
+                    Some(Ok(DebouncedEventBatch::Events(events))) => events
                         .iter()
                         .any(|event| paths.iter().any(|path| path.starts_with(&event.path))),
                     _ => true,
@@ -202,9 +224,10 @@ fn start_includes(
                     paths.extend(next);
                 }
                 watch_parents(&mut debouncer, &mut parents, &paths);
-                if last != revision {
+                if last != revision || returned {
                     let settings_changed = config::revision_part(&last, "settings")
-                        != config::revision_part(&revision, "settings");
+                        != config::revision_part(&revision, "settings")
+                        || returned;
                     last = revision.clone();
                     changed(
                         Some(if settings_changed {

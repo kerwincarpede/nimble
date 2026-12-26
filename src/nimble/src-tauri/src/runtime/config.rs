@@ -1621,6 +1621,13 @@ impl ConfigStore {
         if target.has_no_files() {
             self.copy_themes(&target)?;
         }
+        if self.deleted() && target.has_no_files() {
+            self.write_last_good_into(&target)?;
+            note_restored(&target.folder);
+            drop(_guard);
+            target.load()?;
+            return Ok(target);
+        }
         if self.uses_includes() || target.uses_includes() {
             if self.uses_includes() {
                 self.relocate_included(&target)?;
@@ -1670,6 +1677,27 @@ pub(crate) fn workspace_edit_notice() -> Option<String> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone()
+}
+
+static RESTORED: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn note_restored(folder: &Path) {
+    let notice = format!(
+        "Your configuration files were gone, so Nimble wrote your last working configuration to {}. It is one file, without your comments.",
+        shown(&folder.join(file_name("settings")))
+    );
+    RESTORED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(folder.to_path_buf(), notice);
+}
+
+pub(crate) fn restored_notice(folder: &Path) -> Option<String> {
+    RESTORED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(folder)
+        .cloned()
 }
 
 fn set_edit_notice(notice: Option<String>) {
@@ -1900,7 +1928,12 @@ impl ConfigStore {
             .iter()
             .filter_map(|namespace| file_of(namespace))
             .collect::<Vec<_>>();
-        self.include_edit(Some(based_on), &files, Some(data), edit, prepare)
+        let revision = self.include_edit(Some(based_on), &files, Some(data), edit, prepare)?;
+        RESTORED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.folder);
+        Ok(revision)
     }
 
     pub(crate) fn seed_earlier_workspaces(
