@@ -7609,6 +7609,75 @@ mod tests {
     }
 
     #[test]
+    fn undo_makes_the_window_that_was_main_main_again() {
+        use actions::{Action, Direction};
+        let config = main_and_stack(60);
+        let (state, mut tiler, screens) = navigation(&config);
+        let arranged = all_frames(&state);
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), arranged);
+
+        let order = tiler.engine.trees["A"].windows();
+        let (main, stacked) = (order[0], order[1]);
+        state.lock().unwrap().focused = stacked;
+        settle_history(&mut tiler, &screens, &config);
+        tiler
+            .action(Action::Move(Direction::Left), &screens, &config)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_ne!(tiler.engine.trees["A"].windows()[0], main);
+        state
+            .lock()
+            .unwrap()
+            .windows
+            .push(window(4, "Editor", rect(40, 10, 300, 300)));
+        settle_history(&mut tiler, &screens, &config);
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(
+            tiler.engine.trees["A"].windows(),
+            [&[main, 4], &order[1..]].concat()
+        );
+    }
+
+    #[test]
+    fn undoing_more_in_main_puts_every_window_back() {
+        use actions::Action;
+        let config = main_and_stack(60);
+        let (state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 3000, 1000));
+        state
+            .lock()
+            .unwrap()
+            .windows
+            .extend((4..=5).map(|id| window(id, "Editor", rect(40, 10, 300, 300))));
+        settle_history(&mut tiler, &screens, &config);
+        let arranged = all_frames(&state);
+        tiler.action(Action::MoreInMain, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_ne!(all_frames(&state), arranged);
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), arranged);
+    }
+
+    #[test]
+    fn undoing_grow_follows_the_main_size_setting_again() {
+        use actions::Action;
+        let config = main_and_stack(60);
+        let (state, mut tiler, screens) = navigation(&config);
+        tiler.action(Action::Grow, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(frame_of(&state, 1).width, 540);
+        settle_history(&mut tiler, &screens, &main_and_stack(70));
+        assert_eq!(frame_of(&state, 1).width, 630);
+    }
+
+    #[test]
     fn undo_floats_an_app_its_rule_floats_again() {
         use actions::Action;
         let config = TilingConfig {

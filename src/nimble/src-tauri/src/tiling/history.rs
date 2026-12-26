@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use super::actions::{Action, Direction};
-use super::main_stack::MainArea;
+use super::main_stack::{self, MainArea};
 use super::scrolling::Peek;
 use super::tree::{Container, Mode, Orientation, Rect, WindowId};
 use super::zones::Assignments;
@@ -19,6 +19,7 @@ pub(crate) struct Snapshot {
     tree: Option<Container>,
     mode: Option<Mode>,
     main_area: Option<MainArea>,
+    main_shape: Option<main_stack::Shape>,
     zones: Option<Assignments>,
     fullscreen: Option<WindowId>,
     floats: BTreeMap<WindowId, bool>,
@@ -336,6 +337,7 @@ impl Engine {
                 .cloned(),
             mode: self.workspace_modes.get(key).copied(),
             main_area: self.main_areas.get(key).copied(),
+            main_shape: self.main_shapes.get(key).cloned(),
             zones: self.zone_assignments.get(key).cloned(),
             fullscreen: self.fullscreen.get(key).copied(),
             floats,
@@ -445,11 +447,31 @@ impl Engine {
                     tree.remove(*id, orientation);
                 }
             }
+            let mut arrived = Vec::new();
             for id in &live {
                 if floats.get(id) == Some(&true) || ruled.contains(id) {
                     tree.remove(*id, orientation);
                 } else if !tree.holds(*id) {
-                    tree.insert(*id);
+                    arrived.push(*id);
+                }
+            }
+            if tree.mode == Mode::MainAndStack && !arrived.is_empty() {
+                let mut order = main_stack::order(&tree, snapshot.main_shape.as_ref());
+                let count = snapshot.main_area.unwrap_or_default().count;
+                let new_window = self
+                    .config
+                    .as_ref()
+                    .map(|config| config.main_and_stack.new_window)
+                    .unwrap_or_default();
+                main_stack::join(&mut order, &arrived, count, new_window);
+                tree = Container {
+                    mode: Mode::MainAndStack,
+                    ..Container::default()
+                };
+                tree.insert_all(&order);
+            } else {
+                for id in arrived {
+                    tree.insert(id);
                 }
             }
             for id in tree.windows() {
@@ -504,6 +526,14 @@ impl Engine {
             }
             None => {
                 self.main_areas.remove(key);
+            }
+        }
+        match snapshot.main_shape {
+            Some(shape) => {
+                self.main_shapes.insert(key.to_owned(), shape);
+            }
+            None => {
+                self.main_shapes.remove(key);
             }
         }
         match snapshot.zones {
