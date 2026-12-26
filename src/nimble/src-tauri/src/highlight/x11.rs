@@ -494,6 +494,7 @@ fn describe(client: Window, facts: WindowFacts, atoms: &Atoms) -> Option<Focused
         full_screen: facts.state.contains(&atoms._NET_WM_STATE_FULLSCREEN),
         pid: facts.pid.first().copied().unwrap_or_default(),
         window: u64::from(client),
+        corner_radius: None,
     })
 }
 
@@ -1051,6 +1052,7 @@ mod tests {
                 full_screen: true,
                 pid: 4242,
                 window: 77,
+                corner_radius: None,
             })
         );
         let legacy = WindowFacts {

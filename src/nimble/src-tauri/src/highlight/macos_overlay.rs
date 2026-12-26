@@ -223,7 +223,7 @@ fn apply_frame(
     let appkit = macos::appkit_frame(panel_rect, height);
     let out = paint::offset(&state.settings);
     let stroke = f64::from(state.settings.width);
-    let radius = paint::radius(&state.settings) + out;
+    let radius = paint::mark_radius(state) + out;
     let opacity = f64::from(state.settings.opacity) / 100.0;
     let rgb = paint::resolve_color(
         &state.settings,

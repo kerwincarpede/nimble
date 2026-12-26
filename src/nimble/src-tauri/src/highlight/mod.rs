@@ -278,6 +278,7 @@ pub struct Focused {
     pub full_screen: bool,
     pub pid: u32,
     pub window: u64,
+    pub corner_radius: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -301,6 +302,7 @@ pub struct HighlightState {
     pub fill: Option<f64>,
     pub label: String,
     pub serial: u64,
+    pub corner_radius: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -678,6 +680,7 @@ fn state_on(inner: &Inner, display: Display, mark: bool) -> HighlightState {
         fill: None,
         label: String::new(),
         serial: inner.serial,
+        corner_radius: None,
     }
 }
 
@@ -689,6 +692,10 @@ fn mark_state(inner: &Inner) -> HighlightState {
         solid: false,
         mark: true,
         fill: Some(MARK_MARGIN),
+        corner_radius: inner
+            .focused
+            .as_ref()
+            .and_then(|focused| focused.corner_radius),
         ..state_on(inner, Display::default(), false)
     }
 }
@@ -1776,6 +1783,32 @@ mod tests {
         assert_eq!(mark_frame(&inner), None);
     }
 
+    #[test]
+    fn the_automatic_mark_follows_the_corners_of_its_window() {
+        let mut inner = Inner {
+            settings: HighlightSettings {
+                roundness: Roundness::default(),
+                ..on()
+            },
+            focused: Some(Focused {
+                corner_radius: Some(16.0),
+                ..window(100.0)
+            }),
+            ..Inner::default()
+        };
+        let radius = |inner: &Inner| paint::mark_radius(&mark_state(inner));
+        assert_eq!(radius(&inner), 16.0);
+        let toolbar = mark_state(&inner);
+        inner.focused.as_mut().unwrap().corner_radius = Some(11.5);
+        assert_eq!(radius(&inner), 11.5);
+        assert_ne!(mark_state(&inner), toolbar, "a new radius redraws the mark");
+        inner.focused.as_mut().unwrap().corner_radius = None;
+        assert_eq!(radius(&inner), paint::auto_radius());
+        inner.focused.as_mut().unwrap().corner_radius = Some(16.0);
+        inner.settings.roundness = Roundness::Pixels(4);
+        assert_eq!(radius(&inner), 4.0);
+    }
+
     fn window(x: f64) -> Focused {
         Focused {
             rect: Rect {
@@ -1789,6 +1822,7 @@ mod tests {
             full_screen: false,
             pid: 1,
             window: 7,
+            corner_radius: None,
         }
     }
 

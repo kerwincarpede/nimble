@@ -3,6 +3,11 @@ use std::{
     sync::OnceLock,
 };
 
+use core_foundation::{
+    array::{CFArray, CFArrayRef},
+    base::{CFType, CFTypeRef, TCFType},
+    number::CFNumber,
+};
 use core_graphics::geometry::CGRect;
 
 use super::Rect;
@@ -18,6 +23,17 @@ type RegisterNotifyProc = unsafe extern "C" fn(Handler, u32, *mut c_void) -> i32
 type RequestNotificationsForWindows = unsafe extern "C" fn(i32, *const u32, i32) -> i32;
 type GetWindowBounds = unsafe extern "C" fn(i32, u32, *mut CGRect) -> i32;
 type UpdateSwitch = unsafe extern "C" fn(i32) -> i32;
+type QueryWindows = unsafe extern "C" fn(i32, CFArrayRef, i32) -> CFTypeRef;
+type CopyWindows = unsafe extern "C" fn(CFTypeRef) -> CFTypeRef;
+type AdvanceIterator = unsafe extern "C" fn(CFTypeRef) -> bool;
+type CreateCornerRadii = unsafe extern "C" fn(CFTypeRef) -> CFArrayRef;
+
+struct CornerCalls {
+    query: QueryWindows,
+    windows: CopyWindows,
+    advance: AdvanceIterator,
+    radii: CreateCornerRadii,
+}
 
 struct Calls {
     main_connection: MainConnectionId,
@@ -27,6 +43,7 @@ struct Calls {
     /// Holds and releases this app's screen updates; missing on a macOS
     /// that dropped them.
     updates: Option<(UpdateSwitch, UpdateSwitch)>,
+    corners: Option<CornerCalls>,
 }
 
 fn calls() -> Option<&'static Calls> {
@@ -64,6 +81,16 @@ fn calls() -> Option<&'static Calls> {
                                 std::mem::transmute::<*mut c_void, UpdateSwitch>(disable),
                                 std::mem::transmute::<*mut c_void, UpdateSwitch>(enable),
                             )
+                        }),
+                    corners: find(c"SLSWindowQueryWindows")
+                        .zip(find(c"SLSWindowQueryResultCopyWindows"))
+                        .zip(find(c"SLSWindowIteratorAdvance"))
+                        .zip(find(c"SLSWindowIteratorGetCornerRadii"))
+                        .map(|(((query, windows), advance), radii)| CornerCalls {
+                            query: std::mem::transmute::<*mut c_void, QueryWindows>(query),
+                            windows: std::mem::transmute::<*mut c_void, CopyWindows>(windows),
+                            advance: std::mem::transmute::<*mut c_void, AdvanceIterator>(advance),
+                            radii: std::mem::transmute::<*mut c_void, CreateCornerRadii>(radii),
                         }),
                 })
             }
@@ -114,6 +141,39 @@ pub(super) fn exists(window: u32) -> bool {
         let mut frame = CGRect::default();
         unsafe { (calls.bounds)((calls.main_connection)(), window, &raw mut frame) == 0 }
     })
+}
+
+pub(super) fn corner_radius(window: u32) -> Option<f64> {
+    let calls = calls()?;
+    let corners = calls.corners.as_ref()?;
+    let window = CFNumber::from(i32::try_from(window).ok()?);
+    let list = CFArray::from_CFTypes(&[window]);
+    let owned = |found: CFTypeRef| {
+        (!found.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(found) })
+    };
+    let radii: CFArray<CFNumber> = unsafe {
+        let query = owned((corners.query)(
+            (calls.main_connection)(),
+            list.as_concrete_TypeRef(),
+            1,
+        ))?;
+        let windows = owned((corners.windows)(query.as_CFTypeRef()))?;
+        if !(corners.advance)(windows.as_CFTypeRef()) {
+            return None;
+        }
+        let radii = (corners.radii)(windows.as_CFTypeRef());
+        if radii.is_null() {
+            return None;
+        }
+        CFArray::wrap_under_create_rule(radii)
+    };
+    largest_radius(radii.iter().filter_map(|radius| radius.to_f64()))
+}
+
+fn largest_radius(radii: impl Iterator<Item = f64>) -> Option<f64> {
+    radii
+        .filter(|radius| radius.is_finite() && *radius >= 0.0)
+        .reduce(f64::max)
 }
 
 /// Runs `body` with this app's screen updates held, so every window and
@@ -170,6 +230,23 @@ mod tests {
         );
         assert_eq!(event_window(payload.as_ptr().cast(), 2), None);
         assert_eq!(event_window(std::ptr::null(), 8), None);
+    }
+
+    #[test]
+    fn a_window_takes_the_roundest_of_its_corners() {
+        assert_eq!(
+            largest_radius([11.5, 11.5, 16.0, 16.0].into_iter()),
+            Some(16.0)
+        );
+        assert_eq!(largest_radius([0.0; 4].into_iter()), Some(0.0));
+        assert_eq!(largest_radius([f64::NAN, -1.0].into_iter()), None);
+        assert_eq!(largest_radius(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn a_window_the_server_does_not_know_has_no_corners() {
+        assert_eq!(corner_radius(u32::MAX), None);
+        assert_eq!(corner_radius(i32::MAX.unsigned_abs()), None);
     }
 
     #[test]

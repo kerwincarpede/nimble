@@ -599,6 +599,7 @@ fn focused_window(pid: i32) -> Option<(Focused, CFType)> {
             full_screen: facts.full_screen,
             pid: pid as u32,
             window: number.map_or(0, u64::from),
+            corner_radius: number.and_then(skylight::corner_radius),
         },
         window,
     ))

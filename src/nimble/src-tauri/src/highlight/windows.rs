@@ -516,6 +516,7 @@ fn describe(hwnd: HWND) -> Option<Focused> {
             },
             pid,
             window: hwnd.0 as usize as u64,
+            corner_radius: None,
         })
     }
 }
