@@ -1,4 +1,18 @@
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
+use std::time::Duration;
+
+pub(super) const TIME_TO_RECOVER: Duration = Duration::from_secs(10);
+
+pub(super) fn within<T: Send + 'static>(
+    limit: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (done, result) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    result.recv_timeout(limit).ok()
+}
 
 enum Stage {
     Idle,
@@ -147,6 +161,17 @@ pub(super) mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quitting_stops_waiting_for_a_recovery_that_is_stuck() {
+        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
+        let (release, stuck) = mpsc::channel::<()>();
+        assert_eq!(
+            within(Duration::from_millis(20), move || stuck.recv().is_ok()),
+            None
+        );
+        drop(release);
+    }
 
     #[test]
     fn windows_are_brought_back_once_however_often_nimble_is_asked_to_quit() {
