@@ -1608,4 +1608,37 @@ mod tests {
         state.retry_upgrade().unwrap().unwrap();
         state.set_setting("textScale", json!(130)).unwrap();
     }
+
+    #[test]
+    fn changing_to_an_empty_folder_brings_the_theme_files_along() {
+        let opened = Opened::new(&[(
+            "settings",
+            "version = 2\n[settings.bar.theme]\nid = \"studio\"\n",
+        )]);
+        let presets = opened.folder.join("presets");
+        std::fs::create_dir_all(presets.join("drafts")).unwrap();
+        let studio = "# Mine\ntype = \"bar\"\nname = \"Studio\"\n";
+        std::fs::write(presets.join("studio.toml"), studio).unwrap();
+        std::fs::write(presets.join("notes.txt"), "not a theme").unwrap();
+        std::fs::write(presets.join("drafts/later.toml"), studio).unwrap();
+        let state = opened.open();
+
+        let empty = opened.home.path().join("empty");
+        std::fs::create_dir_all(empty.join("presets")).unwrap();
+        std::fs::write(empty.join("presets/theirs.toml"), "type = \"bar\"\n").unwrap();
+        state.relocate(&empty).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(empty.join("presets/studio.toml")).unwrap(),
+            studio
+        );
+        assert!(empty.join("presets/theirs.toml").exists());
+        assert!(!empty.join("presets/notes.txt").exists());
+        assert!(!empty.join("presets/drafts").exists());
+
+        let used = opened.home.path().join("used");
+        std::fs::create_dir_all(&used).unwrap();
+        std::fs::write(used.join("settings.toml"), "version = 2\n").unwrap();
+        state.relocate(&used).unwrap();
+        assert!(!used.join("presets").exists());
+    }
 }

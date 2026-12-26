@@ -10,6 +10,7 @@ use serde_json::Value;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 use super::action::fnv1a;
+use crate::bar::bar_presets;
 
 mod includes;
 
@@ -1596,6 +1597,20 @@ impl ConfigStore {
         fs::symlink_metadata(self.file(name)).is_ok_and(|m| m.file_type().is_symlink())
     }
 
+    fn copy_themes(&self, target: &Self) -> Result<(), ConfigError> {
+        let to = bar_presets::folder(&target.folder);
+        for file in bar_presets::files(&self.folder) {
+            let Some(name) = file.file_name() else {
+                continue;
+            };
+            let copy = to.join(name);
+            if fs::symlink_metadata(&copy).is_err() {
+                write_atomic(&copy, &fs::read(&file).map_err(io)?)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn relocate(&self, to: &Path) -> Result<ConfigStore, ConfigError> {
         let target = ConfigStore {
             folder: to.to_path_buf(),
@@ -1603,6 +1618,9 @@ impl ConfigStore {
         };
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        if target.has_no_files() {
+            self.copy_themes(&target)?;
+        }
         if self.uses_includes() || target.uses_includes() {
             if self.uses_includes() {
                 self.relocate_included(&target)?;
