@@ -78,7 +78,7 @@ Nimble tries again when a file changes, when you choose **Reload**, and when it 
 
 **Export…** saves `settings.toml` and its included files as one ZIP. Inside it, the included files sit in a `parts` folder, and `settings.toml` points at them there. **Import…** takes a ZIP, and **Import folder…** takes a folder. Either one can hold this layout or the separate files of an earlier version.
 
-An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.
+An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. A `#:schema` line that Nimble wrote now points at this computer's schema. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.
 
 :::caution
 Either import replaces your whole configuration straight away, including its commands, without asking first. Choose **Export…** first. Only import files you trust, because a configuration can run commands.

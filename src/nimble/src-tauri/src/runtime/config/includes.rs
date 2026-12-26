@@ -1637,6 +1637,19 @@ impl ConfigStore {
         Ok(self.include_snapshot(true)?.revision)
     }
 
+    fn point_at_own_schema(&self, bytes: &mut Vec<u8>) {
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return;
+        };
+        let (line, rest) = text.split_at(text.find(['\r', '\n']).unwrap_or(text.len()));
+        let name = line
+            .strip_prefix("#:schema ")
+            .and_then(|reference| super::super::schemas::referenced(reference.trim()));
+        if let Some(name) = name {
+            *bytes = format!("#:schema {}{rest}", self.schema(name)).into_bytes();
+        }
+    }
+
     fn write_bundle(&self, graph: &Graph) -> Result<(), ConfigError> {
         let root = self.folder.join(ROOT);
         check_link_writable(&root)?;
@@ -1659,6 +1672,9 @@ impl ConfigStore {
         };
         let result = (|| {
             let mut files = graph.bundle(&prefix)?;
+            for bytes in files.values_mut() {
+                self.point_at_own_schema(bytes);
+            }
             let bytes = files
                 .remove(Path::new(ROOT))
                 .expect("the bundle has a root");
@@ -2342,6 +2358,33 @@ wmClass = "Gimp"
             .unwrap();
         assert_eq!(other.load().unwrap().document, before);
         assert!(archive_name(Path::new("parts/../../personal.toml")).is_err());
+    }
+
+    #[test]
+    fn an_imported_setup_points_at_the_schema_on_this_computer() {
+        let (_from, source) = fixture();
+        let schema = |store: &ConfigStore| format!("#:schema {}\n", store.include_schema());
+        let body = "version = 2\ninclude = [\"parts/mine.toml\"]\n[settings]\ntheme = \"dark\"\n";
+        write(&source, ROOT, &format!("{}{body}", schema(&source)));
+        let own = "#:schema https://example.com/schemas/mine.json\n[tiling]\ninner = 4\n";
+        write(&source, "parts/mine.toml", own);
+        let archive = source.folder.join("setup.zip");
+        source.export(&archive).unwrap();
+        for folder in [false, true] {
+            let (_to, target) = fixture();
+            write(&target, ROOT, "version = 2\n");
+            let revision = target.current_revision().unwrap();
+            if folder {
+                target.import_folder(&source.folder, &revision).unwrap();
+            } else {
+                target.import(&archive, &revision).unwrap();
+            }
+            let written = fs::read_to_string(target.folder.join(ROOT)).unwrap();
+            assert!(written.starts_with(&schema(&target)), "{written}");
+            assert_ne!(schema(&target), schema(&source));
+            let (graph, _) = target.included();
+            assert_eq!(graph.sources[1].bytes, own.as_bytes());
+        }
     }
 
     #[test]
