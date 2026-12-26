@@ -1,6 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use super::safe_link;
 use crate::bar::ai_usage::providers::reset::timestamp;
 
 pub(super) const HISTORY: usize = 10;
@@ -218,7 +219,10 @@ fn failing(head: &Value) -> Option<Failing> {
         .or_else(|| {
             failed.first().map(|context| Failing {
                 name: text(&context["name"]).or_else(|| text(&context["context"])),
-                url: text(&context["url"]).or_else(|| text(&context["targetUrl"])),
+                url: [&context["url"], &context["targetUrl"], &head["url"]]
+                    .into_iter()
+                    .filter_map(text)
+                    .find(|url| safe_link(url)),
             })
         })
 }
@@ -563,6 +567,26 @@ pub(super) mod tests {
             Some(Failing {
                 name: Some("desktop".into()),
                 url: Some("https://github.com/o/r/actions/runs/desktop".into())
+            })
+        );
+    }
+
+    #[test]
+    fn a_failure_reported_from_outside_github_links_to_its_commit() {
+        let status = json!({"pageInfo": {"hasNextPage": false}, "nodes": [{
+            "context": "ci/jenkins", "state": "FAILURE", "createdAt": "2026-12-16T07:00:00Z",
+            "targetUrl": "https://ci.example.com/1"}]});
+        let head = commit("c1", Some("FAILURE"), status);
+        let card = card(
+            &repository(vec![head], json!({"totalCount": 0, "nodes": []})),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            card.failing,
+            Some(Failing {
+                name: Some("ci/jenkins".into()),
+                url: Some("https://github.com/o/r/commit/c1".into())
             })
         );
     }
