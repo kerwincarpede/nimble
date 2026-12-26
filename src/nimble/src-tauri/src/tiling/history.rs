@@ -38,6 +38,11 @@ impl Snapshot {
             && self.peek == other.peek
     }
 
+    fn holds(&self, id: WindowId) -> bool {
+        self.floating_frames.contains_key(&id)
+            || self.tree.as_ref().is_some_and(|tree| tree.holds(id))
+    }
+
     fn keep_latest_frames(&mut self, latest: &BTreeMap<WindowId, Rect>) {
         for (id, frame) in &mut self.floating_frames {
             if let Some(latest) = latest.get(id) {
@@ -66,13 +71,20 @@ struct Steps {
 pub(crate) struct History {
     workspaces: BTreeMap<String, Steps>,
     bench: Option<BenchRun>,
-    drag: Option<(String, BTreeMap<String, Snapshot>)>,
+    drag: Option<Drag>,
     /// Every Workspace as it was when the dragged window was picked up.
     pickup: Option<BTreeMap<String, Snapshot>>,
     /// Each Workspace as it was before a tile's edge, dragged by hand,
     /// resized it in this pass.
     resized: BTreeMap<String, Snapshot>,
     floating_again: BTreeMap<WindowId, Rect>,
+}
+
+#[derive(Debug)]
+struct Drag {
+    name: String,
+    window: WindowId,
+    before: BTreeMap<String, Snapshot>,
 }
 
 #[derive(Debug)]
@@ -614,22 +626,33 @@ impl Engine {
     /// drag; [`Self::end_drop`] records it once the drop is placed.
     pub(super) fn begin_drop(&mut self, screens: &[Screen]) {
         let pickup = self.history.pickup.take();
-        let Some(name) = self
+        let Some((name, window)) = self
             .dropped
             .as_ref()
-            .and_then(|drop| drop_name(&drop.gesture, drop.hit))
+            .and_then(|drop| Some((drop_name(&drop.gesture, drop.hit)?, drop.id)))
         else {
             return;
         };
         let before = pickup.unwrap_or_else(|| self.snapshots(screens));
-        self.history.drag = Some((name.to_owned(), before));
+        self.history.drag = Some(Drag {
+            name: name.to_owned(),
+            window,
+            before,
+        });
     }
 
     pub(super) fn end_drop(&mut self, screens: &[Screen]) {
         if self.dropped.is_none()
-            && let Some((name, before)) = self.history.drag.take()
+            && let Some(drag) = self.history.drag.take()
         {
-            self.record_all(&name, before, screens);
+            let home = self.history_key(drag.window, screens);
+            let changed_workspace = drag
+                .before
+                .iter()
+                .any(|(key, before)| before.holds(drag.window) && home.as_ref() != Some(key));
+            if !changed_workspace {
+                self.record_all(&drag.name, drag.before, screens);
+            }
         }
     }
 

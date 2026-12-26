@@ -13502,6 +13502,41 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_on_another_display_records_no_step() {
+        for point in [(1250, 250), (1020, 250)] {
+            let screens = [
+                screen("A", "Built-in", rect(0, 0, 1000, 500), true),
+                screen("B", "External", rect(1000, 0, 1000, 500), false),
+            ];
+            let mut windows = vec![
+                window(1, "Editor", rect(0, 0, 100, 100)),
+                window(2, "Mail", rect(500, 0, 100, 100)),
+                window(3, "Chat", rect(1000, 0, 100, 100)),
+                window(4, "Notes", rect(1500, 0, 100, 100)),
+            ];
+            let config = no_gaps();
+            let mut engine = Engine::default();
+            for _ in 0..2 {
+                let moves = engine.step(&screens, &windows, &config);
+                settle(&mut windows, &moves);
+            }
+            windows[0].frame = rect(point.0 - 50, 100, 500, 500);
+            assert!(engine.track_drag(1, windows[0].frame));
+            engine.pick_up(&screens);
+            engine.record_drop(1, windows[0].frame, point.0, point.1);
+            engine.begin_drop(&screens);
+            for _ in 0..2 {
+                let moves = engine.step(&screens, &windows, &config);
+                settle(&mut windows, &moves);
+            }
+            assert!(engine.trees["B"].holds(1));
+            assert_eq!(engine.history.counts("A"), (0, 0), "{point:?}");
+            assert_eq!(engine.history.counts("B"), (0, 0), "{point:?}");
+            assert!(!engine.history.dragging());
+        }
+    }
+
+    #[test]
     fn a_drop_starts_its_step_from_where_the_window_was_picked_up() {
         let (mut engine, screens, mut windows, config) = pair();
         windows[0].frame = rect(600, 100, 500, 500);
