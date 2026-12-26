@@ -3125,6 +3125,9 @@ fn bar_gives_space_back_once() -> Result<(), String> {
     for _ in 0..2 {
         let mut nimble = Nimble::start_with_bar()?;
         shown_bars(&mut nimble)?;
+        wait_until("Windows sets the bar's space aside", || {
+            Ok(system.work_area()? != whole)
+        })?;
         let stopped = AtomicBool::new(false);
         let seen = std::thread::scope(|scope| {
             let watch = scope.spawn(|| {
