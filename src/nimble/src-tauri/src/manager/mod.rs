@@ -131,6 +131,7 @@ pub(crate) fn desk_colors(
 mod actions;
 mod cli;
 mod cli_choice;
+mod click_back;
 pub use cli::dispatch;
 #[cfg(windows)]
 mod console;
@@ -360,6 +361,8 @@ struct State {
     /// Pausing, a display change and some edits bring every Workspace's
     /// windows back; this hides the others once hiding is ready.
     rehide: Rehide,
+    /// Where the user clicked while `ClickBack` listened.
+    click: Option<(i32, i32)>,
     /// The current Workspace moved to another display, or a new window's
     /// focus made it current; select it there.
     reselect_current: bool,
@@ -630,6 +633,7 @@ struct Manager {
     quit: std::sync::OnceLock<Quitter>,
     snapped: Mutex<crate::tiling::snap::Originals>,
     carried: Mutex<std::collections::BTreeSet<crate::tiling::WindowId>>,
+    click_back: click_back::ClickBack,
     tiling_active: std::sync::atomic::AtomicBool,
     swipes_on: std::sync::atomic::AtomicBool,
     gestures: Mutex<CachedGestures>,
@@ -683,6 +687,7 @@ impl Manager {
                 quitting: false,
                 paused: false,
                 rehide: Rehide::Idle,
+                click: None,
                 reselect_current: false,
                 tiling_config: crate::tiling::TilingConfig::default(),
                 tiling_unread: false,
@@ -745,6 +750,7 @@ impl Manager {
             quit: std::sync::OnceLock::new(),
             snapped: Mutex::default(),
             carried: Mutex::default(),
+            click_back: click_back::ClickBack::default(),
             tiling_active: std::sync::atomic::AtomicBool::new(false),
             swipes_on: std::sync::atomic::AtomicBool::new(false),
             gestures: Mutex::default(),
@@ -3152,6 +3158,7 @@ impl Manager {
                             *tiling != state.tiling_config || state.tiling_unread
                         })
                     });
+                state.click = self.click_back.take();
                 let (next, changed, change) = Self::tile_state(
                     state,
                     tiler,
@@ -3161,6 +3168,7 @@ impl Manager {
                     known.get().map(Vec::as_slice).unwrap_or_default(),
                     debounce,
                 );
+                self.listen_for_click(state);
                 sample = next;
                 layout_change = change;
                 let sampled = match tiler.tick_focus() {
@@ -3174,6 +3182,7 @@ impl Manager {
             let known = read_config(false).known;
             let settings = || settings().inspect(|_| self.mark_tiling_read());
             self.update(|state| {
+                state.click = self.click_back.take();
                 let (next, changed, change) = Self::tile_state(
                     state,
                     &mut self.tiler.lock().unwrap(),
@@ -3183,6 +3192,7 @@ impl Manager {
                     &known,
                     debounce,
                 );
+                self.listen_for_click(state);
                 sample = next;
                 layout_change = change;
                 changed
@@ -3214,6 +3224,19 @@ impl Manager {
     /// Selects each display's Workspace again, as a switch does, so windows
     /// that came back are hidden without the user switching. The focus moves
     /// to the current Workspace only when the window that has it is hidden.
+    fn listen_for_click(&self, state: &State) {
+        let kept = state.desks.focus_off_current(state.screens());
+        self.click_back.listen(state.tiling() && kept.is_some());
+    }
+
+    /// Notes a click with the primary button, when one is listened for.
+    #[cfg_attr(windows, allow(dead_code))]
+    fn clicked(&self, at: impl FnOnce() -> Option<(i32, i32)>) {
+        if self.click_back.clicked(at) {
+            self.wake();
+        }
+    }
+
     fn rehide_after_resume(&self) {
         let (desks, current, previous, focus_hides) = {
             let mut state = self.state.lock().unwrap();
@@ -3381,6 +3404,17 @@ impl Manager {
                 let focused = tick_focus.unwrap_or_else(|| tiler.focused());
                 if restoring && tiler.restart.pending.is_none() {
                     state.desks.acknowledge_focus(focused);
+                }
+                if let Some((x, y)) = state.click.take()
+                    && let Some(kept) = state.desks.focus_off_current(&screens)
+                    && focused == Some(kept)
+                    && tiler
+                        .observed
+                        .iter()
+                        .any(|window| window.id == kept && window.frame.contains(x, y))
+                {
+                    state.desks.acknowledge_focus(None);
+                    tiler.leave_key_display();
                 }
                 let shown_by_focus = state.desks.observe_with_mode(
                     &tiler.observed,
@@ -4018,6 +4052,15 @@ static MANAGER: std::sync::OnceLock<std::sync::Arc<Manager>> = std::sync::OnceLo
 pub(crate) fn wake() {
     if let Some(manager) = MANAGER.get() {
         manager.wake();
+    }
+}
+
+/// Notes a click with the primary button. A pointer listener calls this for
+/// every click, so it reads the position only when it is wanted.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn clicked(at: impl FnOnce() -> Option<(i32, i32)>) {
+    if let Some(manager) = MANAGER.get() {
+        manager.clicked(at);
     }
 }
 
@@ -7839,6 +7882,28 @@ mod tests {
             json!([isolated_displays()[0]]),
             isolated_topology()[..1].to_vec(),
         )
+    }
+
+    #[test]
+    fn clicking_the_window_that_kept_focus_makes_its_workspace_current() {
+        let journey = FocusJourney::start();
+        let click = |at| {
+            journey.manager.clicked(|| Some(at));
+            journey.wait_and_tick();
+        };
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("7"), false)
+            .unwrap();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "7");
+        assert_eq!(journey.desktop.lock().unwrap().focused, Some(1));
+
+        click((1400, 200));
+        assert_eq!(journey.workspace(), "7");
+        click(frame_in(&journey.desktop, 1).centre());
+        assert_eq!(journey.workspace(), "1");
+        assert!(!journey.manager.click_back.clicked(|| unreachable!()));
     }
 
     #[test]

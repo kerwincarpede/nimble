@@ -223,6 +223,12 @@ fn tap(sender: &mpsc::Sender<Event>) {
                 let held = named_modifiers(event.get_flags().bits());
                 let at = event.location();
                 let at = (at.x.round() as i32, at.y.round() as i32);
+                let click = |button: Button| {
+                    if button == Button::Primary {
+                        crate::manager::clicked(|| Some(at));
+                    }
+                    CallbackResult::Keep
+                };
                 let send = |event| {
                     let _ = sender.send(event);
                     CallbackResult::Drop
@@ -241,14 +247,14 @@ fn tap(sender: &mpsc::Sender<Event>) {
                     ) => {
                         // Most clicks hold no key, so they skip reading the settings.
                         if held == Modifiers::default() {
-                            return CallbackResult::Keep;
+                            return click(button);
                         }
                         let Some(config) = crate::manager::tiling_config() else {
-                            return CallbackResult::Keep;
+                            return click(button);
                         };
                         let Some(gesture) = config.pointer.gesture(Platform::Macos, button, held)
                         else {
-                            return CallbackResult::Keep;
+                            return click(button);
                         };
                         pressed.set(Some(button));
                         send(Event::Press(gesture, at, Box::new(config)))

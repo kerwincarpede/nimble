@@ -1541,6 +1541,15 @@ impl Desks {
         self.last.retain(|_, history| !history.is_empty());
     }
 
+    /// The focused window, when its Workspace shows but another one is current.
+    pub fn focus_off_current(&self, screens: &[Screen]) -> Option<WindowId> {
+        self.observed_focus.filter(|id| {
+            self.members
+                .get(id)
+                .is_some_and(|desk| desk != self.current() && self.is_selected(desk, screens))
+        })
+    }
+
     pub fn acknowledge_focus(&mut self, focused: Option<WindowId>) {
         self.observed_focus = focused;
     }
