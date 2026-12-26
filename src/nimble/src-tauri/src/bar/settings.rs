@@ -1185,12 +1185,15 @@ impl BarSettings {
             self.change(change);
             return Ok(());
         };
-        let previous = self.saved_key(&change.id, connected).map(str::to_owned);
-        let mut choice = previous
-            .and_then(|id| self.displays.remove(&id))
-            .unwrap_or_default();
-        choice.name = Some(name.clone());
-        self.displays.insert(change.id.clone(), choice);
+        let named = self
+            .saved_key(&change.id, connected)
+            .filter(|key| *key != change.id)
+            .map(str::to_owned);
+        if let Some(key) = named {
+            change.id = key;
+        } else {
+            self.displays.entry(change.id.clone()).or_default().name = Some(name.clone());
+        }
         self.change(change);
         Ok(())
     }
@@ -2861,15 +2864,40 @@ mod tests {
         );
         bar.change_connected(change("new", "right"), &screens[..1], None)
             .unwrap();
-        assert!(!bar.displays.contains_key("old"));
+        assert!(!bar.displays.contains_key("new"));
         assert_eq!(
-            bar.choice("new", &screens).position.as_deref(),
+            bar.choice("new", &screens[..1]).position.as_deref(),
             Some("right")
         );
-        assert!(
-            bar.change_connected(change("old", "left"), &screens, None)
-                .is_err()
-        );
+    }
+
+    #[test]
+    fn changing_a_display_matched_by_name_keeps_its_section_and_comments() {
+        let folder = tempfile::tempdir().unwrap();
+        let text = "version = 2\n\n# The big one\n[settings.bar.displays.studio]\nname = \"Dell U2723QE\" # On the desk\nposition = \"top\" # For now\n";
+        std::fs::write(folder.path().join("settings.toml"), text).unwrap();
+        let store = ConfigStore::new(folder.path());
+        let mut bar: BarSettings =
+            serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap();
+        bar.change_connected(
+            DisplayChange {
+                id: "DELL.1".into(),
+                position: Some("bottom".into()),
+                ..DisplayChange::default()
+            },
+            &[("DELL.1".into(), "DELL U2723QE".into(), false)],
+            None,
+        )
+        .unwrap();
+        settings::save(&store, "bar", serde_json::to_value(&bar).unwrap()).unwrap();
+        let written = std::fs::read_to_string(folder.path().join("settings.toml")).unwrap();
+        for kept in [
+            "# The big one\n[settings.bar.displays.studio]\nname = \"Dell U2723QE\" # On the desk\n",
+            "position = \"bottom\" # For now\n",
+        ] {
+            assert!(written.contains(kept), "{written}");
+        }
+        assert!(!written.contains("DELL.1"), "{written}");
     }
 
     #[test]
