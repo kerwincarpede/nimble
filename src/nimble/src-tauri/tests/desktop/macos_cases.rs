@@ -1461,11 +1461,17 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
             let before = windows.field(1)?["text"].clone();
             let _ = fs::remove_file(&marker);
             open_tap_leader(&system)?;
+            let started = std::time::Instant::now();
             nimble.request(&json!({ "probe": "leaderRequest", "request": request }))?;
             system.tap("s")?;
             let typed = windows.field(1)?["text"] != before;
-            let ran = request["kind"] == "dismiss" || marker.exists();
-            early = typed && ran && system.shown(LEADER_MENU)?;
+            let shown = system.shown(LEADER_MENU)?;
+            let left = if request["kind"] == "dismiss" {
+                shown
+            } else {
+                marker.exists() && !shown
+            };
+            early = typed && left && started.elapsed() < Duration::from_millis(FADE);
             wait_until("the leader menu has faded", || {
                 system.shown(LEADER_MENU).map(|shown| !shown)
             })?;
@@ -1475,7 +1481,7 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
         }
         if !early {
             return Err(format!(
-                "After {request} the test window got no key while the menu faded."
+                "After {request} the keyboard or the menu did not leave in time."
             ));
         }
     }

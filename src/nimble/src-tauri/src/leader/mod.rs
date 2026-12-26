@@ -611,6 +611,18 @@ impl Exit {
         }
     }
 
+    async fn hide_now<R: Runtime>(&self, app: &AppHandle<R>) {
+        let (exit, handle) = (self.clone(), app.clone());
+        let (hidden, mut received) = tauri::async_runtime::channel(1);
+        let _ = app.run_on_main_thread(move || {
+            if exit.shown(&handle) {
+                hide_menu(&handle);
+            }
+            let _ = hidden.try_send(());
+        });
+        let _ = received.recv().await;
+    }
+
     fn remaining(&self) -> Duration {
         self.ends.saturating_duration_since(Instant::now())
     }
@@ -740,6 +752,13 @@ async fn run_menu_item(
         .as_ref()
         .and_then(|_| toggle::opens_on_app(&action, Platform::current()));
     let (menu, foreground) = menu.claim(app, exit).await?;
+    let runs_a_command = matches!(
+        action.targets.for_platform(Platform::current()),
+        runtime::action::Target::Command { .. }
+    );
+    if runs_a_command && exit.released() {
+        exit.hide_now(app).await;
+    }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = foreground;
     if let Close::BeforeAction { settle } = close_order(menu, input::session()) {
@@ -2646,6 +2665,29 @@ mod tests {
             &state,
             "a newer error replaces the one shown"
         ));
+    }
+
+    #[test]
+    fn a_command_hides_its_fading_menu_at_once_but_not_the_next_menu() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let state = app.state::<LeaderState>();
+        let hides = |exit: &Exit| {
+            *lock(&state.waiting_report) = Some("shown once the menu hides".into());
+            tauri::async_runtime::block_on(exit.hide_now(app));
+            lock(&state.waiting_report).is_none()
+        };
+        let exit = Exit::starting(app, 400);
+        assert!(hides(&exit));
+        assert!(!exit.remaining().is_zero());
+
+        state
+            .showings
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(!hides(&exit));
     }
 
     #[test]
