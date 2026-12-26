@@ -1272,7 +1272,7 @@ impl BarWindows for AppKit<'_> {
         KEYABLE.store(true, Ordering::Relaxed);
         window.makeKeyWindow();
         KEYABLE.store(false, Ordering::Relaxed);
-        true
+        window.isKeyWindow()
     }
 
     fn watch_pointer(&mut self, watch: bool) {
@@ -2030,7 +2030,12 @@ pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
             HOVER.replace(None);
             refresh_pointer_watch();
         }
-    })
+        if pinned || !open {
+            Ok(())
+        } else {
+            Err("The Workspace bar could not take the keyboard.".into())
+        }
+    })?
 }
 
 pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
