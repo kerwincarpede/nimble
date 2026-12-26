@@ -306,6 +306,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
     if (movedTo.current !== null) {
       const row = section.current?.querySelectorAll<HTMLElement>(".ws-act-list > li")[movedTo.current];
       movedTo.current = null;
+      returnFocus.current = false;
       if (document.activeElement === document.body) row?.focus();
       return;
     }
@@ -313,6 +314,7 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
       const rows = section.current?.querySelectorAll<HTMLElement>(".ws-act-list > li") ?? [];
       const next = rows[Math.min(removedAt.current, rows.length - 1)];
       removedAt.current = null;
+      returnFocus.current = false;
       (next ?? addButton)?.focus();
       return;
     }
@@ -392,7 +394,11 @@ function ActionSection({ heading, workspace, trigger, actions, results, benches,
           disabled={disabled}
           onClose={closeAdder}
           onAdd={(action) => {
-            void edit({ kind: "addAction", name: workspace, trigger, action })?.then((saved) => { if (saved) closeAdder(); });
+            void edit({ kind: "addAction", name: workspace, trigger, action })?.then((saved) => {
+              if (!saved) return;
+              returnFocus.current = document.activeElement === document.body || !!document.activeElement?.closest(".ws-act-adder");
+              setAdding(null);
+            });
           }}
         />
       )}

@@ -118,9 +118,10 @@ function WorkspaceLabel({ row, rows, disabled, onSave }: {
   const saved = row.label ?? "";
   const [from, setFrom] = useState(saved);
   const [draft, setDraft] = useState(saved);
+  const [sent, setSent] = useState<string | null>(null);
   if (from !== saved) {
     setFrom(saved);
-    setDraft(saved);
+    if (draft === from || validLabel(draft) === validLabel(saved) || draft === sent) setDraft(saved);
   }
   const problem = labelProblem(draft, rows, row.name);
   return <LabelField value={draft} automatic={workspaceLabels(rows.map((other) => other.name === row.name ? { name: other.name } : other))[rows.indexOf(row)]}
@@ -128,6 +129,7 @@ function WorkspaceLabel({ row, rows, disabled, onSave }: {
     onLeave={() => {
       const label = validLabel(draft);
       if (problem || label === (row.label ?? null)) return;
+      setSent(draft);
       onSave(label);
     }} />;
 }

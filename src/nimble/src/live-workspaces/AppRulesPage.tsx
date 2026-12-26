@@ -148,6 +148,7 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
 }) {
   const [choosing, setChoosing] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLElement>(null);
   const rule = ruleForApp(manualAppId(overlay, platform));
   const known = apps?.find((app) => ruleNamesApp(rule, platform, app) || app.name.toLowerCase() === overlay.toLowerCase());
   const name = known?.name ?? overlay;
@@ -156,10 +157,13 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
     toggle.current?.focus();
   };
   const choose = async (app: string) => {
-    if (await onChange(app)) close();
+    if (!(await onChange(app))) return;
+    const now = document.activeElement;
+    if (now === document.body || card.current?.contains(now)) close();
+    else setChoosing(false);
   };
   return (
-    <section className="ar-overlay" aria-label="Overlay app">
+    <section ref={card} className="ar-overlay" aria-label="Overlay app">
       {overlay ? <AppTile name={name} size={30} /> : <span className="ar-overlay-empty" aria-hidden="true" />}
       <div>
         <strong>{overlay ? `${name} follows focus` : "No overlay app"}</strong>

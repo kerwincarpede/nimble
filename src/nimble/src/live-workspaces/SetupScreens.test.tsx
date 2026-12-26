@@ -1463,6 +1463,19 @@ describe("Management strip", () => {
   });
 });
 
+it("opens Change key style without an earlier save's error", async () => {
+  const user = userEvent.setup();
+  backend({ tiling: styled(NIMBLE), saveError: "disk is full" });
+  page();
+  await open(user, /^Events/);
+  await replaceText(user, screen.getAllByRole("textbox", { name: "Command" })[0], "echo hi");
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("disk is full")).toBeVisible();
+  await open(user, /^Keys/);
+  await user.click(screen.getByText("Change key style…", { selector: "button" }));
+  expect(within(await screen.findByRole("dialog", { name: "Change key style" })).queryByRole("alert")).toBeNull();
+});
+
 it("says in the dialog why a key style could not be saved", async () => {
   const user = userEvent.setup();
   backend({ tiling: styled(NIMBLE), saveError: "disk is full" });

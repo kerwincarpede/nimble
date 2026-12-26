@@ -923,6 +923,22 @@ describe("leaving the Label field with a click", () => {
     await waitFor(() => expect(edits.mock.calls.map(([edit]) => edit.kind)).toEqual(["label", "color"]));
   });
 
+  it("keeps what you type while the last label saves", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const { edits } = backend([first, second], {}, new Promise<void>((resolve) => { finish = resolve; }));
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    const label = screen.getByRole("textbox", { name: "Label" });
+    await user.type(label, "t{Enter}");
+    await user.clear(label);
+    await user.type(label, "x");
+    finish();
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "label", name: "Code", label: "T" }));
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(label).toHaveValue("x");
+  });
+
   it("keeps a dialog the click opened, and lets it save", async () => {
     const user = userEvent.setup();
     const { edits } = backend([first, second]);
