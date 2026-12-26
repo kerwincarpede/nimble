@@ -530,17 +530,152 @@ fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
                 table.insert(key, new_value(field));
             }
         }
-    } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value)
-        && array.len() == values.len()
-    {
-        for (entry, value) in array.iter_mut().zip(values) {
-            merge_value(entry, value);
-        }
+    } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value) {
+        merge_array(array, values);
     } else if plain_value(old).as_ref() != Some(value) {
         let mut replacement = new_value(value);
         *replacement.decor_mut() = old.decor().clone();
         *old = replacement;
     }
+}
+
+struct ArrayEntry {
+    lead: String,
+    value: toml_edit::Value,
+    beside: String,
+}
+
+fn raw_text(raw: Option<&toml_edit::RawString>) -> &str {
+    raw.and_then(toml_edit::RawString::as_str)
+        .unwrap_or_default()
+}
+
+fn rest_of_line(text: &str) -> (&str, &str) {
+    match text.find('\n') {
+        Some(end) => text.split_at(end),
+        None => ("", text),
+    }
+}
+
+fn row_name(value: &toml::Value) -> Option<(&str, &toml::Value)> {
+    let row = value.as_table()?;
+    ["id", "name"]
+        .into_iter()
+        .find_map(|key| Some((key, row.get(key)?)))
+}
+
+fn match_entries(old: &[Option<toml::Value>], values: &[toml::Value]) -> Vec<Option<usize>> {
+    let mut used = vec![false; old.len()];
+    let mut found = vec![None; values.len()];
+    let mut pair = |same: &dyn Fn(usize, usize) -> bool| {
+        for (new, found) in found.iter_mut().enumerate() {
+            if found.is_none()
+                && let Some(entry) = (0..old.len()).find(|&entry| !used[entry] && same(entry, new))
+            {
+                used[entry] = true;
+                *found = Some(entry);
+            }
+        }
+    };
+    let equal = |entry: usize, new: usize| old[entry].as_ref() == Some(&values[new]);
+    pair(&|entry, new| entry == new && equal(entry, new));
+    pair(&equal);
+    pair(&|entry, new| {
+        row_name(&values[new])
+            .is_some_and(|name| old[entry].as_ref().and_then(row_name) == Some(name))
+    });
+    if old.len() == values.len() {
+        pair(&|entry, new| entry == new);
+    }
+    found
+}
+
+fn merge_array(array: &mut toml_edit::Array, values: &[toml::Value]) {
+    let plain: Vec<_> = array.iter().map(plain_value).collect();
+    let found = match_entries(&plain, values);
+    if array.len() == values.len() && found.iter().enumerate().all(|(i, at)| *at == Some(i)) {
+        for (entry, value) in array.iter_mut().zip(values) {
+            merge_value(entry, value);
+        }
+        return;
+    }
+    let mut opening = String::new();
+    let mut old: Vec<ArrayEntry> = Vec::new();
+    for value in array.iter() {
+        let prefix = raw_text(value.decor().prefix());
+        let (beside, lead) = rest_of_line(prefix);
+        old.last_mut()
+            .map_or(&mut opening, |entry| &mut entry.beside)
+            .push_str(beside);
+        old.push(ArrayEntry {
+            lead: lead.to_owned(),
+            value: value.clone(),
+            beside: String::new(),
+        });
+    }
+    let mut ending = String::new();
+    if let Some(last) = old.last_mut().filter(|_| !array.trailing_comma()) {
+        ending.push_str(raw_text(last.value.decor().suffix()));
+        last.value.decor_mut().set_suffix("");
+    }
+    ending.push_str(raw_text(Some(array.trailing())));
+    let (beside, closing) = rest_of_line(&ending);
+    old.last_mut()
+        .map_or(&mut opening, |entry| &mut entry.beside)
+        .push_str(beside);
+    let first_lead = old.first().map(|entry| entry.lead.clone());
+    let line = old
+        .iter()
+        .map(|entry| entry.lead.as_str())
+        .chain([closing])
+        .find(|lead| lead.contains('\n'))
+        .map(|lead| {
+            let indent = lead.rsplit('\n').next().unwrap_or_default();
+            let indent = if old.is_empty() { "  " } else { indent };
+            format!("\n{indent}")
+        });
+    let mut old: Vec<_> = old.into_iter().map(Some).collect();
+    let mut entries: Vec<ArrayEntry> = Vec::new();
+    for (value, at) in values.iter().zip(found) {
+        let mut entry = match at.and_then(|at| old[at].take()) {
+            Some(mut entry) => {
+                merge_value(&mut entry.value, value);
+                entry
+            }
+            None => ArrayEntry {
+                lead: line.clone().unwrap_or_else(|| " ".to_owned()),
+                value: new_value(value),
+                beside: String::new(),
+            },
+        };
+        if !entry.lead.contains('\n') {
+            entry.lead = match (&line, entries.last()) {
+                (Some(line), Some(last)) if last.beside.contains('#') => line.clone(),
+                (_, None) => first_lead.clone().unwrap_or_default(),
+                (_, Some(_)) if entry.lead.is_empty() => " ".to_owned(),
+                _ => entry.lead,
+            };
+        }
+        entries.push(entry);
+    }
+    let comma = array.trailing_comma() && !entries.is_empty();
+    array.clear();
+    let mut beside = opening;
+    for mut entry in entries {
+        entry
+            .value
+            .decor_mut()
+            .set_prefix(format!("{beside}{}", entry.lead));
+        beside = entry.beside;
+        array.push_formatted(entry.value);
+    }
+    let line_end = if beside.contains('#') && !closing.contains('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    array.set_trailing(format!("{beside}{line_end}{closing}"));
+    array.set_trailing_comma(comma);
 }
 
 fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize) {
@@ -2185,6 +2320,81 @@ pub fn write_location(app_config: &Path, folder: &Path) -> Result<(), ConfigErro
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn list_after(text: &str, values: Value) -> String {
+        let mut document = text.parse::<DocumentMut>().unwrap();
+        let fields = to_toml(&json!({ "list": values })).unwrap();
+        merge_table(document.as_table_mut(), fields.as_table().unwrap(), 1);
+        let written = document.to_string();
+        assert_eq!(
+            toml::from_str::<toml::Table>(&written).unwrap(),
+            *fields.as_table().unwrap(),
+            "{written}"
+        );
+        written
+    }
+
+    #[test]
+    fn changing_a_list_keeps_the_layout_and_comments_of_its_other_entries() {
+        let list =
+            "list = [ # Work\n  # the API\n  \"o/api\",\n  \"o/web\", # the site\n\n  # last\n]\n";
+        assert_eq!(
+            list_after(list, json!(["o/api", "o/web", "o/new"])),
+            "list = [ # Work\n  # the API\n  \"o/api\",\n  \"o/web\", # the site\n  \"o/new\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/web"])),
+            "list = [ # Work\n  \"o/web\", # the site\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/api"])),
+            "list = [ # Work\n  # the API\n  \"o/api\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!(["o/web", "o/api"])),
+            "list = [ # Work\n  \"o/web\", # the site\n  # the API\n  \"o/api\",\n\n  # last\n]\n"
+        );
+        assert_eq!(
+            list_after(list, json!([])),
+            "list = [ # Work\n\n  # last\n]\n"
+        );
+    }
+
+    #[test]
+    fn changing_a_list_leaves_every_way_of_writing_it_valid() {
+        for (before, values, after) in [
+            ("[]", json!(["a"]), "[\"a\"]"),
+            ("[\"a\"]", json!(["a", "b"]), "[\"a\", \"b\"]"),
+            ("[\"a\", \"b\"]", json!(["b", "c"]), "[\"b\", \"c\"]"),
+            ("[ \"a\", \"b\" ]", json!(["b"]), "[ \"b\" ]"),
+            (
+                "[\n  \"a\", # one\n  \"b\" # two\n]",
+                json!(["a", "b", "c"]),
+                "[\n  \"a\", # one\n  \"b\", # two\n  \"c\"\n]",
+            ),
+            (
+                "[\n  \"a\", # one\n  \"b\"]",
+                json!(["a"]),
+                "[\n  \"a\" # one\n]",
+            ),
+            ("[ # none\n  \"a\"]", json!([]), "[ # none\n]"),
+            (
+                "[\n  # \"o/example\",\n]",
+                json!(["a"]),
+                "[\n  \"a\"\n  # \"o/example\",\n]",
+            ),
+            (
+                "[\n  { id = \"x\", n = 1 }, # x\n  { id = \"y\", n = 1 }, # y\n]",
+                json!([{ "id": "y", "n": 2 }]),
+                "[\n  { id = \"y\", n = 2 }, # y\n]",
+            ),
+        ] {
+            assert_eq!(
+                list_after(&format!("list = {before}\n"), values),
+                format!("list = {after}\n")
+            );
+        }
+    }
 
     fn store() -> (tempfile::TempDir, ConfigStore) {
         let dir = tempfile::tempdir().unwrap();
