@@ -34,6 +34,7 @@ pub const CONFIG_CHANGED_EVENT: &str = "runtime://config-changed";
 const RETIRED_TRUST_FILE: &str = "trusted-commands.json";
 
 pub struct RuntimeState {
+    default_folder: PathBuf,
     app_config: PathBuf,
     app_data: PathBuf,
     workspace_data: PathBuf,
@@ -73,7 +74,11 @@ fn upgrade_reason(step: UpgradeStep, error: &config::ConfigError) -> String {
     )
 }
 
-fn upgrade_folder(store: &ConfigStore, workspace_data: &Path) -> Result<(), String> {
+fn upgrade_folder(
+    store: &ConfigStore,
+    workspace_data: &Path,
+    default: &Path,
+) -> Result<(), String> {
     let step = |step, result: Result<(), config::ConfigError>| {
         result.map_err(|error| upgrade_reason(step, &error))
     };
@@ -89,6 +94,14 @@ fn upgrade_folder(store: &ConfigStore, workspace_data: &Path) -> Result<(), Stri
         }
         return upgraded;
     }
+    if store.deleted() {
+        if store.folder() != default || default.is_symlink() || !store.nothing_left() {
+            return Err(store.missing_reason());
+        }
+        step(UpgradeStep::Upgrade, store.restore_last_good())?;
+        config::note_restored(store.folder());
+        return Ok(());
+    }
     upgrade_files(store, workspace_data)
 }
 
@@ -103,7 +116,9 @@ fn upgrade_files(store: &ConfigStore, workspace_data: &Path) -> Result<(), Strin
         )?;
     }
     step(UpgradeStep::Upgrade, store.upgrade_configuration())?;
-    step(UpgradeStep::Upgrade, store.load().map(drop))
+    step(UpgradeStep::Upgrade, store.load().map(drop))?;
+    store.forget_last_good_aside();
+    Ok(())
 }
 
 fn finish_upgrade(store: &ConfigStore, app_config: &Path, workspace_data: &Path) {
@@ -134,8 +149,11 @@ fn queue_retry<R: Runtime>(app: &AppHandle<R>) {
 
 pub fn retry_upgrade<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<RuntimeState>();
-    if let Some(Ok(revision)) = state.retry_upgrade() {
-        configuration_replaced(app, &revision);
+    let held = config::held_upgrade(state.store().folder()).is_some();
+    match state.retry_upgrade() {
+        Some(Ok(revision)) => configuration_replaced(app, &revision),
+        Some(Err(_)) if !held => start_watch(app),
+        _ => {}
     }
 }
 
@@ -213,8 +231,10 @@ impl RuntimeState {
     ) -> Self {
         let folder = config::read_location(&app_config, default);
         let _ = std::fs::remove_file(app_data.join(RETIRED_TRUST_FILE));
+        crate::bar::ai_usage::accounts::sweep_sign_ins(&app_data);
         let store = ConfigStore::new(folder).with_local(&workspace_data);
         let state = Self {
+            default_folder: default.to_path_buf(),
             inner: Mutex::new(store.clone()),
             workspace_data,
             watch: Mutex::new(None),
@@ -230,7 +250,7 @@ impl RuntimeState {
     }
 
     fn upgrade(&self, store: &ConfigStore) -> Result<String, String> {
-        let upgraded = upgrade_folder(store, &self.workspace_data);
+        let upgraded = upgrade_folder(store, &self.workspace_data, &self.default_folder);
         config::hold_upgrade(store.folder(), upgraded.clone().err());
         upgraded?;
         finish_upgrade(store, &self.app_config, &self.workspace_data);
@@ -343,7 +363,7 @@ impl RuntimeState {
             && (inner.uses_includes() || std::fs::symlink_metadata(inner.file("tiling")).is_ok());
         let moved = inner.relocate(to).map_err(|e| e.to_string())?;
         crate::manager::editor::relocated(&inner, &moved, &self.workspace_data, copied_tiling);
-        upgrade_folder(&moved, &self.workspace_data)?;
+        upgrade_folder(&moved, &self.workspace_data, &self.default_folder)?;
         config::write_location(&self.app_config, to).map_err(|e| e.to_string())?;
         config::hold_upgrade(moved.folder(), None);
         finish_upgrade(&moved, &self.app_config, &self.workspace_data);
@@ -1540,16 +1560,6 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_root_beside_other_configuration_files_is_left_to_the_user() {
-        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
-        let state = opened.open();
-        std::fs::remove_file(opened.folder.join("settings.toml")).unwrap();
-        assert!(state.retry_upgrade().is_none());
-        assert!(!opened.folder.join("settings.toml").exists());
-        assert!(state.store().load().unwrap().recovered_from.is_some());
-    }
-
-    #[test]
     fn changing_to_an_emptied_folder_used_before_copies_the_current_setup() {
         let opened = Opened::new(&[]);
         let state = opened.open();
@@ -1646,5 +1656,248 @@ mod tests {
         std::fs::write(used.join("settings.toml"), "version = 2\n").unwrap();
         state.relocate(&used).unwrap();
         assert!(!used.join("presets").exists());
+    }
+
+    #[test]
+    fn a_chosen_folder_that_goes_missing_is_left_alone_until_it_returns() {
+        for empty_mount_point in [false, true] {
+            let opened = Opened::new(&[]);
+            let mut state = opened.open();
+            let drive = opened.home.path().join("drive");
+            state.relocate(&drive).unwrap();
+            state.set_setting("theme", json!("dark")).unwrap();
+            let aside = opened.home.path().join("aside");
+            std::fs::rename(&drive, &aside).unwrap();
+            if empty_mount_point {
+                std::fs::create_dir(&drive).unwrap();
+            }
+            for restarted in [false, true] {
+                if restarted {
+                    state = opened.open();
+                } else {
+                    assert!(state.retry_upgrade().unwrap().is_err());
+                }
+                drop(watch::start(state.store(), |_, _| {}).unwrap());
+                let snapshot = state.store().load().unwrap();
+                let reason = snapshot.upgrade_error.unwrap();
+                assert!(reason.contains("is empty or missing"), "{reason}");
+                assert!(reason.contains("Settings → Configuration"), "{reason}");
+                assert_eq!(state.set_setting("theme", json!("light")), Err(reason));
+                assert_eq!(state.setting("theme"), Some(json!("dark")));
+                assert_eq!(drive.exists(), empty_mount_point);
+                assert!(!drive.join("settings.toml").exists());
+                assert!(!drive.join("presets").exists());
+            }
+            if empty_mount_point {
+                std::fs::remove_dir(&drive).unwrap();
+            }
+            std::fs::rename(&aside, &drive).unwrap();
+            state.retry_upgrade().unwrap().unwrap();
+            assert_eq!(state.store().load().unwrap().upgrade_error, None);
+            state.set_setting("theme", json!("light")).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_missing_chosen_folder_can_be_swapped_for_an_empty_one() {
+        let opened = Opened::new(&[]);
+        let state = opened.open();
+        let drive = opened.home.path().join("drive");
+        state.relocate(&drive).unwrap();
+        state.set_setting("theme", json!("dark")).unwrap();
+        for target in [opened.home.path().join("new"), drive.clone()] {
+            std::fs::remove_dir_all(state.store().folder()).unwrap();
+            assert!(state.retry_upgrade().unwrap().is_err());
+            let moved = state.relocate(&target).unwrap();
+            assert_eq!(moved.recovered_from, None);
+            assert_eq!(moved.upgrade_error, None);
+            assert_eq!(state.setting("theme"), Some(json!("dark")));
+            state.set_setting("textScale", json!(120)).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_deleted_root_beside_files_it_included_is_not_replaced() {
+        let opened = Opened::new(&[(
+            "settings",
+            "version = 2\ninclude = [\"keys.toml\"]\n[settings]\ntheme = \"dark\"\n",
+        )]);
+        std::fs::write(opened.folder.join("keys.toml"), "[tiling]\ninner = 6\n").unwrap();
+        let state = opened.open();
+        std::fs::remove_file(opened.folder.join("settings.toml")).unwrap();
+        for state in [state, opened.open()] {
+            let _ = state.retry_upgrade();
+            let reason = state.store().load().unwrap().upgrade_error.unwrap();
+            assert!(reason.contains("has no settings.toml"), "{reason}");
+            assert!(!opened.folder.join("settings.toml").exists());
+            assert_eq!(state.setting("theme"), Some(json!("dark")));
+        }
+        opened.write("settings", "version = 2\ninclude = [\"keys.toml\"]\n");
+        let state = opened.open();
+        state.set_setting("theme", json!("light")).unwrap();
+    }
+
+    #[test]
+    fn a_restored_configuration_is_announced_until_a_workspace_is_edited() {
+        let opened = Opened::new(&[]);
+        let state = opened.open();
+        state.set_setting("theme", json!("dark")).unwrap();
+        assert_eq!(config::restored_notice(&opened.folder), None);
+        std::fs::remove_dir_all(&opened.folder).unwrap();
+        let state = opened.open();
+        state.note_displays(&displays());
+        let notice = config::restored_notice(&opened.folder).unwrap();
+        assert!(notice.contains("last working configuration"), "{notice}");
+        assert!(notice.contains("settings.toml"), "{notice}");
+        let store = state.store();
+        store
+            .edit_workspaces(
+                &store.current_revision().unwrap(),
+                &["desks"],
+                &opened.local(),
+                |parts| {
+                    parts.insert(
+                        "desks".into(),
+                        json!({"named": [{"id": "code", "name": "Code"}]}),
+                    );
+                    Ok(())
+                },
+                || Ok(None),
+            )
+            .unwrap();
+        assert_eq!(config::restored_notice(&opened.folder), None);
+    }
+
+    #[test]
+    fn a_paused_setup_moved_to_an_emptied_folder_does_not_bring_its_old_one_back() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let other = opened.home.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(
+            other.join("settings.toml"),
+            "version = 2\n[settings]\ntextScale = 90\n",
+        )
+        .unwrap();
+        ConfigStore::new(&other)
+            .with_local(opened.local())
+            .load()
+            .unwrap();
+        std::fs::remove_file(other.join("settings.toml")).unwrap();
+        config::during_upgrade(config::UpgradeMoment::AfterWriting, || {
+            Err(config::ConfigError::Io("simulated read failure".into()))
+        });
+        let state = opened.open();
+        assert!(config::held_upgrade(&opened.folder).is_some());
+        let moved = state.relocate(&other).unwrap();
+        assert_eq!(moved.recovered_from, None);
+        assert_eq!(moved.document.namespaces["settings"]["textScale"], 120);
+        assert_eq!(moved.document.namespaces["tiling"]["inner"], 8);
+        state.set_setting("textScale", json!(130)).unwrap();
+    }
+
+    #[test]
+    fn a_folder_change_that_fails_copies_no_theme_files() {
+        let opened = Opened::new(&[]);
+        std::fs::create_dir_all(opened.folder.join("presets")).unwrap();
+        std::fs::write(
+            opened.folder.join("presets/studio.toml"),
+            "type = \"bar\"\n",
+        )
+        .unwrap();
+        let state = opened.open();
+        opened.write("settings", "version = [");
+        let empty = opened.home.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        assert!(state.relocate(&empty).is_err());
+        assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_folder_change_whose_theme_files_fail_can_be_tried_again() {
+        let opened = Opened::new(&[("settings", "version = 2\ninclude = [\"mine.toml\"]\n")]);
+        std::fs::write(
+            opened.folder.join("mine.toml"),
+            "[settings]\ntheme = \"dark\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(opened.folder.join("presets")).unwrap();
+        std::fs::write(
+            opened.folder.join("presets/studio.toml"),
+            "type = \"bar\"\n",
+        )
+        .unwrap();
+        let state = opened.open();
+        let empty = opened.home.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::write(empty.join("presets"), "in the way").unwrap();
+        assert!(state.relocate(&empty).is_err());
+        assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 1);
+        assert_eq!(state.store().folder(), opened.folder);
+        std::fs::remove_file(empty.join("presets")).unwrap();
+        state.relocate(&empty).unwrap();
+        assert!(empty.join("presets/studio.toml").exists());
+    }
+
+    #[test]
+    fn earlier_files_without_a_version_or_a_settings_file_are_upgraded_again() {
+        for (settings, scale) in [(Some("# Mine\ntextScale = 110\n"), 110), (None, 90)] {
+            let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+            let state = opened.open();
+            state.set_setting("textScale", json!(90)).unwrap();
+            std::fs::remove_file(opened.folder.join("settings.toml")).unwrap();
+            if let Some(settings) = settings {
+                opened.write("settings", settings);
+            }
+            opened.write("tiling", &TILING.replace("inner = 8", "inner = 6"));
+            state.retry_upgrade().unwrap().unwrap();
+            let snapshot = state.store().load().unwrap();
+            assert_eq!(snapshot.recovered_from, None);
+            assert_eq!(snapshot.document.namespaces["tiling"]["inner"], 6);
+            assert_eq!(state.setting("textScale"), Some(json!(scale)));
+            state.set_setting("textScale", json!(130)).unwrap();
+            assert_eq!(
+                files_named(&opened.local(), "configuration-before-upgrade"),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn a_current_or_empty_settings_file_without_a_version_is_left_to_the_user() {
+        for text in ["", "# Nothing yet\n", "[settings]\ntextScale = 110\n"] {
+            let opened = Opened::new(&[("settings", SETTINGS)]);
+            let state = opened.open();
+            opened.write("settings", text);
+            assert!(state.retry_upgrade().is_none());
+            assert!(state.store().load().unwrap().recovered_from.is_some());
+            assert_eq!(state.setting("textScale"), Some(json!(120)));
+        }
+    }
+
+    fn files_named(folder: &Path, part: &str) -> usize {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| {
+                if entry.path().is_dir() {
+                    files_named(&entry.path(), part)
+                } else {
+                    usize::from(entry.file_name().to_string_lossy().contains(part))
+                }
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_sign_in_cut_short_by_a_crash_is_removed_at_the_next_start() {
+        let opened = Opened::new(&[]);
+        let profiles = opened.home.path().join("data/ai-usage/codex");
+        for folder in [".sign-in-a1b2c3", "codex-1"] {
+            std::fs::create_dir_all(profiles.join(folder)).unwrap();
+            std::fs::write(profiles.join(folder).join("auth.json"), "{}").unwrap();
+        }
+        opened.open();
+        assert!(!profiles.join(".sign-in-a1b2c3").exists());
+        assert!(profiles.join("codex-1/auth.json").exists());
     }
 }

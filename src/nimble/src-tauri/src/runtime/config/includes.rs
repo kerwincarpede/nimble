@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::*;
+use crate::bar::bar_presets;
 
 pub(super) const ROOT: &str = "settings.toml";
 pub(super) const VERSION: i64 = 2;
@@ -1245,9 +1246,6 @@ impl ConfigStore {
     pub(crate) fn upgrade_configuration(&self) -> Result<(), ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
-        if self.deleted() {
-            return self.restore_last_good();
-        }
         if self.uses_includes() {
             return Ok(());
         }
@@ -1263,6 +1261,14 @@ impl ConfigStore {
         let legacy = Self::active_files(Some(self.bench_file()?));
         let mut paths = Vec::new();
         let mut expected = Parts::new();
+        let carried = if original.is_none() {
+            self.settings_set_aside()
+        } else {
+            None
+        };
+        if let Some(settings) = &carried {
+            expected.extend(parse("settings", settings)?);
+        }
         for (name, _) in legacy {
             if let Some(bytes) = self.read(name)? {
                 expected.extend(parse(name, &bytes).map_err(|error| match error {
@@ -1276,7 +1282,12 @@ impl ConfigStore {
                 }
             }
         }
-        let contents = legacy_root(&root, original.as_deref(), paths, &self.include_schema())?;
+        let contents = legacy_root(
+            &root,
+            original.as_deref().or(carried.as_deref()),
+            paths,
+            &self.include_schema(),
+        )?;
         upgrade_moment(UpgradeMoment::BeforeReading)?;
         let mut graph = Graph::default();
         let actual = graph.read(&root, &mut |path| {
@@ -1312,53 +1323,114 @@ impl ConfigStore {
     }
 
     pub(crate) fn deleted(&self) -> bool {
-        self.last_good(LAST_GOOD).exists() && self.has_no_files()
+        self.last_good(LAST_GOOD).exists() && matches!(self.present("settings"), Ok(false))
+    }
+
+    fn holds_other_files(&self) -> bool {
+        let known = |name: &str| {
+            FILES.iter().any(|(file, _)| name == file_name(file))
+                || name.ends_with(".schema.json")
+                || name.ends_with(".last-good.toml")
+                || [
+                    bar_presets::FOLDER,
+                    "computers.toml",
+                    ".DS_Store",
+                    "desktop.ini",
+                    "Thumbs.db",
+                ]
+                .contains(&name)
+        };
+        match fs::read_dir(&self.folder) {
+            Ok(entries) => entries
+                .into_iter()
+                .any(|entry| entry.is_ok_and(|entry| !known(&entry.file_name().to_string_lossy()))),
+            Err(_) => fs::symlink_metadata(&self.folder).is_ok(),
+        }
+    }
+
+    pub(crate) fn nothing_left(&self) -> bool {
+        self.has_no_files() && !self.holds_other_files()
+    }
+
+    pub(crate) fn missing_reason(&self) -> String {
+        let folder = shown(&self.folder);
+        let (problem, fix) = if self.nothing_left() {
+            (
+                "is empty or missing",
+                "Connect its drive or put the folder back",
+            )
+        } else {
+            ("has no settings.toml", "Put the file back")
+        };
+        format!(
+            "{folder} {problem}, so Nimble is using your last working configuration and saves nothing. {fix}, or choose another folder in Settings → Configuration."
+        )
     }
 
     pub(crate) fn holds_earlier_version(&self) -> bool {
+        if !self.last_good(LAST_GOOD).exists() {
+            return false;
+        }
+        if matches!(self.present("settings"), Ok(false)) {
+            return !self.has_no_files() && !self.holds_other_files();
+        }
         let root = self.folder.join(ROOT);
-        self.last_good(LAST_GOOD).exists()
-            && read_disk(&root)
-                .and_then(|(_, bytes)| parsed(&root, &bytes))
-                .is_ok_and(|parsed| {
-                    parsed.include.is_none()
-                        && parsed
-                            .version
-                            .as_ref()
-                            .and_then(toml::Value::as_integer)
-                            .is_some_and(|version| version < VERSION)
-                })
+        read_disk(&root)
+            .and_then(|(_, bytes)| parsed(&root, &bytes))
+            .is_ok_and(|parsed| {
+                parsed.include.is_none()
+                    && match &parsed.version {
+                        Some(version) => version.as_integer().is_some_and(|v| v < VERSION),
+                        None => {
+                            !parsed.table.is_empty()
+                                && !["settings", "tiling", "benches", "leaders"]
+                                    .iter()
+                                    .any(|section| parsed.table.contains_key(*section))
+                        }
+                    }
+            })
+    }
+
+    pub(super) fn forget_last_good(&self) {
+        let _ = fs::remove_file(self.last_good(LAST_GOOD));
     }
 
     pub(crate) fn set_last_good_aside(&self) -> Result<(), ConfigError> {
         fs::rename(self.last_good(LAST_GOOD), self.last_good(LAST_GOOD_ASIDE)).map_err(io)
     }
 
+    pub(crate) fn forget_last_good_aside(&self) {
+        let _ = fs::remove_file(self.last_good(LAST_GOOD_ASIDE));
+    }
+
+    fn settings_set_aside(&self) -> Option<Vec<u8>> {
+        let (path, bytes) = read_disk(&self.last_good(LAST_GOOD_ASIDE)).ok()?;
+        let parsed = parsed(&path, &bytes).ok()?;
+        let settings = toml::to_string(parsed.table.get("settings")?).ok()?;
+        Some(settings.into_bytes())
+    }
+
     pub(crate) fn put_last_good_back(&self) {
         let _ = fs::rename(self.last_good(LAST_GOOD_ASIDE), self.last_good(LAST_GOOD));
     }
 
-    fn restore_last_good(&self) -> Result<(), ConfigError> {
+    pub(crate) fn restore_last_good(&self) -> Result<(), ConfigError> {
+        let _guard = write_guard();
+        self.write_last_good_into(self)?;
+        self.include_snapshot(true).map(drop)
+    }
+
+    pub(super) fn write_last_good_into(&self, target: &Self) -> Result<(), ConfigError> {
         let (backup, bytes) = read_disk(&self.last_good(LAST_GOOD))?;
         Graph::default().read(&backup, &mut |_| Ok((backup.clone(), bytes.clone())))?;
         let mut contents = format!("#:schema {}\n", self.include_schema()).into_bytes();
         contents.extend(bytes);
-        fs::create_dir_all(&self.folder).map_err(io)?;
-        let root = self.folder.join(ROOT);
-        let mut file = match fs::File::create_new(&root) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
-            Err(error) => return Err(io(error)),
-        };
-        note_seen(&root, &revision(Some(&contents)));
-        let written = file.write_all(&contents).and_then(|()| file.sync_all());
-        drop(file);
-        note_disk_change();
-        if let Err(error) = written {
-            let _ = fs::remove_file(&root);
-            return Err(io(error));
+        let root = target.folder.join(ROOT);
+        if target.present("settings")? {
+            return Ok(());
         }
-        self.include_snapshot(true).map(drop)
+        note_seen(&root, &revision(Some(&contents)));
+        write_atomic(&root, &contents)
     }
 
     fn restore_root(&self, root: &Path, written: &[u8], original: Option<&[u8]>) {
@@ -1493,7 +1565,7 @@ impl ConfigStore {
         Ok(self.include_snapshot(true)?.revision)
     }
 
-    fn write_bundle(&self, graph: &Graph) -> Result<(), ConfigError> {
+    fn write_bundle(&self, graph: &Graph) -> Result<PathBuf, ConfigError> {
         let root = self.folder.join(ROOT);
         let parent = resolve_link(&root)?
             .parent()
@@ -1523,18 +1595,18 @@ impl ConfigStore {
             write_atomic(&root, &bytes)
         })();
         if result.is_err() && graph.sources.len() > 1 {
-            let _ = fs::remove_dir_all(parent.join(prefix));
+            let _ = fs::remove_dir_all(parent.join(&prefix));
         }
-        result
+        result.map(|()| parent.join(prefix))
     }
 
-    pub(super) fn relocate_included(&self, target: &Self) -> Result<(), ConfigError> {
+    pub(super) fn relocate_included(&self, target: &Self) -> Result<Option<PathBuf>, ConfigError> {
         if !target.has_no_files() {
-            return Ok(());
+            return Ok(None);
         }
         let (graph, parts) = self.included();
         parts?;
-        target.write_bundle(&graph)
+        target.write_bundle(&graph).map(Some)
     }
 }
 
@@ -2369,5 +2441,26 @@ wmClass = "Gimp"
             let saved = fs::read_to_string(store.folder.join(ROOT)).unwrap();
             assert!(saved.ends_with(&format!("{rows}\n{below}")), "{saved}");
         }
+    }
+
+    #[test]
+    fn a_change_no_file_can_hold_is_refused_instead_of_lost() {
+        let (_dir, store) = fixture();
+        let root =
+            "version = 2\ninclude = [{ path = \"parts/outer.toml\", into = \"tiling.outer\" }]\n";
+        write(&store, ROOT, root);
+        write(&store, "parts/outer.toml", "# Nothing yet\n");
+        let error = store
+            .modify_namespace("tiling", |value| {
+                value.as_mut().unwrap()["outer"] = json!(8);
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Could not save the changes to their source files"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(store.folder.join(ROOT)).unwrap(), root);
     }
 }

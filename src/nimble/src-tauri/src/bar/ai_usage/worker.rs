@@ -555,12 +555,7 @@ mod tests {
                     .start(Trigger::Refresh, true, interval, at(599))
                     .is_empty()
             );
-            assert_eq!(
-                schedule
-                    .start(Trigger::Refresh, true, interval, at(600))
-                    .len(),
-                1
-            );
+            assert_eq!(schedule.next(interval, at(599)), Some(at(600)));
         };
 
         settings.accounts[0].paused = true;
@@ -595,5 +590,69 @@ mod tests {
             schedule.resting_until("codex"),
             Some(now + Duration::from_secs(1800))
         );
+    }
+
+    #[test]
+    fn a_check_that_ends_while_its_account_is_paused_still_counts() {
+        use super::super::AiAccount;
+        let (now, unix) = (clock(), 10_000);
+        let at = |seconds: u64| now + Duration::from_secs(seconds);
+        let interval = Duration::from_secs(60);
+        for (result, resumed_first, next) in [
+            (Err(Error::RateLimited), false, 610),
+            (Err(Error::RateLimited), true, 610),
+            (Err(Error::TimedOut), false, 610),
+            (Err(Error::TimedOut), true, 610),
+        ] {
+            let mut settings = AiUsageSettings {
+                accounts: vec![AiAccount {
+                    id: "claude".into(),
+                    provider: ProviderId::Claude,
+                    name: None,
+                    nickname: None,
+                    paused: false,
+                    profile: None,
+                    identity: None,
+                }],
+                ..AiUsageSettings::default()
+            };
+            let limited = matches!(result, Err(Error::RateLimited));
+            let (mut schedule, mut state) = (Schedule::default(), State::default());
+            configure(&mut schedule, &mut state, &settings, (now, unix));
+            let job = schedule
+                .start(Trigger::Interval, true, interval, now)
+                .remove(0);
+            settings.accounts[0].paused = true;
+            configure(&mut schedule, &mut state, &settings, (at(5), unix + 5));
+            assert!(!schedule.running());
+            settings.accounts[0].paused = false;
+            if resumed_first {
+                configure(&mut schedule, &mut state, &settings, (at(6), unix + 6));
+                assert!(
+                    schedule
+                        .start(Trigger::Interval, true, interval, at(6))
+                        .is_empty()
+                );
+            }
+            assert!(schedule.finish(&job, limited, at(10)));
+            state.checked("claude", result, unix + 10);
+            if limited {
+                state.set_retry("claude", Some(unix + 610), unix + 10);
+                assert!(state.saved()["claude"].retry_at.is_some());
+            }
+            configure(&mut schedule, &mut state, &settings, (at(20), unix + 20));
+            assert!(
+                schedule
+                    .start(Trigger::Interval, true, interval, at(next - 1))
+                    .is_empty()
+            );
+            assert_eq!(
+                schedule
+                    .start(Trigger::Interval, true, interval, at(next))
+                    .len(),
+                1
+            );
+            assert_eq!(state.retry_at("claude").is_some(), limited);
+        }
     }
 }

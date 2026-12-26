@@ -62,7 +62,7 @@ Nimble watches `settings.toml` and every file it includes, and reloads them when
 
 If you save a mistake, Nimble keeps running with the last version that worked and says what's wrong. It won't save any change from the app until you fix the file. See [Troubleshooting](/nimble/troubleshooting/#configuration).
 
-If you delete every configuration file, Nimble writes that last working version back to `settings.toml`, as one file without your comments, when it starts or reloads. To start again with the default settings, quit Nimble, then delete the configuration files and the `last-good` folder in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things).
+If the whole configuration is gone from `~/.config/nimble`, Nimble writes that last working version back to `settings.toml`, as one file without your comments, when it starts or reloads, and **Workspaces** says so. If a folder you chose is empty or missing, such as one on a drive that isn't connected, or only `settings.toml` is gone, Nimble writes nothing there. It keeps using the last working version, saves nothing, and carries on with your files once they're back. To start again with the default settings, quit Nimble, then delete the configuration files and the `last-good` folder in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things).
 
 ### When an older configuration can't be upgraded
 

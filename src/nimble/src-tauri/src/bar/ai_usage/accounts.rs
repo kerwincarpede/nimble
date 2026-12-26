@@ -67,6 +67,22 @@ pub(super) fn profile_folder(data: &Path, account: &str) -> Result<PathBuf, Stri
         .join(usable_id(account)?))
 }
 
+const PENDING: &str = ".sign-in-";
+
+/// Removes the folders of sign-ins that a crash cut short.
+pub(crate) fn sweep_sign_ins(data: &Path) {
+    let Ok(entries) = std::fs::read_dir(data.join("ai-usage").join("codex")) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        if entry.file_name().to_string_lossy().starts_with(PENDING)
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// Sign-ins waiting in the browser, by account, with a generation so a
 /// finished sign-in never forgets a newer one for the same account.
 #[derive(Default)]
@@ -139,7 +155,7 @@ pub(super) fn sign_in_at(
     let profiles = folder.parent().unwrap_or(folder);
     std::fs::create_dir_all(profiles).map_err(|error| error.to_string())?;
     let pending = tempfile::Builder::new()
-        .prefix(".sign-in-")
+        .prefix(PENDING)
         .tempdir_in(profiles)
         .map_err(|error| error.to_string())?;
     machine.codex_home = Some(pending.path().to_path_buf());
