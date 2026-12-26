@@ -551,11 +551,14 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
         .iter()
         .filter_map(|value| value.as_table()?.get("name"))
         .collect();
+    let unchanged = unchanged_rows(tables, values);
     for (index, value) in values.iter().enumerate() {
         let Some(fields) = value.as_table() else {
             continue;
         };
-        let found = if let Some(id) = fields.get("id") {
+        let found = if unchanged[index].is_some() {
+            unchanged[index]
+        } else if let Some(id) = fields.get("id") {
             old.iter()
                 .position(|table| {
                     table
@@ -621,6 +624,7 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
                     t.get("id").is_none() && name_of(t).is_none_or(|name| !names.contains(&&name))
                 })
                 .then_some(index)
+                .filter(|index| !unchanged.contains(&Some(*index)))
         };
         let mut table = match found.and_then(|i| old[i].take()) {
             Some(table) => {
@@ -639,6 +643,27 @@ fn merge_tables(tables: &mut ArrayOfTables, values: &[toml::Value], depth: usize
         }
     }
     *tables = merged;
+}
+
+fn unchanged_rows(tables: &ArrayOfTables, values: &[toml::Value]) -> Vec<Option<usize>> {
+    let unnamed = |row: &toml::Table| {
+        !["id", "name", "platform"]
+            .iter()
+            .any(|key| row.contains_key(*key))
+    };
+    if !values.iter().filter_map(toml::Value::as_table).any(unnamed) {
+        return vec![None; values.len()];
+    }
+    let mut old: Vec<Option<toml::Table>> = tables.iter().map(table_value).collect();
+    values
+        .iter()
+        .map(|value| {
+            let row = value.as_table().filter(|row| unnamed(row))?;
+            let found = old.iter().position(|table| table.as_ref() == Some(row))?;
+            old[found] = None;
+            Some(found)
+        })
+        .collect()
 }
 
 fn new_table_entry() -> Table {
@@ -713,14 +738,22 @@ fn item_value(item: &Item) -> Option<toml::Value> {
 }
 
 fn table_item_value(item: &Item) -> Option<toml::Value> {
-    let Some(table) = item.as_table_like() else {
-        return item_value(item);
-    };
+    match item {
+        Item::Table(table) => table_value(table).map(toml::Value::Table),
+        Item::ArrayOfTables(tables) => tables
+            .iter()
+            .map(|table| table_value(table).map(toml::Value::Table))
+            .collect::<Option<Vec<_>>>()
+            .map(toml::Value::Array),
+        item => item_value(item),
+    }
+}
+
+fn table_value(table: &Table) -> Option<toml::Table> {
     table
         .iter()
         .map(|(key, value)| Some((key.to_owned(), table_item_value(value)?)))
-        .collect::<Option<toml::Table>>()
-        .map(toml::Value::Table)
+        .collect()
 }
 
 fn plain_value(value: &toml_edit::Value) -> Option<toml::Value> {
@@ -3793,5 +3826,56 @@ vertical = 12 # rows
         let before_err = PARSE_UNCACHED_CALLS.get();
         assert!(parse("tiling", broken).is_err());
         assert_eq!(PARSE_UNCACHED_CALLS.get(), before_err);
+    }
+
+    #[test]
+    fn removing_or_adding_an_app_rule_keeps_every_other_rule_s_comments() {
+        let (_dir, store) = store();
+        let first = "# Calculator is tiny
+[[rules]]
+bundleId = \"com.apple.calculator\"
+manage = \"float\" # calc
+
+";
+        let rest = "# Slack goes to chat
+[[rules]]
+bundleId = \"com.slack\"
+manage = \"tile\" # slack
+
+# OBS stays out
+[[rules]]
+bundleId = \"com.obs\"
+manage = \"exclude\" # obs
+";
+        let revision = write_text(&store, "tiling", &format!("version = 1\n\n{first}{rest}"));
+        let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
+        let removed = namespace["rules"].as_array_mut().unwrap().remove(0);
+        let revision = store
+            .save_namespace("tiling", namespace.clone(), &revision)
+            .unwrap();
+        assert_eq!(
+            file_text(&store, "tiling"),
+            format!("version = 1\n\n{rest}")
+        );
+
+        namespace["rules"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, removed);
+        let revision = store
+            .save_namespace("tiling", namespace.clone(), &revision)
+            .unwrap();
+        let saved = file_text(&store, "tiling");
+        assert!(saved.ends_with(rest), "{saved}");
+        assert_eq!(
+            store.peek_namespace("tiling").unwrap(),
+            Some(namespace.clone())
+        );
+
+        namespace["rules"][1]["manage"] = json!("float");
+        store
+            .save_namespace("tiling", namespace, &revision)
+            .unwrap();
+        assert!(file_text(&store, "tiling").ends_with(&rest.replace("\"tile\"", "\"float\"")));
     }
 }
