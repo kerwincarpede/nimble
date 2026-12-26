@@ -951,6 +951,10 @@ impl InputGate {
         self.pending.as_ref()?.deadline
     }
 
+    fn pointer_used(&mut self) -> bool {
+        self.pending.take().is_some()
+    }
+
     fn expire(&mut self, now: Instant) -> Option<Vec<String>> {
         let deadline = self.pending.as_ref()?.deadline?;
         if now < deadline {
@@ -1333,6 +1337,28 @@ mod tests {
             let response = gate.decide_with(typing(13, true, 'w'), Some(&hold), &menus, now);
             assert_eq!(response, Decision::Consume.into(), "{name}");
             assert_eq!(gate.chosen, Some((hold.path.clone(), "w".into())), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_click_or_scroll_while_a_leader_waits_leaves_its_key_to_the_app() {
+        let now = Instant::now();
+        let late = now + Duration::from_secs(1);
+        for mode in [TriggerMode::Tap, TriggerMode::Hold] {
+            let leader = LeaderTrigger {
+                mode,
+                ..held_right_command()
+            };
+            let mut gate = InputGate::default();
+            assert!(!gate.pointer_used());
+            gate.decide(right_command(true), Some(&leader), now);
+            assert!(gate.pointer_used());
+            assert!(!gate.pointer_used());
+            assert!(gate.expire(late).is_none());
+            let up = gate.decide(right_command(false), Some(&leader), late);
+            assert_eq!(up, Decision::Pass.into(), "{mode:?}");
+            let next = gate.decide(right_command(true), Some(&leader), late);
+            assert_eq!(next, Decision::Defer.into(), "{mode:?}");
         }
     }
 

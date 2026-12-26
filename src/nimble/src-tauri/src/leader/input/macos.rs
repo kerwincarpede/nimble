@@ -27,6 +27,7 @@ const KEY_STATE: i32 = if cfg!(feature = "simulated-keys") {
 } else {
     HID_SYSTEM_STATE
 };
+const SCROLL_COASTS: f64 = 0.25;
 const HYPER_KEY: u16 = KeyCode::F20;
 
 fn hyper_flags(include_shift: bool) -> CGEventFlags {
@@ -171,6 +172,9 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceKeyState(state_id: i32, key: u16) -> bool;
+    fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
+    fn CGEventSourceCounterForEventType(state_id: i32, event_type: u32) -> u32;
+    fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
     fn CGEventKeyboardGetUnicodeString(
         event: *mut c_void,
         max_length: std::ffi::c_ulong,
@@ -234,6 +238,39 @@ fn event_text(event: &CGEvent) -> Option<char> {
 
 fn key_is_down(key: u32) -> bool {
     unsafe { CGEventSourceKeyState(KEY_STATE, key as u16) }
+}
+
+fn button_is_down() -> bool {
+    (0..=4).any(|button| unsafe { CGEventSourceButtonState(KEY_STATE, button) })
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PointerCount {
+    clicks: u32,
+    scrolls: u32,
+    scroll_age: f64,
+}
+
+impl PointerCount {
+    fn read() -> Self {
+        let count = |event_type: CGEventType| unsafe {
+            CGEventSourceCounterForEventType(KEY_STATE, event_type as u32)
+        };
+        Self {
+            clicks: count(CGEventType::LeftMouseDown)
+                .wrapping_add(count(CGEventType::RightMouseDown))
+                .wrapping_add(count(CGEventType::OtherMouseDown)),
+            scrolls: count(CGEventType::ScrollWheel),
+            scroll_age: unsafe {
+                CGEventSourceSecondsSinceLastEventType(KEY_STATE, CGEventType::ScrollWheel as u32)
+            },
+        }
+    }
+
+    fn used_by(&self, now: &Self) -> bool {
+        let coasting = self.scroll_age < SCROLL_COASTS;
+        self.clicks != now.clicks || (!coasting && self.scrolls != now.scrolls)
+    }
 }
 
 fn accepts(key: u16, user_data: i64, source_pid: i64) -> bool {
@@ -358,6 +395,15 @@ fn run(driver: &Driver) {
     let gate = RefCell::new(InputGate::default());
     let hyper = RefCell::new(HyperGate::default());
     let deferred = RefCell::new(None::<CGEvent>);
+    let pointer = Cell::new(None::<PointerCount>);
+    let given_back = || {
+        let used = pointer
+            .get()
+            .is_some_and(|before| before.used_by(&PointerCount::read()));
+        (used && gate.borrow_mut().pointer_used())
+            .then(|| deferred.borrow_mut().take())
+            .flatten()
+    };
     let disabled = Cell::new(false);
     let _ = CGEventTap::with_enabled(
         CGEventTapLocation::HID,
@@ -438,6 +484,9 @@ fn run(driver: &Driver) {
                 }
             }
             let flags = event.get_flags();
+            if let Some(press) = given_back() {
+                replay(proxy, &press);
+            }
             if down && !repeat {
                 let current = u32::from(key);
                 gate.borrow_mut()
@@ -451,16 +500,18 @@ fn run(driver: &Driver) {
             } else {
                 Typed::default()
             };
+            let leader = code(key);
             let (response, generation) = driver.event(
                 &mut gate.borrow_mut(),
                 KeyEvent {
                     key: u32::from(key),
                     kind: kind(&event_type, key),
-                    code: code(key),
+                    code: leader,
                     down,
                     repeat,
                     injected: false,
-                    modified: modified(key, flags),
+                    modified: modified(key, flags)
+                        || (leader.is_some() && down && !repeat && button_is_down()),
                     text: typed.text,
                     modified_text: typed.modified_text,
                 },
@@ -471,6 +522,10 @@ fn run(driver: &Driver) {
                 &mut deferred.borrow_mut(),
                 || event.clone(),
             );
+            pointer.set(match response.decision {
+                Decision::Defer => Some(PointerCount::read()),
+                _ => pointer.get().filter(|_| gate.borrow().pending.is_some()),
+            });
             match response.decision {
                 Decision::Pass => CallbackResult::Keep,
                 Decision::Consume | Decision::Defer => CallbackResult::Drop,
@@ -513,6 +568,10 @@ fn run(driver: &Driver) {
                     unsafe {
                         CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait.as_secs_f64(), 1);
                     }
+                }
+                if let Some(press) = given_back() {
+                    press.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
+                    press.post(CGEventTapLocation::Session);
                 }
                 driver.tick(&mut gate.borrow_mut());
             }
@@ -637,6 +696,27 @@ mod tests {
             KeyKind::Modifier
         );
         assert_eq!(kind(&CGEventType::KeyDown, KeyCode::ANSI_A), KeyKind::Key);
+    }
+
+    #[test]
+    fn a_click_or_a_new_scroll_counts_as_using_the_pointer_but_a_coasting_one_does_not() {
+        let still = PointerCount {
+            clicks: 4,
+            scrolls: 90,
+            scroll_age: 3.0,
+        };
+        let coasting = PointerCount {
+            scroll_age: 0.02,
+            ..still
+        };
+        let clicked = PointerCount { clicks: 5, ..still };
+        let scrolled = PointerCount {
+            scrolls: 91,
+            ..still
+        };
+        assert!(!still.used_by(&still));
+        assert!(still.used_by(&clicked) && still.used_by(&scrolled));
+        assert!(coasting.used_by(&clicked) && !coasting.used_by(&scrolled));
     }
 
     #[test]

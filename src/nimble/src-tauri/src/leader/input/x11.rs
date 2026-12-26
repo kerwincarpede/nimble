@@ -1354,6 +1354,7 @@ fn remember_active_window(keyboard: &Keyboard, property: Atom) -> Result<()> {
     Ok(())
 }
 
+const BUTTONS: u16 = 0x1f00;
 const MENU_IDLE: Duration = Duration::from_secs(30);
 
 fn pointer_capture_supported(keyboard: &Keyboard) -> Result<bool> {
@@ -1362,11 +1363,17 @@ fn pointer_capture_supported(keyboard: &Keyboard) -> Result<bool> {
 }
 
 fn watch_pointer(keyboard: &Keyboard, enabled: bool) -> Result<()> {
-    let events = if enabled {
-        XIEventMask::RAW_BUTTON_PRESS | XIEventMask::RAW_MOTION
-    } else {
-        XIEventMask::default()
-    };
+    select_pointer_events(
+        keyboard,
+        if enabled {
+            XIEventMask::RAW_BUTTON_PRESS | XIEventMask::RAW_MOTION
+        } else {
+            XIEventMask::default()
+        },
+    )
+}
+
+fn select_pointer_events(keyboard: &Keyboard, events: XIEventMask) -> Result<()> {
     keyboard
         .connection
         .xinput_xi_select_events(
@@ -1612,6 +1619,7 @@ fn run(driver: &Driver) -> Result<()> {
     let mut gate = InputGate::default();
     let mut original: Option<(u8, XkbLockState)> = None;
     let mut lifted: Vec<Edge> = Vec::new();
+    let mut watching_clicks = false;
     let mut installed_hyper = None;
     let mut installed_runtime = None;
     let mut capture: Option<HyperCapture> = None;
@@ -1623,6 +1631,12 @@ fn run(driver: &Driver) -> Result<()> {
         // Input is frozen while a leader or the Hyper key is undecided.
         if original.is_none() && capture.is_none() {
             keyboard.release_replayed()?;
+        }
+        if watching_clicks && original.is_none() {
+            watching_clicks = false;
+            if menu_grab.is_none() {
+                watch_pointer(&keyboard, false)?;
+            }
         }
         let requested = driver.input.desktop_menu.current();
         if menu_grab.as_ref().is_some_and(|grab| {
@@ -1693,6 +1707,16 @@ fn run(driver: &Driver) -> Result<()> {
                                 )?;
                             }
                         }
+                    }
+                    continue;
+                }
+                Event::XinputRawButtonPress(_) if original.is_some() => {
+                    if gate.pointer_used()
+                        && let Some((first, initial_state)) = original.take()
+                    {
+                        let after = std::mem::take(&mut lifted);
+                        keyboard.replay(&grabbed, first, initial_state, after, &mut queue)?;
+                        gate.down.clear();
                     }
                     continue;
                 }
@@ -1789,7 +1813,8 @@ fn run(driver: &Driver) -> Result<()> {
             let modified = original.is_none()
                 && down
                 && code.is_some()
-                && keyboard.other_keys_down(event.detail)?;
+                && (u16::from(event.state) & BUTTONS != 0
+                    || keyboard.other_keys_down(event.detail)?);
             let text = if down && (gate.pending.is_some() || gate.holding.is_some()) {
                 original.and_then(|(trigger, _)| keyboard.typed(event, trigger))
             } else {
@@ -1820,6 +1845,10 @@ fn run(driver: &Driver) -> Result<()> {
                     keyboard
                         .connection
                         .allow_events(Allow::SYNC_KEYBOARD, event.time)?;
+                    if pointer_available {
+                        select_pointer_events(&keyboard, XIEventMask::RAW_BUTTON_PRESS)?;
+                        watching_clicks = true;
+                    }
                 }
                 Decision::Consume => {
                     if let Some((first, initial_state)) =
