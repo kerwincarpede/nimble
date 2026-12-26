@@ -162,10 +162,25 @@ fn seen_spec(script: &str) -> CommandSpec {
 const LANE_WAIT: std::time::Duration = std::time::Duration::from_millis(2 * TIMEOUT_MS + 5_000);
 const JUST_SAVED: std::time::Duration = std::time::Duration::from_secs(10);
 
-pub(super) fn run_detached(script: String) {
+pub(super) fn run_detached(script: String, failed: impl FnOnce(String) + Send + 'static) {
     std::thread::spawn(move || {
-        run(&shell(&script, Vec::new()));
+        let result = run(&shell(&script, Vec::new()));
+        if let Some(reason) = failure(&script, &result) {
+            failed(reason);
+        }
     });
+}
+
+fn failure(script: &str, result: &HookResult) -> Option<String> {
+    if result.ok {
+        return None;
+    }
+    let mut parts = vec![format!("Command: {}.", script.trim())];
+    if let Some(code) = result.code {
+        parts.push(format!("It exited with code {code}."));
+    }
+    parts.extend(result.message.clone());
+    Some(parts.join(" "))
 }
 
 /// The focused app's ID for `NIMBLE_FOCUSED_BUNDLE_ID`: the bundle ID on
@@ -695,7 +710,17 @@ mod tests {
         assert!(!failed.ok);
         assert_eq!(failed.code, Some(3));
         assert_eq!(failed.message.as_deref(), Some("first"));
-        run_detached(format!("printf done > '{}'", out.display()));
+        let (report, reports) = std::sync::mpsc::channel();
+        run_detached("echo no such site >&2; exit 3".into(), move |reason| {
+            report.send(reason).unwrap()
+        });
+        assert_eq!(
+            reports.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "Command: echo no such site >&2; exit 3. It exited with code 3. no such site"
+        );
+        run_detached(format!("printf done > '{}'", out.display()), |reason| {
+            panic!("{reason}")
+        });
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::fs::read_to_string(&out).unwrap() != "done" {
             assert!(std::time::Instant::now() < deadline);

@@ -628,7 +628,7 @@ Each runs a shell command when the Workspace or the focused window changes. See 
 ```
 
 - Write a key as modifiers and a key joined by `+`. Each key needs a modifier: `Alt` (or `Option`), `Shift`, `Control` (or `Ctrl`), `Super` (or `Command`, `Cmd`), or `Hyper` for all four. Name the key as printed, such as `A`, `1`, `F5` or `Space`, or by its code, such as `Semicolon`, `Equal`, `Comma` or `Backquote`.
-- A shell command runs with `sh -c`, or `cmd /C` on Windows, only while Nimble manages windows.
+- A shell command runs with `sh -c`, or `cmd /C` on Windows, only while Nimble manages windows. It stops after 60 seconds. If it fails, **Workspaces** says why until you press another command key.
 - `resize grow`, `resize shrink`, `snap grow` and `snap shrink` repeat while you hold the key. In [service mode](#service-keys), add `--stay` to stay in it after one.
 - `pause` pauses window management, like `nimble pause`. Window keys stop while Nimble is paused, so resume with **Resume** in **Workspaces** or `nimble resume`.
 - `reload` reads the configuration again.

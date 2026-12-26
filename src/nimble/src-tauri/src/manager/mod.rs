@@ -4364,7 +4364,10 @@ impl Manager {
             let _ = response.send(result);
             return;
         }
-        let error = result.err();
+        self.report_key_error(result.err());
+    }
+
+    fn report_key_error(&self, error: Option<String>) {
         self.update(|state| {
             if state.key_action_error == error {
                 return false;
@@ -4754,8 +4757,12 @@ fn run_loop(
             }
             Some(Binding::Run(script)) => {
                 if manager.state.lock().unwrap().tiling() {
-                    hooks::run_detached(script);
                     manager.complete_command(Ok(()), None);
+                    hooks::run_detached(script, |reason| {
+                        if let Some(manager) = MANAGER.get() {
+                            manager.report_key_error(Some(reason));
+                        }
+                    });
                 }
                 continue;
             }
