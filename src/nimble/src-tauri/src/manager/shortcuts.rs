@@ -378,7 +378,21 @@ impl Registrar for tauri::AppHandle {
                     event.state() == ShortcutState::Pressed,
                 ));
             })
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        {
+            let sender = tx.clone();
+            let press = move || {
+                let _ = sender.send(Event::Key(key.id(), true));
+                let _ = sender.send(Event::Key(key.id(), false));
+            };
+            crate::leader::shortcut::set_secure_window_key(
+                self,
+                key,
+                Some(std::sync::Arc::new(press)),
+            );
+        }
+        Ok(())
     }
     #[cfg(target_os = "linux")]
     fn unregister(&self, key: Shortcut) -> Result<(), String> {
@@ -391,7 +405,10 @@ impl Registrar for tauri::AppHandle {
     fn unregister(&self, key: Shortcut) -> Result<(), String> {
         self.global_shortcut()
             .unregister(key)
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        crate::leader::shortcut::set_secure_window_key(self, key, None);
+        Ok(())
     }
     fn portal(&self) -> bool {
         on_wayland()

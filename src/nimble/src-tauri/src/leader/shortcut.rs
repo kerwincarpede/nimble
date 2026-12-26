@@ -287,32 +287,27 @@ pub struct SecureHyperBinding {
     pub path: Vec<String>,
 }
 
+fn secure_extra_shift(modifiers: Modifiers, include_shift: bool) -> Option<bool> {
+    let base = Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER;
+    if modifiers == base | Modifiers::SHIFT {
+        Some(!include_shift)
+    } else {
+        (modifiers == base && !include_shift).then_some(false)
+    }
+}
+
 pub fn secure_hyper_bindings(
     triggers: &[LeaderTrigger],
     include_shift: bool,
 ) -> Vec<SecureHyperBinding> {
-    let base = Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER;
-    let full = base | Modifiers::SHIFT;
     triggers
         .iter()
         .filter(|trigger| trigger.mode == TriggerMode::Shortcut)
         .filter_map(|trigger| {
             let parsed = shortcut_of(trigger).ok()?;
-            let extra_shift = if include_shift {
-                if parsed.mods != full {
-                    return None;
-                }
-                false
-            } else if parsed.mods == base {
-                false
-            } else if parsed.mods == full {
-                true
-            } else {
-                return None;
-            };
             Some(SecureHyperBinding {
                 key: parsed.key,
-                extra_shift,
+                extra_shift: secure_extra_shift(parsed.mods, include_shift)?,
                 path: trigger.path.clone(),
             })
         })
@@ -320,12 +315,30 @@ pub fn secure_hyper_bindings(
 }
 
 #[cfg(target_os = "macos")]
-pub fn sync_secure_hotkeys<R: Runtime>(app: &AppHandle<R>, entries: Vec<SecureHyperBinding>) {
-    macos_secure::set_entries(app, entries);
+pub fn sync_secure_hotkeys<R: Runtime>(
+    app: &AppHandle<R>,
+    entries: Vec<SecureHyperBinding>,
+    include_shift: Option<bool>,
+) {
+    macos_secure::set_entries(app, entries, include_shift);
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_secure_window_key<R: Runtime>(
+    app: &AppHandle<R>,
+    key: Shortcut,
+    press: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+) {
+    macos_secure::set_window_key(app, key, press);
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn sync_secure_hotkeys<R: Runtime>(_app: &AppHandle<R>, _entries: Vec<SecureHyperBinding>) {}
+pub fn sync_secure_hotkeys<R: Runtime>(
+    _app: &AppHandle<R>,
+    _entries: Vec<SecureHyperBinding>,
+    _include_shift: Option<bool>,
+) {
+}
 
 #[cfg(target_os = "macos")]
 pub fn set_secure_input_active<R: Runtime>(app: &AppHandle<R>, active: bool) {
@@ -340,12 +353,12 @@ mod macos_secure {
     use std::collections::HashMap;
     use std::ffi::c_void;
     use std::ptr;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{Arc, Mutex, OnceLock};
 
     use tauri::{AppHandle, Runtime};
-    use tauri_plugin_global_shortcut::Code;
+    use tauri_plugin_global_shortcut::{Code, Shortcut};
 
-    use super::SecureHyperBinding;
+    use super::{SecureHyperBinding, secure_extra_shift};
 
     const SIGNATURE: u32 = u32::from_be_bytes(*b"GMBH");
     const EVENT_CLASS_KEYBOARD: u32 = u32::from_be_bytes(*b"keyb");
@@ -427,13 +440,23 @@ mod macos_secure {
 
     type FireCallback = Box<dyn Fn(Vec<String>) + Send + Sync>;
 
+    type Press = Arc<dyn Fn() + Send + Sync>;
+
+    #[derive(Clone)]
+    enum Pressed {
+        Cut(Vec<String>),
+        WindowKey(Press),
+    }
+
     struct SecureState {
         handler_installed: bool,
         next_id: u32,
         active: bool,
         desired: Vec<SecureHyperBinding>,
+        include_shift: Option<bool>,
+        window_keys: Vec<(Shortcut, Press)>,
         hotkeys: Vec<RegisteredHotKey>,
-        paths: HashMap<u32, Vec<String>>,
+        pressed: HashMap<u32, Pressed>,
         fire: Option<FireCallback>,
     }
 
@@ -446,8 +469,10 @@ mod macos_secure {
                 next_id: 1,
                 active: false,
                 desired: Vec::new(),
+                include_shift: None,
+                window_keys: Vec::new(),
                 hotkeys: Vec::new(),
-                paths: HashMap::new(),
+                pressed: HashMap::new(),
                 fire: None,
             })
         })
@@ -480,27 +505,68 @@ mod macos_secure {
         if !right_ctrl_in_secure {
             return EVENT_NOT_HANDLED_ERR;
         }
-        let path = {
+        let pressed = {
             let guard = state().lock().unwrap_or_else(|p| p.into_inner());
-            guard.paths.get(&hotkey_id.id).cloned()
+            guard.pressed.get(&hotkey_id.id).cloned()
         };
-        if let Some(path) = path {
-            let guard = state().lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(fire) = &guard.fire {
-                fire(path);
+        match pressed {
+            Some(Pressed::Cut(path)) => {
+                let guard = state().lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(fire) = &guard.fire {
+                    fire(path);
+                }
             }
-            return 0;
+            Some(Pressed::WindowKey(press)) => press(),
+            None => return EVENT_NOT_HANDLED_ERR,
         }
-        EVENT_NOT_HANDLED_ERR
+        0
     }
 
-    pub(super) fn set_entries<R: Runtime>(app: &AppHandle<R>, entries: Vec<SecureHyperBinding>) {
+    impl SecureState {
+        fn wanted(&self) -> Vec<(Code, bool, Pressed)> {
+            let cuts = self.desired.iter().map(|entry| {
+                (
+                    entry.key,
+                    entry.extra_shift,
+                    Pressed::Cut(entry.path.clone()),
+                )
+            });
+            let window_keys = self.window_keys.iter().filter_map(|(key, press)| {
+                let extra_shift = secure_extra_shift(key.mods, self.include_shift?)?;
+                Some((key.key, extra_shift, Pressed::WindowKey(press.clone())))
+            });
+            cuts.chain(window_keys).collect()
+        }
+    }
+
+    pub(super) fn set_window_key<R: Runtime>(
+        app: &AppHandle<R>,
+        key: Shortcut,
+        press: Option<Press>,
+    ) {
         let should_apply = {
             let mut guard = state().lock().unwrap_or_else(|p| p.into_inner());
-            if guard.desired == entries {
+            guard.window_keys.retain(|(held, _)| *held != key);
+            guard.window_keys.extend(press.map(|press| (key, press)));
+            guard.active && guard.include_shift.is_some()
+        };
+        if should_apply {
+            apply_on_main(app);
+        }
+    }
+
+    pub(super) fn set_entries<R: Runtime>(
+        app: &AppHandle<R>,
+        entries: Vec<SecureHyperBinding>,
+        include_shift: Option<bool>,
+    ) {
+        let should_apply = {
+            let mut guard = state().lock().unwrap_or_else(|p| p.into_inner());
+            if guard.desired == entries && guard.include_shift == include_shift {
                 return;
             }
             guard.desired = entries;
+            guard.include_shift = include_shift;
             guard.active || !guard.hotkeys.is_empty()
         };
         if should_apply {
@@ -515,7 +581,7 @@ mod macos_secure {
                 return;
             }
             guard.active = active;
-            !guard.desired.is_empty() || !guard.hotkeys.is_empty()
+            guard.include_shift.is_some() || !guard.hotkeys.is_empty()
         };
         if should_apply {
             apply_on_main(app);
@@ -531,8 +597,9 @@ mod macos_secure {
                     let _ = unsafe { UnregisterEventHotKey(hk.0) };
                 }
             }
-            guard.paths.clear();
-            if !guard.active || guard.desired.is_empty() {
+            guard.pressed.clear();
+            let wanted = guard.wanted();
+            if !guard.active || wanted.is_empty() {
                 return;
             }
             if guard.fire.is_none() {
@@ -563,14 +630,13 @@ mod macos_secure {
                     return;
                 }
             }
-            let entries = guard.desired.clone();
-            for entry in entries {
-                let Some(vk) = code_to_vk(entry.key) else {
+            for (key, extra_shift, pressed) in wanted {
+                let Some(vk) = code_to_vk(key) else {
                     continue;
                 };
                 let id = guard.next_id;
                 guard.next_id = guard.next_id.wrapping_add(1).max(1);
-                let mods = CONTROL_KEY_MASK | if entry.extra_shift { SHIFT_KEY_MASK } else { 0 };
+                let mods = CONTROL_KEY_MASK | if extra_shift { SHIFT_KEY_MASK } else { 0 };
                 let mut hk_ref: EventHotKeyRef = ptr::null_mut();
                 let err = unsafe {
                     RegisterEventHotKey(
@@ -587,7 +653,7 @@ mod macos_secure {
                 };
                 if err == 0 && !hk_ref.is_null() {
                     guard.hotkeys.push(RegisteredHotKey(hk_ref));
-                    guard.paths.insert(id, entry.path);
+                    guard.pressed.insert(id, pressed);
                 }
             }
         });
@@ -659,12 +725,92 @@ mod macos_secure {
             Code::F10 => 0x6D,
             Code::F11 => 0x67,
             Code::F12 => 0x6F,
+            Code::F13 => 0x69,
+            Code::F14 => 0x6B,
+            Code::F15 => 0x71,
+            Code::F16 => 0x6A,
+            Code::F17 => 0x40,
+            Code::F18 => 0x4F,
+            Code::F19 => 0x50,
+            Code::F20 => 0x5A,
+            Code::Insert => 0x72,
+            Code::Home => 0x73,
+            Code::PageUp => 0x74,
+            Code::Delete => 0x75,
+            Code::End => 0x77,
+            Code::PageDown => 0x79,
+            Code::NumpadDecimal => 0x41,
+            Code::NumpadMultiply => 0x43,
+            Code::NumpadAdd => 0x45,
+            Code::NumpadDivide => 0x4B,
+            Code::NumpadEnter => 0x4C,
+            Code::NumpadSubtract => 0x4E,
+            Code::NumpadEqual => 0x51,
+            Code::Numpad0 => 0x52,
+            Code::Numpad1 => 0x53,
+            Code::Numpad2 => 0x54,
+            Code::Numpad3 => 0x55,
+            Code::Numpad4 => 0x56,
+            Code::Numpad5 => 0x57,
+            Code::Numpad6 => 0x58,
+            Code::Numpad7 => 0x59,
+            Code::Numpad8 => 0x5B,
+            Code::Numpad9 => 0x5C,
             Code::ArrowLeft => 0x7B,
             Code::ArrowRight => 0x7C,
             Code::ArrowDown => 0x7D,
             Code::ArrowUp => 0x7E,
             _ => return None,
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn window_keys_on_hyper_work_in_password_fields_too() {
+            let press: Press = Arc::new(|| {});
+            let key = |chord: &str| (super::super::parse(chord).unwrap(), press.clone());
+            let mut secure = SecureState {
+                handler_installed: false,
+                next_id: 1,
+                active: false,
+                desired: vec![SecureHyperBinding {
+                    key: Code::KeyA,
+                    extra_shift: false,
+                    path: vec!["hyper".into(), "a".into()],
+                }],
+                include_shift: Some(true),
+                window_keys: vec![
+                    key("Hyper+KeyH"),
+                    key("Control+Alt+Super+KeyJ"),
+                    key("Alt+KeyK"),
+                ],
+                hotkeys: Vec::new(),
+                pressed: HashMap::new(),
+                fire: None,
+            };
+            let keys = |secure: &SecureState| -> Vec<_> {
+                let wanted = secure.wanted().into_iter();
+                wanted.map(|(key, shift, _)| (key, shift)).collect()
+            };
+            assert_eq!(keys(&secure), [(Code::KeyA, false), (Code::KeyH, false)]);
+            secure.include_shift = Some(false);
+            let without_shift = [(Code::KeyA, false), (Code::KeyH, true), (Code::KeyJ, false)];
+            assert_eq!(keys(&secure), without_shift);
+            secure.include_shift = None;
+            assert_eq!(keys(&secure), [(Code::KeyA, false)]);
+        }
+
+        #[test]
+        fn every_named_cut_key_a_mac_keyboard_has_works_in_password_fields() {
+            for name in crate::leader::model::MENU_KEY_NAMES {
+                let key = super::super::parse(&format!("Hyper+{name}")).unwrap().key;
+                let past_f20 = matches!(key, Code::F21 | Code::F22 | Code::F23 | Code::F24);
+                assert_eq!(code_to_vk(key).is_none(), past_f20, "{name}");
+            }
+        }
     }
 }
 

@@ -912,13 +912,13 @@ fn sync_secure_input<R: Runtime>(app: &AppHandle<R>, runtime: Option<input::Hype
         );
         (triggers, bindings.recording.is_some())
     };
-    let entries = match runtime {
-        Some(rt) if rt.secure_input && !recording => {
-            shortcut::secure_hyper_bindings(&triggers, rt.include_shift)
-        }
-        _ => Vec::new(),
-    };
-    shortcut::sync_secure_hotkeys(app, entries);
+    let include_shift = runtime
+        .filter(|runtime| runtime.secure_input && !recording)
+        .map(|runtime| runtime.include_shift);
+    let entries = include_shift
+        .map(|include_shift| shortcut::secure_hyper_bindings(&triggers, include_shift))
+        .unwrap_or_default();
+    shortcut::sync_secure_hotkeys(app, entries, include_shift);
 }
 
 fn present_menu<R: Runtime>(app: &AppHandle<R>, live: Snapshot, path: &[String]) {
