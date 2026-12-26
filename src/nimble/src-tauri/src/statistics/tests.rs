@@ -564,3 +564,12 @@ fn turning_sharing_off_stops_a_summary_that_is_still_connecting() {
     });
     assert!(started.elapsed() < Duration::from_secs(30));
 }
+
+#[test]
+fn the_summary_says_whether_the_focus_highlight_is_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = ConfigStore::new(folder.path()).upgraded();
+    assert!(!focus_highlight(&store));
+    crate::runtime::settings::save(&store, "highlight", json!({ "enabled": true })).unwrap();
+    assert!(focus_highlight(&store));
+}
