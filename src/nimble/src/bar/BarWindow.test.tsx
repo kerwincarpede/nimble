@@ -1127,6 +1127,20 @@ describe("System panel", () => {
     expect(chart.parentElement?.querySelector(".bar-system-readout")).toBeEmptyDOMElement();
   });
 
+  it.each(["rail-left", "rail-right"] as const)("moves between open panels with Up and Down on the %s bar", async (layout) => {
+    const user = userEvent.setup();
+    const state = displayState(0, false, layout);
+    mockSystem(state);
+    await user.click(await screen.findByRole("button", { name: "CPU: 18%" }));
+    await screen.findByRole("dialog", { name: "CPU" });
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("dialog", { name: "CPU" })).toBeVisible();
+    await user.keyboard("{ArrowDown}");
+    expect(await screen.findByRole("dialog", { name: "Memory" })).toBeVisible();
+    await user.keyboard("{ArrowUp}");
+    expect(await screen.findByRole("dialog", { name: "CPU" })).toBeVisible();
+  });
+
   it("keeps memory available on a narrow rail with window management off", async () => {
     const user = userEvent.setup();
     const state = displayState(0, false, "rail-left");

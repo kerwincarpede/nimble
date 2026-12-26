@@ -408,7 +408,7 @@ function Bar() {
     if (panel) {
       const island = islandOf(bar.current);
       const side = bar.current?.dataset.side ?? "top";
-      const across = !island || side === "top" || side === "bottom";
+      const across = side === "top" || side === "bottom";
       const [back, forward] = across ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
       const inward = { top: "ArrowDown", bottom: "ArrowUp", left: "ArrowRight", right: "ArrowLeft" }[side];
       if ((event.key === back || event.key === forward) && arrowsFree(active)) {
