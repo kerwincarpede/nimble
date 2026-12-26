@@ -1075,6 +1075,17 @@ mod tests {
         assert!(survived.exists(), "its first line of output ended it");
     }
 
+    #[test]
+    fn macos_can_ask_whether_a_command_may_control_another_app() {
+        let entitlements = include_str!("../../Entitlements.plist");
+        let info = include_str!("../../Info.plist");
+        let allowed = entitlements
+            .split_once("<key>com.apple.security.automation.apple-events</key>")
+            .is_some_and(|(_, value)| value.trim_start().starts_with("<true/>"));
+        assert!(allowed);
+        assert!(info.contains("<key>NSAppleEventsUsageDescription</key>"));
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn a_command_reads_and_writes_utf_8_when_nimble_has_no_text_encoding() {
