@@ -931,6 +931,15 @@ impl InputGate {
     }
 
     #[cfg(target_os = "macos")]
+    fn resume(&mut self, is_down: impl Fn(u32) -> bool) -> bool {
+        self.down.retain(|&key| is_down(key));
+        self.reconcile_taken(&is_down);
+        self.pending
+            .take_if(|pending| !is_down(pending.key))
+            .is_some()
+    }
+
+    #[cfg(target_os = "macos")]
     fn reconcile_taken(&mut self, is_down: impl Fn(u32) -> bool) {
         self.swallowed.retain(|&key| is_down(key));
         self.holding.take_if(|holding| !is_down(holding.key));
@@ -2304,6 +2313,27 @@ mod tests {
         assert_eq!(decide(&mut gate, typing(1, false, 'w')), Pass);
         assert_eq!(lock(&chosen).len(), 2);
         assert_eq!(decide(&mut gate, right_command(true)), Defer);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_leader_held_while_macos_pauses_capture_still_opens() {
+        let tap = trigger(TriggerMode::Tap);
+        let at = Instant::now();
+        let mut gate = InputGate::default();
+        gate.decide(key(0, true), Some(&tap), at);
+        assert!(!gate.resume(|held| held == 0));
+        assert_eq!(
+            gate.decide(key(0, false), Some(&tap), at).open,
+            Some(tap.path.clone())
+        );
+
+        gate.decide(key(0, true), Some(&tap), at);
+        assert!(gate.resume(|_| false));
+        assert_eq!(
+            gate.decide(typing(9, true, 'x'), None, at).decision,
+            Decision::Pass
+        );
     }
 
     #[test]
