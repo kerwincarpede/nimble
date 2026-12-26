@@ -147,6 +147,7 @@ pub(crate) struct Isolation {
     load_error: Option<String>,
     parked: BTreeMap<WindowId, Entry>,
     revealed: Option<WindowId>,
+    held_back: BTreeSet<WindowId>,
     topology: Option<Topology>,
     pending: bool,
     declined: Option<String>,
@@ -918,6 +919,24 @@ impl Isolation {
             .map(|entry| (entry.activation, entry.parked))
     }
 
+    pub(crate) fn displays_with_returned_windows(
+        &mut self,
+        view: &DeskView,
+        available: impl Fn(WindowId) -> bool,
+    ) -> BTreeSet<String> {
+        let parked = &self.parked;
+        self.held_back.retain(|id| parked.contains_key(id));
+        self.held_back
+            .iter()
+            .filter(|&&id| available(id))
+            .filter_map(|id| {
+                let desk = view.members.get(id)?;
+                let display = view.displays.get(desk)?;
+                (view.selected.get(display) == Some(desk)).then(|| display.clone())
+            })
+            .collect()
+    }
+
     pub(crate) fn skipped_reason(&mut self, view: &DeskView) -> Option<String> {
         self.skipped.retain(|id, _| {
             !self.parked.contains_key(id)
@@ -1039,6 +1058,7 @@ impl Isolation {
         let parks = hiding == Hiding::Park;
         let mut next = self.parked.clone();
         let mut reveals = Vec::new();
+        let mut held_back = BTreeSet::new();
         for (&id, entry) in &self.parked {
             let Some(desk) = view.members.get(&id) else {
                 continue;
@@ -1049,7 +1069,14 @@ impl Isolation {
             if destination != display || view.selected.get(destination) != Some(desk) {
                 continue;
             }
-            if let Some((resolved_id, before)) = desktop.resolve_isolation(&entry.identity)? {
+            let resolved = match desktop.resolve_isolation(&entry.identity) {
+                Err(IdentityError::Window { .. }) => {
+                    held_back.insert(id);
+                    continue;
+                }
+                resolved => resolved?,
+            };
+            if let Some((resolved_id, before)) = resolved {
                 if !parks || hidden(before, &topology) {
                     reveals.push(Transition {
                         identity: entry.identity.clone(),
@@ -1199,6 +1226,7 @@ impl Isolation {
         }
         if changes.is_empty() && next.len() == self.parked.len() && !reassigned {
             self.skipped.extend(skipped);
+            self.held_back.extend(held_back);
             self.topology = Some(topology);
             return Ok(());
         }
@@ -1325,6 +1353,7 @@ impl Isolation {
         self.parked = next;
         self.revealed = None;
         self.skipped.extend(skipped);
+        self.held_back.extend(held_back);
         self.topology = Some(topology);
         Ok(())
     }
@@ -2331,7 +2360,8 @@ mod tests {
 
         fake.unavailable.insert(1);
         view.selected.insert("A".into(), "1".into());
-        assert!(switch(&mut isolation, &mut fake, &windows, &screens, &view).is_err());
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert_eq!(isolation.parked_ids(), [1].into());
         assert_eq!(read(&path).unwrap().entries.len(), 1);
         fake.unavailable.remove(&1);
         let topology = fake.topology.clone();

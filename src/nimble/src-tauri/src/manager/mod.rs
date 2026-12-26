@@ -1590,6 +1590,40 @@ impl Manager {
         topology
     }
 
+    fn show_returned(
+        state: &mut State,
+        tiler: &mut Tiler,
+        screens: &[Screen],
+        topology: &Topology,
+    ) {
+        let stale = tiler.desktop().stale();
+        let view = state.desks.view(screens);
+        let displays = state.isolation.displays_with_returned_windows(&view, |id| {
+            !stale.contains(&id) && tiler.observed.iter().any(|window| window.id == id)
+        });
+        for display in displays {
+            let result = state.isolation.switch(
+                tiler.desktop(),
+                crate::tiling::isolation::Switch {
+                    selection_only: true,
+                    topology: topology.clone(),
+                    screens,
+                    view: &view,
+                    windows: &[],
+                    display: &display,
+                    transfers: &[],
+                    unparked_transfers: &[],
+                },
+            );
+            tiler.set_parked(&state.isolation);
+            if let Err(error) = result {
+                state.isolation.decline(error.clone());
+                state.isolation_reason = Some(error);
+                return;
+            }
+        }
+    }
+
     /// Hides each new window a rule sent to a Workspace that isn't showing, in the tick
     /// that sent it, as `desk-send` does: a window on another display moves onto the
     /// display that Workspace is on, so it comes back there. A window that moved while
@@ -3280,6 +3314,7 @@ impl Manager {
                 if !state.paused
                     && let Some(topology) = &topology
                 {
+                    Self::show_returned(state, tiler, &screens, topology);
                     Self::hide_sent_away(state, tiler, &screens, topology, &config);
                 }
                 if !state.paused {
@@ -7674,6 +7709,48 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_apps_window_waits_while_its_workspace_shows_and_returns_with_the_app() {
+        let journey = FocusJourney::start();
+        let switch = |desk| {
+            journey
+                .manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+        };
+        let hide_apps = |ids: &[crate::tiling::WindowId]| {
+            journey.desktop.lock().unwrap().hidden_or_protected = ids.iter().copied().collect();
+        };
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("3"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(journey.parked(2) && journey.parked(3));
+
+        hide_apps(&[2]);
+        journey.wait_and_tick();
+        switch("2").unwrap();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(journey.parked(1) && journey.parked(3));
+        assert!(frame_in(&journey.desktop, 2).x >= 999);
+        assert!(frame_in(&journey.desktop, 3).x >= 999);
+
+        switch("3").unwrap();
+        assert!(journey.parked(1) && journey.parked(2) && !journey.parked(3));
+        switch("2").unwrap();
+
+        hide_apps(&[]);
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(!journey.parked(2));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+        assert!(journey.parked(1) && journey.parked(3));
+    }
+
+    #[test]
     fn nimbles_window_rejoins_the_workspace_showing_where_it_is() {
         let journey = FocusJourney::start();
         let member = || {
@@ -10767,22 +10844,15 @@ mod tests {
 
         desktop.lock().unwrap().hidden_or_protected.insert(2);
         desktop.lock().unwrap().written.clear();
-        assert!(
-            manager
-                .desk_command(DeskVerb::Switch, Some("1"), false)
-                .is_err()
-        );
+        manager
+            .desk_command(DeskVerb::Switch, Some("1"), false)
+            .unwrap();
         assert!(
             desktop.lock().unwrap().written.iter().all(|m| m.id != 2),
             "must not speculatively move a minimised parked float"
         );
         assert_eq!(frame_in(&desktop, 2), rider_parked);
-        assert_eq!(snapshot(&manager)["deskMode"], "recoveryPending");
-        assert_eq!(
-            manager.desk_command(DeskVerb::Switch, Some("1"), false),
-            Err("Restore the pending Workspace windows before changing Workspaces.".into())
-        );
-        assert_eq!(frame_in(&desktop, 2), rider_parked);
+        assert_eq!(snapshot(&manager)["deskMode"], "isolated");
 
         desktop.lock().unwrap().written.clear();
         assert!(manager.recover(true).is_err());
