@@ -488,7 +488,7 @@ impl System {
         Ok(())
     }
 
-    fn drag_to(&self, (x, y): (i32, i32)) -> Result<(), String> {
+    pub fn drag_to(&self, (x, y): (i32, i32)) -> Result<(), String> {
         let (width, height) =
             unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
         let absolute = |at: i32, length: i32| (at * 65536 + length - 1) / length;

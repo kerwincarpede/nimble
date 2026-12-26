@@ -586,6 +586,10 @@ impl System {
         Ok(())
     }
 
+    pub fn drag_to(&self, point: (i32, i32)) -> Result<(), String> {
+        self.point_at(point)
+    }
+
     pub fn resize_with_move_key(
         &self,
         from: (i32, i32),
