@@ -178,6 +178,7 @@ pub struct LeaderState {
     update: Mutex<()>,
     retrying: std::sync::atomic::AtomicBool,
     reported: Mutex<Option<Instant>>,
+    waiting_report: Mutex<Option<String>>,
     showings: std::sync::atomic::AtomicU64,
     fading: std::sync::atomic::AtomicU64,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -465,6 +466,12 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
         tauri::async_runtime::spawn(async move {
             let exit = Exit::starting(&app, 0);
             if let Err(error) = run_item(&app, item, menu, &exit).await {
+                let own_menu_open = matches!(menu, CutMenu::Focused)
+                    && exit.shown(&app)
+                    && app.state::<LeaderState>().native.menu_is_open();
+                if own_menu_open {
+                    dismiss(&app);
+                }
                 show_error(&app, &error);
             }
         });
@@ -1116,6 +1123,19 @@ fn hide_menu<R: Runtime>(app: &AppHandle<R>) {
             let _ = app.hide();
         }
     }
+    let waiting = lock(&app.state::<LeaderState>().waiting_report).take();
+    if let Some(message) = waiting {
+        show_error(app, &message);
+    }
+}
+
+fn waits_for_menu(state: &LeaderState, message: &str) -> bool {
+    let mut waiting = lock(&state.waiting_report);
+    let waits = state.native.menu_is_open() && lock(&state.reported).is_none();
+    if waits {
+        *waiting = Some(message.to_owned());
+    }
+    waits
 }
 
 async fn dismiss_capture(app: &AppHandle, id: u64, leaving: Exit) -> Result<usize, String> {
@@ -1595,6 +1615,9 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
             Duration::from_millis(500),
             Duration::from_millis(10),
         );
+        if waits_for_menu(&app.state::<LeaderState>(), &message) {
+            return;
+        }
         if matches!(
             input::session(),
             input::Session::Windows | input::Session::X11
@@ -2576,6 +2599,34 @@ mod tests {
         let started = Instant::now();
         wait_for_close(app, &exit, Duration::ZERO);
         assert!(started.elapsed() < CLOSE_LIMIT);
+    }
+
+    #[test]
+    fn an_error_waits_for_the_open_menu_to_close() {
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let state = app.state::<LeaderState>();
+        assert!(!waits_for_menu(&state, "early"));
+        state.native.menu(true);
+        assert!(waits_for_menu(&state, "first"));
+        assert!(waits_for_menu(&state, "The command exited with code 1."));
+        assert_eq!(
+            lock(&state.waiting_report).as_deref(),
+            Some("The command exited with code 1.")
+        );
+        dismiss_now(app);
+        assert_eq!(*lock(&state.waiting_report), None);
+        assert!(!waits_for_menu(&state, "late"));
+
+        state.native.menu(true);
+        *lock(&state.reported) = Some(Instant::now());
+        assert!(!waits_for_menu(
+            &state,
+            "a newer error replaces the one shown"
+        ));
     }
 
     #[test]
