@@ -109,6 +109,10 @@ impl Schedule {
         self.shown
             .repositories
             .retain(|entry| names.contains(&entry.name));
+        self.shown
+            .repositories
+            .sort_by_key(|entry| names.iter().position(|name| *name == entry.name));
+        self.checked.retain(|name| names.contains(name));
         if self.waiting(now) {
             return None;
         }
@@ -687,6 +691,73 @@ mod tests {
         assert_eq!(
             probe_answer(Err(CliError::Unavailable)),
             Some(Problem::Unavailable)
+        );
+    }
+
+    fn loaded_names(names: &[&str]) -> Outcome {
+        Outcome::Loaded {
+            login: "me".into(),
+            entries: names
+                .iter()
+                .map(|&name| Entry {
+                    name: name.to_owned(),
+                    card: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_repository_removed_and_added_again_is_checked_at_once() {
+        let both = settings(&["a/one", "a/two"], 30);
+        let mut schedule = Schedule::default();
+        let plan = schedule.plan(&both, false, 0).unwrap();
+        schedule.finish(&plan, loaded_names(&["a/one", "a/two"]), 0);
+        assert!(
+            schedule
+                .plan(&settings(&["a/one"], 30), false, 20)
+                .is_none()
+        );
+        let again = schedule.plan(&both, false, 40).unwrap();
+        assert_eq!(again.names, both.repositories);
+        schedule.finish(&again, loaded_names(&["a/one", "a/two"]), 40);
+        assert!(schedule.plan(&both, false, 60).is_none());
+    }
+
+    #[test]
+    fn a_repository_added_again_still_waits_after_a_rate_limit() {
+        let both = settings(&["a/one", "a/two"], 30);
+        let mut schedule = Schedule::default();
+        let plan = schedule.plan(&both, false, 0).unwrap();
+        schedule.finish(&plan, Outcome::RateLimited { retry_at: None }, 0);
+        assert!(
+            schedule
+                .plan(&settings(&["a/one"], 30), false, 20)
+                .is_none()
+        );
+        assert!(schedule.plan(&both, false, 40).is_none());
+        assert!(schedule.plan(&both, false, 600).is_some());
+    }
+
+    #[test]
+    fn reordered_repositories_are_shown_in_the_new_order_without_a_check() {
+        let mut schedule = Schedule::default();
+        let plan = schedule
+            .plan(&settings(&["a/one", "a/two"], 30), false, 0)
+            .unwrap();
+        schedule.finish(&plan, loaded_names(&["a/one", "a/two"]), 0);
+        assert!(
+            schedule
+                .plan(&settings(&["a/two", "a/one"], 30), false, 20)
+                .is_none()
+        );
+        let shown = schedule.snapshot().repositories;
+        assert_eq!(
+            shown
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a/two", "a/one"]
         );
     }
 }
