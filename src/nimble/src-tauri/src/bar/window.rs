@@ -214,6 +214,18 @@ pub(super) fn level_for(label: &str, menu_bar_hides: bool, aside: Option<&str>) 
 }
 
 #[cfg(any(test, target_os = "macos"))]
+pub(super) fn under_pointer<'a>(
+    bars: impl IntoIterator<Item = (&'a str, Frame)>,
+    pointer: (f64, f64),
+    menu_bar_hides: bool,
+    aside: Option<&str>,
+) -> Option<(&'a str, (f64, f64))> {
+    bars.into_iter()
+        .filter(|(label, _)| !(menu_bar_hides && super::registry::steps_aside(label, aside)))
+        .find_map(|(label, frame)| Some((label, layout::inside(frame, pointer)?)))
+}
+
+#[cfg(any(test, target_os = "macos"))]
 /// Puts every window at the level it should have.
 pub(super) fn apply_levels<'a, B: BarWindows>(
     backend: &mut B,
@@ -452,6 +464,23 @@ mod tests {
                 "level bar-b AboveMenuBar",
             ]
         );
+    }
+
+    #[test]
+    fn a_bar_behind_the_menu_bar_does_not_hear_the_pointer() {
+        let frame = Frame {
+            x: 0.0,
+            y: 950.0,
+            width: 1512.0,
+            height: 32.0,
+        };
+        let under = |hides, aside| {
+            under_pointer([("bar-a", frame)], (300.0, 970.0), hides, aside).map(|(label, _)| label)
+        };
+        assert_eq!(under(true, Some("bar-a")), None);
+        assert_eq!(under(true, None), Some("bar-a"));
+        assert_eq!(under(true, Some("bar-b")), Some("bar-a"));
+        assert_eq!(under(false, Some("bar-a")), Some("bar-a"));
     }
 
     #[test]

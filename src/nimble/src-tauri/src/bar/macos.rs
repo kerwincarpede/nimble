@@ -869,7 +869,11 @@ fn pointer_moved() {
     let location = NSEvent::mouseLocation();
     pass_clicks_beside_bars((location.x, location.y));
     watch_hover_panel((location.x, location.y));
+    step_aside((location.x, location.y));
     report_pointer((location.x, location.y));
+}
+
+fn step_aside(pointer: (f64, f64)) {
     if !MENU_BAR_HIDES.get() {
         return;
     }
@@ -878,7 +882,7 @@ fn pointer_moved() {
         let current = ASIDE.with_borrow(Clone::clone);
         let next = edge::aside(
             current.as_deref(),
-            (location.x, location.y),
+            pointer,
             displays
                 .iter()
                 .map(|(label, frame)| (label.as_str(), *frame)),
@@ -1034,7 +1038,8 @@ fn report_pointer(pointer: (f64, f64)) {
         .then(|| {
             DESKTOP.with(|desktop| {
                 let desktop = desktop.try_borrow().ok()?;
-                desktop.panels.iter().find_map(|(label, panel)| {
+                let aside = ASIDE.with_borrow(Clone::clone);
+                let bars = desktop.panels.iter().filter_map(|(label, panel)| {
                     if !panel.shown {
                         return None;
                     }
@@ -1046,8 +1051,10 @@ fn report_pointer(pointer: (f64, f64)) {
                     {
                         return None;
                     }
-                    layout::inside(to_frame(frame), pointer).map(|at| (label.clone(), at))
-                })
+                    Some((label.as_str(), to_frame(frame)))
+                });
+                window::under_pointer(bars, pointer, MENU_BAR_HIDES.get(), aside.as_deref())
+                    .map(|(label, at)| (label.to_owned(), at))
             })
         })
         .flatten();
