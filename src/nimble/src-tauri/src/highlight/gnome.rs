@@ -85,7 +85,7 @@ pub(super) fn border(
             && !settings
                 .ignore
                 .iter()
-                .any(|app| app.eq_ignore_ascii_case(&window.app_name()))
+                .any(|app| crate::tiling::rules::same_name(app, &window.app_name()))
     })?;
     let width = i32::from(settings.width.max(1));
     // The extension draws the border just outside the frame it is given.

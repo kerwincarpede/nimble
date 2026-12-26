@@ -113,6 +113,7 @@ pub fn run() {
             highlight::start(app.handle());
             background::on_first_launch(app.handle(), &args, login_start, launch);
             statistics::start(app.handle());
+            update::start(app.handle());
             #[cfg(target_os = "linux")]
             wayland::start(app.handle());
             #[cfg(feature = "desktop-tests")]

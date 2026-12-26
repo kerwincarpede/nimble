@@ -23,7 +23,7 @@ use super::animation::AnimationConfig;
 use super::glide::{Glider, Glides};
 use super::isolation::{Identity, IdentityError, Topology};
 use super::pointer::Corner;
-use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowHandle, WindowId};
+use super::{Desktop, FocusedWindowApp, Move, Observed, Rect, WindowHandle, WindowId, WindowKind};
 
 unsafe extern "C" {
     static _dispatch_main_q: c_void;
@@ -583,7 +583,6 @@ struct Known<E = CFType> {
     id: WindowId,
     number: Option<u32>,
     settable: bool,
-    dialog: bool,
 }
 
 fn adopt<E>(
@@ -742,6 +741,7 @@ pub(super) struct AxDesktop {
     /// read only in its first 2 seconds. Held in memory only.
     dialog_titles: super::title_latch::HeldTitles<(i32, CFType)>,
     dialog_rules: super::DialogRules,
+    brought_in: std::collections::BTreeSet<WindowId>,
 }
 
 const RESCAN: Duration = Duration::from_secs(3);
@@ -1111,22 +1111,22 @@ fn subrole_kind(subrole: Option<&str>, dialogs: bool) -> Option<bool> {
     }
 }
 
-fn eligible_from_batch(
-    values: &[CFTypeRef],
-    overlay: bool,
-    dialogs: bool,
-    is_settable: impl FnMut(&str) -> bool,
-) -> Result<Option<Rect>, i32> {
-    Ok(eligible_window_from_batch(values, overlay, dialogs, is_settable)?.map(|(frame, _)| frame))
+fn kind_of(dialog: bool, can_resize: bool) -> WindowKind {
+    if dialog {
+        WindowKind::Dialog
+    } else if can_resize {
+        WindowKind::Normal
+    } else {
+        WindowKind::FixedSize
+    }
 }
 
-/// Like [`eligible_from_batch`], also saying whether the window is a dialog.
 fn eligible_window_from_batch(
     values: &[CFTypeRef],
     overlay: bool,
-    dialogs: bool,
+    by_rule: bool,
     mut is_settable: impl FnMut(&str) -> bool,
-) -> Result<Option<(Rect, bool)>, i32> {
+) -> Result<Option<(Rect, WindowKind)>, i32> {
     let role = batch_string(decode_batch_item(values[0]))?;
     if role.as_deref() != Some("AXWindow") {
         return Ok(None);
@@ -1135,7 +1135,7 @@ fn eligible_window_from_batch(
         false
     } else {
         let subrole = batch_string(decode_batch_item(values[1]))?;
-        match subrole_kind(subrole.as_deref(), dialogs) {
+        match subrole_kind(subrole.as_deref(), by_rule) {
             Some(dialog) => dialog,
             None => return Ok(None),
         }
@@ -1144,8 +1144,11 @@ fn eligible_window_from_batch(
     if batch_flag(decode_batch_item(values[base]))?
         || batch_flag(decode_batch_item(values[base + 1]))?
         || !is_settable("AXPosition")
-        || (!overlay && !dialog && !is_settable("AXSize"))
     {
+        return Ok(None);
+    }
+    let kind = kind_of(dialog, overlay || dialog || is_settable("AXSize"));
+    if kind == WindowKind::FixedSize && !by_rule {
         return Ok(None);
     }
     let position = decode_geometry::<CGPoint>(decode_batch_item(values[base + 2])?, POSITION);
@@ -1158,7 +1161,7 @@ fn eligible_window_from_batch(
                 width: size.width.round() as i32,
                 height: size.height.round() as i32,
             },
-            dialog,
+            kind,
         )
     }))
 }
@@ -1166,15 +1169,15 @@ fn eligible_window_from_batch(
 fn eligible_sequential(
     window: &CFType,
     overlay: bool,
-    dialogs: bool,
-) -> Result<Option<(Rect, bool)>, i32> {
+    by_rule: bool,
+) -> Result<Option<(Rect, WindowKind)>, i32> {
     if string(window, "AXRole")?.as_deref() != Some("AXWindow") {
         return Ok(None);
     }
     let dialog = if overlay {
         false
     } else {
-        match subrole_kind(string(window, "AXSubrole")?.as_deref(), dialogs) {
+        match subrole_kind(string(window, "AXSubrole")?.as_deref(), by_rule) {
             Some(dialog) => dialog,
             None => return Ok(None),
         }
@@ -1182,8 +1185,11 @@ fn eligible_sequential(
     if flag(window, "AXMinimized")?
         || flag(window, "AXFullScreen")?
         || !settable(window, "AXPosition")
-        || (!overlay && !dialog && !settable(window, "AXSize"))
     {
+        return Ok(None);
+    }
+    let kind = kind_of(dialog, overlay || dialog || settable(window, "AXSize"));
+    if kind == WindowKind::FixedSize && !by_rule {
         return Ok(None);
     }
     let position = geometry::<CGPoint>(window, "AXPosition", POSITION)?;
@@ -1196,7 +1202,7 @@ fn eligible_sequential(
                 width: size.width.round() as i32,
                 height: size.height.round() as i32,
             },
-            dialog,
+            kind,
         )
     }))
 }
@@ -1243,37 +1249,40 @@ fn identity_eligible_from_batch(
     if identifier != expected_identifier {
         return Ok(None);
     }
-    eligible_from_batch(&values[1..], false, true, is_settable)
+    Ok(eligible_window_from_batch(&values[1..], false, true, is_settable)?.map(|(frame, _)| frame))
 }
 
-/// A window's frame if Nimble reads it, and whether it is a dialog, which
-/// is read only when `dialogs` is set.
 fn eligible_with_attributes(
     window: &CFType,
     overlay: bool,
-    dialogs: bool,
+    by_rule: bool,
     attributes: &CFArray<CFString>,
     confirmed: bool,
-) -> Result<Option<(Rect, bool)>, i32> {
-    if let Ok(array) = copy_attributes(window, attributes) {
-        let items = array.get_all_values();
-        if items.len() == attributes.len() as usize {
-            return eligible_window_from_batch(&items, overlay, dialogs, |name| {
+) -> Result<Option<(Rect, WindowKind)>, i32> {
+    let batch = copy_attributes(window, attributes).ok();
+    let items = batch.as_ref().map(CFArray::get_all_values);
+    let found = match items {
+        Some(items) if items.len() == attributes.len() as usize => {
+            eligible_window_from_batch(&items, overlay, by_rule, |name| {
                 confirmed || settable(window, name)
-            });
+            })
         }
-        return eligible_sequential(window, overlay, dialogs);
-    }
-    // Any failure of the batch call falls back to one-at-a-time reads, so a
-    // window is judged exactly as before batching, including which errors
-    // skip only that window and which stop the app's scan.
-    eligible_sequential(window, overlay, dialogs)
+        // Any failure of the batch call falls back to one-at-a-time reads, so a
+        // window is judged exactly as before batching, including which errors
+        // skip only that window and which stop the app's scan.
+        _ => eligible_sequential(window, overlay, by_rule),
+    }?;
+    Ok(found.filter(|(_, kind)| *kind != WindowKind::FixedSize || refuses_resizing(window)))
 }
 
-fn eligible(window: &CFType, dialogs: bool) -> Result<Option<Rect>, i32> {
+fn refuses_resizing(window: &CFType) -> bool {
+    attribute_settable(window, &CFString::from_static_string("AXSize")) == Ok(false)
+}
+
+fn eligible(window: &CFType, by_rule: bool) -> Result<Option<Rect>, i32> {
     let attributes = eligible_attributes(false);
     Ok(
-        eligible_with_attributes(window, false, dialogs, &attributes, false)?
+        eligible_with_attributes(window, false, by_rule, &attributes, false)?
             .map(|(frame, _)| frame),
     )
 }
@@ -1284,8 +1293,7 @@ struct App {
     name: smol_str::SmolStr,
     hidden: bool,
     overlay: bool,
-    /// A float rule could bring in this app's dialogs.
-    dialogs: bool,
+    by_rule: bool,
 }
 
 pub(super) fn app_pids() -> Vec<i32> {
@@ -1312,7 +1320,7 @@ fn running_apps(overlay: &str) -> Vec<App> {
                     .or_else(|| bundle_id.clone())
                     .unwrap_or_default();
                 let overlay = !overlay.is_empty()
-                    && (name.eq_ignore_ascii_case(overlay)
+                    && (super::rules::same_name(&name, overlay)
                         || bundle_id.as_deref() == Some(overlay));
                 // Nimble runs as a background app with no Dock icon, but its
                 // own window is tiled when the user asks for that.
@@ -1329,7 +1337,7 @@ fn running_apps(overlay: &str) -> Vec<App> {
                     bundle_id: bundle_id.map(Into::into),
                     hidden: app.isHidden(),
                     overlay,
-                    dialogs: false,
+                    by_rule: false,
                 })
             })
             .collect()
@@ -1355,6 +1363,7 @@ impl AxDesktop {
             titles: Default::default(),
             dialog_titles: Default::default(),
             dialog_rules: Default::default(),
+            brought_in: Default::default(),
         }
     }
 
@@ -1376,7 +1385,6 @@ impl AxDesktop {
                 id: self.next,
                 number,
                 settable: false,
-                dialog: false,
             },
         );
         self.next
@@ -1390,7 +1398,12 @@ impl AxDesktop {
         let deadline = Instant::now() + READ_TIME;
         let mut apps = running_apps(&self.overlay);
         for app in &mut apps {
-            app.dialogs = !app.overlay && !self.dialog_rules.is_empty();
+            app.by_rule = !app.overlay
+                && (!self.dialog_rules.is_empty()
+                    || self
+                        .brought_in
+                        .iter()
+                        .any(|id| self.known.get(id).is_some_and(|known| known.pid == app.pid)));
         }
         let mut server = server_windows();
         let returning = self.returning();
@@ -1577,7 +1590,7 @@ impl AxDesktop {
         let windows: Vec<_> = read
             .identified
             .iter()
-            .filter(|(.., dialog)| !dialog)
+            .filter(|(.., kind)| *kind == WindowKind::Normal)
             .map(|(SendElement(window), frame, _)| (window.clone(), *frame))
             .collect();
         follow_tabs(
@@ -1686,11 +1699,14 @@ impl AxDesktop {
         }
         let mut found = Vec::new();
         let now = Instant::now();
-        for (SendElement(window), frame, dialog) in read.identified {
+        for (SendElement(window), frame, kind) in read.identified {
             let element = window.clone();
-            // A dialog comes in when a float rule matches it, and stays while
-            // it is open, so one Nimble hid comes back even if its rule goes.
-            if dialog
+            let dialog = kind == WindowKind::Dialog;
+            let fixed_size = kind == WindowKind::FixedSize;
+            // A dialog or fixed-size window comes in when a float rule matches
+            // it, and stays while it is open, so one Nimble hid comes back even
+            // if its rule goes.
+            if kind != WindowKind::Normal
                 && !self
                     .known
                     .values()
@@ -1714,7 +1730,8 @@ impl AxDesktop {
                                         .unwrap_or_default()
                                 },
                             ),
-                            dialog: true,
+                            dialog,
+                            fixed_size,
                             ..Default::default()
                         },
                         frame,
@@ -1728,9 +1745,12 @@ impl AxDesktop {
             if found.iter().any(|seen: &Observed| seen.id == id) {
                 continue;
             }
-            if let Some(known) = self.known.get_mut(&id) {
-                known.dialog = dialog;
-                known.settable |= !app.overlay && !dialog;
+            if kind != WindowKind::Normal {
+                self.brought_in.insert(id);
+            } else if !app.overlay
+                && let Some(known) = self.known.get_mut(&id)
+            {
+                known.settable = true;
             }
             found.push(Observed {
                 app_ids: Vec::new(),
@@ -1747,6 +1767,7 @@ impl AxDesktop {
                             .unwrap_or_default()
                     }),
                     dialog,
+                    fixed_size,
                     ..Default::default()
                 },
                 frame,
@@ -1761,6 +1782,7 @@ impl AxDesktop {
         });
         let known = &self.known;
         self.titles.retain(|id| known.contains_key(&id));
+        self.brought_in.retain(|id| known.contains_key(id));
         self.dialog_titles.retain(|(pid, element)| {
             *pid != app.pid || read.listed.iter().any(|SendElement(w)| w == element)
         });
@@ -1769,8 +1791,7 @@ impl AxDesktop {
 }
 
 struct AppRead {
-    /// Each window Nimble reads, its frame, and whether it is a dialog.
-    identified: Vec<(SendElement, Rect, bool)>,
+    identified: Vec<(SendElement, Rect, WindowKind)>,
     listed: Vec<SendElement>,
 }
 
@@ -1834,8 +1855,8 @@ fn read_app_windows(
             && confirmed_elements
                 .iter()
                 .any(|SendElement(known)| *known == window);
-        match eligible_with_attributes(&window, app.overlay, app.dialogs, &attributes, confirmed) {
-            Ok(Some((frame, dialog))) => identified.push((SendElement(window), frame, dialog)),
+        match eligible_with_attributes(&window, app.overlay, app.by_rule, &attributes, confirmed) {
+            Ok(Some((frame, kind))) => identified.push((SendElement(window), frame, kind)),
             Ok(None) => {}
             Err(INVALID_ELEMENT) => {}
             Err(code) => return Err(code),
@@ -2225,11 +2246,12 @@ impl Desktop for AxDesktop {
                 let items = array.get_all_values();
                 if items.len() == attributes.len() as usize {
                     batch_string(decode_batch_item(items[0])).map(|identifier| {
-                        let frame = eligible_from_batch(&items[1..], false, true, |name| {
+                        let frame = eligible_window_from_batch(&items[1..], false, true, |name| {
                             confirmed || settable(&element, name)
                         })
                         .ok()
-                        .flatten();
+                        .flatten()
+                        .map(|(frame, _)| frame);
                         (identifier.unwrap_or_default(), frame)
                     })
                 } else {
@@ -2350,7 +2372,10 @@ impl Desktop for AxDesktop {
             .map(|known| known.element.clone())
             .collect();
         let frames = || -> Result<Vec<Option<Rect>>, Infallible> {
-            Ok(elements.iter().map(window_frame).collect())
+            Ok(elements
+                .iter()
+                .map(|element| eligible(element, true).ok().flatten())
+                .collect())
         };
         let Ok(()) = backoff::wait_still(&SystemClock, &SETTLE, frames);
         Ok(true)
@@ -2733,7 +2758,7 @@ impl Desktop for AxDesktop {
         if !visible {
             return Err("Window is no longer visible.".into());
         }
-        eligible(&known.element, known.dialog)
+        eligible(&known.element, true)
             .ok()
             .flatten()
             .ok_or("Could not confirm the window's current frame.".into())
@@ -3274,6 +3299,17 @@ mod tests {
         }
     }
 
+    fn eligible_from_batch(
+        values: &[CFTypeRef],
+        overlay: bool,
+        is_settable: impl FnMut(&str) -> bool,
+    ) -> Result<Option<Rect>, i32> {
+        Ok(
+            eligible_window_from_batch(values, overlay, false, is_settable)?
+                .map(|(frame, _)| frame),
+        )
+    }
+
     #[test]
     fn click_through_panels_and_the_pointer_do_not_hide_the_window_below() {
         const NIMBLE: i64 = 10;
@@ -3502,7 +3538,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&standard, false, false, |_| true),
+            eligible_from_batch(&standard, false, |_| true),
             Ok(Some(Rect {
                 x: 10,
                 y: 21,
@@ -3511,7 +3547,7 @@ mod tests {
             }))
         );
         assert_eq!(
-            eligible_from_batch(&standard, false, false, |attr| attr != "AXSize"),
+            eligible_from_batch(&standard, false, |attr| attr != "AXSize"),
             Ok(None)
         );
 
@@ -3523,7 +3559,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&overlay, true, false, |attr| attr == "AXPosition"),
+            eligible_from_batch(&overlay, true, |attr| attr == "AXPosition"),
             Ok(Some(Rect {
                 x: 10,
                 y: 21,
@@ -3540,10 +3576,7 @@ mod tests {
             pos_val.as_CFTypeRef(),
             size_val.as_CFTypeRef(),
         ];
-        assert_eq!(
-            eligible_from_batch(&dialog, false, false, |_| true),
-            Ok(None)
-        );
+        assert_eq!(eligible_from_batch(&dialog, false, |_| true), Ok(None));
         // With a float rule that could match it, a dialog is read and needs
         // only a position Nimble can set.
         assert_eq!(
@@ -3555,13 +3588,23 @@ mod tests {
                     width: 800,
                     height: 601,
                 },
-                true
+                WindowKind::Dialog
             )))
         );
         assert_eq!(
             eligible_window_from_batch(&standard, false, true, |_| true)
-                .map(|found| found.map(|(_, dialog)| dialog)),
-            Ok(Some(false))
+                .map(|found| found.map(|(_, kind)| kind)),
+            Ok(Some(WindowKind::Normal))
+        );
+        assert_eq!(
+            eligible_window_from_batch(&standard, false, true, |attr| attr != "AXSize")
+                .map(|found| found.map(|(_, kind)| kind)),
+            Ok(Some(WindowKind::FixedSize)),
+            "a rule can bring in a window that can only be moved"
+        );
+        assert_eq!(
+            eligible_window_from_batch(&standard, false, true, |attr| attr != "AXPosition"),
+            Ok(None)
         );
         assert_eq!(subrole_kind(Some("AXSystemDialog"), true), Some(true));
         assert_eq!(subrole_kind(Some("AXFloatingWindow"), true), None);
@@ -3574,10 +3617,7 @@ mod tests {
             pos_val.as_CFTypeRef(),
             size_val.as_CFTypeRef(),
         ];
-        assert_eq!(
-            eligible_from_batch(&minimized, false, false, |_| true),
-            Ok(None)
-        );
+        assert_eq!(eligible_from_batch(&minimized, false, |_| true), Ok(None));
 
         let short_circuited = [
             role_button.as_CFTypeRef(),
@@ -3588,7 +3628,7 @@ mod tests {
             ptr::null(),
         ];
         assert_eq!(
-            eligible_from_batch(&short_circuited, false, false, |_| unreachable!()),
+            eligible_from_batch(&short_circuited, false, |_| unreachable!()),
             Ok(None)
         );
 
@@ -3601,7 +3641,7 @@ mod tests {
             size_val.as_CFTypeRef(),
         ];
         assert_eq!(
-            eligible_from_batch(&errored, false, false, |_| true),
+            eligible_from_batch(&errored, false, |_| true),
             Err(API_DISABLED)
         );
     }
@@ -3674,7 +3714,6 @@ mod tests {
             id,
             number,
             settable: true,
-            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "before", Some(62))),
@@ -3698,7 +3737,6 @@ mod tests {
             id,
             number,
             settable: true,
-            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "busy", None)),
@@ -3727,7 +3765,6 @@ mod tests {
             id,
             number,
             settable: true,
-            dialog: false,
         };
         let mut known = BTreeMap::from([
             (1, window(1, 10, "busy", None)),
@@ -3830,7 +3867,6 @@ mod tests {
                                 id: self.next,
                                 number: Self::number(element),
                                 settable: false,
-                                dialog: false,
                             },
                         );
                         self.next
@@ -4224,19 +4260,23 @@ mod tests {
             identity_eligible_from_batch(&batch, "OtherWindow", |_| unreachable!()),
             Ok(None)
         );
-        let subrole_dialog = CFString::from_static_string("AXDialog").as_CFType();
+        let subrole_dialog = CFString::new("AXDialog").as_CFType();
         let mut dialog = batch;
         dialog[2] = subrole_dialog.as_CFTypeRef();
-        assert_eq!(
-            identity_eligible_from_batch(&dialog, "MainWindow", |name| name == "AXPosition"),
-            Ok(Some(Rect {
-                x: 10,
-                y: 20,
-                width: 800,
-                height: 600,
-            })),
-            "a dialog a rule manages hides with its Workspace"
-        );
+        for movable_only in [batch, dialog] {
+            assert_eq!(
+                identity_eligible_from_batch(&movable_only, "MainWindow", |attr| {
+                    attr == "AXPosition"
+                }),
+                Ok(Some(Rect {
+                    x: 10,
+                    y: 20,
+                    width: 800,
+                    height: 600,
+                })),
+                "a listed window that can only be moved hides with its Workspace"
+            );
+        }
         let missing_id = [
             ptr::null(),
             role_window.as_CFTypeRef(),

@@ -51,6 +51,7 @@ class InstallScript(unittest.TestCase):
                 (path / tool).symlink_to(found)
         for name, body in {**STUBS, **{name.replace("_", "-"): body for name, body in commands.items()}}.items():
             stub = path / name
+            stub.unlink(missing_ok=True)
             stub.write_text(f"#!/bin/sh\n{body}\n")
             stub.chmod(0o755)
         manifest = root / "manifest.json"
@@ -74,11 +75,45 @@ class InstallScript(unittest.TestCase):
                 self.assertIn("The .deb could not be installed", ran.stdout)
                 self.assertTrue(appimage.exists())
 
+    def test_a_manifest_that_cannot_be_read_says_nimble_was_not_installed(self) -> None:
+        ran, _ = self.install(python3="exit 1", jq="exit 1")
+        self.assertEqual(ran.returncode, 1)
+        self.assertIn("Nimble install failed: could not read the release manifest.", ran.stderr)
+
     def test_a_working_apt_installs_the_deb(self) -> None:
         ran, appimage = self.install(apt_get="exit 0")
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertNotIn("AppImage", ran.stdout)
         self.assertFalse(appimage.exists())
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS reads the manifest with osascript")
+class InstallScriptOnMac(unittest.TestCase):
+    def test_a_mac_without_jq_or_developer_tools_reads_the_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "bin"
+            path.mkdir()
+            for tool in ("cat", "cp", "mktemp", "osascript", "rm"):
+                found = next(Path(place) / tool for place in ("/usr/bin", "/bin") if (Path(place) / tool).exists())
+                (path / tool).symlink_to(found)
+            stubs = {
+                "uname": 'case "$1" in -s) echo Darwin ;; -m) echo arm64 ;; esac',
+                "python3": 'echo "xcode-select: note: No developer tools were found" >&2; exit 1',
+                "tar": "exit 1",
+                "curl": 'case "$*" in *latest.json) cp "$FAKE_MANIFEST" "$5" ;; *) exit 22 ;; esac',
+            }
+            for name, body in stubs.items():
+                (path / name).write_text(f"#!/bin/sh\n{body}\n")
+                (path / name).chmod(0o755)
+            manifest = root / "manifest.json"
+            url = "https://example.invalid/nimble.app.tar.gz"
+            manifest.write_text(json.dumps({"version": "1.2.3", "platforms": {"darwin-aarch64-app": {"url": url}}}))
+            env = {"PATH": str(path), "HOME": folder, "FAKE_MANIFEST": str(manifest), "TMPDIR": folder}
+            ran = subprocess.run(["/bin/sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
+            self.assertNotIn("xcode-select", ran.stderr)
+            self.assertIn("Downloading Nimble 1.2.3", ran.stdout)
+            self.assertIn(f"could not download {url}", ran.stderr)
 
 
 if __name__ == "__main__":

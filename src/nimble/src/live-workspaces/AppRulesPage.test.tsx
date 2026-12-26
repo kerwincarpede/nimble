@@ -347,6 +347,41 @@ describe("App rules", () => {
     }]);
   });
 
+  it("asks for whole numbers in range before it adds a rule with a size", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    const add = within(rule).getByRole("button", { name: "Add rule" });
+    const width = within(rule).getByRole("spinbutton", { name: "Width, percent of the display" });
+    const height = within(rule).getByRole("spinbutton", { name: "Height, percent of the display" });
+    const minimum = within(rule).getByRole("spinbutton", { name: "Minimum width, points" });
+    for (const [field, text, message] of [
+      [width, "300", "Enter a whole number from 10 to 100."],
+      [width, "5", "Enter a whole number from 10 to 100."],
+      [height, "55.5", "Enter a whole number from 10 to 100."],
+      [minimum, "0", "Enter a whole number from 1 to 10000."],
+    ] as const) {
+      await replaceText(user, field, text);
+      await user.tab();
+      expect(field).toBeInvalid();
+      expect(within(rule).getByText(message)).toBeVisible();
+      expect(add).toBeDisabled();
+      await user.clear(field);
+      expect(within(rule).queryByText(message)).not.toBeInTheDocument();
+      expect(add).toBeEnabled();
+    }
+    await user.type(width, "60");
+    await user.type(minimum, "1e3");
+    await user.click(add);
+    await waitFor(() => expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", width: 60, minWidth: 1000,
+    }]));
+  });
+
   it("adds a tiled rule that sends an app to its Workspace", async () => {
     const user = userEvent.setup();
     const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
@@ -380,6 +415,26 @@ describe("App rules", () => {
     expect(await screen.findByText("3 rules on this Mac. Apps without a rule use the Workspace layout.")).toBeVisible();
     expect(screen.getByText(/^2 rules aren’t listed here/)).toBeVisible();
     expect(rows()).toHaveLength(1);
+  });
+
+  it("offers Float instead of a tiled rule for fixed-size windows on macOS", async () => {
+    const user = userEvent.setup();
+    const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const fake = backend({ workspaces: [chat] });
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Window kind" }), "Fixed size");
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Workspace" }), "Chat");
+    await user.click(within(rule).getByRole("radio", { name: /Tile in the Workspace layout/ }));
+    expect(within(rule).getByText(/Nimble can’t tile a window that can’t be resized/)).toBeVisible();
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", kind: "fixed-size", workspace: "chat",
+    }]));
   });
 
   it("starts afresh for another app after Back", async () => {
@@ -710,6 +765,20 @@ describe("App rules", () => {
     const rule = await screen.findByRole("dialog", { name: /^Rule for/ });
     await user.type(within(rule).getByRole("textbox", { name: "Window title" }), "settings");
     expect(await within(rule).findByText("Matches 1 open window.")).toBeVisible();
+  });
+
+  it("lists the open windows of an app entered by its name", async () => {
+    const user = userEvent.setup();
+    backend({ last: null, apps: [] });
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add rule" });
+    await user.click(within(dialog).getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
+    await replaceText(user, within(dialog).getByRole("textbox", { name: "ID or name" }), "rider");
+    await user.click(within(dialog).getByRole("button", { name: "Choose" }));
+    const rule = await screen.findByRole("dialog", { name: /^Rule for/ });
+    await user.type(within(rule).getByRole("textbox", { name: "Window title" }), "settings");
+    expect(await within(rule).findByText("Matches 2 open windows.")).toBeVisible();
   });
 
   it("chooses the overlay app typed by hand with Enter", async () => {

@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const IDENTIFIER: &str = "com.kerwincarpede.nimble";
+pub(super) const IDENTIFIER: &str = "com.kerwincarpede.nimble";
 
 /// A file in Nimble's local data folder, found from the home folder alone so
 /// the command line can reach it without the app.

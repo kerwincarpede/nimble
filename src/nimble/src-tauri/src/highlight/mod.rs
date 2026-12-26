@@ -260,7 +260,7 @@ impl HighlightSettings {
             && self
                 .ignore
                 .iter()
-                .any(|i| i.trim().eq_ignore_ascii_case(app))
+                .any(|i| crate::tiling::rules::same_name(i.trim(), app))
     }
 }
 
