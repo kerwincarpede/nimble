@@ -677,7 +677,7 @@ fn begin_activate(
                 let mut late = late.borrow_mut();
                 let reopened = result == ItemResult::Reused
                     && check().is_ok()
-                    && bring_back(&plan, item, platform, &SystemLauncher);
+                    && bring_back(&plan, item, platform, &SystemLauncher, &mut requested_apps);
                 late.after_item(opens_windows(target, &result), check, report);
                 let fresh = reopened || result != ItemResult::Reused;
                 let (wait, patience) = if fresh {
@@ -782,6 +782,7 @@ fn bring_back<D: WindowAccess>(
     item: &Action,
     platform: Platform,
     launcher: &dyn crate::runtime::executor::Launcher,
+    requested_apps: &mut Vec<AppId>,
 ) -> bool {
     let Target::App { app, .. } = item.targets.for_platform(platform) else {
         return false;
@@ -789,8 +790,12 @@ fn bring_back<D: WindowAccess>(
     if let LayoutPlan::Selected { desktop, .. } = plan {
         desktop.unhide_app(app);
     }
-    may_have_no_window(plan, app, platform)
-        && crate::runtime::executor::run(item, platform, launcher).is_ok()
+    let reopened = may_have_no_window(plan, app, platform)
+        && crate::runtime::executor::run(item, platform, launcher).is_ok();
+    if reopened {
+        requested_apps.push(app.clone());
+    }
+    reopened
 }
 
 fn may_have_no_window<D: WindowAccess>(

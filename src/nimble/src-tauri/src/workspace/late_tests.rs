@@ -886,21 +886,48 @@ fn launch_shows_a_hidden_app_and_reopens_one_whose_windows_are_closed_or_unknown
         &[],
     );
     let opened = Opened::default();
-    assert!(!bring_back(&hidden, &code, Platform::Macos, &opened));
+    let mut requested = Vec::new();
+    assert!(!bring_back(
+        &hidden,
+        &code,
+        Platform::Macos,
+        &opened,
+        &mut requested
+    ));
     assert_eq!(log(&hidden), ["unhide"]);
+    assert!(requested.is_empty());
     assert!(opened.0.borrow().is_empty());
 
     let closed = plan(Scripted::default(), &[]);
-    assert!(bring_back(&closed, &code, Platform::Macos, &opened));
+    assert!(bring_back(
+        &closed,
+        &code,
+        Platform::Macos,
+        &opened,
+        &mut requested
+    ));
+    assert_eq!(requested, [code_app()]);
     assert_eq!(opened.0.take(), reopened);
 
     for unknown in [
         LayoutPlan::<Scripted>::None,
         LayoutPlan::Unavailable("Allow Nimble.".into()),
     ] {
-        assert!(bring_back(&unknown, &code, Platform::Macos, &opened));
+        assert!(bring_back(
+            &unknown,
+            &code,
+            Platform::Macos,
+            &opened,
+            &mut requested
+        ));
         assert_eq!(opened.0.take(), reopened);
-        assert!(!bring_back(&unknown, &code, Platform::Linux, &opened));
+        assert!(!bring_back(
+            &unknown,
+            &code,
+            Platform::Linux,
+            &opened,
+            &mut requested
+        ));
     }
     assert!(opened.0.borrow().is_empty());
 }
@@ -1048,5 +1075,50 @@ fn the_home_folders_window_is_found_by_the_folders_real_name() {
         let code = item("code", Some(folder));
         let (_, placed) = restore_existing_item(&plan, &code, Platform::Macos, || Ok(()));
         assert_eq!(log(&plan), ["place 1"], "{placed:?}");
+    }
+}
+
+#[test]
+fn a_second_item_for_an_app_the_run_has_opened_waits_for_its_own_window() {
+    let mail = item("mail", None);
+    let docs = item("docs", None);
+    let run = |running: bool, requested: &mut Vec<AppId>, item: &Action, switch: bool| {
+        let opened = Opened::default();
+        let result = if switch {
+            execute_switch_action(
+                item,
+                Platform::Macos,
+                &opened,
+                |_| running,
+                || Ok(()),
+                requested,
+                &[],
+            )
+        } else {
+            execute_action(
+                item,
+                Platform::Macos,
+                &opened,
+                |_| running,
+                || Ok(()),
+                requested,
+            )
+        };
+        (result, opened.0.borrow().len())
+    };
+    for switch in [false, true] {
+        let mut requested = Vec::new();
+        assert_eq!(
+            run(false, &mut requested, &mail, switch),
+            (ItemResult::HandedOff, 1)
+        );
+        assert_eq!(
+            run(true, &mut requested, &docs, switch),
+            (ItemResult::AlreadyRequested, 0)
+        );
+        assert_eq!(
+            run(true, &mut Vec::new(), &docs, switch),
+            (ItemResult::Reused, 0)
+        );
     }
 }

@@ -886,17 +886,18 @@ fn execute_item(
     match target {
         Target::Unavailable => return ItemResult::Unavailable,
         Target::App { app, folder, .. } => {
+            if folder.is_none() && requested_apps.iter().any(|id| apps::same_identity(id, app)) {
+                return ItemResult::AlreadyRequested;
+            }
             if is_running(app) {
                 return ItemResult::Reused;
             }
-            if let Some(folder) = folder {
-                if !crate::runtime::executor::usable_folder(folder) {
-                    return ItemResult::Failed {
-                        reason: crate::runtime::executor::MISSING_FOLDER.into(),
-                    };
-                }
-            } else if requested_apps.iter().any(|id| apps::same_identity(id, app)) {
-                return ItemResult::AlreadyRequested;
+            if let Some(folder) = folder
+                && !crate::runtime::executor::usable_folder(folder)
+            {
+                return ItemResult::Failed {
+                    reason: crate::runtime::executor::MISSING_FOLDER.into(),
+                };
             }
         }
         Target::Folder { path } => {
