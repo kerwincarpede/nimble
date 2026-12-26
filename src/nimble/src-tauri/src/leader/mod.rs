@@ -662,7 +662,8 @@ async fn run_menu_item(
         }
     };
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
-    let cut_launch = opens_on
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut cut_launch = opens_on
         .as_ref()
         .and_then(|_| toggle::opens_on_app(&action, Platform::current()));
     let (menu, foreground) = menu.claim(app, exit).await?;
@@ -688,6 +689,7 @@ async fn run_menu_item(
     {
         use crate::manager::DeskOutcome;
         let id = id.clone();
+        let bundle = id.clone();
         let toggle_apps = menu::settings(app).toggle_apps;
         let outcome = runtime::blocking(move || {
             if toggle_apps && toggle::hide_frontmost(&id) {
@@ -705,9 +707,16 @@ async fn run_menu_item(
         if outcome == DeskOutcome::Done {
             return Ok(json!(RunOutcome::HandedOff));
         }
+        let opens_on = runtime::blocking(move || {
+            toggle::opens_elsewhere(opens_on, || crate::tiling::macos::app_put_away(&bundle))
+        })
+        .await?;
         // The app is not running: launch it on its Opens on Workspace, switching there first.
-        if let Some(opens_on) = opens_on {
-            switch_for_opens_on(app, opens_on, matches!(menu, CutMenu::Focused)).await?;
+        match opens_on {
+            Some(opens_on) => {
+                switch_for_opens_on(app, opens_on, matches!(menu, CutMenu::Focused)).await?;
+            }
+            None => cut_launch = None,
         }
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
