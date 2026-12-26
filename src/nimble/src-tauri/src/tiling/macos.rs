@@ -863,6 +863,70 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
     })
 }
 
+fn unlisted_traits(
+    subrole: Option<&str>,
+    can_resize: bool,
+    title: String,
+) -> Option<super::WindowTraits> {
+    let dialog = subrole_kind(subrole, true)?;
+    Some(super::WindowTraits {
+        title,
+        dialog,
+        fixed_size: !dialog && !can_resize,
+        ..Default::default()
+    })
+}
+
+fn focused_unlisted(known: &BTreeMap<WindowId, Known>) -> Option<Observed> {
+    let system = system_wide_element()?;
+    set_timeout(&system).ok()?;
+    let own = std::process::id().cast_signed();
+    let pid = attribute(&system, "AXFocusedApplication")
+        .ok()
+        .flatten()
+        .and_then(|app| element_pid(&app).ok())
+        .filter(|pid| *pid != own)
+        .or_else(|| {
+            autoreleasepool(|_| {
+                NSWorkspace::sharedWorkspace()
+                    .frontmostApplication()
+                    .map(|app| app.processIdentifier())
+            })
+        })
+        .filter(|pid| *pid != own)?;
+    let app = application_element(pid)?;
+    set_timeout(&app).ok()?;
+    let window = attribute(&app, "AXFocusedWindow").ok()??;
+    if window.type_of() != element_type_id() {
+        return None;
+    }
+    set_timeout(&window).ok()?;
+    if matching_window(known.values().filter(|known| known.pid == pid), &window).is_some()
+        || string(&window, "AXRole").ok()?.as_deref() != Some("AXWindow")
+    {
+        return None;
+    }
+    let traits = unlisted_traits(
+        string(&window, "AXSubrole").ok()?.as_deref(),
+        settable(&window, "AXSize"),
+        string(&window, "AXTitle")
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
+    )?;
+    autoreleasepool(|_| {
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        Some(Observed {
+            id: 0,
+            bundle_id: app.bundleIdentifier().map(|id| id.to_string().into()),
+            app_ids: Vec::new(),
+            app_name: app.localizedName()?.to_string().into(),
+            traits,
+            frame: Rect::default(),
+        })
+    })
+}
+
 fn matching_window<'a>(
     mut known: impl Iterator<Item = &'a Known> + Clone,
     window: &CFType,
@@ -2444,6 +2508,9 @@ impl Desktop for AxDesktop {
     }
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
+    }
+    fn focused_unlisted(&self) -> Option<Observed> {
+        focused_unlisted(&self.known)
     }
     fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
         let known = self.known.get(&id)?;
@@ -4054,5 +4121,19 @@ mod tests {
             Some(42),
             |_| { None }
         ));
+    }
+
+    #[test]
+    fn a_window_nimble_does_not_list_says_whether_it_is_a_dialog_or_fixed_size() {
+        let kind = |subrole, can_resize| {
+            unlisted_traits(Some(subrole), can_resize, "Settings".into())
+                .map(|traits| (traits.title, traits.dialog, traits.fixed_size))
+        };
+        let settings = |dialog, fixed_size| Some(("Settings".to_owned(), dialog, fixed_size));
+        assert_eq!(kind("AXDialog", false), settings(true, false));
+        assert_eq!(kind("AXSystemDialog", true), settings(true, false));
+        assert_eq!(kind("AXStandardWindow", false), settings(false, true));
+        assert_eq!(kind("AXStandardWindow", true), settings(false, false));
+        assert_eq!(kind("AXFloatingWindow", false), None);
     }
 }

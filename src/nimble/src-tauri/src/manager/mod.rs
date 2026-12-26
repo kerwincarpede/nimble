@@ -1059,8 +1059,14 @@ impl Manager {
         if tiler.key_display().is_some() {
             return None;
         }
-        let id = tiler.focused()?;
-        let window = tiler.observed.iter().find(|window| window.id == id)?;
+        let unlisted = tiler.focused_unlisted();
+        let window = match &unlisted {
+            Some(window) => window,
+            None => {
+                let id = tiler.focused()?;
+                tiler.observed.iter().find(|window| window.id == id)?
+            }
+        };
         let traits = &window.traits;
         let kind = if traits.dialog {
             crate::tiling::WindowKind::Dialog
@@ -7232,6 +7238,7 @@ mod tests {
     struct Motion {
         settles: bool,
         loses_permission_on_focus: bool,
+        unlisted: Option<crate::tiling::Observed>,
         resizes:
             std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
     }
@@ -7262,6 +7269,10 @@ mod tests {
     }
 
     impl crate::tiling::Desktop for IsolatedFake {
+        fn focused_unlisted(&self) -> Option<crate::tiling::Observed> {
+            self.0.lock().unwrap().motion.unlisted.clone()
+        }
+
         fn settle(&mut self) -> Result<bool, String> {
             Ok(self.0.lock().unwrap().motion.settles)
         }
@@ -13158,6 +13169,30 @@ mod tests {
             source.placed_by,
             ["[[tiling.rules]] rule 1: tiles it, sends it to Workspace `2`"]
         );
+    }
+
+    #[test]
+    fn a_new_rule_from_this_window_reads_a_dialog_or_fixed_size_window_nimble_does_not_list() {
+        let ChatJourney {
+            desktop, manager, ..
+        } = chat_journey();
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        desktop.lock().unwrap().focused = Some(1);
+        for (dialog, fixed_size, kind) in [
+            (true, false, crate::tiling::WindowKind::Dialog),
+            (false, true, crate::tiling::WindowKind::FixedSize),
+        ] {
+            let mut window = observed_win(0, "test.chat", "Chat", 300, 120, 360, 260);
+            window.traits.title = "Settings".into();
+            window.traits.dialog = dialog;
+            window.traits.fixed_size = fixed_size;
+            desktop.lock().unwrap().motion.unlisted = Some(window);
+            let source = manager.rule_source().unwrap();
+            assert_eq!(source.app_name, "Chat");
+            assert_eq!(source.title, "Settings");
+            assert_eq!(source.kind, kind);
+        }
     }
 
     #[test]

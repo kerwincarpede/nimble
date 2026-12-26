@@ -3245,6 +3245,9 @@ pub trait Desktop: Send {
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         None
     }
+    fn focused_unlisted(&self) -> Option<Observed> {
+        None
+    }
     fn reports_no_active_window(&self) -> bool {
         false
     }
@@ -4306,6 +4309,10 @@ impl Tiler {
             .focused()
             .ok()
             .filter(|id| !self.engine.parked.contains(id))
+    }
+
+    pub(crate) fn focused_unlisted(&self) -> Option<Observed> {
+        self.desktop.focused_unlisted()
     }
 
     pub(crate) fn focused_excluded(&self, config: &TilingConfig) -> Option<&Observed> {

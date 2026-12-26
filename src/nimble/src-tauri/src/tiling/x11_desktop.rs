@@ -772,6 +772,25 @@ impl Connected {
             .map(crate::bar::x11_app_behind)
     }
 
+    fn describe(&self, window: u32, pid: u32, started: (u64, u64)) -> Known {
+        let class = self.class(window);
+        let title = self.title(window);
+        let app = crate::workspace::app_of_pid(pid);
+        let entry = match &app {
+            Some(AppId::DesktopId { id }) => Some(id.as_str()),
+            _ => None,
+        };
+        Known {
+            pid,
+            started,
+            name: x11::app_name(entry, &class),
+            app,
+            class,
+            title,
+            seen: std::time::Instant::now(),
+        }
+    }
+
     /// A window's `_NET_WM_NAME`.
     fn title(&self, window: u32) -> String {
         let name = self.bytes(window, self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING);
@@ -852,23 +871,7 @@ impl X11Desktop {
             }
             return Some(known.clone());
         }
-        let x = self.x.as_ref()?;
-        let class = x.class(window);
-        let title = x.title(window);
-        let app = crate::workspace::app_of_pid(pid);
-        let entry = match &app {
-            Some(AppId::DesktopId { id }) => Some(id.as_str()),
-            _ => None,
-        };
-        let known = Known {
-            pid,
-            started,
-            name: x11::app_name(entry, &class),
-            app,
-            class,
-            title,
-            seen: std::time::Instant::now(),
-        };
+        let known = self.x.as_ref()?.describe(window, pid, started);
         self.known.insert(id, known.clone());
         Some(known)
     }
@@ -1117,6 +1120,18 @@ impl Desktop for X11Desktop {
             .focused(active, Instant::now())
             .filter(|id| self.known.contains_key(id))
             .ok_or_else(|| "No eligible focused window.".into())
+    }
+
+    fn focused_unlisted(&self) -> Option<Observed> {
+        let x = self.x.as_ref()?;
+        let window = x.active()?;
+        let id = WindowId::from(window);
+        let pid = x.pid(window);
+        if self.known.contains_key(&id) || !x.candidate(window, pid).dialog() {
+            return None;
+        }
+        let known = x.describe(window, pid, process_start(pid)?);
+        Some(Self::observed(id, &known, false, true, Rect::default()))
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
