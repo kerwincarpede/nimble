@@ -44,7 +44,6 @@ enum Command {
     Restore(usize),
     Reset(usize),
     Fullscreen(usize, bool),
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     ReadField(usize),
     Quit,
 }
@@ -77,7 +76,6 @@ fn parse(line: &str) -> Option<Command> {
         "maximise" => number().map(Command::Maximise),
         "restore" => number().map(Command::Restore),
         "reset" => number().map(Command::Reset),
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
         "field" => number().map(Command::ReadField),
         "fullscreen" => {
             let index = number()?;
@@ -181,6 +179,8 @@ fn main() {
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let mut fields = TextFields::new(windows.iter().flatten());
+    #[cfg(target_os = "macos")]
+    let mut typed = std::collections::HashMap::<_, String>::new();
 
     let proxy = events.create_proxy();
     std::thread::spawn(move || {
@@ -276,6 +276,26 @@ fn main() {
             Event::UserEvent(Command::ReadField(index)) => {
                 if let Some(Some(window)) = windows.get(index) {
                     fields.report(window);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Event::UserEvent(Command::ReadField(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    let text = typed.get(&window.id());
+                    println!("field {}", serde_json::json!({ "text": text }));
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Event::WindowEvent {
+                window_id,
+                event: WindowEvent::KeyboardInput { event, .. },
+                ..
+            } => {
+                if event.state == tao::event::ElementState::Pressed {
+                    typed
+                        .entry(window_id)
+                        .or_default()
+                        .push_str(event.text.unwrap_or_default());
                 }
             }
             Event::UserEvent(Command::Quit) => *flow = ControlFlow::Exit,

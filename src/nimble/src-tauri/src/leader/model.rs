@@ -5,6 +5,7 @@ use serde_json::Value;
 use tauri_plugin_global_shortcut::Code;
 
 use crate::runtime::action::{Action, Platform, Target};
+use crate::runtime::key_layout::CutPlaces;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
@@ -302,11 +303,19 @@ impl LeaderConfig {
     }
 
     pub fn validate_bindings(&self) -> Result<(), String> {
-        self.validate_hyper_bindings(true)?;
-        self.validate_hyper_bindings(false)
+        self.validate_placed(&super::shortcut::cut_places())
     }
 
-    fn validate_hyper_bindings(&self, include_shift: bool) -> Result<(), String> {
+    fn validate_placed(&self, places: &CutPlaces) -> Result<(), String> {
+        self.validate_hyper_bindings(true, places)?;
+        self.validate_hyper_bindings(false, places)
+    }
+
+    fn validate_hyper_bindings(
+        &self,
+        include_shift: bool,
+        places: &CutPlaces,
+    ) -> Result<(), String> {
         let mut ids = BTreeSet::new();
         for leader in &self.leaders {
             if leader.id.trim().is_empty() {
@@ -322,7 +331,7 @@ impl LeaderConfig {
         let mut seen = BTreeMap::new();
         for trigger in self.bindings(include_shift) {
             let (key, modifiers) = if trigger.mode == TriggerMode::Shortcut {
-                let parsed = super::shortcut::parse(&trigger.key)?;
+                let parsed = super::shortcut::shortcut_at(&trigger, places)?;
                 (parsed.key, parsed.mods.bits())
             } else {
                 let code = native_code(&trigger.key).ok_or_else(|| {
@@ -736,6 +745,20 @@ mod tests {
                 .is_err()
             );
         }
+        let french = CutPlaces::from([("A", "Q"), ("Q", "A")]);
+        let clash = |chord: &str| {
+            config(vec![
+                hyper(&["a"]),
+                leader("other", chord, TriggerMode::Shortcut, DEFAULT_HOLD_MS),
+            ])
+            .validate_placed(&french)
+        };
+        assert!(clash("Hyper+KeyQ").is_err());
+        assert_eq!(clash("Hyper+KeyA"), Ok(()));
+        assert_eq!(
+            config(vec![hyper(&["a", "q"])]).validate_placed(&french),
+            Ok(())
+        );
         assert_eq!(
             config(vec![hyper(&["k", "K"])]).validate_bindings(),
             Err(

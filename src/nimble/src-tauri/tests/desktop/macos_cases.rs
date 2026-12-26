@@ -48,6 +48,10 @@ pub const CASES: &[(&str, Case)] = &[
         leaders_and_hide_front,
     ),
     (
+        "a closing leader menu gives the keyboard back before it has faded",
+        leader_menu_gives_the_keyboard_back,
+    ),
+    (
         "bar panels fullscreen highlight readings and awake",
         bar_panels_fullscreen_highlight_and_awake,
     ),
@@ -1422,6 +1426,59 @@ fn bench_two_workspaces_and_landing() -> Result<(), String> {
             }
         },
     )?;
+    Ok(())
+}
+
+fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
+    const FADE: u64 = 400;
+    const TRIES: usize = 4;
+    let home = allocate_home()?;
+    let marker = home.join("cut-ran");
+    write_base_config(
+        &home,
+        false,
+        &format!(
+            "m = {{ label = \"Mark\", run = \"touch '{}'\" }}\n",
+            marker.display()
+        ),
+    )?;
+    let (system, mut nimble) = start_managed_in(home)?;
+    let mut windows = nimble.open_windows(&system, 1)?;
+    wait_for_input(&mut nimble)?;
+    system.focus(&title(1))?;
+    system.tap("s")?;
+    wait_until("the test window gets a key", || {
+        Ok(windows.field(1)?["text"] == "s")
+    })?;
+
+    let closing = [
+        json!({ "kind": "dismiss", "leaveMs": FADE }),
+        json!({ "kind": "run", "leaderId": "main", "keys": ["m"], "leaveMs": FADE }),
+    ];
+    for request in closing {
+        let mut early = false;
+        for _ in 0..TRIES {
+            let before = windows.field(1)?["text"].clone();
+            let _ = fs::remove_file(&marker);
+            open_tap_leader(&system)?;
+            nimble.request(&json!({ "probe": "leaderRequest", "request": request }))?;
+            system.tap("s")?;
+            let typed = windows.field(1)?["text"] != before;
+            let ran = request["kind"] == "dismiss" || marker.exists();
+            early = typed && ran && system.shown(LEADER_MENU)?;
+            wait_until("the leader menu has faded", || {
+                system.shown(LEADER_MENU).map(|shown| !shown)
+            })?;
+            if early {
+                break;
+            }
+        }
+        if !early {
+            return Err(format!(
+                "After {request} the test window got no key while the menu faded."
+            ));
+        }
+    }
     Ok(())
 }
 

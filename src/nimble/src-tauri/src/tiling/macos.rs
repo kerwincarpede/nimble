@@ -294,10 +294,21 @@ fn session_flag(session: &Session, name: &str) -> Option<bool> {
     })
 }
 
-fn session_away() -> bool {
+fn current_session() -> Option<Session> {
     let session = unsafe { CGSessionCopyCurrentDictionary() };
-    let session: Option<Session> =
-        (!session.is_null()).then(|| unsafe { Session::wrap_under_create_rule(session) });
+    (!session.is_null()).then(|| unsafe { Session::wrap_under_create_rule(session) })
+}
+
+pub(crate) fn another_account_in_front() -> bool {
+    switched_out(current_session().as_ref())
+}
+
+fn switched_out(session: Option<&Session>) -> bool {
+    session.and_then(|session| session_flag(session, "kCGSSessionOnConsoleKey")) == Some(false)
+}
+
+fn session_away() -> bool {
+    let session = current_session();
     let flag = |name: &str| session_flag(session.as_ref()?, name);
     away(
         flag("CGSSessionScreenIsLocked"),
@@ -472,8 +483,16 @@ pub(crate) fn app_put_away(bundle_id: &str) -> bool {
             bundle_id,
         ))
         .iter()
-        .any(|app| app.isHidden() || has_minimised_window(app.processIdentifier()))
+        .any(|app| {
+            put_away(app.isHidden(), || {
+                has_minimised_window(app.processIdentifier())
+            })
+        })
     })
+}
+
+fn put_away(hidden: bool, minimised: impl FnOnce() -> bool) -> bool {
+    hidden || minimised()
 }
 
 fn has_minimised_window(pid: i32) -> bool {
@@ -2681,6 +2700,15 @@ impl Desktop for AxDesktop {
             });
         Some(super::FocusOwner { app, window })
     }
+    fn front_app_name(&self, bundle_id: &str) -> Option<String> {
+        autoreleasepool(|_| {
+            let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            let id = app.bundleIdentifier()?;
+            (id.to_string() == bundle_id)
+                .then(|| app.localizedName().map(|name| name.to_string()))
+                .flatten()
+        })
+    }
     fn app_shown(&self, pid: i32) -> bool {
         autoreleasepool(|_| {
             NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
@@ -3695,6 +3723,18 @@ mod tests {
             Some(false)
         );
         assert_eq!(session_flag(&session, "kCGSSessionLoginDoneKey"), None);
+        assert!(switched_out(Some(&session)));
+        assert!(!switched_out(None));
+    }
+
+    #[test]
+    fn a_running_app_is_put_away_only_when_it_is_hidden_or_minimised() {
+        assert!(put_away(true, || panic!(
+            "a hidden app needs no look at its windows"
+        )));
+        assert!(put_away(false, || true));
+        assert!(!put_away(false, || false));
+        assert!(!app_put_away("com.kerwincarpede.nimble.not-running"));
     }
 
     #[test]

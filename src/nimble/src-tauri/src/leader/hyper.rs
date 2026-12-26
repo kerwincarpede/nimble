@@ -908,6 +908,9 @@ pub(super) fn follow_session<R: Runtime>(app: &AppHandle<R>) {
             center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block);
         }
     }
+    let away = crate::tiling::macos::another_account_in_front();
+    current.store(away, Ordering::SeqCst);
+    lock(&app.state::<LeaderState>().hyper).set_session_away(away);
 }
 
 #[cfg(target_os = "macos")]

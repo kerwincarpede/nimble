@@ -1735,7 +1735,7 @@ fn run(driver: &Driver) -> Result<()> {
                     continue;
                 }
                 Event::XinputRawButtonPress(_) if original.is_some() => {
-                    if gate.pointer_used()
+                    if gate.pointer_used_with_keyboard_held()
                         && let Some((first, initial_state)) = original.take()
                     {
                         let after = std::mem::take(&mut lifted);
