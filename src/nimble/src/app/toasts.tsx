@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { ToastContext, type ToastAction, type ToastKind } from "./toast";
+import { ToastContext, ToastPlacesContext, type ToastAction, type ToastKind } from "./toast";
 
 const SHORT_MS = 3200;
 const LONG_MS = 8000;
@@ -16,6 +16,23 @@ interface Clock {
   timer: ReturnType<typeof setTimeout> | null;
   due: number;
   left: number;
+}
+
+const inDialog = (place: HTMLElement) => Number(!!place.closest('[role="dialog"]'));
+const inOrder = (a: HTMLElement, b: HTMLElement) =>
+  inDialog(a) - inDialog(b) || (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+
+export function ToastArea() {
+  const places = useContext(ToastPlacesContext);
+  const area = useRef<HTMLDivElement>(null);
+  const [own, setOwn] = useState<HTMLElement | null>(null);
+  const claim = places?.claim;
+  useLayoutEffect(() => {
+    if (!claim || !area.current) return;
+    setOwn(area.current);
+    return claim(area.current);
+  }, [claim]);
+  return places && <div ref={area} className="toasts" role="status" aria-live="polite">{own && places.place === own ? places.shown : null}</div>;
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -54,45 +71,55 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     run(id, action || kind === "warn" ? LONG_MS : SHORT_MS);
   }, [run]);
   const value = useMemo(() => show, [show]);
+  const [places, setPlaces] = useState<HTMLElement[]>([]);
+  const claim = useCallback((place: HTMLElement) => {
+    setPlaces((current) => [...current, place].sort(inOrder));
+    return () => setPlaces((current) => current.filter((each) => each !== place));
+  }, []);
+  const place = places[places.length - 1] ?? null;
+  useEffect(() => {
+    [...clocks.current.keys()].forEach(resume);
+  }, [place, resume]);
   const cameFrom = useRef<HTMLElement | null>(null);
   const close = (id: number, from: HTMLElement) => {
     const leaving = from.contains(document.activeElement);
     dismiss(id);
     if (leaving && cameFrom.current?.isConnected) cameFrom.current.focus({ preventScroll: true });
   };
+  const shown = toasts.map((toast) => (
+    <div key={toast.id} className="toast" role={toast.kind === "warn" ? "alert" : undefined}
+      onPointerEnter={() => hold(toast.id)}
+      onPointerLeave={(event) => {
+        if (!event.currentTarget.contains(document.activeElement)) resume(toast.id);
+      }}
+      onFocus={(event) => {
+        hold(toast.id);
+        const from = event.relatedTarget;
+        if (!(from instanceof HTMLElement)) cameFrom.current = null;
+        else if (!from.closest(".toasts")) cameFrom.current = from;
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(":hover")) resume(toast.id);
+      }}>
+      <i className={toast.kind} />
+      <span>{toast.text}</span>
+      {toast.action && <button type="button" onClick={(event) => {
+        close(toast.id, event.currentTarget);
+        toast.action?.run();
+      }}>{toast.action.label}</button>}
+      {(toast.action || toast.kind === "warn") && (
+        <button type="button" className="toast-x" aria-label="Dismiss" onClick={(event) => close(toast.id, event.currentTarget)}>
+          <Icon name="x" />
+        </button>
+      )}
+    </div>
+  ));
   return (
     <ToastContext.Provider value={value}>
-      {children}
-      <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((toast) => (
-          <div key={toast.id} className="toast" role={toast.kind === "warn" ? "alert" : undefined}
-            onPointerEnter={() => hold(toast.id)}
-            onPointerLeave={(event) => {
-              if (!event.currentTarget.contains(document.activeElement)) resume(toast.id);
-            }}
-            onFocus={(event) => {
-              hold(toast.id);
-              const from = event.relatedTarget;
-              if (!(from instanceof HTMLElement)) cameFrom.current = null;
-              else if (!from.closest(".toasts")) cameFrom.current = from;
-            }}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget) && !event.currentTarget.matches(":hover")) resume(toast.id);
-            }}>
-            <i className={toast.kind} />
-            <span>{toast.text}</span>
-            {toast.action && <button type="button" onClick={(event) => {
-              close(toast.id, event.currentTarget);
-              toast.action?.run();
-            }}>{toast.action.label}</button>}
-            {(toast.action || toast.kind === "warn") && (
-              <button type="button" className="toast-x" aria-label="Dismiss" onClick={(event) => close(toast.id, event.currentTarget)}>
-                <Icon name="x" />
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
+      <ToastPlacesContext.Provider value={{ shown, place, claim }}>
+        {children}
+        <ToastArea />
+      </ToastPlacesContext.Provider>
     </ToastContext.Provider>
   );
 }

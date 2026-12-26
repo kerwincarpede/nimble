@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
 import NimbleLogo from "./NimbleLogo";
+import { ToastArea } from "./toasts";
 
 interface Props {
   title: ReactNode;
@@ -116,6 +117,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
         {below}
         {children}
         {footer && <footer className="dlg-foot">{footer}</footer>}
+        <ToastArea />
       </div>
     </div>
   );
