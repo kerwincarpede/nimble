@@ -694,7 +694,7 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
         .collect();
     let bars = bars.as_slice();
     let unplaced = geometry::unplaced_reason(bars, &sides);
-    let beside = across(bars, &sides, screen);
+    let beside = across(bars, &sides, screen, notch_height);
     let first_bar = &bars[0];
     let first = place_beside(first_bar, sides[0], beside);
     let extras: Vec<Extra> = if top_only {
@@ -812,13 +812,25 @@ fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
 
 /// The room a preset's top and bottom bars keep on a display, from where
 /// `geometry::place` puts them, so its side bars stop short of them.
-fn across(bars: &[bar_presets::Bar], sides: &[Side], screen: Rect) -> (f64, f64) {
+fn across(
+    bars: &[bar_presets::Bar],
+    sides: &[Side],
+    screen: Rect,
+    notch_height: f64,
+) -> (f64, f64) {
     let room = |edge: Side| {
         bars.iter()
             .zip(sides)
             .find(|(_, side)| **side == edge)
             .map_or(0.0, |(bar, side)| {
-                f64::from(geometry::place(bar, *side, screen, 0, 0).reserve)
+                let reserve = f64::from(geometry::place(bar, *side, screen, 0, 0).reserve);
+                if edge == Side::Bottom {
+                    reserve
+                } else if bar.length == Length::Full {
+                    reserve + (notch_height - f64::from(bar.thickness)).max(0.0)
+                } else {
+                    reserve.max(notch_height)
+                }
             })
     };
     (room(Side::Top), room(Side::Bottom))
@@ -1182,6 +1194,29 @@ mod tests {
         assert_eq!(reserved(Edge::Bottom, 32).bottom, Some(910));
         assert_eq!(reserved(Edge::Left, 0).left, Some(40));
         assert_eq!(reserved(Edge::Left, 32).left, Some(72));
+    }
+
+    #[test]
+    fn a_side_bar_starts_below_a_top_bar_that_grew_to_the_camera() {
+        for length in [Length::Full, Length::Floating] {
+            for (thickness, gap) in [(28, 0), (28, 8), (40, 0)] {
+                let top = bar_presets::Bar {
+                    length,
+                    margin: 1,
+                    ..full_length(Edge::Top, thickness, gap)
+                };
+                let bars = vec![top, full_length(Edge::Left, 40, 0)];
+                let screens = file_theme_on(area("d", true, true), bars);
+                let [top, side] = &screens[..] else {
+                    panic!("a top bar and a side bar");
+                };
+                assert_eq!(
+                    982.0 - side.frame.y - side.frame.height,
+                    f64::from(top.reservation.top.unwrap()),
+                    "{length:?}, {thickness} thick with a gap of {gap}"
+                );
+            }
+        }
     }
 
     #[test]
