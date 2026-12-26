@@ -23,6 +23,7 @@ pub enum IdentityError {
         number: Option<u32>,
         reason: &'static str,
     },
+    Unanswered,
     Read(String),
 }
 
@@ -36,6 +37,7 @@ impl From<IdentityError> for String {
     fn from(error: IdentityError) -> Self {
         match error {
             IdentityError::Window { reason, .. } => reason.into(),
+            IdentityError::Unanswered => APP_NOT_ANSWERING.into(),
             IdentityError::Read(reason) => reason,
         }
     }
@@ -152,6 +154,7 @@ pub(crate) struct Isolation {
     pending: bool,
     declined: Option<String>,
     skipped: BTreeMap<WindowId, String>,
+    unanswered: BTreeSet<WindowId>,
     used: bool,
 }
 
@@ -601,6 +604,12 @@ const MOVED_IN_PREFLIGHT: &str =
     "A Workspace window changed before the Workspace switch could start.";
 const MOVED_BEFORE_CHANGE: &str = "A Workspace window changed before it could be moved.";
 
+const APP_NOT_ANSWERING: &str = "The window's app isn't responding. Try again when it does.";
+
+pub(crate) fn app_not_answering(error: &str) -> bool {
+    error == APP_NOT_ANSWERING
+}
+
 pub(crate) fn window_moved(error: &str) -> bool {
     [MOVED_IN_PREFLIGHT, MOVED_BEFORE_CHANGE].contains(&error)
 }
@@ -919,6 +928,14 @@ impl Isolation {
             .map(|entry| (entry.activation, entry.parked))
     }
 
+    pub(crate) fn take_unanswered(&mut self) -> BTreeSet<WindowId> {
+        std::mem::take(&mut self.unanswered)
+    }
+
+    pub(crate) fn holds_windows_back(&self) -> bool {
+        !self.held_back.is_empty()
+    }
+
     pub(crate) fn displays_with_returned_windows(
         &mut self,
         view: &DeskView,
@@ -1059,6 +1076,7 @@ impl Isolation {
         let mut next = self.parked.clone();
         let mut reveals = Vec::new();
         let mut held_back = BTreeSet::new();
+        let stale = desktop.stale();
         for (&id, entry) in &self.parked {
             let Some(desk) = view.members.get(&id) else {
                 continue;
@@ -1069,8 +1087,12 @@ impl Isolation {
             if destination != display || view.selected.get(destination) != Some(desk) {
                 continue;
             }
+            if stale.contains(&id) {
+                held_back.insert(id);
+                continue;
+            }
             let resolved = match desktop.resolve_isolation(&entry.identity) {
-                Err(IdentityError::Window { .. }) => {
+                Err(IdentityError::Window { .. } | IdentityError::Unanswered) => {
                     held_back.insert(id);
                     continue;
                 }
@@ -1098,12 +1120,9 @@ impl Isolation {
                 reassigned = true;
             }
         }
-        if !desktop.fresh_isolation_snapshot() {
-            return Err("The Workspace’s Accessibility sample is incomplete.".into());
-        }
-        let stale = desktop.stale();
         let mut new_entries = Vec::new();
         let mut skipped = BTreeMap::new();
+        let mut unanswered = BTreeSet::new();
         let mut hides = Vec::new();
         for (window, unparked) in windows
             .iter()
@@ -1128,11 +1147,26 @@ impl Isolation {
             if visible && transfer.is_none() {
                 continue;
             }
-            if stale.contains(&window.id) {
-                return Err("A Workspace window did not provide fresh Accessibility data.".into());
-            }
-            let (identity, before) = match preflight_window(desktop, window.id) {
+            let read = if stale.contains(&window.id) {
+                Err(IdentityError::Unanswered)
+            } else {
+                preflight_window(desktop, window.id)
+            };
+            let (identity, before) = match read {
                 Ok(pair) => pair,
+                Err(IdentityError::Unanswered) if !visible && transfer.is_none() => {
+                    let app = if window.app_name.is_empty() {
+                        window.bundle_id.as_deref().unwrap_or("Unknown app")
+                    } else {
+                        &window.app_name
+                    };
+                    skipped.insert(
+                        window.id,
+                        format!("Skipped {app}: it isn't responding, so its window stays in view until it does."),
+                    );
+                    unanswered.insert(window.id);
+                    continue;
+                }
                 Err(IdentityError::Window { number, reason })
                     if selection_only && !visible && transfer.is_none() =>
                 {
@@ -1227,6 +1261,7 @@ impl Isolation {
         if changes.is_empty() && next.len() == self.parked.len() && !reassigned {
             self.skipped.extend(skipped);
             self.held_back.extend(held_back);
+            self.unanswered.extend(unanswered);
             self.topology = Some(topology);
             return Ok(());
         }
@@ -1354,6 +1389,7 @@ impl Isolation {
         self.revealed = None;
         self.skipped.extend(skipped);
         self.held_back.extend(held_back);
+        self.unanswered.extend(unanswered);
         self.topology = Some(topology);
         Ok(())
     }
@@ -1775,6 +1811,7 @@ mod tests {
         topology: Topology,
         written: Vec<Move>,
         unavailable: BTreeSet<WindowId>,
+        silent: BTreeSet<WindowId>,
         stale: BTreeSet<WindowId>,
         clamp: Option<WindowId>,
         minimum_restore_width: Option<i32>,
@@ -1944,6 +1981,9 @@ mod tests {
                 return Err(IdentityError::Read(
                     "Accessibility permission required.".into(),
                 ));
+            }
+            if self.silent.contains(&id) {
+                return Err(IdentityError::Unanswered);
             }
             if self.unavailable.contains(&id) {
                 return Err(key.refusal("Protected or ambiguous identity."));
@@ -2331,14 +2371,17 @@ mod tests {
         let mut isolation = Isolation::open(Ok(path.clone()));
         let (mut fake, windows, screens) = window_setup();
         fake.stale.insert(2);
-        let error = switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap_err();
-        assert_eq!(
-            error,
-            "A Workspace window did not provide fresh Accessibility data."
-        );
+        fake.stale.insert(1);
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        assert_eq!(isolation.take_unanswered(), [1, 2].into());
         assert!(fake.written.is_empty());
         assert!(!path.exists());
         fake.stale.clear();
+        fake.silent.insert(2);
+        switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap();
+        assert_eq!(isolation.parked_ids(), [1].into());
+        assert_eq!(isolation.take_unanswered(), [2].into());
+        fake.silent.clear();
         fake.unavailable.insert(2);
         let mut view = view();
         switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
