@@ -11,11 +11,13 @@ import type { ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../liv
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { KeyLayout, Permissions } from "../runtime/types";
 import { mockBarSettings, ownerSetup } from "../test/mockBarSettings";
+import { applyWorkspaceEdit } from "../test/mockWorkspaceConfig";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
 import { forgetAppIcons } from "../workspace/appIcons";
 import { forgetInstalledApps } from "../workspace/apps";
 import { useWorkspaceStore, WorkspacesContext } from "../workspace/useWorkspaces";
 import { choose } from "../test/choose";
+import { replaceText } from "../test/replaceText";
 import { dismissSetup, setupDismissed, setupResumes, tileLater, tilesLater } from "./dismissed";
 import FirstRun, { type SetupStart } from "./FirstRun";
 import { appItem } from "./setup";
@@ -30,7 +32,7 @@ const APPS = ["Calendar", "Firefox", "Terminal"].map((name) => ({ name, app: { n
 
 const FIREFOX_ICON = "data:image/png;base64,AA==";
 
-const row = (name: string): NamedWorkspace => ({ name, color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] });
+const row = (name: string, id = name): NamedWorkspace => ({ id, name, color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] });
 
 interface Options {
   layout?: Partial<KeyLayout>;
@@ -43,6 +45,9 @@ interface Options {
   hyper?: Partial<HyperConfig>;
   managing?: boolean;
   running?: string[];
+  windows?: Promise<void>;
+  hidesWindows?: boolean;
+  workspaces?: NamedWorkspace[];
   restartFails?: boolean;
   statistics?: Partial<StatisticsStatus>;
   confirmFails?: boolean;
@@ -70,7 +75,7 @@ function backend(options: Options = {}) {
   let revision = 1;
   let value: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
-    workspaces: [], overlay: "", tiling: null, leaderKeys: [],
+    workspaces: options.workspaces ?? [], overlay: "", tiling: null, leaderKeys: [],
     status: { ownership: options.ownership ?? (options.managing ? "manager" : "disabled"), enabled: !!options.managing, permission: true, workspaceMode: "focus", displays: [] },
   };
   const bump = (change: Partial<WorkspaceSnapshot>) => (value = { ...value, ...change, revision: `r${++revision}` });
@@ -105,10 +110,7 @@ function backend(options: Options = {}) {
           return null;
         case "edit": {
           expect(request.basedOn).toBe(value.revision);
-          const { edit } = request;
-          const rows = [...value.workspaces];
-          if (edit.kind === "create") rows.splice(edit.position ?? rows.length, 0, row(edit.name));
-          return bump({ workspaces: rows });
+          return bump(applyWorkspaceEdit(value, request.edit));
         }
         case "manage": {
           if (request.action === "disable") return bump({ status: { ...value.status, enabled: false, ownership: "disabled" } });
@@ -1048,8 +1050,11 @@ describe("FirstRun", () => {
 describe("counting Workspaces", () => {
   beforeEach(() => localStorage.clear());
 
-  const nameWorkspaces = async (user: ReturnType<typeof userEvent.setup>) => {
-    backend();
+  const retype = async (user: UserEvent, names: string[]) => {
+    for (const [index, name] of names.entries()) await replaceText(user, screen.getByRole("textbox", { name: `Workspace ${index + 1}` }), name);
+  };
+  const nameWorkspaces = async (user: ReturnType<typeof userEvent.setup>, options?: Options) => {
+    const mocked = backend(options);
     await show(WINDOWS);
     await press(user, /^Set it up my way/);
     await heading("How should windows open?");
@@ -1057,7 +1062,41 @@ describe("counting Workspaces", () => {
     await heading("Choose a key style");
     await user.keyboard("{Enter}");
     await heading("Name your Workspaces");
+    return mocked;
   };
+
+  it("swaps two Workspaces when their names are typed in the other order", async () => {
+    const user = userEvent.setup();
+    const { snapshot, calls } = await nameWorkspaces(user, { workspaces: [row("code"), row("mail"), row("web")] });
+    await retype(user, ["mail", "code", "Code review"]);
+    await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    await heading("Help improve Nimble");
+    expect(snapshot().workspaces.map(({ id, name }) => [id, name])).toEqual([["mail", "mail"], ["code", "code"], ["web", "Code review"]]);
+    expect(sent(calls, "edit")).toHaveLength(2);
+  });
+
+  it("keeps the Workspaces still named when there are fewer names", async () => {
+    const user = userEvent.setup();
+    const { snapshot } = await nameWorkspaces(user, { workspaces: [row("code"), row("mail"), row("web")] });
+    await press(user, "Remove a Workspace");
+    await retype(user, ["web", "Mail"]);
+    await press(user, /^Continue/);
+    await press(user, /^Finish/);
+    await heading("Help improve Nimble");
+    expect(snapshot().workspaces.map(({ id, name }) => [id, name])).toEqual([["web", "web"], ["mail", "Mail"]]);
+  });
+
+  it("refuses a name that is another Workspace's ID before it saves anything", async () => {
+    const user = userEvent.setup();
+    const { calls } = await nameWorkspaces(user, { workspaces: [row("Editor", "code"), row("mail")] });
+    await retype(user, ["Editor", "code"]);
+    await press(user, /^Continue/);
+    expect(screen.getByRole("alert")).toHaveTextContent("Another Workspace uses “code” as its ID. Choose a different name.");
+    expect(screen.getByRole("heading", { name: "Name your Workspaces" })).toBeInTheDocument();
+    expect(sent(calls, "edit")).toEqual([]);
+    expect(sent(calls, "saveConfig")).toEqual([]);
+  });
 
   it("drops the duplicate name message when that Workspace is removed", async () => {
     const user = userEvent.setup();

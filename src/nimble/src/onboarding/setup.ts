@@ -4,7 +4,7 @@ import { hyperConfigEqual, hyperConfigFromStatus } from "../leader/hyperOptions"
 import { suggestKey, triggerProblem } from "../leader/triggers";
 import { DEFAULT_HOLD_MS, newLeader, type HyperConfig, type Leader, type LeaderConfig, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { barSettings } from "../bar/api";
-import { liveWorkspaces, saveTiling, type WorkspaceEdit, type WorkspaceSnapshot } from "../live-workspaces/api";
+import { liveWorkspaces, saveTiling, type NamedWorkspace, type WorkspaceEdit, type WorkspaceSnapshot } from "../live-workspaces/api";
 import { workspaceLabels } from "../live-workspaces/labels";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { applyStyle, currentStyle, DEFAULT_STYLE, defaultModifier, HYPER, planStyle, type StyleChoice, type StyleContext } from "../live-workspaces/keyStyles";
@@ -83,29 +83,49 @@ export function appItem(key: string, app: InstalledApp, platform: Platform): Men
   return { ...item, action: { ...item.action, targets: { ...item.action.targets, [platform]: { type: "app", app: app.app } } } };
 }
 
-export function nameProblem(names: string[]): string | null {
-  const used = names.map((name, index) => (name.trim() || String(index + 1)).toLowerCase());
-  return new Set(used).size === used.length ? null : "Give each Workspace a different name.";
+const typedNames = (names: string[]) => names.map((name, index) => name.trim() || String(index + 1));
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
+
+function keepRows(rows: NamedWorkspace[], names: string[]): (NamedWorkspace | undefined)[] {
+  const kept = names.map((name) => rows.find((row) => sameName(row.name, name)));
+  const spare = new Set(rows.filter((row) => !kept.includes(row)));
+  const fill = (pick: (index: number) => NamedWorkspace | undefined) => names.forEach((_, index) => {
+    const row = pick(index);
+    if (kept[index] || !row || !spare.delete(row)) return;
+    kept[index] = row;
+  });
+  fill((index) => rows[index]);
+  fill(() => [...spare][0]);
+  return kept;
+}
+
+export function nameProblem(typed: string[], rows: NamedWorkspace[] = []): string | null {
+  const names = typedNames(typed);
+  if (new Set(names.map((name) => name.toLowerCase())).size < names.length) return "Give each Workspace a different name.";
+  const kept = keepRows(rows, names);
+  const clash = names.find((name, index) => kept.some((row, at) => at !== index && row?.id === name));
+  return clash ? `Another Workspace uses “${clash}” as its ID. Choose a different name.` : null;
 }
 
 async function nameWorkspaces(start: WorkspaceSnapshot, wanted: string[]): Promise<WorkspaceSnapshot> {
   let snapshot = start;
-  const names = wanted.map((name, index) => name.trim() || String(index + 1));
+  const problem = nameProblem(wanted, start.workspaces);
+  if (problem) throw new Error(problem);
+  const names = typedNames(wanted);
+  const kept = keepRows(start.workspaces, names);
   const edit = async (change: WorkspaceEdit) => {
     snapshot = await liveWorkspaces({ kind: "edit", folder: snapshot.folder, basedOn: snapshot.revision, edit: change });
   };
-  while (snapshot.workspaces.length > names.length) {
-    const last = snapshot.workspaces.length - 1;
-    const target = snapshot.workspaces[Math.max(0, names.length - 1)].name;
-    await edit({ kind: "remove", name: snapshot.workspaces[last].name, target });
-  }
+  const target = kept.filter((row) => row).pop()?.name ?? null;
+  for (const row of start.workspaces.filter((row) => !kept.includes(row))) await edit({ kind: "remove", name: row.name, target });
   for (const [index, name] of names.entries()) {
-    const there = snapshot.workspaces[index];
-    if (there?.name === name) continue;
-    const taken = snapshot.workspaces.find((row, at) => at > index && row.name === name);
-    if (taken) await edit({ kind: "rename", name: taken.name, target: `${name} ${crypto.randomUUID().slice(0, 8)}` });
-    if (there) await edit({ kind: "rename", name: there.name, target: name });
-    else await edit({ kind: "create", name, color: null, displays: [], position: index });
+    const row = kept[index];
+    if (!row) {
+      await edit({ kind: "create", name, color: null, displays: [], position: index });
+      continue;
+    }
+    if (row.name !== name) await edit({ kind: "rename", name: row.name, target: name });
+    if (snapshot.workspaces[index]?.name !== name) await edit({ kind: "reorder", name, position: index });
   }
   return snapshot;
 }

@@ -234,7 +234,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     if (step === "done") return leave();
     if (step === "statistics") return void proceed();
     if (step === "workspaces") {
-      const wrong = nameProblem(draft.names);
+      const wrong = nameProblem(draft.names, snapshot?.workspaces);
       if (wrong) return setProblem(wrong);
     }
     onward(draft);

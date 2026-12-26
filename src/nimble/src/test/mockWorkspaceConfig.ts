@@ -113,12 +113,13 @@ function checkName(rows: NamedWorkspace[], name: string, own?: NamedWorkspace) {
   if (others.some((row) => row.id === name)) throw new Error("Another Workspace uses that as its ID. Choose a different name.");
 }
 
-function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSnapshot {
+export function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSnapshot {
   if (edit.kind === "overlay") return { ...snapshot, overlay: edit.app };
   if (edit.kind === "zones") throw new Error("Use a zone-specific fixture to test zone changes");
   const rows = [...snapshot.workspaces];
   if (edit.kind === "create") {
     const { name, label, color, displays, position } = edit;
+    checkName(rows, name);
     const slug = name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "workspace";
     let id = slug;
     for (let n = 2; rows.some((other) => other.id === id); n += 1) id = `${slug}-${n}`;
@@ -130,6 +131,7 @@ function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSn
   const row = rows[index];
   switch (edit.kind) {
     case "rename":
+      checkName(rows, edit.target, row);
       rows[index] = { ...row, name: edit.target };
       break;
     case "remove":
