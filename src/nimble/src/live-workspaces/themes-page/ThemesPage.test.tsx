@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Host } from "../../app/platform";
+import type { BarPosition } from "../../bar/api";
 import { THEMES } from "../../bar/themes/themes";
 import { resetSettings, setting } from "../../runtime/settingStore";
 import {
@@ -437,6 +438,24 @@ describe("the bar on every display", () => {
     open({ kind: "themes" }, { platform: "linux", wayland: true, bar: { showsBar: true, menuBar: false, reservesSpace: true } });
     await themes();
     expect(screen.queryByRole("button", { name: "Hide the menu bar" })).toBeNull();
+  });
+
+  it("offers to hide the menu bar only while it covers a bar on some display", async () => {
+    const setup = ownerSetup();
+    const at = (...positions: BarPosition[]) => ({
+      ...setup, menuBarAutoHide: false, displays: setup.displays.map((display, index) => ({ ...display, position: positions[index % positions.length] })),
+    });
+    const covered = async (state: ReturnType<typeof at>) => {
+      backend(state);
+      const view = open();
+      await themes();
+      const shown = screen.queryByText("The menu bar covers the Workspace bar.") !== null;
+      view.unmount();
+      return shown;
+    };
+    expect(await covered(at("bottom"))).toBe(false);
+    expect(await covered(at("bottom", "top"))).toBe(true);
+    expect(await covered(at("left"))).toBe(true);
   });
 
   it("points to System Settings when macOS won't hide the menu bar", async () => {
