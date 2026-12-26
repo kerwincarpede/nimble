@@ -14317,6 +14317,58 @@ mod tests {
     }
 
     #[test]
+    fn a_drop_on_another_display_clears_what_either_workspace_could_redo() {
+        let screens = [
+            screen("A", "Built-in", rect(0, 0, 1000, 500), true),
+            screen("B", "External", rect(1000, 0, 1000, 500), false),
+            screen("C", "Side", rect(2000, 0, 1000, 500), false),
+        ];
+        let mut windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Mail", rect(500, 0, 100, 100)),
+            window(3, "Chat", rect(1000, 0, 100, 100)),
+            window(4, "Notes", rect(2000, 0, 100, 100)),
+        ];
+        let config = no_gaps();
+        let mut engine = Engine::default();
+        for _ in 0..2 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        for key in ["A", "B", "C"] {
+            engine.history.record(
+                key,
+                "Move left".into(),
+                engine.snapshot(key, &screens),
+                history::Snapshot::default(),
+                None,
+                std::time::Instant::now(),
+            );
+            engine
+                .step_many(key, history::Way::Undo, 1, &screens)
+                .unwrap();
+            assert_eq!(engine.history.counts(key), (0, 1));
+        }
+        for _ in 0..2 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        windows[0].frame = rect(1200, 100, 500, 500);
+        assert!(engine.track_drag(1, windows[0].frame));
+        engine.pick_up(&screens);
+        engine.record_drop(1, windows[0].frame, 1250, 250);
+        engine.begin_drop(&screens);
+        for _ in 0..2 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        assert!(engine.trees["B"].holds(1));
+        for (key, redo) in [("A", 0), ("B", 0), ("C", 1)] {
+            assert_eq!(engine.history.counts(key), (0, redo), "{key}");
+        }
+    }
+
+    #[test]
     fn a_drop_starts_its_step_from_where_the_window_was_picked_up() {
         let (mut engine, screens, mut windows, config) = pair();
         windows[0].frame = rect(600, 100, 500, 500);
