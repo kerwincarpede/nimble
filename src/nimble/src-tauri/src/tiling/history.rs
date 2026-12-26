@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use super::actions::{Action, Direction};
 use super::main_stack::MainArea;
 use super::scrolling::Peek;
-use super::tree::{Container, Mode, Orientation, WindowId};
+use super::tree::{Container, Mode, Orientation, Rect, WindowId};
 use super::zones::Assignments;
 use super::{Engine, Screen, Tiler, TilingConfig};
 
@@ -14,7 +14,7 @@ pub(crate) const NOTHING_TO_UNDO: &str = "Nothing to undo on this Workspace.";
 pub(crate) const NOTHING_TO_REDO: &str = "Nothing to redo on this Workspace.";
 pub(crate) const RESIZE_BY_HAND: &str = "Resize by hand";
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Snapshot {
     tree: Option<Container>,
     mode: Option<Mode>,
@@ -22,7 +22,28 @@ pub(crate) struct Snapshot {
     zones: Option<Assignments>,
     fullscreen: Option<WindowId>,
     floats: BTreeMap<WindowId, bool>,
+    floating_frames: BTreeMap<WindowId, Rect>,
     peek: Option<Peek>,
+}
+
+impl Snapshot {
+    fn same_layout(&self, other: &Self) -> bool {
+        self.tree == other.tree
+            && self.mode == other.mode
+            && self.main_area == other.main_area
+            && self.zones == other.zones
+            && self.fullscreen == other.fullscreen
+            && self.floats == other.floats
+            && self.peek == other.peek
+    }
+
+    fn keep_latest_frames(&mut self, latest: &BTreeMap<WindowId, Rect>) {
+        for (id, frame) in &mut self.floating_frames {
+            if let Some(latest) = latest.get(id) {
+                *frame = *latest;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -50,6 +71,7 @@ pub(crate) struct History {
     /// Each Workspace as it was before a tile's edge, dragged by hand,
     /// resized it in this pass.
     resized: BTreeMap<String, Snapshot>,
+    floating_again: BTreeMap<WindowId, Rect>,
 }
 
 #[derive(Debug)]
@@ -82,7 +104,7 @@ impl History {
         joins: Option<(Action, WindowId)>,
         at: Instant,
     ) {
-        if before == after {
+        if before.same_layout(&after) {
             return;
         }
         let steps = self.workspaces.entry(key.to_owned()).or_default();
@@ -170,6 +192,14 @@ impl History {
 
     pub(crate) fn forget(&mut self, key: &str) {
         self.workspaces.remove(key);
+    }
+
+    pub(super) fn take_floating_frame(&mut self, id: WindowId) -> Option<Rect> {
+        self.floating_again.remove(&id)
+    }
+
+    pub(super) fn keep_floating_frames_of(&mut self, parked: &BTreeSet<WindowId>) {
+        self.floating_again.retain(|id, _| parked.contains(id));
     }
 
     pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
@@ -283,13 +313,33 @@ impl Engine {
             .filter(|(id, _)| self.history_key(**id, screens).as_deref() == Some(key))
             .map(|(id, floats)| (*id, *floats))
             .collect();
+        let floating_frames = self
+            .windows
+            .iter()
+            .filter_map(|(&id, tracked)| {
+                let returning = self.history.floating_again.get(&id);
+                let frame = returning.or_else(|| {
+                    tracked
+                        .tree
+                        .is_none()
+                        .then(|| self.floating_frames.get(&id))
+                        .flatten()
+                })?;
+                (self.history_key(id, screens).as_deref() == Some(key)).then_some((id, *frame))
+            })
+            .collect();
         Snapshot {
-            tree: self.trees.get(key).cloned(),
+            tree: self
+                .trees
+                .get(key)
+                .filter(|tree| tree.mode != Mode::Float)
+                .cloned(),
             mode: self.workspace_modes.get(key).copied(),
             main_area: self.main_areas.get(key).copied(),
             zones: self.zone_assignments.get(key).cloned(),
             fullscreen: self.fullscreen.get(key).copied(),
             floats,
+            floating_frames,
             peek: self.strips.peeks.get(key).copied(),
         }
     }
@@ -417,6 +467,26 @@ impl Engine {
                 self.trees.insert(key.to_owned(), tree);
             }
         }
+        let tiled = self
+            .trees
+            .get(key)
+            .filter(|tree| tree.mode != Mode::Float)
+            .map(Container::windows)
+            .unwrap_or_default();
+        for id in live.into_iter().chain(floating_here) {
+            let stays_tiled =
+                tiled.contains(&id) && floats.get(&id) != Some(&true) && !ruled.contains(&id);
+            if stays_tiled {
+                self.history.floating_again.remove(&id);
+            } else if self
+                .windows
+                .get(&id)
+                .is_some_and(|tracked| tracked.tree.is_some())
+                && let Some(frame) = snapshot.floating_frames.get(&id)
+            {
+                self.history.floating_again.entry(id).or_insert(*frame);
+            }
+        }
         for (id, floats) in floats {
             self.float_overrides.insert(id, floats);
         }
@@ -473,6 +543,23 @@ impl Engine {
         }
         self.areas.remove(key);
         self.zone_placement_changed = true;
+    }
+
+    pub(super) fn floating_place(
+        &self,
+        frame: Rect,
+        member: Option<&str>,
+        here: &str,
+        screens: &[Screen],
+    ) -> Rect {
+        let home = self.desks.display(self.desks.tree_key(member, here));
+        if super::display_of(screens, frame).is_some_and(|screen| screen.id == home) {
+            return frame;
+        }
+        screens
+            .iter()
+            .find(|screen| screen.id == home)
+            .map_or(frame, |screen| super::fit_frame(frame, screen, screens))
     }
 
     /// Keeps every Workspace as it is when a window is first picked up, so
@@ -662,8 +749,11 @@ impl Tiler {
         }
         let focused = self.desktop.focused().ok();
         let key = focused.and_then(|id| self.engine.history_key(id, screens));
-        let before = key.as_deref().map(|key| self.engine.snapshot(key, screens));
+        let mut before = key.as_deref().map(|key| self.engine.snapshot(key, screens));
         let result = run(self);
+        if let Some(before) = &mut before {
+            before.keep_latest_frames(&self.engine.floating_frames);
+        }
         if result.is_ok()
             && let (Some(key), Some(before)) = (key, before)
         {
