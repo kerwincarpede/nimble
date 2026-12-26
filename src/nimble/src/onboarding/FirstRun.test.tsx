@@ -160,11 +160,14 @@ function backend(options: Options = {}) {
         default: throw new Error(`Unexpected leader ${request.kind}`);
       }
     },
-    workspace_request: ({ request }) => {
+    workspace_request: async ({ request }) => {
       switch (request.kind) {
         case "displays": return { platform: "macos", displays: [], wayland: false, unavailable: null };
         case "load": return { folder: "/test/nimble", revision: "w1", recoveredFrom: null, config: { profiles: [] }, profileErrors: {} };
-        case "openWindows": return { available: true, reason: null, displays: [], windows: (options.running ?? []).map((appName) => ({ appName, app: { name: appName } })) } as never;
+        case "openWindows":
+          await options.windows;
+          if (options.hidesWindows) return { available: false, reason: "Allow Accessibility", displays: [], windows: [] };
+          return { available: true, reason: null, displays: [], windows: (options.running ?? []).map((appName) => ({ appName, app: { name: appName } })) } as never;
         case "apps": return APPS as never;
         case "appIcons": return request.apps.map((app) => (app as unknown as { name: string }).name === "Firefox" ? FIREFOX_ICON : null);
         default: throw new Error(`Unexpected workspace ${request.kind}`);
@@ -389,6 +392,59 @@ describe("FirstRun", () => {
     const firefox = await app("Firefox");
     await waitFor(() => expect(firefox?.querySelector("img")).toHaveAttribute("src", FIREFOX_ICON));
     expect(within((await app("Calendar"))!).getByText("Ca")).toBeInTheDocument();
+  });
+
+  describe("the running apps", () => {
+    const toApps = async (user: UserEvent) => {
+      await press(user, /^Set it up my way/);
+      for (let step = 0; step < 3; step += 1) await press(user, /^Continue/);
+      await heading("Leader and apps");
+    };
+
+    it("says it selected them only while one is still ticked", async () => {
+      const user = userEvent.setup();
+      backend({ running: ["Firefox"] });
+      await show(WINDOWS);
+      await toApps(user);
+      expect(screen.getByRole("checkbox", { name: /Firefox/ })).toBeChecked();
+      expect(screen.getByText("We selected running apps for you.")).toBeVisible();
+      await user.click(screen.getByRole("checkbox", { name: /Firefox/ }));
+      expect(screen.queryByText("We selected running apps for you.")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("checkbox", { name: /Terminal/ }));
+      expect(screen.queryByText("We selected running apps for you.")).not.toBeInTheDocument();
+      expect(screen.getByText("Running now")).toBeVisible();
+    });
+
+    it("doesn't say it selected apps that were found after the step opened", async () => {
+      const user = userEvent.setup();
+      let found = () => {};
+      backend({ running: ["Firefox"], windows: new Promise((resolve) => { found = resolve; }) });
+      await show(WINDOWS);
+      await toApps(user);
+      expect(screen.queryByText(/No apps are running/)).not.toBeInTheDocument();
+      await act(async () => found());
+      expect(await screen.findByRole("img", { name: "Running" })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: /Firefox/ })).not.toBeChecked();
+      expect(screen.queryByText("We selected running apps for you.")).not.toBeInTheDocument();
+    });
+
+    it("says nothing about running apps when the open windows can't be read", async () => {
+      const user = userEvent.setup();
+      backend({ permissions: NOTHING_ALLOWED, hidesWindows: true });
+      await showLater(user);
+      await toApps(user);
+      expect(await screen.findByRole("checkbox", { name: /Firefox/ })).toBeInTheDocument();
+      expect(screen.getByText("Here are some installed apps.")).toBeVisible();
+      expect(screen.queryByText(/No apps are running/)).not.toBeInTheDocument();
+    });
+
+    it("says when no apps are running", async () => {
+      const user = userEvent.setup();
+      backend();
+      await show(WINDOWS);
+      await toApps(user);
+      expect(await screen.findByText("No apps are running. Here are some installed apps.")).toBeVisible();
+    });
   });
 
   it("offers Snap keys when windows are left alone and never turns management on", async () => {

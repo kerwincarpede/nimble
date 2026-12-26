@@ -34,13 +34,14 @@ function shortcutProblem(key: string | null, held: boolean, platform: Platform, 
   return used ? `${keyLabel(key, platform)} is already a key for ${used.label}. Pick another.` : null;
 }
 
-export default function AppsStep({ trigger, apps, menu, bound, installed, running, choices, status, onTrigger, onApps }: {
+export default function AppsStep({ trigger, apps, menu, bound, installed, running: open, picked, choices, status, onTrigger, onApps }: {
   trigger: Trigger | null;
   menu: MenuItem[];
   bound: BoundKey[];
   apps: Record<string, InstalledApp>;
   installed: InstalledApp[] | null;
-  running: InstalledApp[];
+  running: InstalledApp[] | null;
+  picked: InstalledApp[];
   choices: Trigger[];
   status: LeaderStatus | null;
   onTrigger: (trigger: Trigger) => void;
@@ -48,6 +49,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
 }) {
   const host = useHost();
   const { platform } = host;
+  const running = open ?? [];
   const [listening, setListening] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -102,7 +104,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
     const [match] = listed;
     if (match && !letterFor(apps, match) && !menu.some((item) => opens(item, match))) toggle(match, letterFor(letters, match));
   };
-  const picked = options.some((choice) => sameTrigger(trigger, choice));
+  const triggerListed = options.some((choice) => sameTrigger(trigger, choice));
   return (
     <>
       <div className="ob-leaders">
@@ -110,7 +112,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
         {options.map((choice, index) => {
           const on = sameTrigger(trigger, choice);
           return (
-            <button key={`${choice.mode} ${choice.key}`} type="button" role="radio" aria-checked={on} aria-label={triggerPhrase(choice, platform)} tabIndex={on || (!picked && !index) ? 0 : -1} className="btn" onClick={() => {
+            <button key={`${choice.mode} ${choice.key}`} type="button" role="radio" aria-checked={on} aria-label={triggerPhrase(choice, platform)} tabIndex={on || (!triggerListed && !index) ? 0 : -1} className="btn" onClick={() => {
               setProblem(null);
               onTrigger(choice);
             }}>
@@ -147,7 +149,8 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
       </ul>
       {!listed.length && <p role="status">{installed === null ? "Finding your apps…" : "No installed apps match. Try another name."}</p>}
       <div className="ob-pair">
-        <small>{running.length ? <><i className="run-dot" aria-hidden="true" /> We selected running apps for you.</> : "No apps are running. Here are some installed apps."}</small>
+        <small>{running.length ? <><i className="run-dot" aria-hidden="true" /> {picked.some((app) => letterFor(apps, app)) ? "We selected running apps for you." : "Running now"}</>
+          : open ? "No apps are running. Here are some installed apps." : "Here are some installed apps."}</small>
         <small role="status">{free <= 0 ? "Untick an app to free a letter." : last && trigger
           ? <><LeaderCaps trigger={trigger} platform={platform} /> then <kbd className="kc xs">{last.toUpperCase()}</kbd> opens {apps[last].name}</> : "You can add apps later in Leader Cuts."}</small>
       </div>

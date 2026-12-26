@@ -110,7 +110,8 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const [route, setRoute] = useState<Route>(resume ? (resumesWithSteps() ? "custom" : "quick") : "welcome");
   const [step, setStep] = useState<StepId>(statistics.status?.confirmed === false ? "statistics" : "done");
   const [direction, setDirection] = useState(1);
-  const [running, setRunning] = useState<InstalledApp[]>([]);
+  const [running, setRunning] = useState<InstalledApp[] | null>(null);
+  const [picked, setPicked] = useState<InstalledApp[]>([]);
   const [displays, setDisplays] = useState<Displays | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -134,8 +135,8 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   useEffect(() => {
     if (!installed) return;
     let gone = false;
-    workspace({ kind: "openWindows" }).then(({ windows }) => {
-      if (gone) return;
+    workspace({ kind: "openWindows" }).then(({ available, windows }) => {
+      if (gone || !available) return;
       const open = installed.filter((app) => windows.some((window) => JSON.stringify(window.app) === JSON.stringify(app.app) || window.appName === app.name));
       setRunning(open.filter((app, index) => open.findIndex((other) => sameApp(app, other)) === index).slice(0, 3));
     }).catch(() => {});
@@ -181,9 +182,13 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     moved.current = true;
     setDirection(steps.indexOf(to) >= index ? 1 : -1);
     setProblem(null);
-    if (to === "apps" && !chosenRunning.current && running.length) {
+    if (to === "apps" && !chosenRunning.current && running?.length) {
       chosenRunning.current = true;
-      setDraft((old) => ({ ...old, apps: Object.keys(old.apps).length ? old.apps : suggestLetters({}, running, menu) }));
+      if (!Object.keys(draft.apps).length) {
+        const apps = suggestLetters({}, running, menu);
+        setPicked(Object.values(apps));
+        setDraft((old) => ({ ...old, apps }));
+      }
     }
     if (to === "apps") setDraft((old) => (old.trigger ? old : { ...old, trigger: choices[0] ?? null }));
     setStep(to);
@@ -350,7 +355,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
     width = " wide";
     body = <>
       {heading("Leader and apps", "Open the Main menu with your leader, then press a letter to open an app.")}
-      <AppsStep trigger={draft.trigger} apps={draft.apps} menu={menu} bound={plan.bound} installed={installed} running={running} choices={choices} status={status}
+      <AppsStep trigger={draft.trigger} apps={draft.apps} menu={menu} bound={plan.bound} installed={installed} running={running} picked={picked} choices={choices} status={status}
         onTrigger={(trigger) => setDraft({ ...draft, trigger })} onApps={(apps) => setDraft({ ...draft, apps })} />
     </>;
   } else if (step === "statistics") {
