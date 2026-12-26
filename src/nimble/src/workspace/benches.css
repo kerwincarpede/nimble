@@ -38,7 +38,7 @@
 .lp-foot code { font-family: var(--mono); }
 
 .insp-pane { min-width: 0; min-height: 0; overflow: hidden; container: bench-centre / inline-size; }
-.wi-title { display: grid; align-items: center; gap: 10px 20px; min-width: 0; padding: 18px clamp(14px, 4.2cqi, 32px) 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.wi-title { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 10px 20px; min-width: 0; padding: 18px clamp(14px, 4.2cqi, 32px) 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .wi-scroll { min-height: 0; overflow: auto; padding: 0 clamp(14px, 4.2cqi, 32px) 40px; scroll-padding-block: 14px; scrollbar-gutter: stable; }
 .wi-scroll > :is(.notice, .row, .confirm) { margin-top: 12px; }
 .bench-pinned { position: relative; z-index: 4; background: var(--bg); }
@@ -59,7 +59,7 @@
 .wi-meta .bad { color: var(--warn); }
 .bench-saved { vertical-align: bottom; display: inline-flex; align-items: center; gap: 3px; color: var(--ok); }
 .bench-saved .i { width: 13px; height: 13px; }
-.wi-actions { position: relative; display: flex; align-items: center; gap: 8px; }
+.wi-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wi-actions > .btn { height: 34px; padding: 0 14px; font-size: 13px; }
 .wi-actions > .btn.ink { padding: 0 18px; box-shadow: 0 1px 0 var(--accent-hover); }
 .wi-actions .menu > .icon-btn { width: 34px; height: 34px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
@@ -290,6 +290,9 @@
   .bench-window-title strong { font-size: 10px; }
   .bench-item-index, .bench-order-item > .i { display: none; }
   .bench-order-item { gap: 9px; }
+}
+@container bench-centre (max-width: 372px) {
+  .wi-actions > .btn > .i { display: none; }
 }
 
 .folder-input { gap: 6px; }
