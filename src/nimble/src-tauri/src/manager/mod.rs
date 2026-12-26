@@ -12789,10 +12789,10 @@ mod tests {
     }
 
     fn two_display_setup() -> EditorSetup {
-        EditorSetup::new(
-            "version = 1\n[workspaces]\nnamed = [\
-             { name = 'Code', display = 'HISENSE' }, { name = 'Chat', display = 'HISENSE' },\
-             { name = 'Side', display = 'Retina' }, { name = 'Media', display = 'Retina' }]\n",
+        EditorSetup::with_settings(
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }, { name = 'Chat' }, \
+             { name = 'Side' }, { name = 'Media' }]\n",
+            "version = 1\n[deskDisplays]\nside = 'Retina'\nmedia = 'Retina'\n",
             vec![
                 observed_win(1, "com.example.one", "One", 10, 40, 300, 300),
                 observed_win(2, "com.example.two", "Two", 1050, 40, 300, 300),
