@@ -487,19 +487,28 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
           }} aria-label={`Add on ${isNamedKey(adding) ? keySpoken(adding, platform) : adding}`}>
             <div className="kp-h"><kbd className="kc sm">{keyText(adding, platform)}</kbd><span>What should <b>{keyText(adding, platform)}</b> do?</span></div>
             {held && onPaste && (
-              <button type="button" role="menuitem" className="kt" onClick={() => onPaste(adding)}>
+              <button type="button" role="menuitem" className="kt" onClick={() => {
+                onPaste(adding);
+                focusKey(adding);
+              }}>
                 <span className={`tyb ty-${held.kind}`}><Icon name={iconOf(held.kind)} /></span>
                 <span>Paste <b>{held.label}</b></span>
               </button>
             )}
             {onAddDirect && (
-              <button type="button" role="menuitem" className="kt" onClick={() => onAddDirect(adding)}>
+              <button type="button" role="menuitem" className="kt" onClick={() => {
+                onAddDirect(adding);
+                focusKey(adding);
+              }}>
                 <span className="tyb ty-workspace"><Icon name={iconOf("workspace")} /></span>
                 <span>{DIRECT_KIND.does}</span>
               </button>
             )}
             {!directOnly && KINDS.map(({ kind, does }) => (
-              <button key={kind} type="button" role="menuitem" className="kt" onClick={() => onAdd(adding, kind)}>
+              <button key={kind} type="button" role="menuitem" className="kt" onClick={() => {
+                onAdd(adding, kind);
+                focusKey(adding);
+              }}>
                 <span className={`tyb ty-${kind}`}><Icon name={KIND_ICONS[kind]} /></span>
                 <span>{does}</span>
               </button>

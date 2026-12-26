@@ -249,7 +249,11 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
     if (!recorded) return setError(ready ? unusableKey(event, platform) : null);
     setError(null);
     setRecording(false);
+    const inspector = event.currentTarget.closest("aside");
     editor.rebind(chord, shortChord(recorded));
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) inspector?.querySelector<HTMLElement>(".insp-key button")?.focus();
+    });
   };
   const convertible = editor.opensItems && binding.grouped && !binding.shifted;
   const groups = workspaceActions({ named: !!names.length || !!desk?.workspace, actions: convertible, run: !convertible || action === "run", platform });

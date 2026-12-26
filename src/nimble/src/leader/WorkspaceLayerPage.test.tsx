@@ -108,6 +108,7 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     fireEvent.keyDown(inspector().getByRole("button", { name: "Press keys…" }), { code: "Digit2", key: "™", altKey: true });
     await waitFor(() => expect(recording).toEqual(["workspace:true", "leader:true", "workspace:false", "leader:false"]));
     expect(key(/^2, Switch to Mail/)).toBeVisible();
+    await waitFor(() => expect(inspector().getByRole("button", { name: /^Change shortcut/ })).toHaveFocus());
     await save(user);
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toEqual({
       "Alt+2": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back",

@@ -333,6 +333,7 @@ describe("LeaderPage", () => {
     expect(latest()[0].items[3]).toMatchObject({ type: "action", key: "q", action: { label: "Open website", targets: { linux: { type: "url", url: "" } } } });
     expect(within(map()).getByLabelText("Q, Website, Open website")).toHaveAttribute("aria-pressed", "true");
     expect(within(inspector()).getByLabelText("Label")).toHaveValue("Open website");
+    expect(within(map()).getByLabelText("Q, Website, Open website")).toHaveFocus();
   });
 
   it("adds to the menu on the map when another menu is selected", async () => {

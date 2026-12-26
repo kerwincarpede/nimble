@@ -486,7 +486,10 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 {addOpen && (
                   <div className="add-pop" role="menu">
                     {ADD_KINDS.map(({ kind, title, text, icon }) => (
-                      <button key={kind} type="button" role="menuitem" onClick={() => addItem(kind)}>
+                      <button key={kind} type="button" role="menuitem" onClick={() => {
+                        addButton.current?.focus();
+                        addItem(kind);
+                      }}>
                         <Icon name={icon} />
                         <b>{title}</b>
                         <small>{text}</small>
