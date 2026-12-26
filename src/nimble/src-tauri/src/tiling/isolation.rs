@@ -996,15 +996,16 @@ impl Isolation {
         self.pending |= self.has_entries();
     }
 
-    pub(crate) fn check_topology(&mut self, actual: Option<&Topology>) {
-        if self
+    pub(crate) fn check_topology(&mut self, actual: Option<&Topology>) -> bool {
+        let changed = self
             .topology
             .as_ref()
-            .is_some_and(|topology| Some(topology) != actual)
-        {
+            .is_some_and(|topology| Some(topology) != actual);
+        if changed {
             self.reset_gate();
             self.topology = None;
         }
+        changed
     }
 
     pub(crate) fn switch(

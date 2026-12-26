@@ -350,6 +350,10 @@ impl Desks {
         &self.previous
     }
 
+    pub(super) fn set_current(&mut self, current: String) {
+        self.current = current;
+    }
+
     pub(super) fn set_previous(&mut self, previous: String) {
         self.previous = previous;
     }

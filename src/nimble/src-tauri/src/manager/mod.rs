@@ -355,9 +355,8 @@ struct State {
     requested: bool,
     quitting: bool,
     paused: bool,
-    /// Pausing or turning management off brings every Workspace's windows
-    /// back, and unplugging the current Workspace's display moves it over the one
-    /// the main display showed; this hides the others once hiding is ready.
+    /// Pausing, a display change and some edits bring every Workspace's
+    /// windows back; this hides the others once hiding is ready.
     rehide: Rehide,
     /// The current Workspace moved to another display; select it there.
     reselect_current: bool,
@@ -417,6 +416,7 @@ impl State {
                 self.isolation.retry_hiding();
             } else {
                 self.isolation.reset_gate();
+                self.rehide = Rehide::Waiting;
             }
         }
         self.observation = next;
@@ -1538,9 +1538,12 @@ impl Manager {
         let active =
             state.ownership() == Ownership::Manager && !state.paused && state.desk_error.is_none();
         let topology = active.then(|| tiler.desktop().isolation_topology());
-        state
+        if state
             .isolation
-            .check_topology(topology.as_ref().and_then(|result| result.as_ref().ok()));
+            .check_topology(topology.as_ref().and_then(|result| result.as_ref().ok()))
+        {
+            state.rehide = Rehide::Waiting;
+        }
         if !active {
             state.isolation.require_recovery();
         }
@@ -1818,9 +1821,7 @@ impl Manager {
                 }
             }
             if displays_changed && state.desks.reconcile_selection(&screens) {
-                // Now for the focus, and again once the other windows can hide.
                 state.reselect_current = true;
-                state.rehide = Rehide::Waiting;
             }
             let after_desk = state.desks.focus().0.to_owned();
             if before_desk != after_desk {
@@ -3107,11 +3108,10 @@ impl Manager {
     }
 
     /// Selects each display's Workspace again, as a switch does, so windows
-    /// that pausing brought back are hidden without the user switching. The
-    /// current Workspace goes last so it keeps the focus. When Nimble's own
-    /// window is in front, such as during setup, it stays there.
+    /// that came back are hidden without the user switching. The focus moves
+    /// to the current Workspace only when the window that has it is hidden.
     fn rehide_after_resume(&self) {
-        let (desks, previous) = {
+        let (desks, current, previous, focus_hides) = {
             let mut state = self.state.lock().unwrap();
             if state.rehide != Rehide::Ready || !state.tiling() {
                 return;
@@ -3120,6 +3120,13 @@ impl Manager {
             state.reselect_current = false;
             let screens = state.screens().to_vec();
             let current = state.desks.focus().0.to_owned();
+            let focus_hides = self
+                .tiler
+                .lock()
+                .unwrap()
+                .focused()
+                .and_then(|id| state.desks.member(id))
+                .is_some_and(|desk| !state.desks.is_selected(desk, &screens));
             let mut desks = state
                 .desks
                 .view(&screens)
@@ -3127,18 +3134,19 @@ impl Manager {
                 .into_values()
                 .filter(|desk| *desk != current)
                 .collect::<Vec<_>>();
-            desks.push(current);
-            (desks, state.desks.previous().to_owned())
+            desks.push(current.clone());
+            let previous = state.desks.previous().to_owned();
+            (desks, current, previous, focus_hides)
         };
-        let window_in_front = self.tiler.lock().unwrap().desktop().focused().is_ok();
         for desk in desks {
-            let selected = if window_in_front {
+            let selected = if desk == current && focus_hides {
                 self.desk_command(DeskVerb::Switch, Some(&desk), false)
             } else {
                 self.execute_desk_action(DeskRequest::Reselect(&desk), |_| Ok(None))
                     .map(|_| ())
             };
             if selected.is_err() {
+                self.state.lock().unwrap().desks.set_current(current);
                 break;
             }
         }
@@ -7593,6 +7601,7 @@ mod tests {
 
     struct FocusJourney {
         desktop: Arc<Mutex<IsolatedDesktopState>>,
+        observation: Arc<Mutex<Observation>>,
         manager: Manager,
         _dir: tempfile::TempDir,
     }
@@ -7628,11 +7637,12 @@ mod tests {
             }));
             let manager = isolated_manager(
                 desktop.clone(),
-                observation,
+                observation.clone(),
                 dir.path().join("recovery.json"),
             );
             let journey = Self {
                 desktop,
+                observation,
                 manager,
                 _dir: dir,
             };
@@ -7661,6 +7671,16 @@ mod tests {
         fn wait_and_tick(&self) {
             std::thread::sleep(std::time::Duration::from_millis(520));
             self.tick();
+        }
+
+        fn change_displays(&self, displays: Value, topology: Topology) {
+            self.observation.lock().unwrap().displays = displays;
+            self.desktop.lock().unwrap().topology = topology;
+            for _ in 0..3 {
+                std::thread::sleep(std::time::Duration::from_millis(520));
+                self.manager
+                    .tick(true, &mut rider_config(false), || Ok(rider_config(false)));
+            }
         }
 
         fn workspace(&self) -> String {
@@ -7927,6 +7947,89 @@ mod tests {
         assert_eq!(journey.workspace(), "1");
         assert!(journey.parked(2));
         assert!(!journey.parked(1));
+    }
+
+    #[test]
+    fn display_changes_leave_only_each_displays_own_workspace_in_view() {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().windows.push(observed_win(
+            4,
+            "com.example.Mail",
+            "Mail",
+            1010,
+            40,
+            300,
+            300,
+        ));
+        journey.focus(4);
+        journey.wait_and_tick();
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("6"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(!journey.parked(4));
+        journey.desktop.lock().unwrap().raised.clear();
+        assert_eq!(
+            journey.manager.state.lock().unwrap().desks.member(4),
+            Some("6")
+        );
+
+        let mut unplugged = isolated_displays();
+        unplugged.as_array_mut().unwrap().truncate(1);
+        journey.change_displays(unplugged, isolated_topology()[..1].to_vec());
+        assert_eq!(journey.workspace(), "1");
+        assert!(!journey.parked(1));
+        assert!(journey.parked(2), "Workspace 2 stays hidden");
+        assert!(
+            journey.parked(4),
+            "Workspace 6 waits hidden on this display"
+        );
+
+        journey.change_displays(isolated_displays(), isolated_topology());
+        assert_eq!(journey.workspace(), "1");
+        assert!(!journey.parked(1));
+        assert!(journey.parked(2), "Workspace 2 stays hidden");
+        assert!(!journey.parked(4), "Workspace 6 shows on its display again");
+        assert!(frame_in(&journey.desktop, 4).x >= 1000);
+
+        let mut smaller = isolated_displays();
+        smaller[0]["workArea"]["height"] = json!(560);
+        let mut topology = isolated_topology();
+        topology[0].1.height = 600;
+        journey.change_displays(smaller, topology);
+        assert!(!journey.parked(1));
+        assert!(journey.parked(2), "a new resolution hides Workspace 2 too");
+
+        let desktop = journey.desktop.lock().unwrap();
+        assert_eq!(desktop.focused, Some(1), "the focus stays");
+        assert!(desktop.raised.is_empty());
+    }
+
+    #[test]
+    fn hiding_again_after_a_display_change_takes_the_focus_off_a_hidden_window() {
+        let journey = FocusJourney::start();
+        journey.focus(2);
+        let mut unplugged = isolated_displays();
+        unplugged.as_array_mut().unwrap().truncate(1);
+        journey.change_displays(unplugged, isolated_topology()[..1].to_vec());
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.parked(2));
+        assert_ne!(journey.desktop.lock().unwrap().focused, Some(2));
+    }
+
+    #[test]
+    fn a_failure_to_hide_windows_again_keeps_the_current_workspace() {
+        let journey = FocusJourney::start();
+        journey.manager.pause(true);
+        journey.wait_and_tick();
+        journey.desktop.lock().unwrap().stale.insert(2);
+        journey.manager.pause(false);
+        journey.wait_and_tick();
+        journey.wait_and_tick();
+        assert!(!journey.parked(2));
+        assert_eq!(journey.workspace(), "1");
     }
 
     #[test]
@@ -10729,7 +10832,11 @@ mod tests {
         desktop.lock().unwrap().topology = ext_only_topology;
         manager.refresh();
         manager.tile(&mut config, float_on);
-        assert_eq!(frame_in(&desktop, 2), rider_ext);
+        assert!(frame_in(&desktop, 2).x >= 999);
+        assert!(frame_in(&desktop, 3).x >= 999);
+        manager
+            .desk_command(DeskVerb::Switch, Some("6"), false)
+            .unwrap();
         let recovered_3 = frame_in(&desktop, 3);
         assert!(recovered_3.x >= 0 && recovered_3.x + recovered_3.width <= 1000);
         assert_eq!((recovered_3.width, recovered_3.height), (360, 240));
