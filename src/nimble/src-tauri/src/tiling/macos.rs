@@ -291,10 +291,21 @@ fn session_flag(session: &Session, name: &str) -> Option<bool> {
     })
 }
 
-fn session_away() -> bool {
+fn current_session() -> Option<Session> {
     let session = unsafe { CGSessionCopyCurrentDictionary() };
-    let session: Option<Session> =
-        (!session.is_null()).then(|| unsafe { Session::wrap_under_create_rule(session) });
+    (!session.is_null()).then(|| unsafe { Session::wrap_under_create_rule(session) })
+}
+
+pub(crate) fn another_account_in_front() -> bool {
+    switched_out(current_session().as_ref())
+}
+
+fn switched_out(session: Option<&Session>) -> bool {
+    session.and_then(|session| session_flag(session, "kCGSSessionOnConsoleKey")) == Some(false)
+}
+
+fn session_away() -> bool {
+    let session = current_session();
     let flag = |name: &str| session_flag(session.as_ref()?, name);
     away(
         flag("CGSSessionScreenIsLocked"),
@@ -3630,6 +3641,8 @@ mod tests {
             Some(false)
         );
         assert_eq!(session_flag(&session, "kCGSSessionLoginDoneKey"), None);
+        assert!(switched_out(Some(&session)));
+        assert!(!switched_out(None));
     }
 
     #[test]
