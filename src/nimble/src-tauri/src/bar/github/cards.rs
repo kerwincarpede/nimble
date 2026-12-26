@@ -320,8 +320,11 @@ pub(super) fn card(repository: &Value, login: Option<&str>) -> Option<Card> {
                 Some(Commit {
                     oid: text(&commit["oid"])?,
                     url: text(&commit["url"])?,
-                    check: check(&commit["statusCheckRollup"]["state"])
-                        .or(building(commit).then_some(Check::Running)),
+                    check: match check(&commit["statusCheckRollup"]["state"]) {
+                        Some(Check::Failed) => Some(Check::Failed),
+                        _ if building(commit) => Some(Check::Running),
+                        check => check,
+                    },
                 })
             })
             .collect(),
@@ -589,6 +592,27 @@ pub(super) mod tests {
                 url: Some("https://github.com/o/r/commit/c1".into())
             })
         );
+    }
+
+    #[test]
+    fn a_pass_counts_as_running_while_another_workflow_waits() {
+        let mut waiting = commit("c2", Some("SUCCESS"), json!({"nodes": []}));
+        waiting["checkSuites"] = suites(&[("COMPLETED", true), ("PENDING", true)]);
+        let mut done = commit("c1", Some("SUCCESS"), json!({"nodes": []}));
+        done["checkSuites"] = suites(&[("COMPLETED", true)]);
+        let card = card(
+            &repository(vec![waiting, done], json!({"totalCount": 0, "nodes": []})),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            card.commits
+                .iter()
+                .map(|commit| commit.check)
+                .collect::<Vec<_>>(),
+            [Some(Check::Passed), Some(Check::Running)]
+        );
+        assert!(card.building);
     }
 
     #[test]
