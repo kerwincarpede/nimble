@@ -3,7 +3,7 @@ import { useHost } from "../../app/platform";
 import { barOpenPage } from "../api";
 import { PanelHeader, RefreshGlyph } from "../panels/PanelHeader";
 import { aiUsageRefresh, type AiLimit, type AiProvider, type AiRefresh } from "./api";
-import { ageText, checkedText, closestLimit, limitName, nextCheckText, paceNote, providerRank, qualifiedName, resetAtText, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
+import { ageText, checkedText, closestLimit, limitName, limitPace, nextCheckText, paceNote, providerRank, qualifiedName, resetAtText, resetsInText, runsOutText, shortLimitName, signInPlace } from "./format";
 import { AiUsagePanelContext } from "../readings";
 import { themeOf } from "../themes/themes";
 import { ProviderMark } from "./ProviderMark";
@@ -151,12 +151,12 @@ export function AiUsagePanel() {
   const shown = providers.some((provider) => provider.limits.length > 0);
   const firsts = providers.map((_, at) => providers.slice(0, at).reduce((count, other) => count + other.limits.length, 0));
   const closest = closestLimit(providers);
-  const pace = closest ? shownPace(closest.provider) : null;
+  const pace = closest ? limitPace(closest.provider, closest.limit) : null;
   const staleNote = closest?.provider.status === "stale" ? " · Stale" : "";
   // A theme's banner or hero already says how far the closest limit
   // is behind and when it runs out; every other behind limit keeps its note.
   const usageStyle = themeOf(skin)?.bar.usage;
-  const told = skin !== null && closest && pace?.behind && closest.provider.warning?.limit === qualifiedName(pace.limit) ? closest.provider : null;
+  const told = skin !== null && closest && pace?.behind && closest.provider.warning?.limit === qualifiedName(closest.limit) ? closest.provider : null;
   return (
     <div ref={root} className="bar-ai-panel" data-skin={skin ?? undefined}>
       <PanelHeader title="AI usage" subtitle={running ? "Checking accounts…" : ages.length > 0 ? checkedText(Math.min(...ages)) : undefined}>

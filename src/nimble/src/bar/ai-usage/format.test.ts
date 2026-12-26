@@ -118,6 +118,8 @@ describe("AI usage, rethought", () => {
     const spent = provider({ id: "codex", limits: [limit({ name: "5-hour", remaining: 30 }), limit({ name: "Weekly", remaining: 0 })] });
     const low = provider({ limits: [limit({ remaining: 12 })] });
     expect(closestLimit([low, spent])?.limit.name).toBe("Weekly");
+    const weekly = provider({ id: "codex", limits: [limit({ name: "5-hour", remaining: 94 }), limit({ name: "Weekly", remaining: 5 })] });
+    expect(closestLimit([low, weekly])).toMatchObject({ provider: { id: "codex" }, limit: { name: "Weekly", remaining: 5 } });
     expect(closestLimit([low, provider({ id: "x", limits: [] })])?.provider.id).toBe("claude");
   });
 });
