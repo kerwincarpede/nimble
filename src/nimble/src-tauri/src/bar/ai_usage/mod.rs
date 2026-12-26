@@ -75,7 +75,26 @@ pub(super) struct Tracked {
     pub profile: Option<std::path::PathBuf>,
 }
 
+impl AiAccount {
+    fn shown_name(&self) -> String {
+        [&self.nickname, &self.name]
+            .into_iter()
+            .flatten()
+            .map(|name| name.trim())
+            .find(|name| !name.is_empty())
+            .unwrap_or(self.provider.name())
+            .to_owned()
+    }
+}
+
 impl AiUsageSettings {
+    pub(super) fn tracked_as(&self, identity: &str, except: &str) -> Option<String> {
+        self.accounts
+            .iter()
+            .find(|account| account.id != except && account.identity.as_deref() == Some(identity))
+            .map(AiAccount::shown_name)
+    }
+
     /// Accounts to check, without paused or repeated ones. Old provider
     /// selections become accounts keyed by the provider id.
     pub(super) fn tracked(&self) -> Vec<Tracked> {
@@ -96,12 +115,7 @@ impl AiUsageSettings {
             .filter(|account| !account.id.trim().is_empty() && seen.insert(account.id.clone()))
             .filter(|account| !account.paused)
             .map(|account| Tracked {
-                name: [account.nickname, account.name]
-                    .into_iter()
-                    .flatten()
-                    .map(|name| name.trim().to_owned())
-                    .find(|name| !name.is_empty())
-                    .unwrap_or_else(|| account.provider.name().to_owned()),
+                name: account.shown_name(),
                 profile: account
                     .profile
                     .filter(|profile| {

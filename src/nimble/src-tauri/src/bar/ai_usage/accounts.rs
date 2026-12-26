@@ -134,12 +134,28 @@ pub(super) fn sign_in_at(
     open: &dyn Fn(&str) -> Result<(), Error>,
     cancel: &std::sync::mpsc::Receiver<()>,
     limit: Duration,
+    tracked_as: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Connected, String> {
-    std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    machine.codex_home = Some(folder.to_path_buf());
+    let profiles = folder.parent().unwrap_or(folder);
+    std::fs::create_dir_all(profiles).map_err(|error| error.to_string())?;
+    let pending = tempfile::Builder::new()
+        .prefix(".sign-in-")
+        .tempdir_in(profiles)
+        .map_err(|error| error.to_string())?;
+    machine.codex_home = Some(pending.path().to_path_buf());
     codex::sign_in(machine, open, cancel, limit).map_err(|error| sign_in_message(&error))?;
-    let identity = codex::identity(folder).unwrap_or_default();
-    Ok(connected(folder, &identity))
+    let identity = codex::identity(pending.path()).unwrap_or_default();
+    let connected = connected(folder, &identity);
+    if let Some(name) = connected.identity.as_deref().and_then(tracked_as) {
+        return Err(format!("This subscription is already tracked as {name}."));
+    }
+    std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    std::fs::rename(
+        pending.path().join(codex::LOGIN_FILE),
+        folder.join(codex::LOGIN_FILE),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(connected)
 }
 
 #[tauri::command]
@@ -154,6 +170,7 @@ pub(crate) async fn ai_usage_sign_in(
     let folder = profile_folder(&data, &account)?;
     let (stop, cancel) = channel();
     let generation = signing_in().lock().unwrap().start(&account, stop);
+    let waiting = account.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         sign_in_at(
             &mut Machine::current(),
@@ -161,6 +178,7 @@ pub(crate) async fn ai_usage_sign_in(
             &open_in_browser,
             &cancel,
             SIGN_IN_LIMIT,
+            &|identity| super::worker::settings(&app).tracked_as(identity, &waiting),
         )
     })
     .await

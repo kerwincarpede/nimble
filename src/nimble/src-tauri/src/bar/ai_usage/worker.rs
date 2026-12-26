@@ -70,7 +70,7 @@ fn unix_now() -> i64 {
         .map_or(0, |time| i64::try_from(time.as_secs()).unwrap_or(i64::MAX))
 }
 
-fn settings(app: &AppHandle) -> AiUsageSettings {
+pub(super) fn settings(app: &AppHandle) -> AiUsageSettings {
     app.state::<crate::runtime::RuntimeState>()
         .setting("aiUsage")
         .and_then(|value| serde_json::from_value(value).ok())

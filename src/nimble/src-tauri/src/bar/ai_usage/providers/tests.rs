@@ -332,3 +332,43 @@ fn browser_sign_in_keeps_the_login_in_its_own_profile_and_can_be_cancelled() {
         Err(Error::Cancelled)
     );
 }
+
+#[test]
+fn a_refused_sign_in_leaves_the_account_signed_in_as_before() {
+    let mut fake = Fake::with_tool("codex", "login");
+    let profiles = fake.folder.path().join("profiles");
+    let profile = profiles.join("codex-1");
+    fs::create_dir_all(&profile).unwrap();
+    let before = json!({"tokens": {"account_id": "ws-personal"}}).to_string();
+    fs::write(profile.join("auth.json"), &before).unwrap();
+    fs::write(profile.join("config.toml"), "# Mine\n").unwrap();
+    let (_keep, cancel) = std::sync::mpsc::channel();
+    let mut sign_in = |tracked: Option<&str>| {
+        super::super::accounts::sign_in_at(
+            &mut fake.machine,
+            &profile,
+            &|_| Ok(()),
+            &cancel,
+            Duration::from_secs(20),
+            &|identity| {
+                assert_eq!(identity, "codex:ws-team");
+                tracked.map(str::to_owned)
+            },
+        )
+    };
+    assert_eq!(
+        sign_in(Some("Work")).unwrap_err(),
+        "This subscription is already tracked as Work."
+    );
+    assert_eq!(
+        fs::read_to_string(profile.join("auth.json")).unwrap(),
+        before
+    );
+    sign_in(None).unwrap();
+    assert_eq!(
+        codex::identity(&profile).unwrap().account.as_deref(),
+        Some("ws-team")
+    );
+    assert!(profile.join("config.toml").exists());
+    assert_eq!(fs::read_dir(&profiles).unwrap().count(), 1);
+}
