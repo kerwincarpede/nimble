@@ -351,3 +351,23 @@ describe("Configure GitHub", () => {
     expect(last(settings)).toMatchObject({ buildAnimation: "off" });
   });
 });
+
+it("drops a failed Refresh from the panel once a later check works", async () => {
+  const user = userEvent.setup();
+  mockCommands({ open_github: () => null, github_refresh: () => { throw new Error("offline"); }, bar_open_page: () => null });
+  const at = (value: GithubReading) => <GithubReadings value={value}><GithubPanel now={NOW} /></GithubReadings>;
+  const { rerender } = render(at(reading()));
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByText("Still unavailable")).toBeVisible();
+  rerender(at(reading({ revision: 2, checkedAt: NOW - 1 })));
+  expect(screen.queryByText("Still unavailable")).toBeNull();
+});
+
+it("keeps focus on the repository when a move reaches the end of the list", async () => {
+  const user = userEvent.setup();
+  resetSettings({ github: { repositories: ["a/one", "a/two", "a/three"], intervalMinutes: 5 } });
+  mockCommands({ github_account: () => ({ status: "ready", login: "x" }), runtime_request: () => null });
+  render(<ToastProvider><GithubChoices /></ToastProvider>);
+  await user.click(screen.getByRole("button", { name: "Move a/two up" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Move a/two down" })).toHaveFocus());
+});

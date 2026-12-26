@@ -106,7 +106,9 @@ function needsYouLink(reading: GithubReading | null): string {
 export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfigure?: () => void }) {
   const now = useNow(given);
   const reading = useGithubReading();
-  const [note, setNote] = useState<string | null>(null);
+  const [said, setSaid] = useState<{ text: string; checkedAt: number | null | undefined } | null>(null);
+  const note = said && said.checkedAt === reading?.checkedAt ? said.text : null;
+  const say = (text: string) => setSaid({ text, checkedAt: reading?.checkedAt });
   const status = reading?.status ?? "empty";
   const first = status !== "ready";
   const { count, partial } = needsYou(reading);
@@ -114,10 +116,10 @@ export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfi
   const paused = waiting(reading, now);
   const checking = reading?.checking === true;
   const refresh = () => {
-    setNote(null);
-    githubRefresh().catch(() => setNote("Still unavailable"));
+    setSaid(null);
+    githubRefresh().catch(() => say("Still unavailable"));
   };
-  const openConfigure = onConfigure ?? (() => void barOpenPage("github").catch((error: unknown) => setNote(String(error))));
+  const openConfigure = onConfigure ?? (() => void barOpenPage("github").catch((error: unknown) => say(String(error))));
   const configure = <button type="button" className="bar-github-btn" onClick={openConfigure}><Octicon name="gear" size={14} /> Configure…</button>;
   const subtitle = first ? undefined : <span aria-live="polite">{note ?? (checking ? "Checking…" : checkedText(reading?.checkedAt, now))}</span>;
   const title = first || count === 0 ? "GitHub" : `GitHub, ${kept ? "last count" : "needs you"} ${count}`;
