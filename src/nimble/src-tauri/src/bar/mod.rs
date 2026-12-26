@@ -4,6 +4,7 @@ mod appbar;
 pub(crate) mod bar_presets;
 pub(crate) mod bench;
 pub(crate) mod bluetooth;
+mod colour;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
