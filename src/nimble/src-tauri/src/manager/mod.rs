@@ -463,6 +463,17 @@ impl State {
             && !self.recovery_pending()
     }
 
+    /// Why a window or display command can't run while `tiling` is false: a
+    /// code for `endpoint::explain`, or a sentence.
+    fn tiling_refusal(&self) -> String {
+        match self.ownership() {
+            Ownership::Manager | Ownership::Disabled => {
+                "Turn on and resume window management first.".into()
+            }
+            ownership => ownership.code().into(),
+        }
+    }
+
     fn keys_active(&self, now: std::time::Instant) -> bool {
         self.tiling() && self.keys_held_until.is_none_or(|until| now >= until)
     }
@@ -3644,7 +3655,7 @@ impl Manager {
         let config = fresh.as_ref().unwrap_or(config);
         let mut state = self.state.lock().unwrap();
         if !state.tiling() {
-            return Err("Turn on and resume window management first.".into());
+            return Err(state.tiling_refusal());
         }
         if !state.support.layout {
             return Err("Layouts aren’t available on this system.".into());
@@ -3718,7 +3729,7 @@ impl Manager {
         let (desk, focused, target) = {
             let state = self.state.lock().unwrap();
             if !state.tiling() {
-                return Err("Turn on and resume window management first.".into());
+                return Err(state.tiling_refusal());
             }
             let screens = state.screens().to_vec();
             let mut tiler = self.tiler.lock().unwrap();
@@ -4395,7 +4406,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
         let automation = {
             let state = manager.state.lock().unwrap();
             if !state.tiling() {
-                return Err("Turn on and resume window management first.".into());
+                return Err(state.tiling_refusal());
             }
             state.support.automation
         };
@@ -4436,8 +4447,11 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
 
 impl Manager {
     fn key_desk_action(&self, desk: &crate::tiling::actions::DeskCommand) -> Result<(), String> {
-        if !self.state.lock().unwrap().tiling() {
-            return Err("Turn on and resume window management first.".into());
+        {
+            let state = self.state.lock().unwrap();
+            if !state.tiling() {
+                return Err(state.tiling_refusal());
+            }
         }
         self.desk_command_toggled(
             desk.command,
@@ -4528,6 +4542,7 @@ impl Manager {
 
     fn report_key_error(&self, error: Option<String>) {
         self.update(|state| {
+            let error = error.map(|error| endpoint::explain(&error, &state.snapshot()));
             if state.key_action_error == error {
                 return false;
             }
@@ -4957,15 +4972,19 @@ fn run_loop(
                 crate::main_window::toggle_fill(app)
             }
             Action::BarFocus | Action::ChooseLayout | Action::BarPanel(_) => {
-                if manager.state.lock().unwrap().tiling() {
+                let refusal = {
+                    let state = manager.state.lock().unwrap();
+                    (!state.tiling()).then(|| state.tiling_refusal())
+                };
+                if let Some(refusal) = refusal {
+                    Err(refusal)
+                } else {
                     let start = match action {
                         Action::ChooseLayout => Some("layout"),
                         Action::BarPanel(panel) => Some(panel),
                         _ => None,
                     };
                     crate::bar::focus(app, start)
-                } else {
-                    Err("Turn on and resume window management first.".into())
                 }
             }
             _ => {
@@ -7974,6 +7993,62 @@ mod tests {
         journey.manager.pause(false);
         journey.manager.switch_for_opens_on("2").unwrap();
         assert_eq!(journey.workspace(), "2");
+    }
+
+    #[test]
+    fn window_and_display_commands_name_what_stops_window_management() {
+        let journey = FocusJourney::start();
+        let refusals = |change: fn(&mut State)| {
+            journey.manager.update(|state| {
+                state.requested = true;
+                state.paused = false;
+                state.conflict = None;
+                state.recipes = 0;
+                change(state);
+                true
+            });
+            let snapshot = snapshot(&journey.manager);
+            let explain =
+                |result: Result<(), String>| endpoint::explain(&result.unwrap_err(), &snapshot);
+            let next = Toward::parse("next").unwrap();
+            [
+                explain(
+                    journey
+                        .manager
+                        .window_action(Action::Float, &rider_config(false)),
+                ),
+                explain(journey.manager.display_action(next, false)),
+                explain(
+                    journey
+                        .manager
+                        .desk_command(DeskVerb::MoveToDisplay, Some("next"), false),
+                ),
+            ]
+        };
+        for refusal in refusals(|state| state.conflict = Some("AeroSpace".into())) {
+            assert!(refusal.contains("AeroSpace is running"), "{refusal}");
+        }
+        let refused = journey
+            .manager
+            .window_action(Action::Float, &rider_config(false));
+        journey.manager.complete_command(refused, None);
+        let shown = journey
+            .manager
+            .state
+            .lock()
+            .unwrap()
+            .key_action_error
+            .clone();
+        assert!(shown.unwrap().contains("AeroSpace is running"));
+        for refusal in refusals(|state| state.recipes = 1) {
+            assert!(
+                refusal.contains("A Bench is arranging windows"),
+                "{refusal}"
+            );
+        }
+        for refusal in refusals(|state| state.paused = true) {
+            assert_eq!(refusal, "Turn on and resume window management first.");
+        }
     }
 
     #[test]

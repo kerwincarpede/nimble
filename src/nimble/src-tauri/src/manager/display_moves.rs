@@ -55,7 +55,7 @@ impl Manager {
     fn plan_display_move(&self, verb: DeskVerb, request: DisplayMove) -> Result<Plan, String> {
         let state = self.state.lock().unwrap();
         if !state.tiling() {
-            return Err("Turn on and resume window management first.".into());
+            return Err(state.tiling_refusal());
         }
         let screens = state.screens().to_vec();
         let here = self
