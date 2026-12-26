@@ -128,7 +128,7 @@ export default function Inspector(props: Props) {
     waitingRun.current = null;
     runNow(action);
   }, [save.state]);
-  const run = (action: "onLaunch" | "onSwitch" | "onRearrange") => () => {
+  const run = (action: "onLaunch" | "onSwitch" | "onRearrange") => {
     if (save.state === "saving") waitingRun.current = action;
     else props[action]();
   };
@@ -482,15 +482,15 @@ export default function Inspector(props: Props) {
         </div>
       </div>
       <div className="wi-actions" role="group" aria-label="Run this Bench">
-        <button ref={launchButton} type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={run("onLaunch")}>
+        <button ref={launchButton} type="button" className="btn ink" disabled={blocked || !profile.items.length} {...hintOn("launch")} title={launchHint} aria-description={launchHint} onClick={() => run("onLaunch")}>
           <Icon name="launch" />
           Launch
         </button>
-        <button type="button" className="btn" disabled={blocked || !profile.items.length} {...hintOn("switch")} title={switchHint} aria-description={switchHint} onClick={run("onSwitch")}>
+        <button type="button" className="btn" disabled={blocked || !profile.items.length} {...hintOn("switch")} title={switchHint} aria-description={switchHint} onClick={() => run("onSwitch")}>
           <Icon name="follow" />
           Switch
         </button>
-        <button type="button" className="btn" disabled={blocked || !rearrange} {...hintOn("rearrange")} title={rearrangeHint} aria-description={rearrangeHint} onClick={run("onRearrange")}>
+        <button type="button" className="btn" disabled={blocked || !rearrange} {...hintOn("rearrange")} title={rearrangeHint} aria-description={rearrangeHint} onClick={() => run("onRearrange")}>
           <Icon name="tiles" />
           Rearrange
         </button>
