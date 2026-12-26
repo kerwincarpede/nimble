@@ -515,4 +515,20 @@ describe("CommandFields", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ args: ["commit", "", "-m"] }));
   });
 
+  it("shows limits under a whole second or KB as they are", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onChange = vi.fn();
+    render(<EditableCommand start={{ ...newShellCommand("echo hi"), timeoutMs: 400, maxOutputBytes: 512 }} onChange={onChange} />);
+    const timeout = screen.getByLabelText<HTMLInputElement>("Stop it after (seconds)");
+    const output = screen.getByLabelText<HTMLInputElement>("Output kept (KB)");
+    expect(timeout).toHaveValue(0.4);
+    expect(timeout).toBeValid();
+    expect(output).toHaveValue(0.5);
+    expect(output).toBeValid();
+    await replaceText(user, timeout, "1.4");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 1400 }));
+    await replaceText(user, output, "0.25");
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ maxOutputBytes: 256 }));
+  });
 });

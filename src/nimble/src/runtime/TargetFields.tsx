@@ -419,16 +419,33 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   );
 }
 
-export function WholeNumberInput({ id, min, max, value, disabled, onChange }: { id: string; min: number; max: number; value: number; disabled?: boolean; onChange: (value: number) => void }) {
+interface NumberInputProps {
+  id: string;
+  min: number;
+  max: number;
+  value: number;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}
+
+function NumberInput({ value, onChange, ...input }: NumberInputProps & { step?: "any" }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <input id={id} type="number" min={min} max={max} value={draft ?? value} disabled={disabled} onBlur={() => setDraft(null)} onChange={(event) => {
+    <input {...input} type="number" value={draft ?? value} onBlur={() => setDraft(null)} onChange={(event) => {
       const text = event.target.value;
       setDraft(text);
       const number = Number(text);
-      if (text.trim() && Number.isFinite(number)) onChange(Math.max(min, Math.round(number)));
+      if (text.trim() && Number.isFinite(number)) onChange(number);
     }} />
   );
+}
+
+export function WholeNumberInput({ onChange, ...input }: NumberInputProps) {
+  return <NumberInput {...input} onChange={(number) => onChange(Math.max(input.min, Math.round(number)))} />;
+}
+
+function toThousandths(value: number): number {
+  return Math.round(value * 1000) / 1000;
 }
 
 function argumentsOf(text: string): string[] {
@@ -487,11 +504,11 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-timeout`}>Stop it after (seconds)</label>
-            <WholeNumberInput id={`${ids}-timeout`} min={1} max={3600} value={Math.round(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds * 1000 })} />
+            <NumberInput id={`${ids}-timeout`} min={0.001} max={3600} step="any" value={toThousandths(command.timeoutMs / 1000)} onChange={(seconds) => onChange({ ...command, timeoutMs: seconds > 0 ? Math.max(1, Math.round(seconds * 1000)) : 1000 })} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-output`}>Output kept (KB)</label>
-            <WholeNumberInput id={`${ids}-output`} min={0} max={1024} value={Math.round(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: kilobytes * 1024 })} />
+            <NumberInput id={`${ids}-output`} min={0} max={1024} step="any" value={toThousandths(command.maxOutputBytes / 1024)} onChange={(kilobytes) => onChange({ ...command, maxOutputBytes: Math.max(0, Math.round(kilobytes * 1024)) })} />
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>
