@@ -57,6 +57,13 @@ function backend({ tiling = null, status = {}, problem = null }: { tiling?: Tili
   return { saves };
 }
 
+it("lists the Workspaces overview once among what a swipe can do", async () => {
+  const user = userEvent.setup();
+  page({ tiling: { pointer: { swipes: true } } });
+  await user.click(screen.getAllByRole("combobox").find((box) => /overview/i.test(box.textContent ?? ""))!);
+  expect(screen.getAllByRole("option").map((option) => option.textContent).filter((name) => /overview/i.test(name ?? ""))).toEqual(["Workspaces overview"]);
+});
+
 function workspaces(platform: Platform = "macos", wayland = false, compositor?: "sway" | "kde" | "hyprland") {
   const host = { platform, wayland, compositor: compositor && { code: compositor, name: compositor, ready: true, reason: null } };
   return render(<HostContext.Provider value={host}><WorkspacesPage /></HostContext.Provider>);
