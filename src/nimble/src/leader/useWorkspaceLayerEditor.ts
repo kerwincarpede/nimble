@@ -11,7 +11,7 @@ import { useKeyClipboard } from "./clipboard";
 import { insertAt, itemAt, labelOf, moveTo, newItem, pasted, pasteKey, rekey, removeAt, updateAt, type Kind } from "./keymap";
 import { keyText } from "./menuKeys";
 import type { Drop } from "./MenuTree";
-import { itemsAt, menuProblem } from "./navigation";
+import { followPath, itemsAt, menuProblem, openMenu } from "./navigation";
 import type { MenuItem } from "./types";
 import { AUTOSAVE_DELAY_MS, useAutosave } from "./useAutosave";
 import { stable } from "./useLeaders";
@@ -46,7 +46,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [path, setPath] = useState<string[]>([]);
+  const [wantedPath, setPath] = useState<string[]>([]);
   const [selected, setSelected] = useState<Selected>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [chosenShift, setChosenShift] = useState(false);
@@ -61,6 +61,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const settings = draft?.settings ?? snapshot?.tiling ?? {};
   const leaderKeys = snapshot?.leaderKeys ?? [];
   const layer = workspaceLayer(settings);
+  const path = openMenu(layer.items, wantedPath);
   const bindings = workspaceBindings(settings);
   const board = path.length ? [] : bindings.filter((binding) => binding.grouped && binding.shifted === shifted);
   const items = itemsAt(layer.items, path) ?? [];
@@ -283,7 +284,10 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
       if (drop.menu.length) chooseSet(false);
       setPath(drop.menu);
       setSelected({ path: moved.path });
+      return;
     }
+    setPath(followPath(path, from, moved.path));
+    if (selected && "path" in selected) setSelected({ path: followPath(selected.path, from, moved.path) });
   };
   const addItem = (key: string, kind: Kind) => {
     if (!refuse(keyProblem(key))) place(settings, key, newItem(kind, key, platform));
