@@ -7,7 +7,7 @@ import type { Platform } from "../../../runtime/types";
 const SAVE_DELAY = 500;
 
 const IGNORE_HELP: Record<Platform, string> = {
-  macos: "One per line: a bundle ID, program name or window class. Dialogs and system prompts are always skipped.",
+  macos: "One per line: an app name, such as Safari, or a bundle ID. Dialogs and system prompts are always skipped.",
   windows: "One per line: a program name, such as Code.exe. Dialogs and system prompts are always skipped.",
   linux: "One per line: a window class. Dialogs and system prompts are always skipped.",
 };
