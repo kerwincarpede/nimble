@@ -169,15 +169,15 @@ pub(super) fn plan_in(
                 };
                 (frame, reservation)
             };
-            let gap_of = |rail: Option<layout::Rail>| rail.map_or(0.0, |rail| rail.gap);
-            let gap = gap_of(chosen.side_bar);
             let layout = chosen.layout;
-            let (frame, reservation) = frame_for(Placed {
+            let placed = Placed {
                 layout,
                 side_bar: chosen.side_bar,
                 row: chosen.row,
                 capsule_row: chosen.capsule_row,
-            });
+            };
+            let gap = placed.gap_past_frame();
+            let (frame, reservation) = frame_for(placed);
             let window_sides = sides(&id, bar_area.x, bar_area.width);
             let display = Display {
                 id,
@@ -219,7 +219,7 @@ pub(super) fn plan_in(
                         frame,
                         visible,
                         reservation,
-                        gap: gap_of(extra.placed.side_bar),
+                        gap: extra.placed.gap_past_frame(),
                         full_screen,
                     }
                 })
@@ -285,8 +285,8 @@ pub(super) struct Chosen {
     pub fallback: Option<String>,
     /// A side bar's thickness, gap to windows and margin, from the preset.
     pub side_bar: Option<layout::Rail>,
-    /// A full-length top bar's thickness from the preset, in points.
-    pub row: Option<f64>,
+    /// A full-length top or bottom bar's size from the preset, in points.
+    pub row: Option<layout::Row>,
     /// A floating, islands or fit bar's row: margin, thickness and gap.
     pub capsule_row: Option<f64>,
     /// How the bar window draws the first bar from the preset.
@@ -755,10 +755,17 @@ fn at_camera(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> bar_prese
 pub(super) struct Placed {
     pub layout: Layout,
     pub side_bar: Option<layout::Rail>,
-    pub row: Option<f64>,
+    pub row: Option<layout::Row>,
     /// A floating, islands or fit bar's row from the preset: its margin,
     /// thickness and gap to windows.
     pub capsule_row: Option<f64>,
+}
+
+impl Placed {
+    fn gap_past_frame(&self) -> f64 {
+        let rail = self.side_bar.map(|rail| rail.gap);
+        rail.or(self.row.map(|row| row.gap)).unwrap_or_default()
+    }
 }
 
 /// A bar after a display's first, with its own window.
@@ -843,7 +850,10 @@ fn place_beside(bar: &bar_presets::Bar, side: Side, (above, below): (f64, f64)) 
         below,
     });
     let row = (layout == Layout::Full || (layout == Layout::Bottom && bar.length == Length::Full))
-        .then(|| f64::from(bar.thickness));
+        .then(|| layout::Row {
+            thickness: f64::from(bar.thickness),
+            gap: f64::from(bar.gap),
+        });
     let own_row = matches!(layout, Layout::Bottom | Layout::Capsules) && row.is_none();
     let capsule_row = own_row.then(|| f64::from(bar.margin + bar.thickness + bar.gap));
     Placed {
@@ -1131,6 +1141,47 @@ mod tests {
             (28.0, Some(982 - 1440 + 28)),
             "Ember is 28 px"
         );
+    }
+
+    fn full_length(edge: Edge, thickness: u32, gap: u32) -> bar_presets::Bar {
+        bar_presets::Bar {
+            edge,
+            length: Length::Full,
+            thickness,
+            gap,
+            ..bar_presets::Bar::default()
+        }
+    }
+
+    fn file_theme_on(area: DisplayArea, bars: Vec<bar_presets::Bar>) -> Vec<Screen> {
+        let mut saved = top_bars();
+        saved.theme.id = "file".into();
+        let mut screens = plan_in(
+            vec![area],
+            982.0,
+            &saved,
+            &file("file", bars),
+            false,
+            |_, _, _| None,
+        );
+        screens.retain(|screen| screen.display.layout != Layout::NotchTab.name());
+        screens
+    }
+
+    #[test]
+    fn a_theme_file_s_gap_keeps_windows_away_from_a_full_length_bar_on_every_edge() {
+        let reserved = |edge, gap| {
+            let screens = file_theme_on(area("d", false, true), vec![full_length(edge, 40, gap)]);
+            assert_eq!(screens.len(), 1);
+            assert_eq!(screens[0].gap, f64::from(gap));
+            screens[0].reservation
+        };
+        assert_eq!(reserved(Edge::Top, 0).top, Some(40));
+        assert_eq!(reserved(Edge::Top, 32).top, Some(72));
+        assert_eq!(reserved(Edge::Bottom, 0).bottom, Some(942));
+        assert_eq!(reserved(Edge::Bottom, 32).bottom, Some(910));
+        assert_eq!(reserved(Edge::Left, 0).left, Some(40));
+        assert_eq!(reserved(Edge::Left, 32).left, Some(72));
     }
 
     #[test]

@@ -396,6 +396,7 @@ fn ember_template(position: Edge) -> Bar {
         edge: position,
         length: Length::Full,
         thickness: if side(position) { 44 } else { 28 },
+        gap: if side(position) { 8 } else { 0 },
         margin: 1,
         radius: 0,
         finish: Finish::Segments,
@@ -436,6 +437,7 @@ fn overdrive_template(position: Edge) -> Bar {
         edge: position,
         length: Length::Full,
         thickness: if side(position) { 46 } else { 30 },
+        gap: if side(position) { 8 } else { 0 },
         margin: 1,
         radius: 0,
         ..Bar::default()
@@ -463,6 +465,7 @@ fn folio_template(position: Edge) -> Bar {
         edge: position,
         length: Length::Full,
         thickness: if side(position) { 40 } else { 28 },
+        gap: if side(position) { 8 } else { 0 },
         margin: 1,
         radius: 0,
         ..Bar::default()
@@ -474,6 +477,7 @@ fn transit_template(position: Edge) -> Bar {
         edge: position,
         length: Length::Full,
         thickness: if side(position) { 48 } else { 40 },
+        gap: if side(position) { 8 } else { 0 },
         margin: 1,
         radius: 0,
         ..Bar::default()
