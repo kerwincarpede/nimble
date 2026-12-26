@@ -16,6 +16,7 @@ use crate::runtime::action::AppId;
 
 use super::{InstalledApp, app_bundles, bundle_name};
 
+const FINDER: &str = "/System/Library/CoreServices/Finder.app";
 const NAME_KEYS: [&str; 3] = [
     "CFBundleDisplayName-macos",
     "CFBundleDisplayName",
@@ -33,13 +34,14 @@ fn search_folders() -> Vec<PathBuf> {
     folders
 }
 
+fn all_bundles() -> Vec<PathBuf> {
+    let mut bundles = app_bundles(&search_folders());
+    bundles.push(PathBuf::from(FINDER));
+    bundles
+}
+
 pub(super) fn installed() -> Vec<InstalledApp> {
-    autoreleasepool(|_| {
-        listed(
-            &app_bundles(&search_folders()),
-            &NSLocale::preferredLanguages(),
-        )
-    })
+    autoreleasepool(|_| listed(&all_bundles(), &NSLocale::preferredLanguages()))
 }
 
 fn listed(bundles: &[PathBuf], languages: &NSArray<NSString>) -> Vec<InstalledApp> {
@@ -117,7 +119,7 @@ fn text(value: Option<Retained<AnyObject>>) -> Option<String> {
 
 pub(crate) fn bundle_path(id: &str) -> Option<String> {
     autoreleasepool(|_| {
-        app_bundles(&search_folders()).into_iter().find_map(|path| {
+        all_bundles().into_iter().find_map(|path| {
             let path = path.to_str()?;
             let bundle = NSBundle::bundleWithPath(&NSString::from_str(path))?;
             (bundle.bundleIdentifier()?.to_string() == id).then(|| path.to_owned())
@@ -260,6 +262,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(names(&[code], "de"), [named("Visual Studio Code")]);
+    }
+
+    #[test]
+    fn finder_is_listed_with_the_installed_apps() {
+        assert!(installed().iter().any(|app| app.app
+            == AppId::BundleId {
+                id: "com.apple.finder".into()
+            }));
     }
 
     #[test]
