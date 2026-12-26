@@ -15532,4 +15532,46 @@ mod tests {
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(all_frames(&state), arranged);
     }
+
+    #[test]
+    fn split_keeps_a_side_by_side_pair_when_one_of_them_floats_or_is_minimised() {
+        use actions::Action;
+        let config = TilingConfig {
+            layout: tree::Mode::Split,
+            ..no_gaps()
+        };
+        for minimise in [false, true] {
+            for id in [2, 3] {
+                let (state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1600, 900));
+                state.lock().unwrap().focused = id;
+                tiler
+                    .action(Action::RotateSplit, &screens, &config)
+                    .unwrap();
+                settle_history(&mut tiler, &screens, &config);
+                let paired = all_frames(&state);
+                assert_eq!(
+                    paired.iter().map(|(_, f)| f.width).collect::<Vec<_>>(),
+                    [800, 400, 400]
+                );
+                if minimise {
+                    let away = {
+                        let mut state = state.lock().unwrap();
+                        state.minimised = Some(id);
+                        state.focused = 1;
+                        state.windows.remove(id as usize - 1)
+                    };
+                    settle_history(&mut tiler, &screens, &config);
+                    let mut state = state.lock().unwrap();
+                    state.windows.insert(id as usize - 1, away);
+                } else {
+                    for _ in 0..2 {
+                        tiler.action(Action::Float, &screens, &config).unwrap();
+                        settle_history(&mut tiler, &screens, &config);
+                    }
+                }
+                settle_history(&mut tiler, &screens, &config);
+                assert_eq!(all_frames(&state), paired, "{id}, minimised {minimise}");
+            }
+        }
+    }
 }
