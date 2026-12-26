@@ -1884,6 +1884,7 @@ impl Manager {
             };
             if reason.is_none() {
                 state.requested = true;
+                state.rehide = Rehide::Waiting;
             }
             state.login_management_reason = reason;
             true
@@ -13406,6 +13407,45 @@ mod tests {
             new.tile(&mut config, || Ok(strip()));
         }
         assert_eq!(frames(), before);
+    }
+
+    #[test]
+    fn reopening_nimble_shows_only_the_current_workspaces_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let ChatJourney { desktop, .. } = chat_journey();
+        desktop.lock().unwrap().windows = (1..=2)
+            .map(|id| observed_win(id, "test.app", "App", 20, 50, 300, 300))
+            .collect();
+        desktop.lock().unwrap().focused = Some(2);
+        let mut config = rider_config(false);
+        let old = restart_in(&desktop, dir.path());
+        for _ in 0..2 {
+            old.tile(&mut config, || Ok(rider_config(false)));
+        }
+        old.desk_command(DeskVerb::Send, Some("2"), false).unwrap();
+        old.exit().unwrap();
+        assert!(!crate::tiling::isolation::hidden(
+            frame_in(&desktop, 2),
+            &isolated_topology()
+        ));
+
+        let new = restart_in(&desktop, dir.path());
+        new.update(|state| {
+            state.requested = false;
+            true
+        });
+        new.manage_at_launch(false, Ok(true), true);
+        for _ in 0..4 {
+            std::thread::sleep(std::time::Duration::from_millis(520));
+            new.tile(&mut config, || Ok(rider_config(false)));
+        }
+        let state = new.state.lock().unwrap();
+        assert_eq!(state.desks.focus().0, "1");
+        assert_eq!(state.desks.previous(), "");
+        assert_eq!(state.desks.member(2), Some("2"));
+        assert!(state.isolation.parked_frame(1).is_none());
+        assert!(state.isolation.parked_frame(2).is_some());
+        assert_eq!(state.isolation_reason, None);
     }
 
     #[test]
