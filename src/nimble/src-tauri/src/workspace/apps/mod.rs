@@ -100,7 +100,7 @@ pub(super) fn identity_key(app: &AppId) -> String {
     }
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(super) fn is_helper(name: &str) -> bool {
     let name = name.to_lowercase();
     [

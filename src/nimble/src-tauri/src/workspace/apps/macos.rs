@@ -14,7 +14,7 @@ use objc2_foundation::{
 
 use crate::runtime::action::AppId;
 
-use super::{InstalledApp, app_bundles, bundle_name, is_helper};
+use super::{InstalledApp, app_bundles, bundle_name};
 
 const NAME_KEYS: [&str; 3] = [
     "CFBundleDisplayName-macos",
@@ -47,9 +47,6 @@ fn listed(bundles: &[PathBuf], languages: &NSArray<NSString>) -> Vec<InstalledAp
         .iter()
         .filter_map(|path| {
             let file_name = bundle_name(path)?;
-            if is_helper(&file_name) {
-                return None;
-            }
             let bundle = NSBundle::bundleWithPath(&NSString::from_str(path.to_str()?))?;
             let id = bundle.bundleIdentifier()?.to_string();
             let name = shown_name(&bundle, &file_name, languages);
@@ -211,6 +208,20 @@ mod tests {
 
     fn renamed(name: &str, file_name: &str) -> (String, Option<String>) {
         (name.to_owned(), Some(file_name.to_owned()))
+    }
+
+    #[test]
+    fn apps_are_listed_whatever_words_their_names_contain() {
+        let root = tempfile::tempdir().unwrap();
+        let bundles = ["App Cleaner & Uninstaller", "HelpWire Operator"]
+            .map(|name| bundle(root.path(), name, "com.test.app", "App"));
+        assert_eq!(
+            names(&bundles, "en"),
+            [
+                named("App Cleaner & Uninstaller"),
+                named("HelpWire Operator")
+            ]
+        );
     }
 
     #[test]
