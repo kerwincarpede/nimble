@@ -11632,6 +11632,67 @@ mod tests {
         assert!(!on_the_second_display(&setup, 2));
     }
 
+    fn two_display_setup() -> EditorSetup {
+        EditorSetup::new(
+            "version = 1\n[workspaces]\nnamed = [\
+             { name = 'Code', display = 'HISENSE' }, { name = 'Chat', display = 'HISENSE' },\
+             { name = 'Side', display = 'Retina' }, { name = 'Media', display = 'Retina' }]\n",
+            vec![
+                observed_win(1, "com.example.one", "One", 10, 40, 300, 300),
+                observed_win(2, "com.example.two", "Two", 1050, 40, 300, 300),
+                observed_win(3, "com.example.three", "Three", 400, 40, 300, 300),
+            ],
+        )
+    }
+
+    fn settle_with(setup: &EditorSetup, config: &crate::tiling::TilingConfig) {
+        let mut held = config.clone();
+        for _ in 0..5 {
+            setup.manager.tile(&mut held, || Ok(config.clone()));
+        }
+    }
+
+    fn members_of(setup: &EditorSetup) -> std::collections::BTreeMap<u64, String> {
+        let state = setup.manager.state.lock().unwrap();
+        let view = state
+            .desks
+            .view(&crate::tiling::screens(&isolated_displays()));
+        view.members
+            .iter()
+            .map(|(id, desk)| (*id, desk.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_window_sent_from_scrolling_to_a_float_workspace_on_another_display_goes_there() {
+        for verb in [DeskVerb::Send, DeskVerb::SendAndFollow] {
+            for (id, target, second) in [(2, "Code", false), (1, "Side", true)] {
+                let setup = two_display_setup();
+                let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                    "inner": 0, "outer": 0, "layout": "scrolling",
+                })))
+                .unwrap();
+                settle_with(&setup, &config);
+                setup
+                    .manager
+                    .tiler
+                    .lock()
+                    .unwrap()
+                    .set_workspace_mode(target, crate::tiling::tree::Mode::Float)
+                    .unwrap();
+                setup.desktop.lock().unwrap().focused = Some(id);
+                settle_with(&setup, &config);
+                setup
+                    .manager
+                    .desk_command(verb, Some(target), false)
+                    .unwrap();
+                settle_with(&setup, &config);
+                assert_eq!(members_of(&setup)[&id], target, "{verb:?}");
+                assert_eq!(on_the_second_display(&setup, id), second, "{verb:?}");
+            }
+        }
+    }
+
     #[test]
     fn display_commands_work_on_a_display_without_a_workspace() {
         let setup = EditorSetup::new(

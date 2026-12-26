@@ -1998,10 +1998,11 @@ impl Engine {
                     continue;
                 }
                 let tracked = self.windows.get_mut(&id).expect("tracked above");
+                let joined = tracked.member.clone();
                 tracked.tree = None;
                 tracked.unsettle();
                 if let Some(key) = current {
-                    if !self.float_overrides.contains_key(&id) {
+                    if !self.float_overrides.contains_key(&id) && member == joined {
                         // A float rule now covers it, so bring it back onto its display.
                         self.leave_strip(id, &key);
                     }
