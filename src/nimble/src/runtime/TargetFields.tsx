@@ -126,25 +126,25 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
       </div>}
       <div className="search">
         <Icon name="search" />
-        <input type="search" aria-label={searchLabel} placeholder={`Search apps on ${hereName(platform)}`} value={query} autoFocus data-autofocus
+        <input type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-label={searchLabel} placeholder={`Search apps on ${hereName(platform)}`} value={query} autoFocus data-autofocus
           aria-controls={`${ids}-apps`} aria-activedescendant={highlighted >= 0 ? `${ids}-app-${highlighted}` : undefined}
           onKeyDown={onSearchKey} onChange={(e) => {
             setQuery(e.target.value);
             setCursor(-1);
           }} />
       </div>
-      <ul className="app-grid" id={`${ids}-apps`} aria-label="Installed apps">
-        {apps === null && <li className="faint">Looking for apps…</li>}
+      <ul className="app-grid" id={`${ids}-apps`} role="listbox" aria-label="Installed apps" aria-multiselectable={onPickMany ? true : undefined}>
+        {apps === null && <li role="presentation" className="faint">Looking for apps…</li>}
         {apps !== null && !shown.length && (
-          <li className="faint">{apps.length ? `No installed app matches “${query}”. Check the spelling, or enter its ID by hand.` : "Nimble couldn't list the apps here. Enter an app ID by hand."}</li>
+          <li role="presentation" className="faint">{apps.length ? `No installed app matches “${query}”. Check the spelling, or enter its ID by hand.` : "Nimble couldn't list the apps here. Enter an app ID by hand."}</li>
         )}
         {shown.map((app, index) => {
           const added = isTaken(app);
           const word = added ? "Added" : note?.(app);
           return (
-            <li key={`${app.name}-${appIdText(app.app)}`}>
-              <button type="button" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
-                aria-pressed={onPickMany && !added ? isPicked(app) : undefined} onClick={() => choose(app)}>
+            <li key={`${app.name}-${appIdText(app.app)}`} role="presentation">
+              <button type="button" role="option" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
+                aria-selected={onPickMany ? isPicked(app) : index === highlighted} onClick={() => choose(app)}>
                 <AppTile name={app.name} app={app.app} size={24} />
                 <span>{app.name}</span>
                 {word && <small>{word}</small>}

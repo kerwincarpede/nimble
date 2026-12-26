@@ -545,7 +545,7 @@ describe("WorkspacePage", () => {
     const dialog = screen.getByRole("dialog", { name: "Choose an app" });
     expect(itemDetails()).not.toContainElement(dialog);
     expect(within(dialog).getByRole("button", { name: "Enter an app ID by hand" })).toBeInTheDocument();
-    await user.click(await within(dialog).findByRole("button", { name: "Linear" }));
+    await user.click(await within(dialog).findByRole("option", { name: "Linear" }));
     await waitFor(() => expect(lastSaved(calls)[0].items[0]).toMatchObject({ label: "Linear", targets: { macos: { type: "app", app: LINEAR }, windows } }));
     expect(within(screen.getByRole("dialog", { name: "Edit app" })).getByRole("button", { name: "Change the app for Linear" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Done" }));
@@ -1197,18 +1197,18 @@ describe("WorkspacePage", () => {
     const order = await screen.findByRole("region", { name: "What opens" });
     await user.click(within(order).getByRole("button", { name: "Add" }));
     await user.click(within(order).getByRole("menuitem", { name: /An app/ }));
-    const installed = await screen.findByRole("list", { name: "Installed apps" });
-    expect(await within(installed).findByRole("button", { name: /Figma/ })).toBeDisabled();
-    const linear = within(installed).getByRole("button", { name: "Linear" });
-    await user.click(within(installed).getByRole("button", { name: "Notes" }));
+    const installed = await screen.findByRole("listbox", { name: "Installed apps" });
+    expect(await within(installed).findByRole("option", { name: /Figma/ })).toBeDisabled();
+    const linear = within(installed).getByRole("option", { name: "Linear" });
+    await user.click(within(installed).getByRole("option", { name: "Notes" }));
     await user.click(linear);
-    expect(linear).toHaveAttribute("aria-pressed", "true");
+    expect(linear).toHaveAttribute("aria-selected", "true");
     expect(requests(calls, "save")).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: "Add 2 apps" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map(({ label }) => label)).toEqual(["Figma", "Slack", "Notes", "Linear"]));
     expect(requests(calls, "save")).toHaveLength(1);
-    expect(screen.queryByRole("list", { name: "Installed apps" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox", { name: "Installed apps" })).not.toBeInTheDocument();
   });
 
   it("adds an app, a folder, a website and a command from Add", async () => {
@@ -1222,7 +1222,7 @@ describe("WorkspacePage", () => {
     };
 
     await add(/An app/);
-    await user.click(await screen.findByRole("button", { name: "Linear" }));
+    await user.click(await screen.findByRole("option", { name: "Linear" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add 1 app" }));
     await waitFor(() => expect(lastSaved(calls)[0].items.map((item) => item.label)).toEqual(["Figma", "Slack", "Linear"]));
     expect(screen.getByText("Added 1 app to Client work")).toBeInTheDocument();
@@ -1272,7 +1272,7 @@ describe("WorkspacePage", () => {
     await user.click(orderItem("Figma"));
     const edit = await editApp(user, "Figma");
     await user.click(within(edit).getByRole("button", { name: "Change the app for Figma" }));
-    const search = screen.getByRole("searchbox", { name: "Search apps" });
+    const search = screen.getByRole("combobox", { name: "Search apps" });
     expect(search).toHaveFocus();
     const escape = async () => {
       (document.activeElement as HTMLElement).blur();

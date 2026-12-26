@@ -222,11 +222,11 @@ describe("App rules", () => {
     const fake = backend({ last: null });
     await openRules(user);
     await user.click(screen.getByRole("button", { name: "Add rule" }));
-    const search = screen.getByRole("searchbox", { name: "Search installed apps" });
+    const search = screen.getByRole("combobox", { name: "Search installed apps" });
     await replaceText(user, search, "finder");
     expect(await screen.findByText(/No installed app matches “finder”/)).toBeVisible();
     await replaceText(user, search, "calc");
-    expect(await screen.findByRole("button", { name: /Calculator/ })).toBeVisible();
+    expect(await screen.findByRole("option", { name: /Calculator/ })).toBeVisible();
     expect(bundleRequests(fake.calls)).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
     await replaceText(user, screen.getByRole("textbox", { name: "ID or name" }), FINDER);
@@ -380,7 +380,7 @@ describe("App rules", () => {
     await user.click(within(first).getByRole("button", { name: "Back" }));
     const picker = await screen.findByRole("dialog", { name: "Add rule" });
     expect(within(picker).queryByText(/Rider window/)).not.toBeInTheDocument();
-    await user.click(await within(picker).findByRole("button", { name: /GarageBand/ }));
+    await user.click(await within(picker).findByRole("option", { name: /GarageBand/ }));
     const rule = await screen.findByRole("dialog", { name: "Rule for GarageBand" });
     expect(within(rule).queryByRole("region", { name: "What placed this window" })).not.toBeInTheDocument();
     expect(within(rule).getByRole("textbox", { name: "Window title" })).toHaveValue("");
@@ -448,16 +448,16 @@ describe("App rules", () => {
     await user.click(await screen.findByRole("button", { name: "Add rule" }));
     const dialog = await screen.findByRole("dialog", { name: "Add rule" });
     expect(within(dialog).queryByText(/The app you used last/)).not.toBeInTheDocument();
-    const search = within(dialog).getByRole("searchbox", { name: "Search installed apps" });
+    const search = within(dialog).getByRole("combobox", { name: "Search installed apps" });
     await replaceText(user, search, "ga");
-    expect(await within(dialog).findByRole("button", { name: /GarageBand/ })).toHaveTextContent("No rule");
+    expect(await within(dialog).findByRole("option", { name: /GarageBand/ })).toHaveTextContent("No rule");
     await replaceText(user, search, "grabbit");
     expect(within(dialog).getByText("No installed app matches “grabbit”. Check the spelling, or enter its ID by hand.")).toBeInTheDocument();
     await replaceText(user, search, "g");
-    expect(within(dialog).getByRole("button", { name: /Grab-it/ })).toHaveTextContent("Excluded");
+    expect(within(dialog).getByRole("option", { name: /Grab-it/ })).toHaveTextContent("Excluded");
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(search).toHaveFocus();
-    expect(search).toHaveAttribute("aria-activedescendant", within(dialog).getByRole("button", { name: /GarageBand/ }).id);
+    expect(search).toHaveAttribute("aria-activedescendant", within(dialog).getByRole("option", { name: /GarageBand/ }).id);
     await user.keyboard("{Enter}");
     const rule = await screen.findByRole("dialog", { name: "Rule for GarageBand" });
     await user.click(within(rule).getByRole("radio", { name: /Exclude from management/ }));
@@ -501,8 +501,8 @@ describe("App rules", () => {
     await waitFor(() => expect(ruleButton("Rider")).toHaveFocus());
 
     await user.click(screen.getByRole("button", { name: "Add rule" }));
-    await replaceText(user, await screen.findByRole("searchbox", { name: "Search installed apps" }), "grab");
-    await user.click(await screen.findByRole("button", { name: /Grab-it/ }));
+    await replaceText(user, await screen.findByRole("combobox", { name: "Search installed apps" }), "grab");
+    await user.click(await screen.findByRole("option", { name: /Grab-it/ }));
     const grabit = await screen.findByRole("dialog", { name: "Rule for Grab-it" });
     await user.click(within(grabit).getByRole("radio", { name: /Exclude/ }));
     await user.click(within(grabit).getByRole("button", { name: "Add rule" }));
@@ -631,8 +631,8 @@ describe("App rules", () => {
     await openRules(user);
     expect(await screen.findByText("OpenWhispr follows focus")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Change app" }));
-    await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), "garage");
-    await user.click(await screen.findByRole("button", { name: /GarageBand/ }));
+    await replaceText(user, screen.getByRole("combobox", { name: "Search apps" }), "garage");
+    await user.click(await screen.findByRole("option", { name: /GarageBand/ }));
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: "com.apple.garageband10" }]));
     expect(await screen.findByText("GarageBand follows focus")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Change app" })).toHaveFocus();
@@ -659,7 +659,7 @@ describe("App rules", () => {
     const fake = backend({ platform });
     await openRules(user, platform);
     await user.click(await screen.findByRole("button", { name: "Change app" }));
-    expect(screen.getByRole("searchbox", { name: "Search apps" })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Search apps" })).toBeVisible();
     await replaceText(user, screen.getByRole("textbox", { name: label }), id);
     await user.click(screen.getByRole("button", { name: "Use this app" }));
     await waitFor(() => expect(fake.edits).toEqual([{ kind: "overlay", app: id }]));
@@ -837,7 +837,7 @@ describe("focus in Add rule", () => {
     backend({ last: null });
     await openRules(user);
     await user.click(screen.getByRole("button", { name: "Add rule" }));
-    await user.click(await screen.findByRole("button", { name: /Calculator/ }));
+    await user.click(await screen.findByRole("option", { name: /Calculator/ }));
     const rule = await screen.findByRole("dialog", { name: /Rule for Calculator/ });
     await waitFor(() => expect(rule).toContainElement(document.activeElement as HTMLElement));
     await user.keyboard("{Escape}");

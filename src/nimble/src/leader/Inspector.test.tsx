@@ -690,7 +690,7 @@ describe("ItemSettings", () => {
     const item: MenuItem = { ...slack, action: { ...slack.action, label: "Open app", targets: { ...unavailableTargets(), linux: { type: "app", app: { kind: "desktopId", id: "" } } } } };
     const { onChange } = showItem({ item });
     await user.click(screen.getByRole("button", { name: /Choose from your apps/ }));
-    await user.click(await screen.findByRole("button", { name: "1Password" }));
+    await user.click(await screen.findByRole("option", { name: "1Password" }));
     await replaceText(user, screen.getByLabelText("Desktop entry ID on Linux (this computer)"), app.id);
     expect(onChange.mock.calls).toHaveLength(2);
     for (const [next] of onChange.mock.calls) expect(next).toMatchObject({ autoLabel: true, action: { label: "1Password" } });

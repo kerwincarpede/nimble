@@ -129,9 +129,9 @@ describe("Adder", () => {
     backend();
     const onAdd = vi.fn();
     render(<Adder kind="app" taken={[SLACK]} onAdd={onAdd} onClose={() => {}} />);
-    const list = screen.getByRole("list", { name: "Installed apps" });
-    expect(await within(list).findByRole("button", { name: /Slack/ })).toBeDisabled();
-    await user.click(within(list).getByRole("button", { name: /Figma/ }));
+    const list = screen.getByRole("listbox", { name: "Installed apps" });
+    expect(await within(list).findByRole("option", { name: /Slack/ })).toBeDisabled();
+    await user.click(within(list).getByRole("option", { name: /Figma/ }));
     expect(onAdd).toHaveBeenCalledWith({
       id: "1-2-3-4-5",
       label: "Figma",

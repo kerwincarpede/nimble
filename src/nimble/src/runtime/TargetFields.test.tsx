@@ -39,7 +39,7 @@ function requests(calls: ReturnType<typeof mockCommands>, kind: string) {
 }
 
 async function appButton(name: string): Promise<HTMLButtonElement> {
-  const list = screen.getByRole("list", { name: "Installed apps" });
+  const list = screen.getByRole("listbox", { name: "Installed apps" });
   const button = (await within(list).findByText(name)).closest("button");
   if (!button) throw new Error(`No button for ${name}`);
   return button;
@@ -67,10 +67,10 @@ describe("AppPicker", () => {
     render(<AppPicker platform="macos" title="Choose an app" onPick={onPick} onClose={() => {}} />);
     expect(screen.getByText("Looking for apps…")).toBeInTheDocument();
     expect(await appButton("Figma")).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this Mac");
+    expect(screen.getByRole("combobox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this Mac");
 
-    await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), "sla");
-    expect(within(screen.getByRole("list", { name: "Installed apps" })).queryByText("Figma")).not.toBeInTheDocument();
+    await replaceText(user, screen.getByRole("combobox", { name: "Search apps" }), "sla");
+    expect(within(screen.getByRole("listbox", { name: "Installed apps" })).queryByText("Figma")).not.toBeInTheDocument();
     await user.click(await appButton("Slack"));
     expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
   });
@@ -81,7 +81,7 @@ describe("AppPicker", () => {
     render(<AppPicker platform="macos" title="Choose an app" onPick={() => {}} onClose={() => {}} />);
     await appButton("Figma");
     for (const query of ["notiz", "notes"]) {
-      await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), query);
+      await replaceText(user, screen.getByRole("combobox", { name: "Search apps" }), query);
       expect(await appButton("Notizen")).toBeInTheDocument();
       expect(screen.queryByText("Figma")).not.toBeInTheDocument();
     }
@@ -97,12 +97,29 @@ describe("AppPicker", () => {
     expect(code).toHaveAttribute("title", "Visual Studio Code · com.microsoft.VSCode");
   });
 
+  it("names the highlighted app to screen readers as the arrow keys move", async () => {
+    const user = userEvent.setup();
+    backend();
+    const onPick = vi.fn();
+    render(<AppPicker platform="macos" title="Choose an app" onPick={onPick} onClose={() => {}} />);
+    await appButton("Figma");
+    const search = screen.getByRole("combobox", { name: "Search apps" });
+    const list = screen.getByRole("listbox", { name: "Installed apps" });
+    expect(search).toHaveAttribute("aria-expanded", "true");
+    expect(search).toHaveAttribute("aria-controls", list.id);
+    await user.type(search, "{ArrowDown}{ArrowDown}");
+    const slack = within(list).getByRole("option", { name: "Slack", selected: true });
+    expect(search).toHaveAttribute("aria-activedescendant", slack.id);
+    await user.keyboard("{Enter}");
+    expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
+  });
+
   it("says when nothing matches the search", async () => {
     const user = userEvent.setup();
     backend();
     render(<AppPicker platform="macos" title="Choose an app" onPick={() => {}} onClose={() => {}} />);
     await appButton("Figma");
-    await replaceText(user, screen.getByRole("searchbox", { name: "Search apps" }), "zzz");
+    await replaceText(user, screen.getByRole("combobox", { name: "Search apps" }), "zzz");
     expect(screen.getByText("No installed app matches “zzz”. Check the spelling, or enter its ID by hand.")).toBeInTheDocument();
   });
 
@@ -123,7 +140,7 @@ describe("AppPicker", () => {
     const onClose = vi.fn();
     render(<AppPicker platform="linux" title="Pick" onPick={() => {}} onClose={onClose} />);
     expect(await screen.findByText("Nimble couldn't list the apps here. Enter an app ID by hand.")).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this computer");
+    expect(screen.getByRole("combobox", { name: "Search apps" })).toHaveAttribute("placeholder", "Search apps on this computer");
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
   });
