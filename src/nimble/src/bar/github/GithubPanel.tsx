@@ -1,4 +1,4 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useState, type MouseEvent, type ReactNode } from "react";
 import { barOpenPage } from "../api";
 import { PanelHeader } from "../panels/PanelHeader";
 import { githubRefresh, openGithub, type GithubCard, type GithubCheck, type GithubPullRequest, type GithubReading } from "./api";
@@ -9,15 +9,17 @@ import {
 } from "./words";
 import "./github-panel.css";
 
+const FailureContext = createContext<(reason: string | null) => void>(() => {});
+
 function Link({ href, className, label, children }: { href: string; className?: string; label?: string; children: ReactNode }) {
-  const [failure, setFailure] = useState<string | null>(null);
+  const setFailure = useContext(FailureContext);
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
     setFailure(null);
     openGithub(href).catch((error: unknown) => setFailure(String(error)));
   };
   return (
-    <a href={href} className={className} aria-label={label} title={failure ?? label} onClick={open}>{children}</a>
+    <a href={href} className={className} aria-label={label} title={label} onClick={open}>{children}</a>
   );
 }
 
@@ -115,17 +117,24 @@ export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfi
   const kept = saved(reading, now);
   const paused = waiting(reading, now);
   const checking = reading?.checking === true;
+  const [failure, setFailure] = useState<string | null>(null);
+  const resting = paused || checking;
   const refresh = () => {
+    if (resting) return;
+    setFailure(null);
     setSaid(null);
-    githubRefresh().catch(() => say("Still unavailable"));
+    githubRefresh().catch(() => (first ? setFailure("Still unavailable") : say("Still unavailable")));
   };
-  const openConfigure = onConfigure ?? (() => void barOpenPage("github").catch((error: unknown) => say(String(error))));
+  const openConfigure = onConfigure ?? (() => {
+    setFailure(null);
+    void barOpenPage("github").catch((error: unknown) => setFailure(String(error)));
+  });
   const configure = <button type="button" className="bar-github-btn" onClick={openConfigure}><Octicon name="gear" size={14} /> Configure…</button>;
   const subtitle = first ? undefined : <span aria-live="polite">{note ?? (checking ? "Checking…" : checkedText(reading?.checkedAt, now))}</span>;
   const title = first || count === 0 ? "GitHub" : `GitHub, ${kept ? "last count" : "needs you"} ${count}`;
   const shown = (reading?.repositories ?? []).length > 0;
   return (
-    <div className="bar-github-panel" data-tone={health(reading) ?? undefined}>
+    <FailureContext.Provider value={setFailure}><div className="bar-github-panel" data-tone={health(reading) ?? undefined}>
       <PanelHeader title={title} hidden />
       <div className="bar-github-heading">
         <div>
@@ -135,9 +144,10 @@ export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfi
           {subtitle && <small>{subtitle}</small>}
         </div>
         {status !== "empty" && (
-          <button type="button" className="bar-github-btn" disabled={paused || checking} onClick={refresh}><Octicon name="sync" size={14} /> Refresh</button>
+          <button type="button" className="bar-github-btn" aria-disabled={resting || undefined} onClick={refresh}><Octicon name="sync" size={14} /> Refresh</button>
         )}
       </div>
+      {failure && <p className="bar-github-notice" role="alert"><Octicon name="alert" /> {failure}</p>}
       {status === "empty" && <Setup icon="repo" title="No repositories yet"><p>Add a repository to see its builds, pull requests and issues.</p>{configure}</Setup>}
       {status === "missing" && <Setup icon="terminal" title="Install GitHub CLI">
         <p>Install GitHub CLI, then run <code>gh auth login</code>.</p>
@@ -155,6 +165,6 @@ export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfi
         </article>
       ))}
       {!first && (reading?.repositories ?? []).map(({ name, card }) => card && <Card key={name} card={card} now={now} />)}
-    </div>
+    </div></FailureContext.Provider>
   );
 }

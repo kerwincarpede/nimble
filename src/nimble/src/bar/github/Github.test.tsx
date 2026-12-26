@@ -208,7 +208,29 @@ describe("GitHub panel", () => {
   it("says it is checking and keeps Refresh off until the check ends", () => {
     panel(reading({ checking: true }));
     expect(screen.getByText("Checking…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("keeps the keyboard on Refresh while it checks, and asks once", async () => {
+    const user = userEvent.setup();
+    const calls = panel(reading({ checking: true }));
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    act(() => refresh.focus());
+    await user.keyboard("{Enter}");
+    expect(refresh).toHaveFocus();
+    expect(refresh).toBeEnabled();
+    expect(calls.filter(({ cmd }) => cmd === "github_refresh")).toEqual([]);
+  });
+
+  it("says why a link or Configure could not open", async () => {
+    const user = userEvent.setup();
+    mockCommands({ open_github: () => { throw "No browser found."; }, bar_open_page: () => { throw "Nimble could not open its window."; } });
+    const { rerender } = render(<GithubReadings value={reading()}><GithubPanel now={NOW} /></GithubReadings>);
+    await user.click(screen.getAllByRole("link", { name: /^Issues/ })[0]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No browser found.");
+    rerender(<GithubReadings value={reading({ status: "empty", repositories: [] })}><GithubPanel now={NOW} /></GithubReadings>);
+    await user.click(screen.getByRole("button", { name: "Configure…" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Nimble could not open its window."));
   });
 
   it("draws Astra's icons beside the repository, branch and totals", () => {
@@ -222,7 +244,7 @@ describe("GitHub panel", () => {
 
   it("keeps Refresh off while waiting", () => {
     panel(reading({ retryAt: NOW + 720 }));
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("opens Configure from a problem", async () => {
@@ -299,6 +321,22 @@ describe("Configure GitHub", () => {
     await user.type(input, "https://github.com/northwind/lens/pull/52");
     await user.click(within(dialog).getByRole("button", { name: "Add repository" }));
     await waitFor(() => expect(last(saved(calls))).toEqual(["northwind/relay", "northwind/lens"]));
+  });
+
+  it("keeps the dialog and what you typed when a repository can't be saved", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: [], intervalMinutes: 5 } });
+    mockCommands({
+      runtime_request: () => { throw "The configuration is read-only."; },
+      github_account: () => ({ status: "ready", login: "kerwincarpede" }),
+      github_check_repository: () => ({ name: "northwind/lens", problem: null }),
+    });
+    render(<GithubChoices />);
+    await user.click(screen.getByRole("button", { name: "Add repository" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repository" });
+    await user.type(within(dialog).getByRole("textbox", { name: "Repository" }), "northwind/lens{Enter}");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The configuration is read-only.");
+    expect(within(dialog).getByRole("textbox", { name: "Repository" })).toHaveValue("northwind/lens");
   });
 
   it("reorders, removes and puts a repository back with Undo", async () => {
