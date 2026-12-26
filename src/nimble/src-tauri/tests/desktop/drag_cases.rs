@@ -18,6 +18,22 @@ const TOLERANCE: u32 = 3;
 const TITLE_BAR: i32 = 12;
 const GAP: i32 = 8;
 
+fn glide_by(
+    from: (i32, i32),
+    to: (i32, i32),
+    move_to: impl Fn((i32, i32)) -> Result<(), String>,
+) -> Result<(), String> {
+    const STEPS: i32 = 14;
+    for step in 1..=STEPS {
+        move_to((
+            from.0 + (to.0 - from.0) * step / STEPS,
+            from.1 + (to.1 - from.1) * step / STEPS,
+        ))?;
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
 struct Desk {
     system: System,
     nimble: Nimble,
@@ -133,6 +149,16 @@ impl Desk {
                 self.system.held(name)
             });
         }
+        self.expect_carried(name, frame, from, to)
+    }
+
+    fn expect_carried(
+        &self,
+        name: &str,
+        frame: Frame,
+        from: (i32, i32),
+        to: (i32, i32),
+    ) -> Result<(), String> {
         wait_until(&format!("{name} follows the pointer"), || {
             let now = self.frame(name)?;
             Ok((now.x - frame.x).abs_diff(to.0 - from.0) <= 20
@@ -146,7 +172,11 @@ impl Desk {
         from: (i32, i32),
         to: (i32, i32),
     ) -> Result<(), String> {
-        self.pick_up_at(name, from, to)?;
+        let frame = self.frame(name)?;
+        self.system.point_at(from)?;
+        self.system.button(true)?;
+        glide_by(from, to, |at| self.system.drag_to(at))?;
+        self.expect_carried(name, frame, from, to)?;
         self.system.key("Control", true)?;
         let shown = self.expect_preview("the zones show without a move", |preview| {
             preview.is_some_and(|preview| preview["zones"]["selected"].is_number())
@@ -157,15 +187,7 @@ impl Desk {
     }
 
     fn glide(&self, from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
-        const STEPS: i32 = 14;
-        for step in 1..=STEPS {
-            self.system.point_at((
-                from.0 + (to.0 - from.0) * step / STEPS,
-                from.1 + (to.1 - from.1) * step / STEPS,
-            ))?;
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        Ok(())
+        glide_by(from, to, |at| self.system.point_at(at))
     }
 
     fn preview(&mut self) -> Result<Option<Value>, String> {
