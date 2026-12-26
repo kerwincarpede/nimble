@@ -490,7 +490,10 @@ pub(crate) fn prepare_login_item<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
             .map_err(|e| e.to_string())?
             .join("Library/LaunchAgents")
             .join(format!("{label}.plist"));
-        login_item::mark_existing(&path, label)?;
+        let running = std::env::current_exe()
+            .and_then(|path| path.canonicalize())
+            .map_err(|e| e.to_string())?;
+        login_item::update_existing(&path, label, &running)?;
     }
     Ok(enabled)
 }
