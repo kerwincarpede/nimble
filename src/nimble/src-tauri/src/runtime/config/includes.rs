@@ -2431,4 +2431,25 @@ wmClass = "Gimp"
             assert!(saved.ends_with(&format!("{rows}\n{below}")), "{saved}");
         }
     }
+
+    #[test]
+    fn a_change_no_file_can_hold_is_refused_instead_of_lost() {
+        let (_dir, store) = fixture();
+        let root =
+            "version = 2\ninclude = [{ path = \"parts/outer.toml\", into = \"tiling.outer\" }]\n";
+        write(&store, ROOT, root);
+        write(&store, "parts/outer.toml", "# Nothing yet\n");
+        let error = store
+            .modify_namespace("tiling", |value| {
+                value.as_mut().unwrap()["outer"] = json!(8);
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Could not save the changes to their source files"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(store.folder.join(ROOT)).unwrap(), root);
+    }
 }
