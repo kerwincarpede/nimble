@@ -562,7 +562,7 @@ function Bar() {
       setKeyboard(true);
       if (payload === "layout") {
         const trigger = bar.current?.querySelector<HTMLButtonElement>(`.bar-workspace[aria-current]:not(.${LEAVING})`);
-        if (!trigger) return;
+        if (!trigger) return leave();
         if (openPanel.current?.id !== "overview") trigger.click();
         setFocusLayout(true);
         bar.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']")?.focus();
