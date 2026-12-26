@@ -970,17 +970,24 @@ pub(super) fn keyboard_sibling(label: &str) -> Option<String> {
     label.starts_with("bar-").then(|| format!("{label}-tab"))
 }
 
+fn first_bar_label(label: &str) -> &str {
+    if let Some(bar) = label.strip_suffix("-tab") {
+        return bar;
+    }
+    label
+        .rsplit_once(":bar")
+        .filter(|(_, index)| !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(label, |(bar, _)| bar)
+}
+
 /// Whether `label` is a display's first bar: not its Workspace tab and not
 /// one of its preset's further bars.
 pub(super) fn display_label_is_bar(label: &str) -> bool {
-    let extra = label.rsplit_once(":bar").is_some_and(|(_, index)| {
-        !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
-    });
-    !label.ends_with("-tab") && !extra
+    first_bar_label(label) == label
 }
 
 pub(super) fn steps_aside(label: &str, aside: Option<&str>) -> bool {
-    aside.is_some_and(|aside| label == aside || label.strip_suffix("-tab") == Some(aside))
+    aside == Some(first_bar_label(label))
 }
 
 fn reading_for(start: Option<&str>) -> Option<super::widgets::Widget> {
@@ -1649,6 +1656,16 @@ mod tests {
         assert!(steps_aside(&tab, aside));
         assert!(!steps_aside(&tab_label("b"), aside));
         assert!(!steps_aside(&tab, None));
+    }
+
+    #[test]
+    fn every_bar_of_a_theme_file_steps_under_the_menu_bar_on_its_display() {
+        let first = label("a");
+        let aside = Some(first.as_str());
+        assert!(steps_aside(&extra_label("a", 1), aside));
+        assert!(steps_aside(&extra_label("a", 12), aside));
+        assert!(!steps_aside(&extra_label("b", 1), aside));
+        assert!(!steps_aside(&extra_label("a", 1), None));
     }
 
     #[test]
