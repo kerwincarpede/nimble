@@ -1808,4 +1808,42 @@ mod tests {
         assert_eq!(moved.document.namespaces["tiling"]["inner"], 8);
         state.set_setting("textScale", json!(130)).unwrap();
     }
+
+    #[test]
+    fn a_folder_change_that_fails_copies_no_theme_files() {
+        let opened = Opened::new(&[]);
+        std::fs::create_dir_all(opened.folder.join("presets")).unwrap();
+        std::fs::write(
+            opened.folder.join("presets/studio.toml"),
+            "type = \"bar\"\n",
+        )
+        .unwrap();
+        let state = opened.open();
+        opened.write("settings", "version = [");
+        let empty = opened.home.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        assert!(state.relocate(&empty).is_err());
+        assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_folder_change_whose_theme_files_fail_can_be_tried_again() {
+        let opened = Opened::new(&[]);
+        std::fs::create_dir_all(opened.folder.join("presets")).unwrap();
+        std::fs::write(
+            opened.folder.join("presets/studio.toml"),
+            "type = \"bar\"\n",
+        )
+        .unwrap();
+        let state = opened.open();
+        let empty = opened.home.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::write(empty.join("presets"), "in the way").unwrap();
+        assert!(state.relocate(&empty).is_err());
+        assert!(!empty.join("settings.toml").exists());
+        assert_eq!(state.store().folder(), opened.folder);
+        std::fs::remove_file(empty.join("presets")).unwrap();
+        state.relocate(&empty).unwrap();
+        assert!(empty.join("presets/studio.toml").exists());
+    }
 }
