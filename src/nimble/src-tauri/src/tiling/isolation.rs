@@ -1100,13 +1100,14 @@ impl Isolation {
         desktop: &mut dyn Desktop,
         screens: &[Screen],
         topology: &Topology,
-    ) {
+    ) -> BTreeMap<WindowId, Rect> {
+        let mut returned = BTreeMap::new();
         let now = std::time::Instant::now();
         if self.pending
             || self.waiting.is_empty()
             || self.waiting_retry.is_some_and(|retry| now < retry)
         {
-            return;
+            return returned;
         }
         self.waiting_retry = Some(now + WAITING_RETRY);
         let parks = desktop.hiding() == Hiding::Park;
@@ -1124,7 +1125,11 @@ impl Isolation {
                         .resolve_for_recovery(&entry.identity)
                         .is_ok_and(|found| {
                             found.is_none_or(|(id, frame)| {
-                                window_in_view(desktop, id, frame, topology)
+                                let in_view = window_in_view(desktop, id, frame, topology);
+                                if in_view {
+                                    returned.insert(id, frame);
+                                }
+                                in_view
                             })
                         })
                 }),
@@ -1135,7 +1140,7 @@ impl Isolation {
             }
         }
         if waiting.len() == self.waiting.len() {
-            return;
+            return returned;
         }
         let journal = Journal {
             entries: self.parked.values().chain(&waiting).cloned().collect(),
@@ -1147,6 +1152,37 @@ impl Isolation {
             self.journal = journal;
             self.waiting = waiting;
         }
+        returned
+    }
+
+    fn bring_back_waiting(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        request: &Switch<'_>,
+    ) -> BTreeMap<WindowId, Rect> {
+        let stale = desktop.stale();
+        let answers = |entry: &Entry| {
+            request.windows.iter().any(|window| {
+                window.bundle_id.as_deref() == Some(entry.identity.bundle_id.as_str())
+                    && !stale.contains(&window.id)
+                    && !self.parked.contains_key(&window.id)
+            })
+        };
+        let found = self.waiting.iter().any(|entry| {
+            answers(entry)
+                && desktop
+                    .resolve_isolation(&entry.identity)
+                    .is_ok_and(|found| {
+                        found.is_some_and(|(id, _)| {
+                            request.windows.iter().any(|window| window.id == id)
+                        })
+                    })
+        });
+        if !found {
+            return BTreeMap::new();
+        }
+        self.waiting_retry = None;
+        self.retry_waiting(desktop, request.screens, &request.topology)
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -1297,6 +1333,7 @@ impl Isolation {
         mut store: impl FnMut(&Path, &Journal) -> Result<(), String>,
     ) -> Result<(), String> {
         self.follow_tabs(desktop);
+        let returned = self.bring_back_waiting(desktop, &request);
         let Switch {
             selection_only,
             topology,
@@ -1307,6 +1344,14 @@ impl Isolation {
             transfers,
             unparked_transfers,
         } = request;
+        let mut windows = std::borrow::Cow::Borrowed(windows);
+        if !returned.is_empty() {
+            for window in windows.to_mut() {
+                if let Some(frame) = returned.get(&window.id) {
+                    window.frame = *frame;
+                }
+            }
+        }
         let path = self
             .path
             .as_ref()
@@ -3200,6 +3245,31 @@ mod tests {
         assert!(!reached(sent, rect(100, 100, 200, 200), &topology));
         assert!(!reached(sent, rect(-299, 549, 200, 200), &topology));
         assert!(reached(sent, rect(-280, 100, 900, 200), &topology));
+    }
+
+    #[test]
+    fn a_switch_can_hide_a_window_left_over_from_the_last_quit_as_soon_as_its_app_answers() {
+        let (_dir, path, mut fake, screens, _) = parked_with_tabs();
+        let topology = fake.topology.clone();
+        fake.silent.insert(1);
+        let mut next = Isolation::open(Ok(path.clone()));
+        next.recover_to_hide_again(&mut fake, &screens, Some(&topology))
+            .unwrap();
+        next.retry_waiting(&mut fake, &screens, &topology);
+        assert!(next.has_entries() && next.parked_ids().is_empty());
+
+        fake.silent.clear();
+        let mut windows = vec![window(1, 0, 0), window(2, 0, 0)];
+        for window in &mut windows {
+            window.bundle_id = Some(identity(1).bundle_id.into());
+            window.frame = fake.frames[&window.id];
+        }
+        assert!(hidden(windows[0].frame, &topology));
+        switch(&mut next, &mut fake, &windows, &screens, &view()).unwrap();
+        assert_eq!(next.parked_ids(), [1, 2].into());
+        assert_eq!(next.parked_frame(1), Some(window(1, 20, 20).frame));
+        assert!(hidden(fake.frames[&1], &topology));
+        assert_eq!(numbers(&path), [1, 2]);
     }
 
     fn parked_with_tabs() -> (tempfile::TempDir, PathBuf, Fake, Vec<Screen>, Isolation) {
