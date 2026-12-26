@@ -2,10 +2,12 @@ import { useId, useState, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { DIGITS, describe, type KeyModifiers } from "./keyBindings";
+import { keyCapText, modifierCaps } from "./keyStyles";
 import { labelProblem, validLabel, workspaceLabels } from "./labels";
 import Dropdown from "../app/Dropdown";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
+import type { Platform } from "../runtime/types";
 import type { KnownDisplay, ManagementStatus, NamedWorkspace, WorkspaceEdit, WorkspaceLayout, WorkspaceState } from "./api";
 import LayoutTrail, { type TrailStep } from "./LayoutTrail";
 import { layoutTitle, type resolveZones } from "./zones/settings";
@@ -67,12 +69,19 @@ function keyMeaning(key: NamedWorkspace["keys"][number]): string {
   return `${meaning[0].toUpperCase()}${meaning.slice(1)}${key.scope === "service" ? " in service mode" : ""}`;
 }
 
+function linkedKeyLabel({ chord, scope }: NamedWorkspace["keys"][number], platform: Platform): string {
+  if (scope !== "gesture") return keyLabel(chord, platform);
+  const parts = chord.split("+");
+  const main = parts.pop() ?? "";
+  return [...modifierCaps(parts.join("+"), platform), keyCapText(main, platform)].join(platform === "macos" ? " " : "+");
+}
+
 export function WorkspaceLinks({ row, state, includeActionCount = false }: { row: NamedWorkspace; state?: WorkspaceState; includeActionCount?: boolean }) {
   const { platform } = useHost();
   const actionsCount = row.enter.length + row.leave.length;
   return (
     <ul className="ws-links">
-      {row.keys.map((key) => <li key={`${key.scope} ${key.chord}`}><kbd className="kc xs">{keyLabel(key.chord, platform)}</kbd> {keyMeaning(key)}</li>)}
+      {row.keys.map((key) => <li key={`${key.scope} ${key.chord}`}><kbd className="kc xs">{linkedKeyLabel(key, platform)}</kbd> {keyMeaning(key)}</li>)}
       {row.benches.map((bench, index) => <li key={index}>Bench <strong>{bench.name}</strong>{bench.landing ? " · Lands here" : ""}{bench.placements ? ` · ${plural(bench.placements, "placement")}` : ""}</li>)}
       {includeActionCount && actionsCount > 0 && <li>{actionsCount} {actionsCount === 1 ? "Workspace action" : "Workspace actions"}</li>}
       {!!state?.members && <li>{state.members} {state.members === 1 ? "window" : "windows"}{state.parked > 0 ? ` · ${state.parked} parked` : ""}</li>}

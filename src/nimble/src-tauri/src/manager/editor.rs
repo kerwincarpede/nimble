@@ -686,45 +686,51 @@ fn change_field(row: &mut Value, field: &str, old: &str, target: Option<&str>) {
     }
 }
 
+fn retarget_bindings(keys: Option<&mut Value>, old: &str, target: Option<&str>, removing: bool) {
+    let Some(keys) = keys.and_then(Value::as_object_mut) else {
+        return;
+    };
+    keys.retain(|_, value| {
+        let Some(binding) = value.as_str() else {
+            return true;
+        };
+        if !points_to(binding, old) {
+            return true;
+        }
+        if removing {
+            return false;
+        }
+        let verb = binding
+            .split_whitespace()
+            .next()
+            .expect("a recognised binding has a verb");
+        let flag = match DeskCommand::parse(binding) {
+            Some(parsed) if parsed.toggle => "--toggle ",
+            Some(parsed) if parsed.command.moves_display() => "here ",
+            _ => "",
+        };
+        *value = json!(format!(
+            "{verb} {flag}{}",
+            target.expect("a rename has a new name")
+        ));
+        true
+    });
+}
+
 fn retarget(
     namespaces: &mut BTreeMap<String, Value>,
     old: &str,
     target: Option<&str>,
     removing: bool,
 ) -> Result<(), ConfigError> {
-    if let Some(tiling) = namespaces.get_mut("tiling")
-        && let Some(shortcuts) = tiling.get_mut("shortcuts")
-    {
+    if let Some(tiling) = namespaces.get_mut("tiling") {
         for kind in ["direct", "service"] {
-            let Some(keys) = shortcuts.get_mut(kind).and_then(Value::as_object_mut) else {
-                continue;
-            };
-            keys.retain(|_, value| {
-                let Some(binding) = value.as_str() else {
-                    return true;
-                };
-                if !points_to(binding, old) {
-                    return true;
-                }
-                if removing {
-                    return false;
-                }
-                let verb = binding
-                    .split_whitespace()
-                    .next()
-                    .expect("a recognised binding has a verb");
-                let flag = match DeskCommand::parse(binding) {
-                    Some(parsed) if parsed.toggle => "--toggle ",
-                    Some(parsed) if parsed.command.moves_display() => "here ",
-                    _ => "",
-                };
-                *value = json!(format!(
-                    "{verb} {flag}{}",
-                    target.expect("a rename has a new name")
-                ));
-                true
-            });
+            let keys = tiling
+                .get_mut("shortcuts")
+                .and_then(|all| all.get_mut(kind));
+            retarget_bindings(keys, old, target, removing);
         }
+        retarget_bindings(tiling.get_mut("gestures"), old, target, removing);
     }
     if let Some(benches) = namespaces.get_mut("workspace") {
         for profile in each(benches.get_mut("profiles")) {
@@ -1335,8 +1341,12 @@ fn describe(
     let mut commands = Vec::new();
     let mut benches = Vec::new();
     if let Some(tiling) = values.get("tiling") {
-        for kind in ["direct", "service"] {
-            if let Some(bindings) = tiling["shortcuts"][kind].as_object() {
+        for (kind, bindings) in [
+            ("direct", &tiling["shortcuts"]["direct"]),
+            ("service", &tiling["shortcuts"]["service"]),
+            ("gesture", &tiling["gestures"]),
+        ] {
+            if let Some(bindings) = bindings.as_object() {
                 for (chord, binding) in bindings {
                     if binding.as_str().is_some_and(|binding| {
                         points_to(binding, &desk.name)
@@ -1400,7 +1410,7 @@ fn describe(
             if actions.iter().any(|action| {
                 action
                     .command_script()
-                    .is_some_and(|script| script.contains(&desk.name))
+                    .is_some_and(|script| mentions(script, &desk.name))
             }) {
                 commands.push(format!("Workspace {} {kind} action", other.name));
             }
@@ -2060,6 +2070,57 @@ mod tests {
             )["commands"],
             json!(["Command key Alt+1"])
         );
+    }
+
+    #[test]
+    fn wheel_and_button_bindings_follow_a_workspace() {
+        let mut namespaces = BTreeMap::from([
+            (
+                "desks".to_owned(),
+                json!({"named": [{"id": "code", "name": "Code"}, {"id": "mail", "name": "Mail"}]}),
+            ),
+            (
+                "tiling".to_owned(),
+                json!({"gestures": {
+                    "Alt+Button4": "workspace-switch Code",
+                    "Alt+Button5": "next",
+                    "Alt+WheelUp": {"run": "true"},
+                }}),
+            ),
+        ]);
+        let named: Vec<Named> =
+            serde_json::from_value(namespaces["desks"]["named"].clone()).unwrap();
+        let described = describe(&named[0], &named, &namespaces, &SavedDisplays::default());
+        assert_eq!(
+            described["keys"],
+            json!([{"chord": "Alt+Button4", "scope": "gesture", "command": "workspace-switch Code"}])
+        );
+        retarget(&mut namespaces, "Code", Some("Dev"), false).unwrap();
+        assert_eq!(
+            namespaces["tiling"]["gestures"]["Alt+Button4"],
+            "workspace-switch Dev"
+        );
+        retarget(&mut namespaces, "Dev", None, true).unwrap();
+        assert_eq!(
+            namespaces["tiling"]["gestures"],
+            json!({"Alt+Button5": "next", "Alt+WheelUp": {"run": "true"}})
+        );
+    }
+
+    #[test]
+    fn a_workspace_action_mentions_another_only_as_a_whole_word() {
+        let named: Vec<Named> = serde_json::from_value(json!([
+            {"id": "one", "name": "1"},
+            {"id": "mail", "name": "Mail", "enter": [{"command": "sleep 10"}]},
+        ]))
+        .unwrap();
+        let described = describe(
+            &named[0],
+            &named,
+            &BTreeMap::new(),
+            &SavedDisplays::default(),
+        );
+        assert_eq!(described["commands"], json!([]));
     }
 
     #[test]
