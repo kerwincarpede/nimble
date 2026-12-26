@@ -377,6 +377,22 @@ describe("window focus", () => {
     expect(sent(bar)).toEqual([]);
   });
 
+  it("keeps the looks it can't list in the settings when a switch changes", async () => {
+    const user = userEvent.setup();
+    const look = (name: string) => ({ name, mark: "aura", width: 9 });
+    const long = "Presenting to the whole company on Mondays";
+    resetSettings({ highlight: { enabled: true, presets: [look("Frame"), look(long), look("Slim"), look("slim")] } });
+    backend(ownerSetup());
+    open();
+    await themes();
+    const toggle = within(row("Window focus")).getByRole("switch", { name: "Window focus" });
+    const names = () => (setting("highlight") as { presets: { name: string }[] }).presets.map(({ name }) => name).sort();
+    await user.click(toggle);
+    await user.click(toggle);
+    expect(setting("highlight")).toMatchObject({ enabled: true });
+    expect(names()).toEqual(["Frame", long, "Slim", "slim"].sort());
+  });
+
   it("undoes only the last of two dialog visits, even after the theme changed in between", async () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());
