@@ -400,6 +400,33 @@ function EditableCommand({ start, onChange }: { start: CommandSpec; onChange: (c
   );
 }
 
+describe("text macOS must not correct", () => {
+  it.each<[string, Target]>([
+    ["Bundle ID on macOS (this computer)", { type: "app", app: { kind: "bundleId", id: "" } }],
+    ["Folder on macOS (this computer)", { type: "folder", path: "" }],
+    ["Address on macOS (this computer)", { type: "url", url: "" }],
+    ["Command", { type: "command", command: newShellCommand("") }],
+    ["Run in folder (optional)", { type: "command", command: newShellCommand("") }],
+    ["Environment, one NAME=value per line", { type: "command", command: newShellCommand("") }],
+    ["Program", { type: "command", command: { ...newShellCommand(""), mode: "argv", program: "", args: [] } as CommandSpec }],
+    ["Arguments, one per line", { type: "command", command: { ...newShellCommand(""), mode: "argv", program: "", args: [] } as CommandSpec }],
+  ])("turns corrections off for %s", (label, target) => {
+    backend();
+    render(<TargetFields target={target} platform="macos" typeChoice={false} onChange={() => {}} />);
+    expect(screen.getByLabelText(label)).toHaveAttribute("spellcheck", "false");
+  });
+
+  it("turns corrections off for a chosen folder and an app ID entered by hand", async () => {
+    const user = userEvent.setup();
+    backend();
+    render(<><label htmlFor="folder">Folder</label><FolderInput id="folder" label="the folder" value="" onChange={() => {}} />
+      <AppPicker platform="macos" title="Choose an app" onPick={() => {}} onClose={() => {}} /></>);
+    await user.click(screen.getByRole("button", { name: "Enter an app ID by hand" }));
+    expect(screen.getByLabelText("Folder")).toHaveAttribute("spellcheck", "false");
+    expect(screen.getByLabelText(/bundle ID/i)).toHaveAttribute("spellcheck", "false");
+  });
+});
+
 describe("CommandFields", () => {
   it("edits a shell script, its folder and the advanced limits", async () => {
     const user = userEvent.setup();

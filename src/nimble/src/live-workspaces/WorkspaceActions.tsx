@@ -128,6 +128,7 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
             className="mono"
             value={command}
             placeholder={COMMAND_EXAMPLE[platform]}
+            spellCheck={false}
             aria-describedby={`${ids}-cmd-help`}
             autoFocus
             disabled={disabled}
@@ -167,6 +168,7 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
             className="mono"
             value={url}
             placeholder="https://example.com"
+            spellCheck={false}
             autoFocus
             disabled={disabled}
             onChange={(event) => {

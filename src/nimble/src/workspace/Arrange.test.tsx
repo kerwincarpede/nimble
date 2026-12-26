@@ -240,6 +240,7 @@ describe("Arrange", () => {
     expect(lastProfile(onChange).layouts?.[0].placements[0].rect).toEqual({ x: 70, y: 20, width: 25, height: 50 });
     expect(screen.getByLabelText("Width %")).toHaveValue(25);
 
+    expect(screen.getByLabelText("Window title (optional)")).toHaveAttribute("spellcheck", "false");
     await replaceText(user, screen.getByLabelText("Window title (optional)"), "Design system");
     expect(lastProfile(onChange).layouts?.[0].placements[0].title).toBe("Design system");
     expect(onChange.mock.lastCall?.[1]).toEqual({ quiet: true });

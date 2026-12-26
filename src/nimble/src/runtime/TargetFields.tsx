@@ -161,7 +161,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
         <div className="adder-grid">
           <div className="field">
             <label htmlFor={`${ids}-id`}>{APP_ID_HELP[platform]}</label>
-            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" onKeyDown={onManualKey} onChange={(e) => {
+            <input id={`${ids}-id`} type="text" className="mono" value={id} autoComplete="off" spellCheck={false} onKeyDown={onManualKey} onChange={(e) => {
               setId(e.target.value);
               setProblem(null);
             }} />
@@ -272,6 +272,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
               aria-invalid={!!problem}
               aria-describedby={problemId}
               autoComplete="off"
+              spellCheck={false}
               onChange={(e) => onChange({ type: "app", app: target.app.kind === "exe" ? { kind: "exe", path: unquoted(e.target.value, platform) } : { ...target.app, id: e.target.value } as AppId })}
             />
           </div>
@@ -290,7 +291,7 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
         <div className="field">
           <label htmlFor={`${ids}-folder`}>Folder{suffix}</label>
           <div className="row nowrap">
-            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" onChange={(e) => {
+            <input id={`${ids}-folder`} type="text" className="mono" value={target.path} aria-invalid={!!problem} aria-describedby={[problemId, pickProblem && `${ids}-pick-problem`].filter(Boolean).join(" ") || undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" spellCheck={false} onChange={(e) => {
               setPickProblem(null);
               onChange({ type: "folder", path: unquoted(e.target.value, platform) });
             }} />
@@ -363,6 +364,7 @@ function LinksField({ links, invalid, describedBy, suffix, onChange }: { links: 
               aria-describedby={invalid && !validUrl(link) ? describedBy : undefined}
               placeholder="https://example.com or raycast://…"
               autoComplete="off"
+              spellCheck={false}
               onChange={(e) => set(index, e.target.value)}
               onPaste={(e) => {
                 const lines = e.clipboardData.getData("text").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -404,7 +406,7 @@ export function FolderInput({ id, value, placeholder, label, onChange, onClear }
   return (
     <>
       <div className="row nowrap folder-input">
-        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off"
+        <input id={id} type="text" className="mono" value={value} placeholder={placeholder} autoComplete="off" spellCheck={false}
           aria-describedby={problem ? `${id}-pick-problem` : undefined} onChange={(event) => {
           setProblem(null);
           onChange(unquoted(event.target.value, platform));
@@ -449,24 +451,24 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
       {command.mode === "shell" ? (
         <div className="field wide">
           <label htmlFor={`${ids}-script`}>Command</label>
-          <textarea id={`${ids}-script`} value={command.script} placeholder="docker compose up" onChange={(e) => onChange({ ...command, script: e.target.value })} />
+          <textarea id={`${ids}-script`} value={command.script} placeholder="docker compose up" spellCheck={false} onChange={(e) => onChange({ ...command, script: e.target.value })} />
         </div>
       ) : (
         <>
           <div className="field">
             <label htmlFor={`${ids}-program`}>Program</label>
-            <input id={`${ids}-program`} type="text" className="mono" value={command.program} autoComplete="off" onChange={(e) => onChange({ ...command, program: e.target.value })} />
+            <input id={`${ids}-program`} type="text" className="mono" value={command.program} autoComplete="off" spellCheck={false} onChange={(e) => onChange({ ...command, program: e.target.value })} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-args`}>Arguments, one per line</label>
-            <textarea id={`${ids}-args`} value={command.args.join("\n")} onChange={(e) => onChange({ ...command, args: e.target.value ? e.target.value.split("\n") : [] })} />
+            <textarea id={`${ids}-args`} value={command.args.join("\n")} spellCheck={false} onChange={(e) => onChange({ ...command, args: e.target.value ? e.target.value.split("\n") : [] })} />
           </div>
         </>
       )}
       <div className="field">
         <label htmlFor={`${ids}-cwd`}>Run in folder (optional)</label>
         {chooseFolder ? <FolderInput id={`${ids}-cwd`} label="the folder to run in" value={command.cwd ?? ""} onChange={(cwd) => onChange({ ...command, cwd: cwd || null })} />
-        : <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} autoComplete="off" onChange={(e) => onChange({ ...command, cwd: e.target.value || null })} />}
+        : <input id={`${ids}-cwd`} type="text" className="mono" value={command.cwd ?? ""} autoComplete="off" spellCheck={false} onChange={(e) => onChange({ ...command, cwd: e.target.value || null })} />}
       </div>
       <Disclosure className="wide advanced" title="Advanced">
         <div className="adder-grid">
@@ -480,7 +482,7 @@ export function CommandFields({ command, onChange, chooseFolder = false }: { com
           </div>
           <div className="field wide">
             <label htmlFor={`${ids}-env`}>Environment, one NAME=value per line</label>
-            <textarea id={`${ids}-env`} value={envShown} onChange={(e) => {
+            <textarea id={`${ids}-env`} value={envShown} spellCheck={false} onChange={(e) => {
               setEnvDraft(e.target.value);
               onChange({ ...command, env: envOf(e.target.value) });
             }} />

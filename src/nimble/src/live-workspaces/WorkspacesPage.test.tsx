@@ -779,6 +779,7 @@ describe("Workspaces", () => {
     await user.click(within(enterSec).getByRole("button", { name: "Add action" }));
     await user.click(within(enterSec).getByRole("menuitem", { name: "Open a URL" }));
     const urlInput = within(enterSec).getByRole("textbox", { name: "URL" });
+    expect(urlInput).toHaveAttribute("spellcheck", "false");
     await replaceText(user, urlInput, "not-a-url");
     await user.click(within(enterSec).getByRole("button", { name: "Add" }));
     expect(within(enterSec).getByRole("alert")).toHaveTextContent("Enter an http://, https:// or mailto: URL.");
@@ -964,6 +965,7 @@ it("keeps a new action's text when it could not be saved", async () => {
   await user.keyboard("echo a long command{Enter}");
   expect(await screen.findByText(/disk is full/)).toBeVisible();
   const command = enter.getByRole("textbox", { name: "Command" });
+  expect(command).toHaveAttribute("spellcheck", "false");
   expect(command).toHaveValue("echo a long command");
   expect(command).toHaveFocus();
 });
