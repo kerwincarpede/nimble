@@ -68,11 +68,10 @@ pub fn shortcuts() -> &'static Shortcuts {
             if crate::leader::input::enable_detectable_repeat(&connection)
                 .map_err(|error| error.to_string())?
             {
-                crate::leader::input::watch_keymap(
+                let _ = crate::leader::input::watch_keymap(
                     &connection,
                     EventType::MAP_NOTIFY | EventType::NEW_KEYBOARD_NOTIFY,
-                )
-                .map_err(|error| error.to_string())?;
+                );
             }
             Ok((connection, root))
         })
