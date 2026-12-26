@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons";
+import { focusQuietly } from "./lastPress";
 
 interface MenuItem {
   label: string;
@@ -34,7 +35,7 @@ export default function Menu({ label, children = label, className = "btn", align
 
   const enabledItems = () => [...(popup.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled') ?? [])];
   const close = () => {
-    trigger.current?.focus();
+    focusQuietly(trigger.current);
     setOpen(false);
   };
 
@@ -64,14 +65,14 @@ export default function Menu({ label, children = label, className = "btn", align
     if (!open) return;
     const choices = enabledItems();
     const first = initialFocus.current === "first" ? choices[0] : choices[choices.length - 1];
-    (first ?? popup.current)?.focus({ preventScroll: true });
+    focusQuietly(first ?? popup.current);
 
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target) && !popup.current?.contains(event.target)) setOpen(false);
     };
     const repositioned = (event: Event) => {
       if (event.target instanceof Node && popup.current?.contains(event.target)) return;
-      if (popup.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+      if (popup.current?.contains(document.activeElement)) focusQuietly(trigger.current);
       setOpen(false);
     };
     document.addEventListener("pointerdown", outside);

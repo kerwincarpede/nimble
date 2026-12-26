@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { focusClickedButtons } from "../app/clickFocus";
 import { leaveClickedButtonsUnfocused } from "../test/webkitFocus";
 import { replaceText } from "../test/replaceText";
 import { resetSettings } from "../runtime/settingStore";
@@ -491,8 +490,7 @@ describe("LeaderPage", () => {
   });
 
   it("closes the Add menu with Esc after a mouse click on macOS", async () => {
-    const stop = [leaveClickedButtonsUnfocused(), focusClickedButtons(window)];
-    onTestFinished(() => stop.forEach((end) => end()));
+    onTestFinished(leaveClickedButtonsUnfocused());
     const user = userEvent.setup();
     show();
     await user.click(within(tree()).getByRole("button", { name: "Add" }));
