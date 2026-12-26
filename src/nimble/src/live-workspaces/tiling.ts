@@ -25,7 +25,7 @@ export interface DisplayRule extends ZoneSettings {
   id?: string;
   name?: string;
   inner?: InnerGap;
-  outer?: Partial<Record<Side, number>>;
+  outer?: OuterGap;
   scrolling?: { peek?: Peek; [field: string]: unknown };
   [field: string]: unknown;
 }
@@ -178,13 +178,17 @@ export function displayOf(rules: DisplayRule[], index: number, displays: Display
   return displays.find((display) => ruleFor(rules, display, displays) === index);
 }
 
+export function ownSides(outer: OuterGap | undefined): Partial<Record<Side, number>> {
+  return typeof outer === "number" ? outerSides(outer) : { ...outer };
+}
+
 export function effectiveGaps(settings: TilingSettings, display: DisplayInfo | undefined, displays: DisplayInfo[]): Gaps {
   const rules = settings.displays ?? [];
   const rule = display ? rules[ruleFor(rules, display, displays)] : undefined;
   const global = innerAxes(settings.inner);
   const inner = rule?.inner === undefined ? global : innerAxes(rule.inner, global);
   const outer = outerSides(settings.outer);
-  const sides = Object.fromEntries(SIDES.map((side) => [side, Math.max(0, rule?.outer?.[side] ?? outer[side])])) as Record<Side, number>;
+  const sides = Object.fromEntries(SIDES.map((side) => [side, Math.max(0, ownSides(rule?.outer)[side] ?? outer[side])])) as Record<Side, number>;
   return { ...inner, ...sides };
 }
 
@@ -205,7 +209,8 @@ export function ownValues(rule: DisplayRule): Partial<Gaps> {
     if (rule.inner.horizontal !== undefined) own.horizontal = rule.inner.horizontal;
     if (rule.inner.vertical !== undefined) own.vertical = rule.inner.vertical;
   }
-  for (const side of SIDES) if (rule.outer?.[side] !== undefined) own[side] = rule.outer[side];
+  const outer = ownSides(rule.outer);
+  for (const side of SIDES) if (outer[side] !== undefined) own[side] = outer[side];
   return own;
 }
 
@@ -223,7 +228,7 @@ export function setRuleValue(rule: DisplayRule, field: keyof Gaps, value: number
     else next.inner = axes;
     return next;
   }
-  const outer = { ...rule.outer };
+  const outer = ownSides(rule.outer);
   if (value === null) delete outer[field];
   else outer[field] = value;
   if (Object.keys(outer).length) next.outer = outer;

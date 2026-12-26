@@ -11,5 +11,5 @@ export function spacedGaps(gaps: Gaps, spacing: ZoneSpacing | undefined): Gaps {
 
 export function setSpacing(spacing: ZoneSpacing | undefined, key: keyof Gaps, value: number | null): ZoneSpacing {
   const { inner, outer } = setRuleValue({ ...spacing }, key, value);
-  return { ...(inner !== undefined && { inner }), ...(outer && { outer }) };
+  return { ...(inner !== undefined && { inner }), ...(outer !== undefined && { outer }) };
 }

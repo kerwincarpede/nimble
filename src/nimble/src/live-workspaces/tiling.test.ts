@@ -73,6 +73,14 @@ describe("display rules", () => {
     expect(effectiveGaps({ displays: [{ id: "B-1", inner: 2 }] }, builtIn, displays)).toMatchObject({ horizontal: 2, vertical: 2 });
   });
 
+  it("reads one outer number on a rule as all four sides", () => {
+    const rule = { name: "HISENSE", outer: 4 };
+    expect(effectiveGaps({ outer: 10, displays: [rule] }, hisense, displays)).toMatchObject({ top: 4, bottom: 4, left: 4, right: 4 });
+    expect(ownValues(rule)).toEqual({ top: 4, bottom: 4, left: 4, right: 4 });
+    expect(setRuleValue(rule, "top", 6)).toEqual({ name: "HISENSE", outer: { top: 6, bottom: 4, left: 4, right: 4 } });
+    expect(setRuleValue(rule, "top", null)).toEqual({ name: "HISENSE", outer: { bottom: 4, left: 4, right: 4 } });
+  });
+
   it("saves only the values a rule sets", () => {
     expect(ownValues({ name: "HISENSE", inner: 6, outer: { top: 50 } })).toEqual({ horizontal: 6, vertical: 6, top: 50 });
     expect(setRuleValue({ name: "A", inner: 6 }, "vertical", 6)).toEqual({ name: "A", inner: 6 });

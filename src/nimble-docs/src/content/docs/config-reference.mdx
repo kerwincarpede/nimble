@@ -438,7 +438,7 @@ outer = { top = 4 }
 scrolling = { peek = 18 }
 ```
 
-Match a display by `name` or `id`. Each other key is optional and takes the same values as in `[tiling]`. Here, an `outer` side you leave out keeps the value from `[tiling]`. `scrolling` takes only `peek`, and if you give only its `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
+Match a display by `name` or `id`. Each other key is optional and takes the same values as in `[tiling]`. One `outer` number sets all four sides; in a table, a side you leave out keeps the value from `[tiling]`. `scrolling` takes only `peek`, and if you give only its `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
 
 On Windows, a monitor that doesn't report a model name is named from its maker and product code, such as `HKM 2700` or `Dell 40F1`. Earlier versions named it `\\.\DISPLAY1`, a number Windows can change. Entries and Workspaces that still use that name keep matching the monitor while it has that number. Change the display's layout, gaps or side windows in Nimble to save the entry under the readable name.
 

@@ -137,7 +137,7 @@ impl From<EdgesInput> for Edges {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, from = "EdgeOverridesInput")]
 pub struct EdgeOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub top: Option<i32>,
@@ -147,6 +147,42 @@ pub struct EdgeOverrides {
     pub left: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub right: Option<i32>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+enum EdgeOverridesInput {
+    All(i32),
+    Each {
+        top: Option<i32>,
+        bottom: Option<i32>,
+        left: Option<i32>,
+        right: Option<i32>,
+    },
+}
+
+impl From<EdgeOverridesInput> for EdgeOverrides {
+    fn from(input: EdgeOverridesInput) -> Self {
+        match input {
+            EdgeOverridesInput::All(value) => Self {
+                top: Some(value),
+                bottom: Some(value),
+                left: Some(value),
+                right: Some(value),
+            },
+            EdgeOverridesInput::Each {
+                top,
+                bottom,
+                left,
+                right,
+            } => Self {
+                top,
+                bottom,
+                left,
+                right,
+            },
+        }
+    }
 }
 
 impl EdgeOverrides {
@@ -1680,6 +1716,36 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn one_number_sets_every_outer_side_of_a_display_or_zone_layout() {
+        let config = TilingConfig::from_namespace(Some(&json!({
+            "outer": 20,
+            "displays": [{"name": "Studio", "outer": 4}, {"name": "Desk", "outer": {"top": 6}}],
+            "zoneLayouts": [{
+                "id": "mine", "name": "Mine",
+                "zones": [{"id": "all", "x": 0, "y": 0, "width": 10000, "height": 10000}],
+                "spacing": {"outer": 3},
+            }],
+        })))
+        .unwrap();
+        let sides = |value| EdgeOverrides {
+            top: value,
+            bottom: value,
+            left: value,
+            right: value,
+        };
+        assert_eq!(config.displays[0].outer, sides(Some(4)));
+        assert_eq!(
+            config.displays[1].outer,
+            EdgeOverrides {
+                top: Some(6),
+                ..EdgeOverrides::default()
+            }
+        );
+        let spacing = config.zone_layouts[0].spacing.as_ref().unwrap();
+        assert_eq!(spacing.outer, sides(Some(3)));
     }
 
     #[test]
