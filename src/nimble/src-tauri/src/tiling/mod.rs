@@ -15336,4 +15336,95 @@ mod tests {
         assert_eq!(hover(&mut tiler, 170), Some(2));
         assert_eq!(*focused.lock().unwrap(), 2);
     }
+
+    fn undone(tiler: &mut Tiler, screens: &[Screen], config: &TilingConfig) -> Option<String> {
+        tiler
+            .action(actions::Action::Undo(1), screens, config)
+            .unwrap();
+        settle_history(tiler, screens, config);
+        tiler.take_layout_change().and_then(|change| change.step)
+    }
+
+    fn code_and_mail(members: &[(WindowId, &str)], shown: &str) -> DeskView {
+        desks(members, &[("Code", "A"), ("Mail", "A")], &[("A", shown)])
+    }
+
+    #[test]
+    fn undo_leaves_a_window_tiled_that_was_floating_when_it_was_sent_elsewhere() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = workspace_navigation(&config);
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        state.lock().unwrap().focused = 2;
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+
+        let sent = [(1, "Mail"), (2, "Code"), (3, "Code")];
+        state.lock().unwrap().focused = 1;
+        tiler.set_desks(code_and_mail(&sent, "Mail"));
+        settle_history(&mut tiler, &screens, &config);
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(tiler.engine.trees["Mail"].holds(1));
+
+        state.lock().unwrap().focused = 2;
+        tiler.set_desks(code_and_mail(&sent, "Code"));
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(
+            undone(&mut tiler, &screens, &config).as_deref(),
+            Some("Undid Move right")
+        );
+        assert_eq!(tiler.engine.trees["Code"].windows(), [2, 3]);
+        tiler.set_desks(code_and_mail(&sent, "Mail"));
+        settle_history(&mut tiler, &screens, &config);
+        assert!(tiler.engine.trees["Mail"].holds(1));
+    }
+
+    #[test]
+    fn undo_leaves_a_window_tiled_by_hand_that_arrived_after_the_step() {
+        use actions::{Action, Direction};
+        let config = TilingConfig {
+            float: vec![AppRule {
+                app_name: Some("Notes".into()),
+                ..AppRule::default()
+            }],
+            ..no_gaps()
+        };
+        let (state, mut tiler, screens) = workspace_navigation(&config);
+        {
+            let mut state = state.lock().unwrap();
+            state
+                .windows
+                .push(window(4, "Notes", rect(40, 10, 300, 300)));
+            state.focused = 4;
+        }
+        let members = [(1, "Code"), (2, "Code"), (3, "Code"), (4, "Mail")];
+        tiler.set_desks(code_and_mail(&members, "Mail"));
+        settle_history(&mut tiler, &screens, &config);
+        tiler.action(Action::Float, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert!(tiler.engine.trees["Mail"].holds(4));
+
+        state.lock().unwrap().focused = 1;
+        tiler.set_desks(code_and_mail(&members, "Code"));
+        settle_history(&mut tiler, &screens, &config);
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        tiler.set_desks(code_and_mail(
+            &[(1, "Code"), (2, "Code"), (3, "Code"), (4, "Code")],
+            "Code",
+        ));
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.trees["Code"].windows(), [2, 1, 3, 4]);
+
+        assert_eq!(
+            undone(&mut tiler, &screens, &config).as_deref(),
+            Some("Undid Move right")
+        );
+        assert_eq!(tiler.engine.trees["Code"].windows(), [1, 2, 3, 4]);
+    }
 }

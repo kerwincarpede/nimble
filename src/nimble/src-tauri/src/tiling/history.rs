@@ -427,21 +427,17 @@ impl Engine {
             .get(key)
             .and_then(|tree| tree.orientation)
             .unwrap_or(Orientation::Horizontal);
-        let gone: Vec<WindowId> = snapshot
-            .floats
-            .keys()
-            .copied()
-            .filter(|id| !self.windows.contains_key(id))
-            .collect();
-        let mut floats = snapshot.floats;
-        for id in gone {
-            floats.remove(&id);
-        }
         let ruled: Vec<WindowId> = live
             .iter()
             .copied()
-            .filter(|id| self.float_overrides.get(id) == Some(&false) && !floats.contains_key(id))
+            .filter(|id| {
+                self.float_overrides.get(id) == Some(&false)
+                    && !snapshot.floats.contains_key(id)
+                    && snapshot.holds(*id)
+            })
             .collect();
+        let mut floats = snapshot.floats;
+        floats.retain(|id, _| self.history_key(*id, screens).as_deref() == Some(key));
         for id in &ruled {
             self.float_overrides.remove(id);
             self.recheck_rules = true;
