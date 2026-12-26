@@ -1126,20 +1126,7 @@ pub(super) fn commit(
             state.desks.assign(id, &name);
         }
         if let Some((old, new)) = edit.rename() {
-            state.isolation.rename(old, new);
-            state.desks.retarget(old, Some(new), false);
-            state.actions.rename(old, new);
-            manager.action_results.rename(old, new);
-            if let Some(desk) = state
-                .desks
-                .config
-                .named
-                .iter_mut()
-                .find(|desk| desk.name == old)
-            {
-                desk.name = new.into();
-            }
-            tiler.rename_desk(old, new);
+            manager.rename_workspace(state, &mut tiler, old, new);
         }
         if let Edit::Remove { name, target } = edit {
             state.desks.retarget(name, target.as_deref(), true);

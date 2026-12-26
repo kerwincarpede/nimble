@@ -1846,6 +1846,7 @@ impl Manager {
             let screens = state.screens().to_vec();
             match config {
                 Ok(config) => {
+                    self.follow_renames(state, &config);
                     let changed_config =
                         config != state.desks.config || state.workspace_edit_pending;
                     state.workspace_edit_pending = false;
@@ -1894,6 +1895,57 @@ impl Manager {
                     )
         });
     }
+
+    /// Keeps the windows, layout and history of each Workspace whose name
+    /// changed in the configuration file.
+    fn follow_renames(&self, state: &mut State, config: &desks::Config) {
+        let renames = state.desks.config.renames(config);
+        if renames.is_empty() {
+            return;
+        }
+        let set_aside = |name: &str| format!("\0{name}");
+        let taken: std::collections::BTreeSet<&str> = renames
+            .iter()
+            .map(|(_, new)| new.as_str())
+            .filter(|new| {
+                state
+                    .desks
+                    .config
+                    .named
+                    .iter()
+                    .any(|desk| desk.name == *new)
+            })
+            .collect();
+        let mut tiler = self.tiler.lock().unwrap();
+        for name in &taken {
+            self.rename_workspace(state, &mut tiler, name, &set_aside(name));
+        }
+        for (old, new) in &renames {
+            if taken.contains(old.as_str()) {
+                self.rename_workspace(state, &mut tiler, &set_aside(old), new);
+            } else {
+                self.rename_workspace(state, &mut tiler, old, new);
+            }
+        }
+    }
+
+    fn rename_workspace(&self, state: &mut State, tiler: &mut Tiler, old: &str, new: &str) {
+        state.isolation.rename(old, new);
+        state.desks.retarget(old, Some(new), false);
+        state.actions.rename(old, new);
+        self.action_results.rename(old, new);
+        if let Some(desk) = state
+            .desks
+            .config
+            .named
+            .iter_mut()
+            .find(|desk| desk.name == old)
+        {
+            desk.name = new.into();
+        }
+        tiler.rename_desk(old, new);
+    }
+
     fn manage_at_launch(
         &self,
         login_launch: bool,
@@ -11501,6 +11553,64 @@ mod tests {
         setup.settle();
         assert!(!setup.parked(1) && setup.parked(2));
         setup
+    }
+
+    fn rewrite_workspaces(setup: &EditorSetup, named: &str) {
+        let text = format!("version = 1\n[workspaces]\nnamed = [{named}]\n");
+        std::fs::write(setup.runtime.store().file("tiling"), text).unwrap();
+        setup.settle();
+    }
+
+    fn members(setup: &EditorSetup) -> BTreeMap<crate::tiling::WindowId, String> {
+        let screens = crate::tiling::screens(&isolated_displays());
+        let state = setup.manager.state.lock().unwrap();
+        (*state.desks.view(&screens).members).clone()
+    }
+
+    #[test]
+    fn a_workspace_renamed_in_the_file_keeps_its_windows() {
+        let setup = three_workspaces_with_a_window_hidden_on_the_last();
+        rewrite_workspaces(
+            &setup,
+            "{ id = 'code', name = 'Code', display = 'HISENSE' }, \
+             { id = 'mail', name = 'Post', display = 'HISENSE' }",
+        );
+        assert!(!setup.parked(1) && setup.parked(2));
+        assert_eq!(
+            members(&setup),
+            [(1, "Code".into()), (2, "Post".into())].into()
+        );
+
+        rewrite_workspaces(
+            &setup,
+            "{ id = 'code', name = 'Post', display = 'HISENSE' }, \
+             { id = 'mail', name = 'Code', display = 'HISENSE' }",
+        );
+        assert!(!setup.parked(1) && setup.parked(2));
+        assert_eq!(
+            members(&setup),
+            [(1, "Post".into()), (2, "Code".into())].into()
+        );
+        assert_eq!(setup.manager.state.lock().unwrap().desks.focus().0, "Post");
+    }
+
+    #[test]
+    fn reordering_workspaces_without_ids_is_not_a_rename() {
+        let config = |names: [&str; 2]| {
+            desks::Config::parse(Some(
+                &json!({"named": names.map(|name| json!({"name": name}))}),
+            ))
+            .unwrap()
+        };
+        assert!(
+            config(["\u{1f600}", "\u{1f680}"])
+                .renames(&config(["\u{1f680}", "\u{1f600}"]))
+                .is_empty()
+        );
+        assert_eq!(
+            config(["Dev tools", "Mail"]).renames(&config(["Dev Tools", "Mail"])),
+            [("Dev tools".into(), "Dev Tools".into())]
+        );
     }
 
     #[test]
