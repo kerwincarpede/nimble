@@ -2109,7 +2109,7 @@ impl Manager {
 
     fn opens_on_name(&self, reference: &str) -> Option<String> {
         let state = self.state.lock().unwrap();
-        if state.ownership() != Ownership::Manager {
+        if state.ownership() != Ownership::Manager || state.paused {
             return None;
         }
         desk_config::opens_on_target(&state.desks.config, Some(reference))
@@ -7963,6 +7963,17 @@ mod tests {
             (focus.app.as_str(), focus.bundle_id.as_str()),
             ("Finder", "com.apple.finder")
         );
+    }
+
+    #[test]
+    fn an_app_cut_leaves_the_workspace_alone_while_paused() {
+        let journey = FocusJourney::start();
+        journey.manager.pause(true);
+        journey.manager.switch_for_opens_on("2").unwrap();
+        assert_eq!(journey.workspace(), "1");
+        journey.manager.pause(false);
+        journey.manager.switch_for_opens_on("2").unwrap();
+        assert_eq!(journey.workspace(), "2");
     }
 
     #[test]
