@@ -19,10 +19,11 @@ interface Props {
   align?: "start" | "end";
   disabled?: boolean;
   floating?: boolean;
+  popClassName?: string;
   items: MenuItem[];
 }
 
-export default function Menu({ label, children = label, className = "btn", align = "start", disabled, floating, items }: Props) {
+export default function Menu({ label, children = label, className = "btn", align = "start", disabled, floating, popClassName = "", items }: Props) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>();
   const menuId = useId();
@@ -115,7 +116,7 @@ export default function Menu({ label, children = label, className = "btn", align
   };
 
   const choices = open && (
-    <div ref={popup} className={`pop menu-${align}`} id={menuId} role="menu" style={floating ? position ?? { position: "fixed" } : undefined} aria-label={label} tabIndex={-1}>
+    <div ref={popup} className={`pop menu-${align} ${popClassName}`.trim()} id={menuId} role="menu" style={floating ? position ?? { position: "fixed" } : undefined} aria-label={label} tabIndex={-1}>
       {items.map((item) => (
         <Fragment key={item.label}>
           {item.separatorBefore && <hr role="separator" />}
