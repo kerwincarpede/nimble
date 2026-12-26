@@ -174,6 +174,7 @@ unsafe extern "C" {
     fn CGEventSourceKeyState(state_id: i32, key: u16) -> bool;
     fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
     fn CGEventSourceCounterForEventType(state_id: i32, event_type: u32) -> u32;
+    fn CGEventSourceFlagsState(state_id: i32) -> u64;
     fn CGEventSourceSecondsSinceLastEventType(state_id: i32, event_type: u32) -> f64;
     fn CGEventKeyboardGetUnicodeString(
         event: *mut c_void,
@@ -270,6 +271,24 @@ impl PointerCount {
     fn used_by(&self, now: &Self) -> bool {
         let coasting = self.scroll_age < SCROLL_COASTS;
         self.clicks != now.clicks || (!coasting && self.scrolls != now.scrolls)
+    }
+}
+
+#[derive(Default)]
+struct SecureShortcuts {
+    secure: Cell<bool>,
+    registered: Cell<bool>,
+}
+
+impl SecureShortcuts {
+    fn change(&self, secure: bool, flags: u64) -> Option<bool> {
+        self.secure.set(secure);
+        self.modifiers_changed(flags)
+    }
+
+    fn modifiers_changed(&self, flags: u64) -> Option<bool> {
+        let wanted = self.secure.get() && flags & RIGHT_CONTROL_FLAG != 0;
+        (self.registered.replace(wanted) != wanted).then_some(wanted)
     }
 }
 
@@ -395,6 +414,7 @@ fn run(driver: &Driver) {
     let gate = RefCell::new(InputGate::default());
     let hyper = RefCell::new(HyperGate::default());
     let deferred = RefCell::new(None::<CGEvent>);
+    let secure = SecureShortcuts::default();
     let pointer = Cell::new(None::<PointerCount>);
     let given_back = || {
         let used = pointer
@@ -423,6 +443,11 @@ fn run(driver: &Driver) {
                 return CallbackResult::Keep;
             }
             let flags = event.get_flags();
+            if matches!(event_type, CGEventType::FlagsChanged)
+                && let Some(register) = secure.modifiers_changed(flags.bits())
+            {
+                (driver.secure_input)(register);
+            }
             let key = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
             let down = match event_type {
                 CGEventType::KeyDown => true,
@@ -542,25 +567,23 @@ fn run(driver: &Driver) {
         || {
             let _waker = RunLoopGuard::attach(&driver.input);
             driver.capability(true, None);
-            let mut last_secure = false;
             let mut next_secure: Option<Instant> = None;
             while !disabled.get() {
                 let now = Instant::now();
                 let watch_secure = driver
                     .hyper_config()
                     .is_some_and(|config| config.secure_input);
-                if watch_secure || last_secure {
-                    if !watch_secure || next_secure.is_none_or(|at| now >= at) {
-                        let want_secure = watch_secure && unsafe { IsSecureEventInputEnabled() };
-                        if want_secure != last_secure {
-                            last_secure = want_secure;
-                            (driver.secure_input)(want_secure);
-                        }
-                        next_secure = (watch_secure || last_secure)
-                            .then(|| Instant::now() + SECURE_INPUT_POLL);
+                if !watch_secure || next_secure.is_none_or(|at| now >= at) {
+                    let active = watch_secure && unsafe { IsSecureEventInputEnabled() };
+                    let flags = if active {
+                        unsafe { CGEventSourceFlagsState(KEY_STATE) }
+                    } else {
+                        0
+                    };
+                    if let Some(register) = secure.change(active, flags) {
+                        (driver.secure_input)(register);
                     }
-                } else {
-                    next_secure = None;
+                    next_secure = watch_secure.then(|| Instant::now() + SECURE_INPUT_POLL);
                 }
                 let hold_deadline = gate.borrow().next_deadline();
                 let wait = next_wait(Instant::now(), hold_deadline, next_secure);
@@ -575,8 +598,8 @@ fn run(driver: &Driver) {
                 }
                 driver.tick(&mut gate.borrow_mut());
             }
-            if last_secure {
-                (driver.secure_input)(false);
+            if let Some(register) = secure.change(false, 0) {
+                (driver.secure_input)(register);
             }
         },
     );
@@ -717,6 +740,24 @@ mod tests {
         assert!(!still.used_by(&still));
         assert!(still.used_by(&clicked) && still.used_by(&scrolled));
         assert!(coasting.used_by(&clicked) && !coasting.used_by(&scrolled));
+    }
+
+    #[test]
+    fn secure_shortcuts_are_registered_only_while_right_control_is_down() {
+        let control = CGEventFlags::CGEventFlagControl.bits();
+        let left = control | LEFT_CONTROL_FLAG;
+        let right = control | RIGHT_CONTROL_FLAG;
+        let shortcuts = SecureShortcuts::default();
+        assert_eq!(shortcuts.modifiers_changed(right), None);
+        assert_eq!(shortcuts.change(true, 0), None);
+        assert_eq!(shortcuts.modifiers_changed(left), None);
+        assert_eq!(shortcuts.modifiers_changed(right), Some(true));
+        assert_eq!(shortcuts.change(true, right), None);
+        assert_eq!(shortcuts.modifiers_changed(left | right), None);
+        assert_eq!(shortcuts.modifiers_changed(0), Some(false));
+        assert_eq!(shortcuts.change(true, right), Some(true));
+        assert_eq!(shortcuts.change(false, right), Some(false));
+        assert_eq!(shortcuts.change(false, 0), None);
     }
 
     #[test]
