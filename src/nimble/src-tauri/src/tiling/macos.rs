@@ -1297,6 +1297,29 @@ fn eligible(window: &CFType, dialogs: bool) -> Result<Option<Rect>, i32> {
     )
 }
 
+fn minimised_frame(window: &CFType) -> Option<Rect> {
+    let attributes = eligible_attributes(false);
+    let array = copy_attributes(window, &attributes).ok()?;
+    let items = array.get_all_values();
+    (items.len() == attributes.len() as usize)
+        .then(|| minimised_from_batch(&items, |name| settable(window, name)))
+        .flatten()
+}
+
+fn minimised_from_batch(
+    values: &[CFTypeRef],
+    is_settable: impl FnMut(&str) -> bool,
+) -> Option<Rect> {
+    if batch_flag(decode_batch_item(values[2])) != Ok(true) {
+        return None;
+    }
+    let mut shown = values.to_vec();
+    shown[2] = CFBoolean::false_value().as_CFTypeRef();
+    eligible_from_batch(&shown, false, true, is_settable)
+        .ok()
+        .flatten()
+}
+
 struct App {
     pid: i32,
     bundle_id: Option<smol_str::SmolStr>,
@@ -2084,6 +2107,11 @@ fn eligible_identity_window(
     };
     let frame = eligible(&element, true)
         .map_err(|_| unavailable())?
+        .or_else(|| {
+            (apps == Apps::ShownOrHidden)
+                .then(|| minimised_frame(&element))
+                .flatten()
+        })
         .ok_or_else(|| {
             identity.refusal("The original window is minimised, fullscreen or otherwise protected.")
         })?;
@@ -3603,6 +3631,9 @@ mod tests {
             eligible_from_batch(&minimized, false, false, |_| true),
             Ok(None)
         );
+        assert!(minimised_from_batch(&minimized, |_| true).is_some());
+        assert_eq!(minimised_from_batch(&minimized, |_| false), None);
+        assert_eq!(minimised_from_batch(&standard, |_| true), None);
 
         let short_circuited = [
             role_button.as_CFTypeRef(),
