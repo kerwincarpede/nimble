@@ -19,7 +19,7 @@ mod reading_types;
 #[cfg(target_os = "windows")]
 mod windows;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[cfg(target_os = "windows")]
 use self::windows as native;
@@ -138,6 +138,12 @@ pub(crate) async fn set_muted(
         reader.set_muted(muted)
     })
     .await
+}
+
+fn announce_outputs(app: &tauri::AppHandle) {
+    for label in super::registry::detail_targets(app, super::panels::PanelId::Volume) {
+        let _ = app.emit_to(&label, &format!("bar://audio-outputs/{label}"), ());
+    }
 }
 
 #[cfg_attr(target_os = "macos", tauri::command)]

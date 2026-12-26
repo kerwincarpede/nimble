@@ -16,6 +16,10 @@ const SINK_FIELDS: usize = 15;
 const SOURCE_OUTPUT_FIELDS: usize = 12;
 const DEFAULT_SINK_FIELD: usize = 5;
 const SINK_AND_SERVER_EVENTS: u32 = 0x81;
+const EVENT_SOURCE: u32 = 0x0f;
+const SINK_EVENT: u32 = 0;
+const EVENT_KIND: u32 = 0x30;
+const CHANGED: u32 = 0x10;
 
 pub(super) mod command {
     pub const REPLY: u32 = 2;
@@ -25,6 +29,7 @@ pub(super) mod command {
     pub const GET_SINK_INFO_LIST: u32 = 22;
     pub const GET_SOURCE_OUTPUT_INFO_LIST: u32 = 32;
     pub const SUBSCRIBE: u32 = 35;
+    pub const SUBSCRIBE_EVENT: u32 = 66;
     pub const SET_SINK_VOLUME: u32 = 36;
     pub const SET_SINK_MUTE: u32 = 39;
     pub const SET_DEFAULT_SINK: u32 = 44;
@@ -224,6 +229,14 @@ impl Client {
         self.stream.set_read_timeout(None)?;
         Ok(self.stream)
     }
+}
+
+pub(super) fn sinks_differ(packet: &[Value]) -> bool {
+    matches!(
+        packet,
+        [Value::Number(command::SUBSCRIBE_EVENT), _, Value::Number(event), ..]
+            if event & EVENT_SOURCE == SINK_EVENT && event & EVENT_KIND != CHANGED
+    )
 }
 
 fn sink(fields: &[Value]) -> Option<Sink> {

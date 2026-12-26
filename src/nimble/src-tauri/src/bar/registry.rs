@@ -425,6 +425,10 @@ pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
     read(app, false, |registry| registry.shows_detail(label, id))
 }
 
+pub(super) fn detail_targets(app: &AppHandle, id: PanelId) -> Vec<String> {
+    read(app, Vec::new(), |registry| registry.detail_targets(id))
+}
+
 pub(super) fn ai_usage_targets(app: &AppHandle, changes: ai_usage::Changes) -> Vec<(String, bool)> {
     read(app, Vec::new(), |registry| {
         registry.ai_usage_targets(changes)
@@ -796,6 +800,14 @@ impl Registry {
 
     pub(super) fn shows_detail(&self, label: &str, id: PanelId) -> bool {
         self.details.get(label).is_some_and(|panel| panel.id == id)
+    }
+
+    pub(super) fn detail_targets(&self, id: PanelId) -> Vec<String> {
+        self.panels
+            .iter()
+            .filter(|(label, panel)| panel.shown && self.shows_detail(label, id))
+            .map(|(label, _)| label.clone())
+            .collect()
     }
 
     pub(super) fn shows_system_detail(&self, label: &str) -> bool {
