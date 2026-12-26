@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Listener, Manager};
@@ -31,8 +31,35 @@ enum Message {
     Checked(Job, Result<Reading, Error>),
 }
 
+struct Clock {
+    now: Instant,
+    awake: Instant,
+    wall: SystemTime,
+}
+
+impl Clock {
+    fn new(awake: Instant, wall: SystemTime) -> Self {
+        Self {
+            now: awake + CLOCK_HEADROOM,
+            awake,
+            wall,
+        }
+    }
+
+    fn advance(&mut self, awake: Instant, wall: SystemTime) -> Instant {
+        let slept = wall.duration_since(self.wall).unwrap_or_default();
+        self.now += awake.duration_since(self.awake).max(slept);
+        self.awake = awake;
+        self.wall = wall;
+        self.now
+    }
+}
+
 fn clock() -> Instant {
-    Instant::now() + CLOCK_HEADROOM
+    static CLOCK: LazyLock<Mutex<Clock>> =
+        LazyLock::new(|| Mutex::new(Clock::new(Instant::now(), SystemTime::now())));
+    let mut clock = CLOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    clock.advance(Instant::now(), SystemTime::now())
 }
 
 fn unix_now() -> i64 {
@@ -393,6 +420,22 @@ mod tests {
     #[test]
     fn a_recent_check_is_remembered_even_just_after_the_computer_starts() {
         assert!(clock().checked_sub(Duration::from_secs(30 * 60)).is_some());
+    }
+
+    #[test]
+    fn time_asleep_counts_towards_the_next_check() {
+        let minute = Duration::from_secs(60);
+        let (awake, wall) = (Instant::now(), SystemTime::now());
+        let mut clock = Clock::new(awake, wall);
+        let start = clock.advance(awake, wall);
+        let (awake, wall) = (awake + minute, wall + 121 * minute);
+        assert_eq!(clock.advance(awake, wall), start + 121 * minute);
+        let (awake, wall) = (awake + minute, wall - 60 * minute);
+        assert_eq!(
+            clock.advance(awake, wall),
+            start + 122 * minute,
+            "setting the clock back does not hold up the next check"
+        );
     }
 
     #[test]
