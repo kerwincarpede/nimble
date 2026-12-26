@@ -253,7 +253,14 @@ impl Listener {
     }
 
     fn open_at(name: HSTRING, sid: String) -> io::Result<Self> {
-        let claim = instance(&HSTRING::from(format!("{name}-host")), &sid, true)?;
+        let claim =
+            instance(&HSTRING::from(format!("{name}-host")), &sid, true).map_err(|error| {
+                if error.kind() == io::ErrorKind::PermissionDenied {
+                    super::in_use()
+                } else {
+                    error
+                }
+            })?;
         let next = instance(&name, &sid, false)?;
         require_owner(&next, &sid)?;
         Ok(Self {

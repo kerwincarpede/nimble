@@ -381,6 +381,7 @@ struct State {
     tiled: usize,
     tiling_error: Option<String>,
     shortcut_error: Option<String>,
+    command_error: Option<String>,
     key_registration: command_log::Code,
     key_action_error: Option<String>,
     keys_held_until: Option<std::time::Instant>,
@@ -510,6 +511,9 @@ impl State {
         });
         snapshot["focusedWindowAppName"] = json!(app.and_then(|app| app.name.as_deref()));
         snapshot["focusedWindowBundleId"] = json!(app.and_then(|app| app.bundle_id.as_deref()));
+        if let Some(error) = &self.command_error {
+            snapshot["commandError"] = json!(error);
+        }
         if let Some(reason) = &self.login_management_reason {
             snapshot["loginManagementReason"] = json!(reason);
         }
@@ -703,6 +707,7 @@ impl Manager {
                 tiled: 0,
                 tiling_error: None,
                 shortcut_error: None,
+                command_error: None,
                 key_registration: command_log::Code::Idle,
                 key_action_error: None,
                 recipes: 0,
@@ -4160,8 +4165,7 @@ pub(crate) fn start(app: tauri::AppHandle, login_launch: bool) {
                 );
             }
         };
-        if let Err(error) = endpoint::host(manager.clone(), initialise) {
-            eprintln!("Nimble CLI unavailable: {error}");
+        if !endpoint::host(manager.clone(), initialise) {
             return;
         }
         run_loop(&app, &manager, settings, tx, rx);

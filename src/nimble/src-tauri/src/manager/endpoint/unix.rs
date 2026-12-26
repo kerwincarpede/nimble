@@ -1,7 +1,7 @@
 use std::{
     env, fs, io,
     os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, MetadataExt},
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
         net::UnixListener,
     },
     path::{Path, PathBuf},
@@ -31,18 +31,33 @@ fn private(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn tighten(dir: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(dir)?;
+    if metadata.is_dir()
+        && metadata.uid() == unsafe { libc::geteuid() }
+        && metadata.mode() & 0o777 != 0o700
+    {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 fn listen(dir: &Path) -> io::Result<(UnixListener, fs::File)> {
     match fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
         _ => {}
     }
+    tighten(dir)?;
     private(dir)?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join("host.lock"))?;
-    lock.try_lock().map_err(io::Error::other)?;
+    lock.try_lock().map_err(|error| match error {
+        fs::TryLockError::WouldBlock => super::in_use(),
+        fs::TryLockError::Error(error) => error,
+    })?;
     let socket = dir.join("v1.sock");
     match fs::symlink_metadata(&socket) {
         Ok(meta) if meta.file_type().is_socket() => fs::remove_file(&socket)?,
@@ -112,9 +127,23 @@ mod tests {
         let base = tempfile::tempdir().unwrap();
         let dir = base.path().join("private");
         let live = listen(&dir).unwrap();
-        assert!(listen(&dir).is_err());
+        assert_eq!(listen(&dir).unwrap_err().kind(), io::ErrorKind::AddrInUse);
         assert!(Stream::connect(dir.join("v1.sock")).is_ok());
         drop(live);
         assert!(listen(&dir).is_ok());
+    }
+
+    #[test]
+    fn a_folder_others_can_read_is_made_private_again() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = base.path().join("ipc");
+        drop(listen(&dir).unwrap());
+        for mode in [0o755, 0o777, 0o500] {
+            fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).unwrap();
+            let live = listen(&dir).unwrap();
+            assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+            assert!(connect_in(&dir).is_ok());
+            drop(live);
+        }
     }
 }
