@@ -432,6 +432,7 @@ export function planStyle(
   settings: TilingSettings | null = null,
   current: StyleChoice | null = null,
   given: ReadonlySet<string> = new Set(),
+  kept: ReadonlySet<string> = new Set(),
 ): StylePlan {
   const { platform, layout } = context;
   const { modifier } = choice;
@@ -479,7 +480,7 @@ export function planStyle(
     }
     for (const { chord, value, clash } of yielded) {
       const free = spare(chord.split("+").pop() ?? "").map((next) => joinChord(next))
-        .find((next) => !used.has(place(next)) && (service || (!accent(next)
+        .find((next) => !used.has(place(next)) && (service || (!accent(next) && !kept.has(place(next))
           && !unavailable({ group: "Other", label: "", chord: next, command: "" }, context, actions))));
       if (!free) continue;
       used.add(place(free));

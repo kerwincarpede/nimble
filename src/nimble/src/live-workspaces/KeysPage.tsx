@@ -28,7 +28,7 @@ import { applyStyle, boundNow, currentStyle, HYPER, planStyle, styleSummary, sum
 import { focusOn, plural, TITLE_ID } from "./page";
 import { Card, PageHead, RowSplit } from "./PageParts";
 import { plateStyle } from "./presentation";
-import ResetKeys from "./ResetKeys";
+import ResetKeys from "./ResetKeysDialog";
 import { resetKeys, withShortcutsOf } from "./resetKeys";
 import type { SetupProps } from "./SetupControls";
 import type { TilingSettings } from "./tiling";

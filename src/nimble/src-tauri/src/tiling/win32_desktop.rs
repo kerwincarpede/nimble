@@ -598,6 +598,10 @@ impl Desktop for Win32Desktop {
             .ok_or_else(|| "No eligible focused window.".into())
     }
 
+    fn is_in_front(&self, id: WindowId) -> bool {
+        id_of(unsafe { GetForegroundWindow() }) == id
+    }
+
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         let window = unsafe { GetForegroundWindow() };
         if window.is_invalid() {

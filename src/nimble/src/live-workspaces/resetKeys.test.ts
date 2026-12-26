@@ -47,6 +47,12 @@ describe("resetting keys", () => {
     expect(moved).toEqual([{ label: "Tools x", from: "Alt+X", to: "Alt+D" }]);
   });
 
+  it("moves a command around the actions no default needs to move", () => {
+    const { settings, moved } = resetKeys(withKeys({ "Alt+H": { run: "date" } }, [tools("a")]), where);
+    expect(settings.shortcuts?.workspaceLayer?.items).toEqual([tools("a")]);
+    expect(moved).toEqual([{ label: "Run date", from: "Alt+H", to: "Alt+D" }]);
+  });
+
   it("never moves an action onto a leader's key", () => {
     const { moved } = resetKeys(withKeys({}, [tools("x")]), { ...where, leaderKeys: [{ name: "Main", key: "Alt+A" }, { name: "Work", key: "Alt+D" }] });
     expect(moved[0].to).toBe("Alt+E");

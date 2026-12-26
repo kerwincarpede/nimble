@@ -60,7 +60,8 @@ export function resetKeys(settings: TilingSettings | null, context: StyleContext
     shortcuts: { ...settings?.shortcuts, direct: commands, service: {}, workspaceLayer: { ...layer, modifier: LAYER_MODIFIER, enabled: true, items: [] } },
   };
   const wanted = planStyle(choice, context, bare);
-  const plan = planStyle(choice, context, bare, null, new Set(wanted.clashes.map(({ id }) => id)));
+  const actions = new Set(layer.items.map(({ key }) => placeId(itemChord(LAYER_MODIFIER, key), layout)));
+  const plan = planStyle(choice, context, bare, null, new Set(wanted.clashes.map(({ id }) => id)), actions);
   const styled = applyStyle(bare, plan, context);
   const { items, moved } = moveItems(layer, plan, context);
   return {

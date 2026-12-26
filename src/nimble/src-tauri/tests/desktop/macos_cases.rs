@@ -864,7 +864,8 @@ fn layouts_and_workspaces() -> Result<(), String> {
         &[title(1), title(2), title(3)],
         &thirds,
     )?;
-    windows.tell("close 3")?;
+    system.focus(&title(3))?;
+    nimble.cli(&["close-window"])?;
     wait_until("the third tile closes", || {
         Ok(system.frame(&title(3))?.is_none())
     })?;

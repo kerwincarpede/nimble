@@ -9,7 +9,7 @@ import type { Platform } from "../runtime/types";
 import type { WorkspaceLayerEditor } from "./useWorkspaceLayerEditor";
 import { changeWorkspaceModifier, withWorkspaceLayer, WORKSPACE_MODIFIERS } from "./workspaceLayerModel";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
-import ResetKeys from "../live-workspaces/ResetKeys";
+import ResetKeys from "../live-workspaces/ResetKeysDialog";
 import { useStyleContext } from "../live-workspaces/useStyleContext";
 
 function modifierName(value: WorkspaceModifier, platform: Platform): string {

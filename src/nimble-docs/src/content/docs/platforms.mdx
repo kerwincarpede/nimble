@@ -51,7 +51,7 @@ Nimble finds a camera notch by itself only on macOS. On Windows and Linux, [choo
 - Dragging a tiled window doesn't rearrange the others, and windows move without animation.
 - Tap, Hold and Hyper keys need the [keyboard helper](/nimble/wayland-keyboard-helper/). Shortcut leaders don't.
 - Leader and Workspace shortcuts go through your desktop's shortcuts portal. Sway has none and Hyprland leaves the keys unbound, so [add them to your own config](/nimble/compositors/#workspace-keys), including `nimble undo` and `nimble redo`.
-- [Service mode](/nimble/workspace-shortcuts/#service-mode) isn't available, so give Join, Flatten and the other actions their own keys.
+- [Service mode](/nimble/workspace-shortcuts/#service-mode) isn't available. The Vim and Scrolling key styles use `Alt+Shift` with an arrow key to join windows and `Alt+Shift+R` to flatten the layout; give the other actions their own keys.
 - On GNOME the bar runs along the top edge only. On Sway, KDE Plasma and Hyprland it doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
 
 ### GNOME
