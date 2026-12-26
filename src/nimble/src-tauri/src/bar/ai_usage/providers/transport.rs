@@ -69,12 +69,13 @@ fn find_program(path: &OsStr, name: &str) -> Option<PathBuf> {
         .find(|file| std::fs::symlink_metadata(file).is_ok_and(|found| !found.is_dir()))
 }
 
-#[cfg(target_os = "linux")]
-const NPM_FOLDERS: [&str; 4] = [
+#[cfg(unix)]
+const NPM_FOLDERS: [&str; 5] = [
     ".npm-global/bin",
     ".volta/bin",
     ".bun/bin",
     ".local/share/pnpm",
+    "Library/pnpm",
 ];
 
 fn tool_path(inherited: Option<&OsStr>, home: Option<&OsStr>) -> OsString {
@@ -85,7 +86,7 @@ fn tool_path(inherited: Option<&OsStr>, home: Option<&OsStr>) -> OsString {
         let _ = home;
         inherited.unwrap_or_default().to_owned()
     };
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let search = {
         let extra = home
             .into_iter()
@@ -364,5 +365,25 @@ mod tests {
             capture(command("/bin/sleep").arg("10"), Duration::from_millis(100)),
             Err(Error::TimedOut)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn searches_the_home_folders_node_package_managers_install_into() {
+        let path = tool_path(
+            Some(OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin")),
+            Some(OsStr::new("/Users/test")),
+        );
+        let directories: Vec<_> = std::env::split_paths(&path).collect();
+        for folder in [
+            ".npm-global/bin",
+            ".volta/bin",
+            ".bun/bin",
+            ".local/share/pnpm",
+            "Library/pnpm",
+        ] {
+            let folder = std::path::Path::new("/Users/test").join(folder);
+            assert!(directories.contains(&folder), "{}", folder.display());
+        }
     }
 }
