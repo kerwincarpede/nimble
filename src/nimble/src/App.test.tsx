@@ -104,7 +104,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
         case "startAtLogin":
           return false;
         case "background":
-          return { tray: true };
+          return { tray: true, loginItemBlocked: false };
         case "revision":
           return `r${revision}`;
         case "saveNamespace":

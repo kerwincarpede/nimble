@@ -1,5 +1,8 @@
 use std::{path::Path, process::Command};
 
+use objc2_foundation::{NSString, NSURL};
+use objc2_service_management::{SMAppService, SMAppServiceStatus};
+
 use super::LOGIN_ARG as ARG;
 
 pub(super) fn is_job_process(label: &str) -> bool {
@@ -17,6 +20,27 @@ fn job_has_pid(list: &[u8], label: &str, pid: u32) -> bool {
         let mut fields = line.splitn(3, '\t');
         fields.next() == Some(pid.as_str()) && fields.nth(1) == Some(label)
     })
+}
+
+fn available() -> bool {
+    objc2::runtime::AnyClass::get(c"SMAppService").is_some()
+}
+
+pub(super) fn is_blocked(path: &Path) -> bool {
+    let Some(path) = path.to_str().filter(|_| available() && path.exists()) else {
+        return false;
+    };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+    let status = unsafe { SMAppService::statusForLegacyURL(&url) };
+    status == SMAppServiceStatus::RequiresApproval
+}
+
+pub(super) fn open_settings() -> Result<(), String> {
+    if !available() {
+        return Err("Open Login Items in System Settings.".into());
+    }
+    unsafe { SMAppService::openSystemSettingsLoginItems() };
+    Ok(())
 }
 
 #[derive(serde::Deserialize)]
@@ -167,6 +191,15 @@ mod tests {
 
         update_existing(&path, "Nimble", &running).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), updated);
+    }
+
+    #[test]
+    fn an_item_macos_has_never_seen_is_not_blocked() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Nimble.plist");
+        assert!(!is_blocked(&path));
+        std::fs::write(&path, agent_for(&folder.path().join("nimble"))).unwrap();
+        assert!(!is_blocked(&path));
     }
 
     #[test]

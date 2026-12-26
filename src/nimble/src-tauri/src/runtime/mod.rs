@@ -382,6 +382,7 @@ pub enum RuntimeRequest {
     SetStartAtLogin {
         enabled: bool,
     },
+    OpenLoginItems,
     ResumeWindowManagementAtLogin,
     SetResumeWindowManagementAtLogin {
         enabled: bool,
@@ -623,6 +624,10 @@ pub async fn handle<R: Runtime>(
         RuntimeRequest::SetStartAtLogin { enabled } => {
             to_value(crate::background::set_start_at_login(app, enabled)?)
         }
+        RuntimeRequest::OpenLoginItems => {
+            blocking(crate::background::open_login_items).await??;
+            Ok(Value::Null)
+        }
         RuntimeRequest::ResumeWindowManagementAtLogin => {
             let folder = state.data_folder().to_path_buf();
             to_value(
@@ -783,6 +788,7 @@ mod tests {
             "revealLogsFolder",
             "firstRun",
             "permissions",
+            "openLoginItems",
         ] {
             assert!(serde_json::from_value::<RuntimeRequest>(json!({ "kind": kind })).is_ok());
         }

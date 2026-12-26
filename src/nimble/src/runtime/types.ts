@@ -73,6 +73,7 @@ export type RunOutcome =
 
 export interface BackgroundStatus {
   tray: boolean;
+  loginItemBlocked: boolean;
 }
 
 export type PermissionState = "allowed" | "needed" | "notNeeded";

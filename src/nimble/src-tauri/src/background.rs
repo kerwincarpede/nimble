@@ -54,6 +54,7 @@ pub struct BackgroundState {
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundStatus {
     pub tray: bool,
+    pub login_item_blocked: bool,
 }
 
 pub const MENU_BAR_ICON: &[u8] = include_bytes!("../icons/tray-icon.png");
@@ -313,7 +314,42 @@ pub async fn status<R: Runtime>(app: &AppHandle<R>) -> BackgroundStatus {
     let created = app.state::<BackgroundState>().tray.load(Ordering::Relaxed);
     BackgroundStatus {
         tray: tray_shown(created, tray_host().await),
+        login_item_blocked: login_item_blocked(app).await,
     }
+}
+
+#[cfg(target_os = "macos")]
+fn login_item_path<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let label = &app.package_info().name;
+    Ok(home
+        .join("Library/LaunchAgents")
+        .join(format!("{label}.plist")))
+}
+
+#[cfg(target_os = "macos")]
+async fn login_item_blocked<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Ok(path) = login_item_path(app) else {
+        return false;
+    };
+    tauri::async_runtime::spawn_blocking(move || login_item::is_blocked(&path))
+        .await
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn login_item_blocked<R: Runtime>(_: &AppHandle<R>) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+pub fn open_login_items() -> Result<(), String> {
+    login_item::open_settings()
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn open_login_items() -> Result<(), String> {
+    Err("Only macOS has Login Items.".into())
 }
 
 pub fn tray_shown(created: bool, host: Option<bool>) -> bool {
@@ -484,12 +520,7 @@ pub(crate) fn prepare_login_item<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
     let enabled = start_at_login(app)?;
     if enabled {
         let label = &app.package_info().name;
-        let path = app
-            .path()
-            .home_dir()
-            .map_err(|e| e.to_string())?
-            .join("Library/LaunchAgents")
-            .join(format!("{label}.plist"));
+        let path = login_item_path(app)?;
         let running = std::env::current_exe()
             .and_then(|path| path.canonicalize())
             .map_err(|e| e.to_string())?;
