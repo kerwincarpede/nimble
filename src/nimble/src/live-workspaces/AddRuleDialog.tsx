@@ -68,7 +68,7 @@ function previewPattern(text: string): RegExp | null {
 /** The open windows of the picked app whose titles match what's typed, or
  *  why the pattern can't be checked. */
 function matchingWindows(windows: OpenWindow[], apps: AppRule[], platform: Platform, title: string, pattern: boolean): OpenWindow[] | string {
-  const named = ({ appName: name, app }: OpenWindow) => apps.some((rule) => rule.appName === undefined && ruleNamesApp(rule, platform, { name, app }));
+  const named = ({ appName: name, app }: OpenWindow) => apps.some((rule) => ruleNamesApp(rule, platform, { name, app }));
   const text = title.trim();
   let test: (title: string) => boolean = () => true;
   if (text && pattern) {

@@ -718,6 +718,20 @@ describe("App rules", () => {
     expect(await within(rule).findByText("Matches 1 open window.")).toBeVisible();
   });
 
+  it("lists the open windows of an app entered by its name", async () => {
+    const user = userEvent.setup();
+    backend({ last: null, apps: [] });
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add rule" });
+    await user.click(within(dialog).getByRole("button", { name: "Can’t find it? Enter its bundle ID or name" }));
+    await replaceText(user, within(dialog).getByRole("textbox", { name: "ID or name" }), "rider");
+    await user.click(within(dialog).getByRole("button", { name: "Choose" }));
+    const rule = await screen.findByRole("dialog", { name: /^Rule for/ });
+    await user.type(within(rule).getByRole("textbox", { name: "Window title" }), "settings");
+    expect(await within(rule).findByText("Matches 2 open windows.")).toBeVisible();
+  });
+
   it("chooses the overlay app typed by hand with Enter", async () => {
     const user = userEvent.setup();
     const fake = backend({ platform: "linux" });
