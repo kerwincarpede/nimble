@@ -123,7 +123,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
         case "excludedApps":
           return request.apps.map(() => excluded);
         case "appRules":
-          return { folder: WORKSPACES.folder, revision: "r1", problem: null, float: [], exclude: [], builtInExclusions: [], returnReopenedApps: true, pendingReleases: [], problems: [] };
+          return { folder: WORKSPACES.folder, revision: "r1", problem: null, float: [], exclude: [], builtInExclusions: [], returnReopenedApps: true, unlisted: 0, pendingReleases: [], problems: [] };
         case "openWindows":
           return { available: false, reason: "Not here", displays: [], windows: [] };
         case "deskNames":

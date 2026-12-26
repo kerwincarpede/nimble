@@ -19,7 +19,7 @@ import { recordedKey, unusableKey } from "../leader/triggers";
 import { liveWorkspaces, type WorkspaceLayout } from "./api";
 import type { Platform } from "../runtime/types";
 import {
-  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, offered, refusedChords, renumber, shortChord,
+  applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, offered, refusedChords, renumber, shortChord, workspaceKeyCount,
   setToggle, setWrap, suggestions, toggleState, unbind, windowHint, PANEL_COMMANDS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand, WINDOW_COMMANDS,
 } from "./keyBindings";
 import ChangeStyle, { type StyleChange } from "./ChangeStyle";
@@ -352,8 +352,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     if (notice?.cell === id) return <p className="ws-clash" role="alert"><Icon name="lock" /> {notice.text}</p>;
     return null;
   };
-  const bound = names.reduce((count, name) => count + chordsFor(tiling, { kind: "switch", workspace: name }, platform).length + chordsFor(tiling, { kind: "send", workspace: name }, platform).length, 0)
-    + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }, platform).length, 0);
+  const bound = workspaceKeyCount(tiling, names, platform);
   const suggest = (scope: "all" | "window") => {
     setClearing(false);
     setSkipped([]);

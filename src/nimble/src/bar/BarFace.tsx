@@ -184,7 +184,7 @@ export function BarFace({
   const rings = theme?.bar.rings === true;
   const face = theme?.bar.slots === "stations" ? "station" : theme?.bar.slots === "glyphs" ? "glyph" : theme?.bar.slots === "names" && !rail ? "name" : "number";
   const measured = theme?.bar.slots !== undefined;
-  const flanked = Boolean(theme) && !measured && !rail;
+  const flanked = Boolean(theme) && !measured;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -370,7 +370,7 @@ export function BarFace({
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        {flanked && <FlankRoom key={look.data["data-skin"]} state={state} failure={failure} slots={workspaces.managing ? shapeSlots : NO_SLOTS} most={mostSlots} onMost={setMostSlots} />}
+        {flanked && <FlankRoom key={look.data["data-skin"]} state={state} failure={failure} slots={workspaces.managing && !tabbed ? shapeSlots : NO_SLOTS} most={mostSlots} onMost={setMostSlots} />}
         {theme?.bar.slots === "names" && <NameRoom state={state} problem={Boolean(themedProblem)} notice={notice.shown} />}
         {theme?.bar.slots === "glyphs" && <TideRoom state={state} failure={failure} notice={notice.shown} />}
         {theme?.bar.slots === "stations" && <StopRoom state={state} failure={failure} notice={notice.shown} />}

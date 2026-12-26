@@ -25,6 +25,8 @@ function widthIn(element: HTMLElement, style = getComputedStyle(element)) {
   return Math.abs(exact - element.offsetWidth) <= 1 ? exact : element.offsetWidth;
 }
 
+const isRail = (bar: HTMLElement) => bar.matches(".bar-rail");
+
 interface SlotWidths { usual: Map<string, number>; current: Map<string, number>; counts: Map<number, number> }
 
 export interface FlankShown {
@@ -43,14 +45,17 @@ const fitted = new WeakMap<HTMLElement, Measured[]>();
 function learn(bar: HTMLElement, visible: WorkspaceSlot[]): SlotWidths {
   const widths = known.get(bar) ?? { usual: new Map(), current: new Map(), counts: new Map() };
   known.set(bar, widths);
+  const rail = isRail(bar);
+  const sizeOf = (slot: HTMLElement, style?: CSSStyleDeclaration) => rail ? slot.offsetHeight : widthIn(slot, style);
   const buttons = bar.querySelectorAll<HTMLElement>(".bar-workspace:not(.bar-leaving)");
   if (buttons.length === visible.length) {
-    visible.forEach(({ workspace, current }, index) => { (current ? widths.current : widths.usual).set(workspace.name, widthIn(buttons[index])); });
+    visible.forEach(({ workspace, current }, index) => { (current ? widths.current : widths.usual).set(workspace.name, sizeOf(buttons[index])); });
   }
   const count = bar.querySelector<HTMLElement>(".bar-overflow:not(.bar-leaving)");
   if (count) {
     const style = getComputedStyle(count);
-    widths.counts.set(count.textContent.length, widthIn(count, style) + px(style.marginLeft) + px(style.marginRight));
+    const margins = rail ? px(style.marginTop) + px(style.marginBottom) : px(style.marginLeft) + px(style.marginRight);
+    widths.counts.set(rail ? 0 : count.textContent.length, sizeOf(count, style) + margins);
   }
   return widths;
 }
@@ -62,7 +67,8 @@ function widthOf({ usual, current }: SlotWidths, slot: WorkspaceSlot) {
   return others.length ? total(others) / others.length : USUAL_SLOT;
 }
 
-function countWidth({ counts }: SlotWidths, hidden: number) {
+function countWidth({ counts }: SlotWidths, hidden: number, rail: boolean) {
+  if (rail) return counts.get(0) ?? USUAL_SLOT;
   const digits = `+${hidden}`.length;
   const [[measured, width] = [digits, USUAL_COUNT]] = counts;
   return counts.get(digits) ?? width + (digits - measured) * DIGIT;
@@ -104,20 +110,45 @@ interface Side {
   roomy: () => boolean;
 }
 
+function railSides(bar: HTMLElement, surface: HTMLElement | null, all: Side["workspaces"]): Side[] {
+  const zones = [...bar.querySelectorAll<HTMLElement>(".bar-preset-zone")];
+  if (bar.dataset.length === "fit" && surface) {
+    const room = () => bar.offsetHeight;
+    const width = () => surface.offsetHeight;
+    return [{ zones, room, width, workspaces: all, roomy: () => width() <= room() }];
+  }
+  const partOf = (zone: HTMLElement) => zone.closest<HTMLElement>(".bar-preset-island") ?? zone;
+  const holdsWorkspaces = (zone?: HTMLElement) => Boolean(zone?.querySelector(".bar-preset-workspaces"));
+  const centre = zones.find((zone) => zone.matches(".bar-preset-centre"));
+  const room = () => {
+    const style = surface && getComputedStyle(surface);
+    const length = style ? surface.offsetHeight - px(style.paddingTop) - px(style.paddingBottom) : bar.offsetHeight;
+    return (length - (centre ? partOf(centre).offsetHeight : 0)) / 2 - (style ? px(style.rowGap) : EDGE);
+  };
+  return zones.filter((zone) => zone !== centre).map((zone) => {
+    const width = () => partOf(zone).offsetHeight;
+    const workspaces: Side["workspaces"] = holdsWorkspaces(zone) ? all : holdsWorkspaces(centre) ? (most) => all(most) / 2 : () => 0;
+    return { zones: [zone], room, width, workspaces, roomy: () => width() <= room() + SPARE };
+  });
+}
+
 function sidesOf(bar: HTMLElement, slots: WorkspaceSlot[], widths: SlotWidths): Side[] {
-  const rowGap = (row: Element | null) => row ? px(getComputedStyle(row).columnGap) : 0;
+  const rail = isRail(bar);
+  const rowGap = (row: Element | null) => row ? px(getComputedStyle(row)[rail ? "rowGap" : "columnGap"]) : 0;
   const nav = bar.querySelector(".bar-theme-sleeve .bar-workspace-row, .bar-preset-workspaces");
   const gap = rowGap(nav);
   const row = (items: number[]) => total(items) + gap * Math.max(0, items.length - 1);
   const drawn = (most: number) => {
     const visible = limitSlots(slots, most);
-    return [...visible.map((slot) => widthOf(widths, slot)), ...(visible.length < slots.length ? [countWidth(widths, slots.length - visible.length)] : [])];
+    return [...visible.map((slot) => widthOf(widths, slot)), ...(visible.length < slots.length ? [countWidth(widths, slots.length - visible.length, rail)] : [])];
   };
   const all = (most: number) => row(drawn(most));
   const half = (index: number) => (most: number) => row(splitSlots(drawn(most), true)[index]);
   const zoneIn = (name: string) => bar.querySelector<HTMLElement>(`.bar-preset-${name}`);
   const notched = bar.dataset.notch !== undefined;
   const surface = bar.querySelector<HTMLElement>(":scope > .bar-preset-surface");
+
+  if (rail) return railSides(bar, surface, all);
 
   const beside = (zone: HTMLElement): Side["workspaces"] => {
     const own = zone.querySelector<HTMLElement>(".bar-preset-workspaces");

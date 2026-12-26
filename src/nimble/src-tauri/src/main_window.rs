@@ -764,6 +764,21 @@ mod tests {
         assert!(!AWAY.load(Ordering::Relaxed));
     }
 
+    /// With Tauri's own file drop handler on, macOS and Windows never tell the
+    /// page about a drag, so its drag and drop does nothing.
+    #[test]
+    fn the_page_gets_its_own_drags() {
+        let config: tauri::Config =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = config
+            .app
+            .windows
+            .iter()
+            .find(|window| window.label == crate::background::MAIN)
+            .unwrap();
+        assert!(!main.drag_drop_enabled);
+    }
+
     #[test]
     fn the_page_hears_the_window_come_back_only_after_it_went_away() {
         let _turn = MAIN_WINDOW

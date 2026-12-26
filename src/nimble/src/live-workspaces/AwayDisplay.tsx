@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import type { NamedWorkspace } from "./api";
 import { workspaceLabels } from "./labels";
+import { ownMainAndStack, ownMainAndStackText } from "./mainAndStack";
 import { displayLayout } from "./map/layout";
 import type { NotConnected } from "./map/remembered";
 import { Card, RowSplit } from "./PageParts";
@@ -16,12 +17,13 @@ function keptParts(display: NotConnected): string[] {
     display.layout && "its own layout",
     display.gaps && "its own gaps",
     display.scrolling && "its own side windows",
+    display.mainAndStack && "its own main area",
     display.zones && "its zones and Workspace display overrides",
     display.bar && "its bar layout and readings",
   ].filter((part): part is string => !!part);
 }
 
-export type KeptPart = "layout" | "gaps" | "side windows";
+export type KeptPart = "layout" | "gaps" | "side windows" | "main area";
 
 export function ForgetDialog({ display, onForget, onClose }: { display: NotConnected; onForget: () => void; onClose: () => void }) {
   const parts = keptParts(display);
@@ -67,7 +69,7 @@ export default function AwayDisplay({ display, info, known, rows, tiling, placeO
   const zones = resolveZones({ workspace: null, display: display.id }, tiling, rows, known);
   const remove = (part: KeptPart) => <button type="button" className="btn sm ghost" disabled={!editable}
     aria-label={`Remove the ${part} for ${display.name}`} onClick={() => settle(() => onRemove(part))}>Remove</button>;
-  const nothing = !display.layout && !display.gaps && !display.zones && !display.scrolling && !display.bar;
+  const nothing = !display.layout && !display.gaps && !display.zones && !display.scrolling && !display.mainAndStack && !display.bar;
   return (
     <div className="wp-deck two">
       {display.workspaces.length > 0 && <Card id="ws-away-waiting" title="Workspaces that prefer it" level={3}>
@@ -86,6 +88,7 @@ export default function AwayDisplay({ display, info, known, rows, tiling, placeO
           {display.layout && <RowSplit as="li" title="Layout" hint={layoutTitle(displayLayout(tiling, info, known).layout)}>{remove("layout")}</RowSplit>}
           {display.gaps && <RowSplit as="li" title="Gaps" hint={gapsText(effectiveGaps(tiling ?? {}, info, known))}>{remove("gaps")}</RowSplit>}
           {display.scrolling && <RowSplit as="li" title="Side windows" hint={`In Scrolling, ${peekText(scrollingFor(tiling, info, known).peek)}`}>{remove("side windows")}</RowSplit>}
+          {display.mainAndStack && <RowSplit as="li" title="Main area" hint={ownMainAndStackText(ownMainAndStack(tiling, info, known))}>{remove("main area")}</RowSplit>}
           {display.zones && <RowSplit as="li" title="Zones" hint={`${zones.zones.name}, and any Workspace zones set for this display`}>
             {editZones && <button type="button" className="btn sm ghost" disabled={!editable} onClick={editZones}>Edit zones…</button>}
           </RowSplit>}

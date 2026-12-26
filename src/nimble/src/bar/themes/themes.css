@@ -521,10 +521,11 @@
 .bar-preset[data-skin] .bar-preset-zone[data-without~="battery"] .bar-device-battery,
 .bar-preset[data-skin] .bar-preset-zone[data-without~="frontApp"] .bar-front-app { position: absolute; visibility: hidden; }
 .workspace-bar.bar-preset[data-skin] .bar-preset-zone > .bar-cap[data-spent] { display: none; }
-.workspace-bar.bar-preset[data-skin] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { min-width: 0; padding-inline: 4px; }
-.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 0; }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 3px; }
-.workspace-bar.bar-preset[data-skin="overdrive"] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 8px; }
+.workspace-bar.bar-preset[data-skin]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { min-width: 0; padding-inline: 4px; }
+.workspace-bar.bar-preset[data-skin="halo"]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 0; }
+.workspace-bar.bar-preset[data-skin="capsule"]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 3px; }
+.workspace-bar.bar-preset[data-skin="overdrive"]:where(:not(.bar-rail)) .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { padding-inline: 8px; }
+.workspace-bar.bar-preset.bar-rail[data-skin][data-side] .bar-preset-zone[data-without~="space"] .bar-cap .bar-slot:not(.bar-workspace, .bar-overflow, .bar-device-clock) { min-height: 0; padding-block: 2px; }
 
 /* The failure's least width is its icon: 16 pt, the 4 pt gap and its 6 pt
    sides, inside its capsule's own sides. */

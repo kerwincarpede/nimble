@@ -58,11 +58,13 @@ function apply(rules: AppRulesSnapshot, change: RuleChange): AppRulesSnapshot {
   const gone = (rule: AppRule) => change.apps.some((app) => sameRule(app, rule)) || (change.remove ?? []).some((app) => sameRule(app, rule));
   const target = change.rule === "floatOnWorkspace" ? "float" : change.rule === "excludeFromManagement" ? "exclude" : null;
   const next = { ...rules, float: rules.float.filter((rule) => !gone(rule)), exclude: rules.exclude.filter((rule) => !gone(rule)) };
+  if (!target && (change.workspace || change.width || change.height || change.minWidth || change.minHeight)) next.unlisted += 1;
   if (target) next[target] = [...next[target], ...change.apps.map((app) => ({ ...app, label: change.label ?? undefined }))];
   return { ...next, revision: `${rules.revision}+` };
 }
 
-function backend({ float = [], exclude = [], pending = [], problem = null, problems = [], last = APPS[0], managing = false, platform = "macos", loadError, workspaces = [], apps = APPS, open = OPEN, overlay = "OpenWhispr" }: {
+function backend({ float = [], exclude = [], pending = [], problem = null, problems = [], last = APPS[0], managing = false, platform = "macos", loadError, workspaces = [], apps = APPS, open = OPEN, overlay = "OpenWhispr", unlisted = 0 }: {
+  unlisted?: number;
   apps?: InstalledApp[];
   open?: OpenWindow[];
   overlay?: string;
@@ -77,7 +79,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
   platform?: Platform;
   loadError?: string;
 } = {}) {
-  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, builtInExclusions: EXCLUSIONS, returnReopenedApps: true, pendingReleases: pending, problems };
+  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, builtInExclusions: EXCLUSIONS, returnReopenedApps: true, pendingReleases: pending, problems, unlisted };
   let fail: string | null = null;
   const status: ManagementStatus = managing
     ? { ownership: "manager", enabled: true, paused: false, permission: true, workspaceMode: "isolated", displays: [builtin], workspaces: [], pendingExclusionReleases: pending }
@@ -364,8 +366,20 @@ describe("App rules", () => {
       label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "useWorkspaceLayout", workspace: "chat", minWidth: 600,
     }]);
     expect(screen.getByText("Rider: New windows open on Chat, at the sizes you set. "
-      + "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].")).toBeInTheDocument();
+      + "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].").closest(".ws-announcement")).toBeNull();
     expect(screen.queryByText(/^Removed the rule/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No app rules yet")).toBeNull();
+    expect(screen.queryByText("Every app uses its Workspace’s layout.")).toBeNull();
+    expect(screen.getByRole("button", { name: /App rules/ })).toHaveTextContent("1 rule");
+  });
+
+  it("says how many saved rules it does not list", async () => {
+    const user = userEvent.setup();
+    backend({ unlisted: 2, float: [{ bundleId: "com.jetbrains.rider" }] });
+    await openRules(user);
+    expect(await screen.findByText("3 rules on this Mac. Apps without a rule use the Workspace layout.")).toBeVisible();
+    expect(screen.getByText(/^2 rules aren’t listed here/)).toBeVisible();
+    expect(rows()).toHaveLength(1);
   });
 
   it("starts afresh for another app after Back", async () => {

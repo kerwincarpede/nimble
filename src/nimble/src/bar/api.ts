@@ -345,6 +345,8 @@ export interface FocusChange {
   overrides: FocusOverrides;
 }
 
+export type WidgetLists = Record<string, Partial<Record<CapsuleId, boolean>>>;
+
 export interface BarSettingsStatus {
   theme: string;
   palettes: PaletteChoices;
@@ -356,6 +358,8 @@ export interface BarSettingsStatus {
   layoutNotice: LayoutNoticeSettings;
   /** Whether each number widget shows its % number, for every display. */
   widgetPercentages: Partial<Record<CapsuleId, boolean>>;
+  /** Whether each display's own widget list has each widget on. A display with no list follows its theme. */
+  widgetLists: WidgetLists;
   /** This desktop places bars only at the top (GNOME). */
   topOnly: boolean;
   /** The gallery: shipped presets first, then files by file name. */
@@ -461,7 +465,7 @@ export interface BarDisplayRequest {
   resetWidgets?: boolean;
   notch?: NotchChoice;
   /** Keeps a widget to one display (a connected display's ID), or null for every display. */
-  widgetDisplay?: { widget: CapsuleId; display: string | null };
+  widgetDisplay?: { widget: CapsuleId; display: string | null; lists?: WidgetLists };
 }
 
 export interface BarSettingsRequest {

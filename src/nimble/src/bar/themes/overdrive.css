@@ -175,7 +175,7 @@
 }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-segments[data-level="critical"] {
   background:
-    linear-gradient(90deg, transparent calc((100% + var(--seg-gap)) * .75 - 2px), var(--theme-surface) 0 calc((100% + var(--seg-gap)) * .75 + 1px), var(--theme-bad) 0 calc((100% + var(--seg-gap)) * var(--lit) / var(--segs) - 1px), transparent 0),
+    linear-gradient(90deg, transparent calc((100% + var(--seg-gap)) * .75 - 2px), var(--theme-surface) 0 calc((100% + var(--seg-gap)) * .75 + 1px), var(--theme-bad) 0 min(100%, (100% + var(--seg-gap)) * var(--lit) / var(--segs) - 1px), transparent 0),
     linear-gradient(90deg, var(--bar-accent) calc((100% + var(--seg-gap)) * var(--lit) / var(--segs) - 1px), var(--od-track) 0);
 }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-ai-reading .bar-segments { --seg-gap: 1px; width: 23px; }

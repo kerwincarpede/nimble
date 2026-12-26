@@ -21,6 +21,7 @@ export function useRoom<Shown>(shown: Shown, fit: (bar: HTMLElement, shown: Show
     const watched = new WeakSet<Element>();
     const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(later) : null;
     const arrivals = new MutationObserver(later);
+    if (bar.matches(".bar-rail")) sizes?.observe(bar);
     watch.current = () => {
       for (const part of bar.querySelectorAll(`.bar-preset-zone, ${PARTS}${figures && `, ${figures}`}`)) {
         if (watched.has(part)) continue;

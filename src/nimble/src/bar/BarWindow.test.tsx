@@ -1241,6 +1241,21 @@ describe("Workspaces overview", () => {
     expect(tiles).toHaveFocus();
   });
 
+  it("gives the keyboard back when the display has no Workspace to choose a layout for", async () => {
+    const state = displayState(3);
+    const calls = mockCommands({
+      bar_state: () => ({ ...state, workspaces: { managing: true, rows: [] } }),
+      bar_release: () => null,
+    });
+    render(<BarWindow />);
+    await waitFor(() => expect(document.querySelector(".workspace-bar")).not.toBeNull());
+    await act(() => emit(BAR_FOCUS_EVENT, "layout"));
+
+    expect(calls).toContainEqual({ cmd: "bar_release", payload: {} });
+    expect(calls.filter(({ cmd }) => cmd === "bar_panel_open")).toEqual([]);
+    expect(document.querySelector(".workspace-bar")).not.toHaveAttribute("data-keyboard");
+  });
+
   it("offers every layout and moves between them and the cards with the arrow keys", async () => {
     const user = userEvent.setup();
     const workspace = { showing: false, windows: 3, chord: null, layout: "tiles" as const };
@@ -1327,9 +1342,11 @@ describe("Workspaces overview", () => {
     await user.keyboard("{ArrowRight}");
     expect(empty).toHaveFocus();
     await user.keyboard("{ArrowDown}");
+    expect(within(overview).getByRole("button", { name: "Other Workspace 4" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
     expect(showing).toHaveFocus();
     expect(scroll).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
-    await user.keyboard("{ArrowUp}");
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}");
     expect(currentCard).toHaveFocus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(calls).toContainEqual({
