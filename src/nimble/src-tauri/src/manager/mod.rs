@@ -3828,24 +3828,25 @@ impl Manager {
         } else {
             wanted
         };
-        let mut settled = to;
         if to != from {
             tiler
                 .desktop()
                 .place(&[crate::tiling::Move { id, frame: to }])?;
-            settled = tiler.desktop().live_frame(id).unwrap_or(to);
+            let settled = tiler.desktop().live_frame(id).unwrap_or(to);
+            if snap != Snap::Restore {
+                originals.snapped(id, from, wanted, settled);
+            }
             let area = area(crate::tiling::screen_for(&screens, to));
             if let Some(frame) = snap.corrected(from, to, settled, area) {
                 tiler
                     .desktop()
                     .place(&[crate::tiling::Move { id, frame }])?;
-                settled = tiler.desktop().live_frame(id).unwrap_or(frame);
+                let settled = tiler.desktop().live_frame(id).unwrap_or(frame);
+                originals.moved(id, settled);
             }
         }
         if snap == Snap::Restore {
             originals.forget(id);
-        } else if to != from {
-            originals.snapped(id, from, wanted, settled);
         }
         Ok(())
     }
@@ -12217,6 +12218,51 @@ mod tests {
         assert_eq!(across("left-third"), (0, 600));
         assert_eq!(across("next-display"), (1000, 600));
         assert_eq!(across("right"), (1200, 600));
+    }
+
+    #[test]
+    fn a_snap_whose_correction_fails_can_still_be_restored() {
+        struct RefusesTheSecondMove(SnapDesktop, usize);
+        impl crate::tiling::Desktop for RefusesTheSecondMove {
+            fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
+                self.0.windows()
+            }
+            fn focused(&self) -> Result<crate::tiling::WindowId, String> {
+                self.0.focused()
+            }
+            fn live_frame(
+                &self,
+                id: crate::tiling::WindowId,
+            ) -> Result<crate::tiling::Rect, String> {
+                self.0.live_frame(id)
+            }
+            fn place(&mut self, moves: &[crate::tiling::Move]) -> Result<(), String> {
+                self.1 += 1;
+                if self.1 == 2 {
+                    return Err("The window did not move.".into());
+                }
+                self.0.place(moves)
+            }
+            fn apply(&mut self, moves: &[crate::tiling::Move]) {
+                self.0.apply(moves);
+            }
+        }
+        let (_, desktop, start) = snap_manager_with(true, 600);
+        let manager = Manager::with_config(
+            || Observation {
+                displays: two_displays(),
+                permission: true,
+                ..observation()
+            },
+            || Ok(Default::default()),
+            Box::new(RefusesTheSecondMove(desktop.clone(), 0)),
+        );
+        assert_eq!(
+            manager.snap(Snap::RightHalf).unwrap_err(),
+            "The window did not move."
+        );
+        manager.snap(Snap::Restore).unwrap();
+        assert_eq!(*desktop.0.lock().unwrap(), start);
     }
 
     #[test]

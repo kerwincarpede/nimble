@@ -526,8 +526,8 @@ pub(crate) fn prepare_login_item<R: Runtime>(app: &AppHandle<R>) -> Result<bool,
         let path = login_item_path(app)?;
         let running = std::env::current_exe()
             .and_then(|path| path.canonicalize())
-            .map_err(|e| e.to_string())?;
-        login_item::update_existing(&path, label, &running)?;
+            .ok();
+        login_item::update_existing(&path, label, running.as_deref())?;
     }
     Ok(enabled)
 }

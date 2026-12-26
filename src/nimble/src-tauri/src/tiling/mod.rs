@@ -3386,6 +3386,9 @@ pub trait Desktop: Send {
     fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
         pointer::Holds::default()
     }
+    fn covered(&self, _at: (i32, i32), _id: WindowId) -> bool {
+        false
+    }
     fn reports_release(&self) -> bool {
         false
     }
@@ -4377,9 +4380,11 @@ impl Tiler {
             button: holds.button || button.unwrap_or_else(|| self.desktop.button_down()),
             key: holds.key || seen.key,
             surface: holds.surface || seen.surface,
-            covered: holds.covered || seen.covered,
         };
-        let id = self.hover.due(config.wait(), holds, focused, now)?;
+        let at = self.hover.at();
+        let desktop = &self.desktop;
+        let covers = |id| at.is_some_and(|at| desktop.covered(at, id));
+        let id = self.hover.due(config.wait(), holds, covers, focused, now)?;
         self.pointer.pointer_caused(now);
         if let Err(error) = self.desktop.focus(id) {
             eprintln!("Nimble could not focus the window under the pointer. {error}");
@@ -15082,9 +15087,16 @@ mod tests {
         assert_eq!(hover(&mut tiler, 900), Some(2));
     }
 
+    #[derive(Clone, Copy, PartialEq)]
+    enum Over {
+        Nothing,
+        Menu,
+        Dialog,
+    }
+
     struct Held {
         desktop: Pointing,
-        holds: Arc<Mutex<pointer::Holds>>,
+        holds: Arc<Mutex<Over>>,
     }
 
     impl Desktop for Held {
@@ -15104,14 +15116,20 @@ mod tests {
             self.desktop.pointer()
         }
         fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
-            *self.holds.lock().unwrap()
+            pointer::Holds {
+                surface: *self.holds.lock().unwrap() == Over::Menu,
+                ..pointer::Holds::default()
+            }
+        }
+        fn covered(&self, _at: (i32, i32), _id: WindowId) -> bool {
+            *self.holds.lock().unwrap() == Over::Dialog
         }
     }
 
-    fn crossing_held_for(held: pointer::Holds, until: u64) -> (Option<WindowId>, WindowId) {
+    fn crossing_held_for(held: Over, until: u64) -> (Option<WindowId>, WindowId) {
         let (mut tiler, focused, _) = pointing(true);
         let pointer = Arc::new(Mutex::new((10, 10)));
-        let holds = Arc::new(Mutex::new(pointer::Holds::default()));
+        let holds = Arc::new(Mutex::new(Over::Nothing));
         tiler.desktop = Box::new(Held {
             desktop: Pointing {
                 windows: vec![
@@ -15147,7 +15165,7 @@ mod tests {
         *holds.lock().unwrap() = held;
         let followed = (1..=40).map(|check| check * 25).find_map(|after| {
             if after >= until {
-                *holds.lock().unwrap() = pointer::Holds::default();
+                *holds.lock().unwrap() = Over::Nothing;
             }
             hover(after)
         });
@@ -15157,13 +15175,9 @@ mod tests {
 
     #[test]
     fn a_pointer_at_rest_still_brings_focus_after_something_covers_it_for_a_moment() {
-        let covered = pointer::Holds {
-            covered: true,
-            ..pointer::Holds::default()
-        };
-        assert_eq!(crossing_held_for(covered, 50), (Some(2), 2));
+        assert_eq!(crossing_held_for(Over::Dialog, 50), (Some(2), 2));
         assert_eq!(
-            crossing_held_for(covered, 500),
+            crossing_held_for(Over::Dialog, 500),
             (None, 1),
             "a dialog that closes under the pointer leaves focus alone"
         );
@@ -15171,11 +15185,7 @@ mod tests {
 
     #[test]
     fn a_crossing_made_over_a_menu_is_dropped_even_when_the_menu_closes_first() {
-        let menu = pointer::Holds {
-            surface: true,
-            ..pointer::Holds::default()
-        };
-        assert_eq!(crossing_held_for(menu, 50), (None, 1));
+        assert_eq!(crossing_held_for(Over::Menu, 50), (None, 1));
     }
 
     #[test]
