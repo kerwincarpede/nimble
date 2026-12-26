@@ -390,6 +390,17 @@ describe("Configure GitHub", () => {
   });
 });
 
+it("drops a failed first Refresh once a later check works", async () => {
+  const user = userEvent.setup();
+  mockCommands({ open_github: () => null, github_refresh: () => { throw new Error("offline"); }, bar_open_page: () => null });
+  const at = (value: GithubReading) => <GithubReadings value={value}><GithubPanel now={NOW} /></GithubReadings>;
+  const { rerender } = render(at(reading({ status: "signedOut", checkedAt: null })));
+  await user.click(screen.getByRole("button", { name: /Refresh|Try again/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Still unavailable");
+  rerender(at(reading({ revision: 2, checkedAt: NOW - 1 })));
+  expect(screen.queryByText("Still unavailable")).toBeNull();
+});
+
 it("drops a failed Refresh from the panel once a later check works", async () => {
   const user = userEvent.setup();
   mockCommands({ open_github: () => null, github_refresh: () => { throw new Error("offline"); }, bar_open_page: () => null });

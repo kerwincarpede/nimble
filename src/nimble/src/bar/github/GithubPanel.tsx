@@ -123,7 +123,7 @@ export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfi
     if (resting) return;
     setFailure(null);
     setSaid(null);
-    githubRefresh().catch(() => (first ? setFailure("Still unavailable") : say("Still unavailable")));
+    githubRefresh().catch(() => say("Still unavailable"));
   };
   const openConfigure = onConfigure ?? (() => {
     setFailure(null);
@@ -147,7 +147,7 @@ export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfi
           <button type="button" className="bar-github-btn" aria-disabled={resting || undefined} onClick={refresh}><Octicon name="sync" size={14} /> Refresh</button>
         )}
       </div>
-      {failure && <p className="bar-github-notice" role="alert"><Octicon name="alert" /> {failure}</p>}
+      {(failure ?? (first && note)) && <p className="bar-github-notice" role="alert"><Octicon name="alert" /> {failure ?? note}</p>}
       {status === "empty" && <Setup icon="repo" title="No repositories yet"><p>Add a repository to see its builds, pull requests and issues.</p>{configure}</Setup>}
       {status === "missing" && <Setup icon="terminal" title="Install GitHub CLI">
         <p>Install GitHub CLI, then run <code>gh auth login</code>.</p>
