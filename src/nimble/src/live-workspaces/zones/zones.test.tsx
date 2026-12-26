@@ -246,6 +246,24 @@ describe("zone editor", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("moves the keyboard to a clicked zone where clicking a button does not focus it", async () => {
+    const user = userEvent.setup();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog");
+    const area = within(dialog);
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    dialog.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      dialog.focus();
+    });
+    await user.click(area.getByRole("button", { name: /^Zone 2,/ }));
+    await user.keyboard("{ArrowLeft}");
+    expect(area.getByRole("button", { name: /^Zone 1,/ })).toHaveAttribute("aria-pressed", "true");
+    await user.click(area.getByRole("button", { name: /^Zone 2,/ }));
+    await user.keyboard("h");
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+  });
+
   it("keeps the keyboard on the zone that takes over from a removed one", async () => {
     const user = userEvent.setup();
     render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);

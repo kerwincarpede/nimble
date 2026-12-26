@@ -411,10 +411,7 @@ impl Engine {
             if tracked.target == Some(frame) {
                 continue;
             }
-            tracked.target = Some(frame);
-            tracked.settled = false;
-            tracked.retries = 0;
-            tracked.learned = false;
+            tracked.send_to(frame);
             if !self.covering.contains(&place.id) {
                 self.placed.insert(place.id);
                 self.strips.moved.insert(place.id);

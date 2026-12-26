@@ -126,7 +126,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
       ) : (
         <div className="field">
           <label htmlFor={id}>Display name</label>
-          <input id={id} type="text" autoComplete="off" autoFocus value={draft} aria-invalid={!!duplicate}
+          <input id={id} type="text" autoComplete="off" spellCheck={false} autoFocus value={draft} aria-invalid={!!duplicate}
             aria-describedby={duplicate ? `${id}-duplicate` : undefined} onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {

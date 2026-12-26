@@ -48,6 +48,7 @@ function SkippedApps({ ignore, onIgnore }: { ignore: string[]; onIgnore: (ignore
         aria-label="Skip these apps"
         aria-describedby="focus-skip-help"
         rows={3}
+        spellCheck={false}
         value={text ?? ignore.join("\n")}
         onChange={(event) => {
           pending.current = event.target.value;

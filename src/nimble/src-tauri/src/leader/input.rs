@@ -682,7 +682,18 @@ struct Pending {
     key: u32,
     deadline: Option<Instant>,
     opens_on_tap: bool,
+    types: bool,
     path: Vec<String>,
+}
+
+impl Pending {
+    fn held_long_enough(&self, now: Instant) -> bool {
+        self.deadline.is_none_or(|deadline| now >= deadline)
+    }
+
+    fn takes_cuts(&self, now: Instant) -> bool {
+        !self.types || self.held_long_enough(now)
+    }
 }
 
 struct Holding {
@@ -786,9 +797,7 @@ impl InputGate {
                 let Some(pending) = self.pending.take() else {
                     return Pass.into();
                 };
-                return if pending.opens_on_tap
-                    || pending.deadline.is_none_or(|deadline| now >= deadline)
-                {
+                return if pending.opens_on_tap || pending.held_long_enough(now) {
                     Response {
                         decision: Consume,
                         open: Some(pending.path),
@@ -798,7 +807,9 @@ impl InputGate {
                 };
             }
             if event.down && !repeat {
-                if let Some(key) = chord_key(menus, &pending.path, event.text) {
+                if pending.takes_cuts(now)
+                    && let Some(key) = chord_key(menus, &pending.path, event.text)
+                {
                     let Some(pending) = self.pending.take() else {
                         return Pass.into();
                     };
@@ -827,6 +838,7 @@ impl InputGate {
                 key: event.key,
                 deadline,
                 opens_on_tap: modifier,
+                types: binding.on_typing_key(),
                 path: binding.path.clone(),
             });
             return Defer.into();
@@ -1174,6 +1186,54 @@ mod tests {
         assert_eq!(decide(&mut gate, key(0, true)), Defer);
         assert_eq!(decide(&mut gate, typing(8, true, 'c')), Replay);
         assert!(gate.chosen.is_none());
+    }
+
+    #[test]
+    fn a_held_space_or_tab_types_with_the_next_letter_until_its_hold_time_has_passed() {
+        use Decision::{Consume, Defer, Pass, Replay};
+        let start = Instant::now();
+        let after = |millis| start + Duration::from_millis(millis);
+        for name in ["Space", "Tab"] {
+            let hold = LeaderTrigger {
+                key: name.into(),
+                ..trigger(TriggerMode::Hold)
+            };
+            let menus = [(hold.path.clone(), ["w".into()].into())].into();
+            let mut gate = InputGate::default();
+            for (event, millis, expected) in [
+                (key(0, true), 0, Defer),
+                (typing(13, true, 'w'), 40, Replay),
+                (key(0, false), 60, Pass),
+                (typing(13, false, 'w'), 90, Pass),
+            ] {
+                let response = gate.decide_with(event, Some(&hold), &menus, after(millis));
+                assert_eq!(response, expected.into(), "{name} at {millis} ms");
+                assert!(gate.chosen.is_none(), "{name} at {millis} ms");
+            }
+
+            let mut gate = InputGate::default();
+            gate.decide_with(key(0, true), Some(&hold), &menus, start);
+            let late = gate.decide_with(typing(13, true, 'w'), Some(&hold), &menus, after(300));
+            assert_eq!(late, Consume.into(), "{name}");
+            assert_eq!(gate.chosen, Some((hold.path.clone(), "w".into())), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_held_key_that_types_nothing_runs_a_cut_straight_away() {
+        let now = Instant::now();
+        for name in ["F8", "MetaRight"] {
+            let hold = LeaderTrigger {
+                key: name.into(),
+                ..trigger(TriggerMode::Hold)
+            };
+            let menus = [(hold.path.clone(), ["w".into()].into())].into();
+            let mut gate = InputGate::default();
+            gate.decide_with(key(0, true), Some(&hold), &menus, now);
+            let response = gate.decide_with(typing(13, true, 'w'), Some(&hold), &menus, now);
+            assert_eq!(response, Decision::Consume.into(), "{name}");
+            assert_eq!(gate.chosen, Some((hold.path.clone(), "w".into())), "{name}");
+        }
     }
 
     #[test]
