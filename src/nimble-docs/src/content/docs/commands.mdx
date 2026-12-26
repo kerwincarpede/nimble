@@ -26,6 +26,7 @@ A mistyped command prints the nearest command, such as ``Did you mean `nimble st
 ## Use it in a script
 
 - A command that works exits with `0`. If Nimble refuses it or isn't running, the exit code is `1`, and the reason goes to standard error. An unknown command or a wrong argument exits with `2`.
+- If Nimble can't set up its side of the command when it starts, it still manages your windows and gives the reason on the **Workspaces** page.
 - Every command that talks to Nimble prints its state as one line of JSON. Pick out what you need with a tool such as `jq`, or send it to `/dev/null`.
 - Workspace and window commands work only while Nimble manages windows. Bench commands, `toggle-nimble`, `toggle-display-awake`, `show-keys` and `snap` work at any time.
 

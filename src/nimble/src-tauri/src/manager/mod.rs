@@ -382,6 +382,7 @@ struct State {
     tiled: usize,
     tiling_error: Option<String>,
     shortcut_error: Option<String>,
+    command_error: Option<String>,
     key_registration: command_log::Code,
     key_action_error: Option<String>,
     keys_held_until: Option<std::time::Instant>,
@@ -512,6 +513,9 @@ impl State {
         });
         snapshot["focusedWindowAppName"] = json!(app.and_then(|app| app.name.as_deref()));
         snapshot["focusedWindowBundleId"] = json!(app.and_then(|app| app.bundle_id.as_deref()));
+        if let Some(error) = &self.command_error {
+            snapshot["commandError"] = json!(error);
+        }
         if let Some(reason) = &self.login_management_reason {
             snapshot["loginManagementReason"] = json!(reason);
         }
@@ -705,6 +709,7 @@ impl Manager {
                 tiled: 0,
                 tiling_error: None,
                 shortcut_error: None,
+                command_error: None,
                 key_registration: command_log::Code::Idle,
                 key_action_error: None,
                 recipes: 0,
@@ -2321,7 +2326,7 @@ impl Manager {
             &state.desks.config.overlay,
         ));
         tiler.set_dialog_rules(&state.tiling_config);
-        adopt_reassigned(&mut tiler, &mut state.desks);
+        adopt_reassigned(&mut tiler, &mut state.desks, &screens);
         let sent = identify(&mut tiler)?;
         if sent.is_some_and(|id| state.isolation.parked_frame(id).is_some()) {
             let id = sent.expect("a parked window was identified");
@@ -2627,11 +2632,26 @@ impl Manager {
                 Err(_) => {}
             }
         }
+        if !bench && command != "desk-send" && sent.is_none() {
+            let elsewhere = |id| {
+                tiler
+                    .desktop()
+                    .live_frame(id)
+                    .ok()
+                    .and_then(|frame| crate::tiling::display_of(&screens, frame))
+                    .is_some_and(|screen| screen.id != switch.display)
+            };
+            let empty = switch.focus.is_none() && focused.is_some_and(elsewhere);
+            match screens.iter().find(|screen| screen.id == switch.display) {
+                Some(screen) if empty => tiler.step_onto(screen),
+                _ => tiler.leave_key_display(),
+            }
+        }
         state.desks = desks;
         if let Some(topology) = &topology {
             Self::report_desk_visibility(&mut state, &mut tiler, &screens, topology);
         }
-        adopt_reassigned(&mut tiler, &mut state.desks);
+        adopt_reassigned(&mut tiler, &mut state.desks, &screens);
         if confirmed_focus {
             Self::sample_window_app_for(&mut state, &mut tiler, focused);
         } else {
@@ -2754,7 +2774,7 @@ impl Manager {
         }
         let screens = state.screens().to_vec();
         let mut tiler = self.tiler.lock().unwrap();
-        adopt_reassigned(&mut tiler, &mut state.desks);
+        adopt_reassigned(&mut tiler, &mut state.desks, &screens);
         let topology = Self::check_isolation(&mut state, &mut tiler, &screens);
         if state.recovery_pending() {
             return Err(
@@ -3317,7 +3337,7 @@ impl Manager {
                 state.desks.update_exclusions(&tiler.observed, &config);
                 state.desks.update_placements(&tiler.observed, &config);
                 state.desks.note_shapes(|| tiler.shapes(&screens));
-                adopt_reassigned(tiler, &mut state.desks);
+                adopt_reassigned(tiler, &mut state.desks, &screens);
                 if tiler.take_zone_placement_changed() {
                     save_layout(tiler, state, &screens, " after dropping a window");
                 }
@@ -3586,7 +3606,11 @@ impl Manager {
         if result.is_ok() {
             state.tiled = tiler.tiled();
             for (id, desk) in tiler.take_reassigned() {
+                let left = state.desks.member(id).is_some_and(|member| member != desk);
                 state.desks.assign(id, &desk);
+                if left && tiler.engine_focus() == Some(id) {
+                    state.desks.focus_window(id, &displays);
+                }
             }
             if matches!(action, Action::Focus(_) | Action::Next | Action::Previous)
                 && let Some(id) = tiler.engine_focus()
@@ -3874,13 +3898,17 @@ pub(crate) struct RuleSource {
     pub placed_by: Vec<String>,
 }
 
-fn adopt_reassigned(tiler: &mut Tiler, desks: &mut desks::Desks) {
+fn adopt_reassigned(tiler: &mut Tiler, desks: &mut desks::Desks, screens: &[Screen]) {
     let restored = tiler.take_restored();
     for (id, desk) in tiler.take_reassigned() {
         if restored.contains(&id) {
             desks.assign(id, &desk);
-        } else {
-            desks.adopt(id, &desk, &tiler.observed);
+            continue;
+        }
+        let left = desks.member(id).is_some_and(|member| member != desk);
+        desks.adopt(id, &desk, &tiler.observed);
+        if left && tiler.engine_focus() == Some(id) {
+            desks.focus_window(id, screens);
         }
     }
 }
@@ -4220,8 +4248,7 @@ pub(crate) fn start(app: tauri::AppHandle, login_launch: bool) {
                 );
             }
         };
-        if let Err(error) = endpoint::host(manager.clone(), initialise) {
-            eprintln!("Nimble CLI unavailable: {error}");
+        if !endpoint::host(manager.clone(), initialise) {
             return;
         }
         run_loop(&app, &manager, settings, tx, rx);
@@ -4864,7 +4891,7 @@ fn run_loop(
                         Action::BarPanel(panel) => Some(panel),
                         _ => None,
                     };
-                    crate::bar::focus(app, start)
+                    crate::bar::focus(app, manager.key_display(), start)
                 } else {
                     Err("Turn on and resume window management first.".into())
                 }
@@ -12083,6 +12110,203 @@ mod tests {
         assert_eq!(setup.manager.hook_focus().focused().unwrap().desk, "Chat");
         assert!(on_the_second_display(&setup, 1) && on_the_second_display(&setup, 3));
         assert!(!on_the_second_display(&setup, 2));
+    }
+
+    fn two_display_setup() -> EditorSetup {
+        EditorSetup::new(
+            "version = 1\n[workspaces]\nnamed = [\
+             { name = 'Code', display = 'HISENSE' }, { name = 'Chat', display = 'HISENSE' },\
+             { name = 'Side', display = 'Retina' }, { name = 'Media', display = 'Retina' }]\n",
+            vec![
+                observed_win(1, "com.example.one", "One", 10, 40, 300, 300),
+                observed_win(2, "com.example.two", "Two", 1050, 40, 300, 300),
+                observed_win(3, "com.example.three", "Three", 400, 40, 300, 300),
+            ],
+        )
+    }
+
+    fn settle_with(setup: &EditorSetup, config: &crate::tiling::TilingConfig) {
+        let mut held = config.clone();
+        for _ in 0..5 {
+            setup.manager.tile(&mut held, || Ok(config.clone()));
+        }
+    }
+
+    fn members_of(setup: &EditorSetup) -> std::collections::BTreeMap<u64, String> {
+        let state = setup.manager.state.lock().unwrap();
+        let view = state
+            .desks
+            .view(&crate::tiling::screens(&isolated_displays()));
+        view.members
+            .iter()
+            .map(|(id, desk)| (*id, desk.clone()))
+            .collect()
+    }
+
+    fn current_desk(setup: &EditorSetup) -> (String, Option<crate::tiling::WindowId>) {
+        let state = setup.manager.state.lock().unwrap();
+        let (desk, window) = state.desks.focus();
+        (desk.to_owned(), window)
+    }
+
+    #[test]
+    fn a_floating_window_a_rule_sends_to_a_workspace_showing_elsewhere_opens_there() {
+        for (manage, side_floats) in [("float", false), ("tile", true)] {
+            for takes_focus in [false, true] {
+                let setup = two_display_setup();
+                let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                    "inner": 0, "outer": 0,
+                    "rules": [{"bundleId": "test.chat", "manage": manage, "workspace": "side"}],
+                })))
+                .unwrap();
+                settle_with(&setup, &config);
+                if side_floats {
+                    setup
+                        .manager
+                        .tiler
+                        .lock()
+                        .unwrap()
+                        .set_workspace_mode("Side", crate::tiling::tree::Mode::Float)
+                        .unwrap();
+                }
+                {
+                    let mut desktop = setup.desktop.lock().unwrap();
+                    desktop
+                        .windows
+                        .push(observed_win(7, "test.chat", "Chat", 100, 60, 300, 200));
+                    if takes_focus {
+                        desktop.focused = Some(7);
+                    }
+                }
+                settle_with(&setup, &config);
+                assert_eq!(members_of(&setup)[&7], "Side");
+                assert!(
+                    on_the_second_display(&setup, 7),
+                    "{manage}, {takes_focus}: {:?}",
+                    frame_in(&setup.desktop, 7)
+                );
+                setup
+                    .manager
+                    .desk_command(DeskVerb::Switch, Some("Media"), false)
+                    .unwrap();
+                settle_with(&setup, &config);
+                let state = setup.manager.state.lock().unwrap();
+                assert!(state.isolation.parked_frame(7).is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_sent_from_scrolling_to_a_float_workspace_on_another_display_goes_there() {
+        for verb in [DeskVerb::Send, DeskVerb::SendAndFollow] {
+            for (id, target, second) in [(2, "Code", false), (1, "Side", true)] {
+                let setup = two_display_setup();
+                let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                    "inner": 0, "outer": 0, "layout": "scrolling",
+                })))
+                .unwrap();
+                settle_with(&setup, &config);
+                setup
+                    .manager
+                    .tiler
+                    .lock()
+                    .unwrap()
+                    .set_workspace_mode(target, crate::tiling::tree::Mode::Float)
+                    .unwrap();
+                setup.desktop.lock().unwrap().focused = Some(id);
+                settle_with(&setup, &config);
+                setup
+                    .manager
+                    .desk_command(verb, Some(target), false)
+                    .unwrap();
+                settle_with(&setup, &config);
+                assert_eq!(members_of(&setup)[&id], target, "{verb:?}");
+                assert_eq!(on_the_second_display(&setup, id), second, "{verb:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_focused_window_that_crosses_displays_makes_the_workspace_it_joins_current() {
+        let config = plain_config();
+        for floats in [false, true] {
+            let setup = two_display_setup();
+            setup.desktop.lock().unwrap().focused = Some(3);
+            settle_with(&setup, &config);
+            if floats {
+                setup.manager.window_action(Action::Float, &config).unwrap();
+                settle_with(&setup, &config);
+            }
+            assert_eq!(current_desk(&setup), ("Code".into(), Some(3)));
+            let frame = frame_in(&setup.desktop, 3);
+            setup
+                .desktop
+                .lock()
+                .unwrap()
+                .windows
+                .iter_mut()
+                .find(|window| window.id == 3)
+                .unwrap()
+                .frame
+                .x = 1100;
+            assert_ne!(frame.x, 1100);
+            settle_with(&setup, &config);
+            assert_eq!(members_of(&setup)[&3], "Side", "floats: {floats}");
+            assert_eq!(current_desk(&setup), ("Side".into(), Some(3)));
+
+            for desk in ["Media", "Side"] {
+                setup
+                    .manager
+                    .desk_command(DeskVerb::Switch, Some(desk), false)
+                    .unwrap();
+            }
+            assert_eq!(setup.desktop.lock().unwrap().focused, Some(3));
+        }
+
+        let setup = two_display_setup();
+        setup.desktop.lock().unwrap().focused = Some(3);
+        settle_with(&setup, &config);
+        let right = Action::Move(crate::tiling::actions::Direction::Right);
+        setup.manager.window_action(right, &config).unwrap();
+        if members_of(&setup)[&3] == "Code" {
+            setup.manager.window_action(right, &config).unwrap();
+        }
+        assert_eq!(members_of(&setup)[&3], "Side");
+        assert_eq!(current_desk(&setup), ("Side".into(), Some(3)));
+    }
+
+    #[test]
+    fn keys_act_on_the_display_of_an_empty_workspace_switched_to() {
+        let setup = two_display_setup();
+        settle_with(&setup, &plain_config());
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+        assert_eq!(setup.manager.key_display(), None);
+        let switch = |desk| {
+            setup
+                .manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+                .unwrap();
+        };
+        switch("Media");
+        settle_with(&setup, &plain_config());
+        assert_eq!(current_desk(&setup).0, "Media");
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(1));
+        assert_eq!(setup.manager.key_display().as_deref(), Some("int"));
+
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(current_desk(&setup).0, "Code");
+        assert_eq!(setup.manager.key_display(), None);
+
+        switch("Media");
+        switch("Side");
+        assert_eq!(setup.desktop.lock().unwrap().focused, Some(2));
+        assert_eq!(setup.manager.key_display(), None);
+
+        switch("Chat");
+        switch("Media");
+        setup.desktop.lock().unwrap().focused = None;
+        settle_with(&setup, &plain_config());
+        assert_eq!(setup.manager.key_display().as_deref(), Some("int"));
     }
 
     #[test]

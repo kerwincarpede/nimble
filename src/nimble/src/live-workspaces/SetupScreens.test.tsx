@@ -1489,6 +1489,13 @@ describe("Management strip", () => {
     expect(await screen.findByRole("heading", { name: "Keys" })).toBeVisible();
   });
 
+  it("says why the nimble command is unavailable while windows are managed", async () => {
+    backend({ status: { commandError: "Unrelated file at Nimble socket path" } });
+    page();
+    expect(await screen.findByText(/command isn’t available\. Unrelated file at Nimble socket path/)).toBeVisible();
+    expect(screen.getByText("Managing windows")).toBeVisible();
+  });
+
   it("shows the failed key action without a registration warning", async () => {
     backend({ status: { keyActionError: "Unknown Workspace." } });
     page();
