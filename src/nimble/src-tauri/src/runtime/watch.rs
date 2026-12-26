@@ -165,24 +165,32 @@ fn parents(paths: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
         .collect()
 }
 
+/// Watches exactly the wanted folders, and says whether that changed anything.
+/// Old folders go first and the wanted ones are all watched again: a folder
+/// that became a link would take the watch on its target with it.
 fn watch_folders(
     debouncer: &mut Debouncer<RecommendedWatcher>,
     watched: &mut BTreeSet<PathBuf>,
     wanted: &BTreeSet<PathBuf>,
-) {
-    for path in wanted.difference(watched).cloned().collect::<Vec<_>>() {
-        if debouncer
-            .watcher()
-            .watch(&path, RecursiveMode::NonRecursive)
-            .is_ok()
-        {
-            watched.insert(path);
-        }
+) -> bool {
+    if watched == wanted {
+        return false;
     }
-    for path in watched.difference(wanted).cloned().collect::<Vec<_>>() {
-        let _ = debouncer.watcher().unwatch(&path);
-        watched.remove(&path);
+    for path in watched.difference(wanted) {
+        let _ = debouncer.watcher().unwatch(path);
     }
+    let now = wanted
+        .iter()
+        .filter(|path| {
+            debouncer
+                .watcher()
+                .watch(path, RecursiveMode::NonRecursive)
+                .is_ok()
+        })
+        .cloned()
+        .collect();
+    let earlier = std::mem::replace(watched, now);
+    earlier != *watched
 }
 
 #[derive(PartialEq, Eq)]
@@ -248,9 +256,16 @@ fn start_includes(
             while let Some(result) = next_batch(&store, &receiver, missing) {
                 missing = store.deleted();
                 let returned = result.is_none();
-                let earlier = std::mem::replace(&mut themes, ThemeFiles::find(&folder));
-                let themes_moved = earlier != themes;
-                if themes_moved {
+                let mut themes_moved = false;
+                // A folder can change between being found and being watched, so
+                // look again after each new watch.
+                loop {
+                    let found = ThemeFiles::find(&folder);
+                    if found == themes {
+                        break;
+                    }
+                    themes = found;
+                    themes_moved = true;
                     watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes));
                 }
                 if themes_moved
@@ -270,13 +285,17 @@ fn start_includes(
                 if !affected {
                     continue;
                 }
-                let (next, revision, valid) = store.include_watch_state();
-                if valid {
-                    paths = next;
-                } else {
-                    paths.extend(next);
-                }
-                watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes));
+                let revision = loop {
+                    let (next, revision, valid) = store.include_watch_state();
+                    if valid {
+                        paths = next;
+                    } else {
+                        paths.extend(next);
+                    }
+                    if !watch_folders(&mut debouncer, &mut watched, &wanted(&paths, &themes)) {
+                        break revision;
+                    }
+                };
                 if last != revision || returned {
                     let settings_changed = config::revision_part(&last, "settings")
                         != config::revision_part(&revision, "settings")
@@ -492,28 +511,6 @@ mod tests {
         }
     }
 
-    /// Writes until the change is announced: macOS can miss an event in the
-    /// moment after a watch starts.
-    #[cfg(unix)]
-    fn write_until_announced(
-        events: &mpsc::Receiver<Option<String>>,
-        file: &str,
-        path: &Path,
-        text: &str,
-    ) {
-        let announced = (0..10).any(|_| {
-            std::fs::write(path, text).unwrap();
-            let until = std::time::Instant::now() + Duration::from_secs(2);
-            std::iter::from_fn(|| {
-                events
-                    .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
-                    .ok()
-            })
-            .any(|heard| heard.as_deref() == Some(file))
-        });
-        assert!(announced, "{file} was not announced");
-    }
-
     #[cfg(unix)]
     fn watched_folder(folder: &Path) -> (ConfigWatch, mpsc::Receiver<Option<String>>) {
         let store = ConfigStore::new(folder).upgraded();
@@ -570,10 +567,10 @@ mod tests {
         std::fs::write(&studio, "type = \"bar\"\n").unwrap();
         std::os::unix::fs::symlink(&studio, config.join("presets/studio.toml")).unwrap();
         let (_watch, events) = watched_folder(&config);
-        for name in ["Studio", "Again"] {
-            let text = format!("type = \"bar\"\nname = \"{name}\"\n");
-            write_until_announced(&events, "presets", &studio, &text);
-        }
+        std::fs::write(&studio, "type = \"bar\"\nname = \"Studio\"\n").unwrap();
+        announced(&events, "presets");
+        std::fs::write(&studio, "type = \"bar\"\nname = \"Again\"\n").unwrap();
+        announced(&events, "presets");
     }
 
     #[cfg(unix)]
@@ -587,8 +584,8 @@ mod tests {
         std::fs::rename(&config, &moved).unwrap();
         std::os::unix::fs::symlink(&moved, &config).unwrap();
         announced(&events, "presets");
-        let added = moved.join("presets/new.toml");
-        write_until_announced(&events, "presets", &added, "type = \"bar\"\n");
+        std::fs::write(moved.join("presets/new.toml"), "type = \"bar\"\n").unwrap();
+        announced(&events, "presets");
     }
 
     #[test]
