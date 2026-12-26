@@ -309,6 +309,7 @@ impl Snapshot {
         rename_key(&mut self.zone_assignments, old, new);
         rename_key(&mut self.workspace_modes, old, new);
         rename_key(&mut self.scrolling_amounts, old, new);
+        rename_key(&mut self.main_areas, old, new);
         rename_values(self.selected.values_mut(), old, new);
         rename_values([&mut self.current], old, new);
         rename_values(
@@ -474,6 +475,13 @@ mod tests {
             Peek {
                 left: 0.1,
                 right: 0.1,
+            },
+        );
+        snapshot.main_areas.insert(
+            "Code".into(),
+            crate::tiling::main_stack::MainArea {
+                count: 2,
+                size: Some(70.0),
             },
         );
         let saved = serde_json::to_string(&snapshot).unwrap();
