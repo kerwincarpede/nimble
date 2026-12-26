@@ -83,6 +83,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
     });
   };
   const runNow = async () => {
+    if (running) return;
     setError(null);
     const fresh = draft.trim() !== committed.current.text || Date.now() - committed.current.at < JUST_SAVED_MS;
     if (!(await commit())) return;
@@ -127,7 +128,7 @@ function HookCard({ hook, field, title, placeholder, tiling, disabled, save, res
       {error && <p className="notice bad" role="alert"><Icon name="warn" /><span>{error}</span></p>}
       <div className="ws-actions">
         <button type="button" className="btn ghost" disabled={disabled || (!draft && !saved)} onMouseDown={(event) => event.preventDefault()} onClick={() => { setDraft(""); void commit(""); }}>Clear</button>
-        <button type="button" className="btn" disabled={disabled || running || !draft.trim() || !canRun} onClick={() => void runNow()}
+        <button type="button" className="btn" disabled={disabled || !draft.trim() || !canRun} aria-disabled={running || undefined} onClick={() => void runNow()}
           title={canRun ? undefined : "Events run while Nimble manages windows"} aria-describedby={canRun ? undefined : `${id}-why`}>{running ? "Running…" : "Run now"}</button>
         {!canRun && <span id={`${id}-why`} className="visually-hidden">Events run while Nimble manages windows</span>}
       </div>

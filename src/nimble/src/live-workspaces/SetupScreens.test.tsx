@@ -20,12 +20,13 @@ const row = (name: string): NamedWorkspace => ({ name, color: null, displays: []
 const hisense = { id: "H-1", name: "HISENSE", primary: true, workArea: { x: 0, y: 0, width: 3840, height: 2160 } };
 const builtIn = { id: "B-1", name: "Built-in", primary: false, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 
-function backend({ tiling = null, status = {}, problem = null, saveError = null, reorderWait, manageError }: {
+function backend({ tiling = null, status = {}, problem = null, saveError = null, reorderWait, hookWait, manageError }: {
   tiling?: TilingSettings | null;
   status?: Partial<ManagementStatus>;
   problem?: string | null;
   saveError?: string | null;
   reorderWait?: Promise<void>;
+  hookWait?: Promise<void>;
   manageError?: string;
 } = {}) {
   let value: WorkspaceSnapshot = {
@@ -65,7 +66,11 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
             ...(request.action === "enable" && { enabled: true, ownership: "manager" as const }), ...(request.action === "disable" && { enabled: false, ownership: "disabled" as const }) } };
           manages.push(JSON.stringify(request.action));
           return value;
-        case "runHook": return hookRuns();
+        case "runHook": {
+          const result = hookRuns();
+          await hookWait;
+          return result;
+        }
         case "recordKeys": return null;
       }
     },
@@ -853,6 +858,24 @@ describe("Events", () => {
     expect(saves[2].hooks).toEqual({ focusChanged: "statusbar --trigger front_app_switched" });
 
     expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
+  });
+
+  it("keeps Run now focusable while its command runs, and runs it once", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const { hookRuns } = backend({ tiling: { hooks: { focusChanged: "sleep 5" } }, hookWait: new Promise<void>((resolve) => { finish = resolve; }) });
+    page();
+    await open(user, /^Events/);
+    const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
+    await user.click(focus.getByRole("button", { name: "Run now" }));
+    const running = await focus.findByRole("button", { name: "Running…" });
+    expect(running).toBeEnabled();
+    expect(running).toHaveAttribute("aria-disabled", "true");
+    expect(running).toHaveFocus();
+    await user.keyboard("{Enter}");
+    finish();
+    expect(await focus.findByRole("button", { name: "Run now" })).toHaveFocus();
+    expect(hookRuns).toHaveBeenCalledTimes(1);
   });
 
   it("forgets a failure once its command is cleared", async () => {

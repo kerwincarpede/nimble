@@ -567,7 +567,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         openCode={() => void openTiling()} openKeys={() => goTo({ kind: "keys" })} showGuide={showGuide} />
       {(snapshot.problem || error || (failure && !dialogue)) && <div role="alert" className="notice bad">
         <Icon name="warn" />
-        <div>{failure?.message ?? snapshot.problem ?? error} <button type="button" className="btn" onClick={() => { setFailure(null); void reload(); }}>Reload</button> {codeButton}</div>
+        <div>{failure?.message ?? snapshot.problem ?? error} <button type="button" className="btn" onClick={() => { setFailure(null); void reload(); focusOn(TITLE_ID); }}>Reload</button> {codeButton}</div>
       </div>}
       {snapshot.notice && snapshot.notice !== dismissedNotice && <div role="alert" className="notice warn">
         <Icon name="warn" />

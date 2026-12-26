@@ -1497,6 +1497,22 @@ describe("WorkspacePage", () => {
     expect(await within(inspector()).findByRole("button", { name: "Writing. Rename" })).toBeInTheDocument();
   });
 
+  it("keeps the keyboard on Update from what's open while Nimble looks", async () => {
+    const user = userEvent.setup();
+    let finish = () => {};
+    const looked = new Promise<OpenWindows>((resolve) => { finish = () => resolve({ ...openWindows(), available: false, reason: "Grant Accessibility first." }); });
+    backend({ profiles: [{ ...clientWork, layouts: [measuredDesk] }, writing], open: () => looked });
+    renderPage();
+    const windows = await screen.findByRole("region", { name: "Windows" });
+    await user.click(within(windows).getByRole("button", { name: /^Update from what's open/ }));
+    const looking = within(windows).getByRole("button", { name: /^Looking at what's open/ });
+    expect(looking).toBeEnabled();
+    expect(looking).toHaveFocus();
+    finish();
+    expect(await screen.findByText("Grant Accessibility first.")).toBeInTheDocument();
+    expect(within(windows).getByRole("button", { name: /^Update from what's open/ })).toHaveFocus();
+  });
+
   it("captures and updates window positions from what's open", async () => {
     const user = userEvent.setup();
     let open: () => OpenWindows = () => openWindows();
@@ -1552,7 +1568,7 @@ describe("WorkspacePage", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: /^Update from what's open/ }));
-    expect(screen.getByRole("button", { name: "Looking at what's open…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Looking at what's open…" })).toHaveAttribute("aria-disabled", "true");
     orderItem("Figma").focus();
     await user.keyboard("{Enter}");
     const heading = within(itemDetails()).getByRole("heading", { name: "Figma" });

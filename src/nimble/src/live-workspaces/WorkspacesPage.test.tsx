@@ -150,6 +150,20 @@ describe("Workspaces", () => {
     expect((await menu()).getAllByRole("listitem")[1]).toHaveTextContent("⌥1");
   });
 
+  it("puts the keyboard on the page title after Reload clears an error", async () => {
+    const user = userEvent.setup();
+    const { reject } = backend([first, second]);
+    render(<WorkspacesPage />);
+    (await entry("Code")).focus();
+    reject("The disk is full");
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    const alert = await screen.findByRole("alert");
+    reject("");
+    await user.click(within(alert).getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.queryByText("The disk is full")).toBeNull());
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
   it("leaves focus alone after a reorder that moved nothing or wasn't saved", async () => {
     const user = userEvent.setup();
     const { edits, reject, replaceWorkspaces } = backend([first, second]);
