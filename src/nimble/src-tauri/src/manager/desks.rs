@@ -676,9 +676,9 @@ impl Desks {
         screens: &[Screen],
         isolated: bool,
         held: &BTreeSet<WindowId>,
-    ) {
+    ) -> bool {
         if screens.is_empty() {
-            return;
+            return false;
         }
         self.members
             .retain(|_, name| self.config.index(name).is_some());
@@ -686,11 +686,12 @@ impl Desks {
         if self.config.named.is_empty() {
             self.excluded_frames.clear();
             self.observed_focus = focused;
-            return;
+            return false;
         }
         let previous_excluded = std::mem::take(&mut self.excluded_frames);
         let mut sent_now = Vec::new();
         let mut focus_moved = false;
+        let mut shown_by_focus = false;
         let now = std::time::Instant::now();
         self.fresh.retain(|_, fresh| {
             now.saturating_duration_since(fresh.at) < crate::tiling::title_latch::SETTLE
@@ -765,6 +766,7 @@ impl Desks {
                     || self.fresh.get(&id).is_some_and(|fresh| fresh.sent)
                     || self.is_selected(&desk, screens))
             {
+                shown_by_focus = !self.is_selected(&desk, screens);
                 self.select(&desk, screens);
                 self.remember(&desk, id);
             }
@@ -777,6 +779,7 @@ impl Desks {
             }
         }
         self.reopen.ready = true;
+        shown_by_focus
     }
 
     /// The windows a rule sent to a Workspace that isn't showing and that are still to be

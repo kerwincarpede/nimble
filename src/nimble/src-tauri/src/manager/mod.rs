@@ -358,7 +358,8 @@ struct State {
     /// Pausing, a display change and some edits bring every Workspace's
     /// windows back; this hides the others once hiding is ready.
     rehide: Rehide,
-    /// The current Workspace moved to another display; select it there.
+    /// The current Workspace moved to another display, or a new window's
+    /// focus made it current; select it there.
     reselect_current: bool,
     tiling_config: crate::tiling::TilingConfig,
     tiling_unread: bool,
@@ -3094,8 +3095,9 @@ impl Manager {
         sample
     }
 
-    /// Switches to the current Workspace on the display it moved to, so its
-    /// windows show there and that display's other Workspace's windows hide.
+    /// Switches to a current Workspace that a new window's focus or a move to
+    /// another display made current, so its windows show there and that
+    /// display's other Workspace's windows hide.
     fn reselect_moved_current(&self) {
         let desk = {
             let mut state = self.state.lock().unwrap();
@@ -3278,13 +3280,14 @@ impl Manager {
                 if restoring && tiler.restart.pending.is_none() {
                     state.desks.acknowledge_focus(focused);
                 }
-                state.desks.observe_with_mode(
+                let shown_by_focus = state.desks.observe_with_mode(
                     &tiler.observed,
                     focused,
                     &screens,
                     topology.is_some(),
                     &tiler.held_newcomers(),
                 );
+                state.reselect_current |= shown_by_focus && topology.is_some();
                 if !state.paused
                     && let Some(topology) = &topology
                 {
@@ -13179,6 +13182,52 @@ mod tests {
                 .iter()
                 .all(|change| change.sent.is_none())
         );
+    }
+
+    #[test]
+    fn a_new_window_that_shows_its_workspace_brings_that_whole_workspace_into_view() {
+        let ChatJourney {
+            desktop,
+            manager,
+            _dir,
+            ..
+        } = chat_journey();
+        let mut config = Default::default();
+        let mut tick = || {
+            std::thread::sleep(std::time::Duration::from_millis(520));
+            manager.tile(&mut config, || Ok(chat_rule_config()));
+        };
+        let open = |id, bundle: &str| {
+            let mut state = desktop.lock().unwrap();
+            state
+                .windows
+                .push(observed_win(id, bundle, bundle, 300, 120, 360, 260));
+            state.focused = Some(id);
+        };
+        let parked = |id| {
+            let state = manager.state.lock().unwrap();
+            state.isolation.parked_frame(id).is_some()
+        };
+        open(5, "test.notes");
+        tick();
+        tick();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
+        tick();
+        assert!(!parked(1) && parked(5));
+
+        open(3, "test.chat");
+        tick();
+        tick();
+        assert_eq!(manager.state.lock().unwrap().desks.focus(), ("2", Some(3)));
+        assert!(!parked(3));
+        assert!(!parked(5), "the other window of Workspace 2 shows");
+        assert!(parked(1), "Workspace 1 hides");
+        assert_eq!(desktop.lock().unwrap().focused, Some(3));
+
+        manager.desk_command(DeskVerb::Back, None, false).unwrap();
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
     }
 
     fn chat_rule_to(desk: &str) -> crate::tiling::TilingConfig {
