@@ -28,7 +28,9 @@ use tauri::AppHandle;
 use crate::runtime::action::AppId;
 use crate::tiling::WindowHandle;
 
-use super::{AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess, managed};
+use super::{
+    AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess, WindowKind, managed,
+};
 
 use crate::macos_ax::*;
 
@@ -128,17 +130,8 @@ impl Desktop {
         &self,
         (window, _, _): &(CFType, i32, String),
     ) -> Option<String> {
-        let subrole = string(window, "AXSubrole").ok()?;
-        if subrole.is_some_and(|subrole| subrole != "AXStandardWindow") {
-            return None;
-        }
-        let minimized = attribute(window, "AXMinimized")
-            .ok()?
-            .and_then(|value| value.downcast::<CFBoolean>());
-        if minimized.is_some_and(bool::from) {
-            return None;
-        }
-        Some(format!("{:p}", window.as_CFTypeRef()))
+        matches!(read_kind(window), Ok(WindowKind::Main | WindowKind::Fixed))
+            .then(|| format!("{:p}", window.as_CFTypeRef()))
     }
 
     pub(in crate::workspace) fn displays(&self) -> Result<Vec<Display>, String> {
@@ -363,6 +356,35 @@ fn frame(element: &CFType) -> Result<Rect, String> {
     })
 }
 
+fn flag(element: &CFType, name: &str) -> Result<bool, String> {
+    Ok(attribute(element, name)?
+        .and_then(|value| value.downcast::<CFBoolean>())
+        .is_some_and(bool::from))
+}
+
+fn window_kind(subrole: Option<&str>, minimised: bool, movable: bool) -> WindowKind {
+    if minimised {
+        WindowKind::Minimised
+    } else if subrole.is_some_and(|subrole| subrole != "AXStandardWindow") {
+        WindowKind::Other
+    } else if movable {
+        WindowKind::Main
+    } else {
+        WindowKind::Fixed
+    }
+}
+
+fn read_kind(window: &CFType) -> Result<WindowKind, String> {
+    let movable = flag(window, "AXFullScreen").unwrap_or(false)
+        || (settable(window, "AXPosition").unwrap_or(true)
+            && settable(window, "AXSize").unwrap_or(true));
+    Ok(window_kind(
+        string(window, "AXSubrole")?.as_deref(),
+        flag(window, "AXMinimized")?,
+        movable,
+    ))
+}
+
 fn settable(element: &CFType, name: &str) -> Result<bool, String> {
     match attribute_settable(element, &CFString::new(name)) {
         Ok(settable) => Ok(settable),
@@ -400,6 +422,15 @@ impl WindowAccess for Desktop {
 
     fn app_identity(&self, app: &AppId) -> super::WindowIdentity {
         app_identity(app)
+    }
+
+    fn hidden_by_nimble(&self, (window, _, _): &Self::Handle) -> bool {
+        crate::tiling::macos::window_number(window)
+            .is_some_and(|number| crate::manager::hidden_window_number(number.into()))
+    }
+
+    fn kind(&self, (window, _, _): &Self::Handle) -> WindowKind {
+        read_kind(window).unwrap_or(WindowKind::Other)
     }
 
     fn unhide_app(&self, app: &AppId) {
@@ -542,11 +573,7 @@ impl WindowAccess for Desktop {
         if string(window, "AXTitle")?.unwrap_or_default() != *title {
             return Err(super::WINDOW_CHANGED.into());
         }
-        let minimized =
-            attribute(window, "AXMinimized")?.and_then(|value| value.downcast::<CFBoolean>());
-        let fullscreen =
-            attribute(window, "AXFullScreen")?.and_then(|value| value.downcast::<CFBoolean>());
-        if minimized.is_some_and(bool::from) || fullscreen.is_some_and(bool::from) {
+        if flag(window, "AXMinimized")? || flag(window, "AXFullScreen")? {
             return Err(
                 "Leave full screen or restore the minimised window, then run the Bench again."
                     .into(),
@@ -582,6 +609,13 @@ impl WindowAccess for Desktop {
         autoreleasepool(|_| {
             let app = NSRunningApplication::runningApplicationWithProcessIdentifier(*pid)
                 .ok_or("The application has closed.")?;
+            if flag(window, "AXMinimized").unwrap_or(false) {
+                set_attribute(
+                    window,
+                    &CFString::new("AXMinimized"),
+                    &CFBoolean::false_value().as_CFType(),
+                );
+            }
             set_attribute(
                 window,
                 &CFString::new("AXMain"),
@@ -796,6 +830,18 @@ mod tests {
             unsafe { libc::geteuid() },
             "yabai"
         ));
+    }
+
+    #[test]
+    fn a_palette_a_minimised_window_and_a_fixed_one_are_not_the_main_window() {
+        let standard = Some("AXStandardWindow");
+        assert_eq!(window_kind(standard, false, true), WindowKind::Main);
+        assert_eq!(window_kind(None, false, true), WindowKind::Main);
+        assert_eq!(window_kind(standard, false, false), WindowKind::Fixed);
+        assert_eq!(window_kind(standard, true, true), WindowKind::Minimised);
+        for subrole in ["AXFloatingWindow", "AXDialog", "AXUnknown"] {
+            assert_eq!(window_kind(Some(subrole), false, true), WindowKind::Other);
+        }
     }
 
     #[test]

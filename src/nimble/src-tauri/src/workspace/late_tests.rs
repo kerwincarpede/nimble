@@ -4,7 +4,9 @@ use super::*;
 use crate::{
     runtime::action::PlatformTargets,
     tiling::tree::Mode,
-    workspace::layout::{Display, Placement, PlacementResult, Rect, RelativeRect, Window},
+    workspace::layout::{
+        Display, Placement, PlacementResult, Rect, RelativeRect, Window, WindowKind,
+    },
 };
 
 #[derive(Default)]
@@ -16,6 +18,9 @@ struct Scripted {
     managed: bool,
     moving: Cell<usize>,
     minimised: Cell<bool>,
+    kinds: Vec<(u32, WindowKind)>,
+    parked: Vec<u32>,
+    refused: Vec<u32>,
 }
 
 impl WindowAccess for Scripted {
@@ -46,10 +51,22 @@ impl WindowAccess for Scripted {
             })
             .collect())
     }
+    fn kind(&self, window: &u32) -> WindowKind {
+        self.kinds
+            .iter()
+            .find(|(other, _)| other == window)
+            .map_or(WindowKind::Main, |(_, kind)| *kind)
+    }
+    fn hidden_by_nimble(&self, window: &u32) -> bool {
+        self.parked.contains(window)
+    }
     fn unhide_app(&self, _: &AppId) {
         self.log.borrow_mut().push("unhide".into());
     }
     fn place(&self, window: &u32, _: &AppId, _: Rect) -> Result<(), String> {
+        if self.refused.contains(window) {
+            return Err("This window can't be resized.".into());
+        }
         self.log.borrow_mut().push(format!("place {window}"));
         Ok(())
     }
@@ -742,6 +759,109 @@ fn a_missing_title_is_named_and_still_awaited() {
     assert_eq!(log(&plan), ["place 2"]);
 }
 
+#[test]
+fn a_palette_or_a_minimised_window_never_hides_the_apps_real_window() {
+    let slots = [slot("code", None)];
+    for extra in [WindowKind::Other, WindowKind::Minimised, WindowKind::Fixed] {
+        let plan = plan(
+            Scripted {
+                windows: RefCell::new(vec![(2, "Find".into()), (1, "main.rs".into())]),
+                kinds: vec![(2, extra)],
+                ..Default::default()
+            },
+            &slots,
+        );
+        let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+        let placed = late.place(
+            &item("code", None),
+            &ItemResult::Reused,
+            Duration::ZERO,
+            Duration::ZERO,
+            || Ok(()),
+        );
+        assert!(
+            matches!(&placed[0], PlacementResult::Restored { .. }),
+            "{extra:?} {placed:?}"
+        );
+        assert_eq!(log(&plan), ["place 1"]);
+    }
+}
+
+#[test]
+fn the_main_window_takes_its_place_after_a_splash_screen() {
+    for (splash, refused, desk, expected) in [
+        (WindowKind::Fixed, vec![1], None, vec!["place 2"]),
+        (WindowKind::Other, vec![1], None, vec!["place 2"]),
+        (WindowKind::Other, vec![], None, vec!["place 1", "place 2"]),
+        (
+            WindowKind::Other,
+            vec![],
+            Some("Dev"),
+            vec!["send 1 Dev", "send 2 Dev"],
+        ),
+    ] {
+        let slots = [slot("code", desk)];
+        let plan = plan(
+            Scripted {
+                windows: RefCell::new(vec![(1, "Splash".into())]),
+                arrives: RefCell::new(Some((3, 2, "Main".into()))),
+                kinds: vec![(1, splash)],
+                managed: desk.is_some(),
+                refused,
+                ..Default::default()
+            },
+            &slots,
+        );
+        let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+        late.place(
+            &item("code", None),
+            &ItemResult::HandedOff,
+            Duration::ZERO,
+            PATIENT,
+            || Ok(()),
+        );
+        late.finish(|| Ok(()), |_, _| {});
+        assert_eq!(log(&plan), expected);
+        assert!(matches!(
+            &late.results()[0],
+            PlacementResult::Restored { .. }
+        ));
+        assert_eq!(late.focus.as_ref().map(|(_, window)| *window), Some(2));
+    }
+}
+
+#[test]
+fn a_running_app_with_only_a_fixed_window_is_not_waited_for() {
+    let slots = [slot("code", None)];
+    let plan = plan(
+        Scripted {
+            windows: RefCell::new(vec![(1, "Calculator".into())]),
+            kinds: vec![(1, WindowKind::Fixed)],
+            refused: vec![1],
+            ..Default::default()
+        },
+        &slots,
+    );
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    late.place(
+        &item("code", None),
+        &ItemResult::Reused,
+        Duration::ZERO,
+        Duration::ZERO,
+        || Ok(()),
+    );
+    late.after_item(true, || Ok(()), |_, _| {});
+    late.finish(|| Ok(()), |_, _| {});
+    let LayoutPlan::Selected { desktop, .. } = &plan else {
+        unreachable!()
+    };
+    assert_eq!(desktop.desktop.reads.get(), 1);
+    assert_eq!(
+        late.results(),
+        [PlacementResult::skipped("This window can't be resized.")]
+    );
+}
+
 #[derive(Default)]
 struct Opened(RefCell<Vec<String>>);
 
@@ -837,4 +957,55 @@ fn a_bench_without_saved_places_still_reads_its_apps_windows() {
             panic!("a Bench without apps has no windows to read")
         });
     assert!(matches!(unread, LayoutPlan::None));
+}
+
+#[test]
+fn switch_brings_the_first_window_you_can_see_to_the_front() {
+    let titled = |id: &str, title: &str| Placement {
+        title: title.into(),
+        ..slot(id, None)
+    };
+    let slots = [
+        titled("draft", "Draft"),
+        titled("notes", "Notes"),
+        titled("later", "Later"),
+    ];
+    let windows = || {
+        RefCell::new(vec![
+            (1, "Draft".into()),
+            (2, "Notes".into()),
+            (3, "Later".into()),
+        ])
+    };
+    let front = |desktop: Scripted, slots: &[Placement]| {
+        let plan = plan(desktop, slots);
+        let mut focus = None;
+        for id in ["draft", "notes", "later"] {
+            let (_, found) = switch_item_placements(
+                &plan,
+                &item(id, None),
+                Platform::Macos,
+                &ItemResult::Reused,
+                false,
+                || Ok(()),
+            );
+            prefer_in_view(&plan, &mut focus, found);
+        }
+        focus.map(|(_, window)| window)
+    };
+    let all = |minimised: &[u32], parked: &[u32]| Scripted {
+        windows: windows(),
+        kinds: minimised
+            .iter()
+            .map(|window| (*window, WindowKind::Minimised))
+            .collect(),
+        parked: parked.to_vec(),
+        ..Default::default()
+    };
+    assert_eq!(front(all(&[], &[]), &slots), Some(1));
+    assert_eq!(front(all(&[1], &[]), &slots), Some(2));
+    assert_eq!(front(all(&[], &[1]), &slots), Some(2));
+    assert_eq!(front(all(&[1], &[2]), &slots), Some(3));
+    assert_eq!(front(all(&[1, 2, 3], &[]), &slots), Some(1));
+    assert_eq!(front(all(&[1], &[2]), &[]), Some(3));
 }

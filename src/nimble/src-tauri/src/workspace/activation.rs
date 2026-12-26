@@ -17,7 +17,7 @@ use super::{
     apps,
     layout::{
         Display, EXCLUDED_PLACEMENT, LayoutOutcome, Placement, PlacementResult, WAYLAND_GUIDANCE,
-        WindowAccess, ambiguous_placements, inspect_existing_on, is_app_excluded,
+        WindowAccess, ambiguous_placements, in_view, inspect_existing_on, is_app_excluded,
         restore_on_with_focus, select, summarize_placements,
     },
     profiles::Profile,
@@ -1271,16 +1271,18 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
         }
         let handle = (*item_result == ItemResult::Reused)
             .then(|| {
-                desktop.windows(app).ok().and_then(|mut list| {
-                    let idx = list.iter().position(|window| {
-                        !is_app_excluded(
-                            tiling,
-                            platform,
-                            app,
-                            &desktop.window_identity(&window.handle, app),
-                        )
-                    })?;
-                    Some(list.swap_remove(idx).handle)
+                desktop.windows(app).ok().and_then(|list| {
+                    list.into_iter()
+                        .map(|window| window.handle)
+                        .filter(|handle| {
+                            !is_app_excluded(
+                                tiling,
+                                platform,
+                                app,
+                                &desktop.window_identity(handle, app),
+                            )
+                        })
+                        .min_by_key(|handle| (!in_view(desktop, handle), desktop.kind(handle)))
                 })
             })
             .flatten();

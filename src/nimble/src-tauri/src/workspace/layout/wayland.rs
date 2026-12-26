@@ -328,6 +328,16 @@ impl WindowAccess for Desktop {
         }
     }
 
+    fn kind(&self, (window, _): &Self::Handle) -> super::WindowKind {
+        match self.window(u64::from(*window)) {
+            Some(found) if found.minimised && !found.hidden_by_nimble => {
+                super::WindowKind::Minimised
+            }
+            Some(found) if found.manageable() => super::WindowKind::Main,
+            _ => super::WindowKind::Other,
+        }
+    }
+
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String> {
         // A window the user minimised, as a Leader Cut hide does, is still
         // the Bench's to place.

@@ -552,6 +552,16 @@ impl WindowAccess for Desktop {
         hidden_by_nimble(*window)
     }
 
+    fn kind(&self, (window, _, _): &Self::Handle) -> super::WindowKind {
+        if unsafe { IsIconic(*window) }.as_bool() && !hidden_by_nimble(*window) {
+            super::WindowKind::Minimised
+        } else if normal_window(*window) {
+            super::WindowKind::Main
+        } else {
+            super::WindowKind::Other
+        }
+    }
+
     fn send_to_desk(&self, (window, pid, _): &Self::Handle, desk: &str) -> Result<(), String> {
         managed::send(*pid as i32, &managed_handle(*window), desk)
     }

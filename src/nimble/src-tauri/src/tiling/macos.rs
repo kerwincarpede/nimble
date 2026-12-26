@@ -186,7 +186,7 @@ fn symbols() -> &'static Symbols {
     })
 }
 
-fn window_number(element: &CFType) -> Option<u32> {
+pub(crate) fn window_number(element: &CFType) -> Option<u32> {
     read_window_number(element, None).ok().flatten()
 }
 
