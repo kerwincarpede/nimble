@@ -180,7 +180,8 @@ function Bar() {
   const active = presetValues(state?.display.preset);
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   const runningBench = state?.bench && !isTerminal(state.bench) ? state.bench.id : null;
-  const failure = failed?.workspace === currentName && failed.bench === runningBench ? failed.message : null;
+  if (failed && (failed.workspace !== currentName || failed.bench !== runningBench)) setFailed(null);
+  const failure = failed?.message ?? null;
   const capsuleMotion = Boolean(state);
   const paired = state?.display.layout === "notch-tab" || state?.display.moreBars
     || (state?.platform === "macos" && state.display.notchHeight > 0 && ["bottom", "rail-left", "rail-right"].includes(state.display.layout));

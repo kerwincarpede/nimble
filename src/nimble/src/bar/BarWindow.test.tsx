@@ -186,6 +186,23 @@ describe("Workspace bar", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("forgets a bar error for good once another Workspace has shown", async () => {
+    const user = userEvent.setup();
+    const state = displayState(5, false);
+    mockCommands({
+      bar_state: () => state,
+      bar_switch_workspace: () => { throw new Error("Could not switch"); },
+    });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: "Workspace 4" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch");
+    const rows = state.workspaces.rows.map((row) => ({ ...row, showing: row.name === "4" ? true : row.name === "Code" ? false : row.showing }));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, workspaces: { ...state.workspaces, rows } }));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3 }));
+    expect(screen.getByRole("button", { name: "Workspace Code" })).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("steps through only this display's Workspaces with the wheel over them, a notch at a time", async () => {
     const state = displayState(5, false);
     const rows = state.workspaces.rows.map((row) => (row.name === "4" ? { ...row, showing: false } : row));
