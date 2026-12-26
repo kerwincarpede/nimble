@@ -51,10 +51,6 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onReloa
 }) {
   const [base, setBase] = useState(snapshot);
   const [reload, setReload] = useState<"asked" | "applied" | "done" | null>(null);
-  if ((reload === "asked" || reload === "applied") && snapshot.revision !== base.revision) {
-    setBase(snapshot);
-    setReload(reload === "asked" ? "done" : null);
-  }
   const { status } = snapshot;
   const { tiling, workspaces } = base;
   const connected = status.displays;
@@ -71,6 +67,15 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onReloa
   const [removed, setRemoved] = useState<string[]>([]);
   const savedKeys: DragKeys = { zoneDragModifier: tiling?.zoneDragModifier, desktopZoneDragModifier: tiling?.desktopZoneDragModifier };
   const [dragKeys, setDragKeys] = useState<DragKeys>(savedKeys);
+  if ((reload === "asked" || reload === "applied") && snapshot.revision !== base.revision) {
+    const now = snapshot.tiling;
+    if (reload === "asked") setDragKeys({
+      zoneDragModifier: dragKeys.zoneDragModifier === savedKeys.zoneDragModifier ? now?.zoneDragModifier : dragKeys.zoneDragModifier,
+      desktopZoneDragModifier: dragKeys.desktopZoneDragModifier === savedKeys.desktopZoneDragModifier ? now?.desktopZoneDragModifier : dragKeys.desktopZoneDragModifier,
+    });
+    setBase(snapshot);
+    setReload(reload === "asked" ? "done" : null);
+  }
   const draft = history.value;
   const { platform, wayland } = useHost();
   const [overlay, setOverlay] = useState<string | null>(null);

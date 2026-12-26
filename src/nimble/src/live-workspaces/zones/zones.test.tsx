@@ -498,6 +498,23 @@ describe("recovering in the zone editor", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it("takes a drag key changed outside Nimble when it reloads", async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn().mockRejectedValueOnce("The configuration changed outside Nimble. Reload it before saving.").mockResolvedValue(undefined);
+    const saveKeys = vi.fn().mockResolvedValue(true);
+    const close = vi.fn();
+    const editor = (snapshot: WorkspaceSnapshot) => <ZoneEditor snapshot={snapshot} target={{ level: DEFAULT_LEVEL }} onApply={onApply} onReload={vi.fn()} onClose={close} onSaveDragKeys={saveKeys} />;
+    const { rerender } = render(editor(base));
+    await user.click(screen.getByRole("switch", { name: "Use zones" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(await screen.findByRole("button", { name: "Reload" }));
+    rerender(editor({ ...base, revision: "r2", tiling: { ...base.tiling, zoneDragModifier: "shift", desktopZoneDragModifier: "shift" } }));
+    expect(screen.getByRole("combobox", { name: "Hold while dragging" })).toHaveTextContent("Shift");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(saveKeys).not.toHaveBeenCalled();
+  });
+
   it("reloads after an outside change and applies the same edits", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn().mockRejectedValueOnce("The configuration changed outside Nimble. Reload it before saving.").mockResolvedValue(undefined);
