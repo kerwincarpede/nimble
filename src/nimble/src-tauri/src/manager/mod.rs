@@ -5691,7 +5691,9 @@ static EXIT_RECOVERY: quitting::Recovery = quitting::Recovery::new();
 fn recover_then_quit(app: &tauri::AppHandle, manager: &'static Manager, code: i32) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(error) = manager.exit() {
+        let recovered = quitting::within(quitting::TIME_TO_RECOVER, move || manager.exit())
+            .unwrap_or_else(|| Err("It took too long.".into()));
+        if let Err(error) = recovered {
             eprintln!("Could not recover Nimble's windows before quitting: {error}");
         }
         let system_waits = EXIT_RECOVERY.finish();
