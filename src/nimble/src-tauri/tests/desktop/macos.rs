@@ -594,6 +594,15 @@ impl System {
         })
     }
 
+    pub fn hide_app(&self, pid: i32) -> Result<(), String> {
+        autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .is_some_and(|app| app.hide())
+        })
+        .then_some(())
+        .ok_or_else(|| format!("macOS did not hide the app with process {pid}."))
+    }
+
     pub fn normal_windows(&self, pid: i32) -> usize {
         window_info(kCGWindowListOptionOnScreenOnly)
             .iter()
