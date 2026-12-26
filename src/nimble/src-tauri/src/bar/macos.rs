@@ -1421,12 +1421,7 @@ fn take_keyboard(target: String) -> Option<String> {
     let app = APP.get()?;
     DESKTOP.with_borrow(|desktop| {
         let panel = desktop.panels.get(&target)?;
-        let mut backend = AppKit { app };
-        if !backend.take_keyboard(panel) {
-            return None;
-        }
-        backend.watch_click_away(&target);
-        Some(target)
+        window::hold_keyboard(&mut AppKit { app }, &target, panel).then_some(target)
     })
 }
 
@@ -1968,8 +1963,31 @@ pub(super) fn place_notice(app: &AppHandle, label: &str, card: NoticeCard) -> Re
     })
 }
 
-pub(super) fn pin_panel(_app: &AppHandle, _label: &str) -> Result<(), String> {
-    Ok(())
+pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    on_main(app, move |_| {
+        let open = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .details
+            .get(&label)
+            .is_some();
+        let pinned = DESKTOP.with_borrow(|desktop| {
+            window::pin_panel(
+                &mut AppKit { app: &handle },
+                &label,
+                desktop.panels.get(&label).filter(|panel| panel.shown),
+                open,
+            )
+        });
+        if pinned {
+            HOVER.replace(None);
+            refresh_pointer_watch();
+        }
+    })
 }
 
 pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
