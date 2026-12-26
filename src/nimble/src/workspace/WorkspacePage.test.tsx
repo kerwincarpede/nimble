@@ -784,6 +784,31 @@ describe("WorkspacePage", () => {
     expect(edit.getByText("Its window is the one with your home folder’s name in the title.")).toBeInTheDocument();
   });
 
+  it("forgets a refused launch once a newer run starts, but not the run that refused it", async () => {
+    const user = userEvent.setup();
+    let now: Activation | null = null;
+    const other = { profileId: "writing", profileName: "Writing", items: [] };
+    backend({
+      activation: () => now,
+      activate: () => {
+        now = running("running", { ...other, id: 8 });
+        throw new Error("A Bench is already running.");
+      },
+    });
+    renderPage();
+    await loaded();
+    await user.click(await within(inspector()).findByRole("button", { name: "Launch" }));
+    expect(await within(inspector()).findByRole("alert")).toHaveTextContent("A Bench is already running.");
+    now = running("finished", { ...other, id: 8 });
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Launch" })).toBeEnabled(), { timeout: 2000 });
+    expect(within(inspector()).getByRole("alert")).toHaveTextContent("A Bench is already running.");
+
+    now = running("finished", { id: 9 });
+    await act(() => emit("workspace://activation"));
+    expect(await screen.findByText("Client work is ready · 2 of 2")).toBeInTheDocument();
+    expect(within(inspector()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("steps through each Bench that needs attention", async () => {
     const user = userEvent.setup();
     const design: Profile = { id: "design", name: "Design", items: [{ ...slack, id: "slack-2" }] };

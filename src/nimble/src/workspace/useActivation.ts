@@ -5,7 +5,7 @@ import { ACTIVATION_EVENT, workspace, type Activation, type WorkspaceSnapshot } 
 export function useActivation() {
   const [activation, setActivation] = useState<Activation | null>(null);
   const [busy, setBusy] = useState(false);
-  const [requestError, setRequestError] = useState<{ profileId?: string; message: string } | null>(null);
+  const [requestError, setRequestError] = useState<{ profileId?: string; message: string; latestRun?: number | null } | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [announced, setAnnounced] = useState(0);
   const running = activation?.state === "running" || activation?.state === "cancelling";
@@ -23,6 +23,11 @@ export function useActivation() {
         if (!current) return;
         setActivation(next);
         setStatusError(null);
+        const latestRun = next?.id ?? null;
+        setRequestError((refused) => {
+          if (!refused || refused.latestRun === latestRun) return refused;
+          return refused.latestRun === undefined ? { ...refused, latestRun } : null;
+        });
         again = next?.state === "running" || next?.state === "cancelling";
       } catch (reason) {
         if (!current) return;
