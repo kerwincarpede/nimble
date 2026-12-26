@@ -897,3 +897,16 @@ it("keeps a new action's text when it could not be saved", async () => {
   expect(command).toHaveValue("echo a long command");
   expect(command).toHaveFocus();
 });
+
+it("moves focus to the next preferred display once a slow removal is saved", async () => {
+  const user = userEvent.setup();
+  let done = () => {};
+  const { edits } = backend([{ ...first, displays: ["HISENSE", "DELL"] }], {}, new Promise<void>((resolve) => { done = resolve; }));
+  render(<WorkspacesPage />);
+  await openWorkspace(user, "Code");
+  await user.click(screen.getByRole("button", { name: "Remove HISENSE" }));
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  done();
+  await waitFor(() => expect(edits).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remove DELL" })).toHaveFocus());
+});
