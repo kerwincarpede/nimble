@@ -11,11 +11,11 @@ function autosaveOn(): boolean {
   return setting("autosave") !== false;
 }
 
-function setAutosave(on: boolean) {
-  saveSetting("autosave", on).catch(() => {});
+function setAutosave(on: boolean): Promise<void> {
+  return saveSetting("autosave", on);
 }
 
-export function useAutosave(): [boolean, (on: boolean) => void] {
+export function useAutosave(): [boolean, (on: boolean) => Promise<void>] {
   return [useSyncExternalStore(subscribeSettings, autosaveOn), setAutosave];
 }
 

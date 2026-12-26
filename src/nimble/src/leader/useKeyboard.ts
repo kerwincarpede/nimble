@@ -8,7 +8,7 @@ function stored(): string | null {
   return typeof value === "string" ? value : null;
 }
 
-export function useKeyboard(platform: Platform): [Keyboard, (keyboard: Keyboard) => void] {
+export function useKeyboard(platform: Platform): [Keyboard, (keyboard: Keyboard) => Promise<void>] {
   const keyboard = useSyncExternalStore(subscribeSettings, stored);
-  return [keyboardFor(platform, keyboard), (next: Keyboard) => void saveSetting("keyboard", next).catch(() => {})];
+  return [keyboardFor(platform, keyboard), (next: Keyboard) => saveSetting("keyboard", next)];
 }

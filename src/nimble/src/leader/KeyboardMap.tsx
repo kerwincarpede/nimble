@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "../app/icons";
 import { keyLabel, keyName } from "../app/keys";
 import { useHost } from "../app/platform";
+import { useToast } from "../app/toast";
 import NimbleMark from "../app/NimbleMark";
 import HyperMark from "../app/HyperMark";
 import type { Platform } from "../runtime/types";
@@ -119,6 +120,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
   const dup = duplicateKeys(level);
   const crumbs = [leaderName(leader), ...breadcrumbs(leader.items, path)];
   const [keyboard, setKeyboard] = useKeyboard(platform);
+  const toast = useToast();
   const board = keyboardBoard(platform, keyboard);
   const slots = board.slots;
   const onMap = new Set(slots.map((slot) => slot.key).filter(Boolean));
@@ -429,7 +431,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
               </button>
             ))}
           </div>
-          <KeyboardPicker platform={platform} keyboard={keyboard} onChange={setKeyboard} />
+          <KeyboardPicker platform={platform} keyboard={keyboard} onChange={(next) => void setKeyboard(next).catch((reason: unknown) => toast(String(reason), "warn"))} />
         </div>
       </div>
       <div className="kbwrap" ref={wrap}>
