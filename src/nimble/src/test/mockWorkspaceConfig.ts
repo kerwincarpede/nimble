@@ -97,10 +97,20 @@ function checkWrite(
 }
 
 function withoutKeysFor(tiling: LiveSnapshot["tiling"], { id, name }: NamedWorkspace): LiveSnapshot["tiling"] {
-  if (!tiling?.shortcuts) return tiling;
+  if (!tiling) return tiling;
   const kept = <T,>(keys: Record<string, T> = {}) => Object.fromEntries(Object.entries(keys)
     .filter(([, value]) => typeof value !== "string" || ![id, name].some((target) => target && value.endsWith(` ${target}`))));
-  return { ...tiling, shortcuts: { ...tiling.shortcuts, direct: kept(tiling.shortcuts.direct), service: kept(tiling.shortcuts.service) } };
+  return {
+    ...tiling,
+    ...(tiling.shortcuts && { shortcuts: { ...tiling.shortcuts, direct: kept(tiling.shortcuts.direct), service: kept(tiling.shortcuts.service) } }),
+    ...(tiling.gestures && { gestures: kept(tiling.gestures) }),
+  };
+}
+
+function checkName(rows: NamedWorkspace[], name: string, own?: NamedWorkspace) {
+  const others = rows.filter((row) => row !== own);
+  if (others.some((row) => row.name.toLowerCase() === name.toLowerCase())) throw new Error("That Workspace name is already used. Names ignore case.");
+  if (others.some((row) => row.id === name)) throw new Error("Another Workspace uses that as its ID. Choose a different name.");
 }
 
 function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSnapshot {

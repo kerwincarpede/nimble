@@ -740,8 +740,10 @@ export function workspaceKey(settings: TilingSettings | null, workspace: string,
   return null;
 }
 
+const BINDING_SCOPES = ["direct", "service", "gestures"] as const;
+
 interface WorkspaceBinding {
-  scope: "direct" | "service";
+  scope: typeof BINDING_SCOPES[number];
   chord: string;
   command: string;
 }
@@ -749,7 +751,7 @@ interface WorkspaceBinding {
 const NAMED_COMMAND = /^(\S+(?: --toggle| here)?) (.+)$/;
 
 export function workspaceBindings(settings: TilingSettings | null, { id, name }: { id?: string; name: string }): WorkspaceBinding[] {
-  return (["direct", "service"] as const).flatMap((scope) => Object.entries(settings?.shortcuts?.[scope] ?? {}).flatMap(([chord, value]) => {
+  return BINDING_SCOPES.flatMap((scope) => Object.entries((scope === "gestures" ? settings?.gestures : settings?.shortcuts?.[scope]) ?? {}).flatMap(([chord, value]) => {
     const [, command, target] = (typeof value === "string" && NAMED_COMMAND.exec(value.trim())) || [];
     return command && (target === name || target === id) ? [{ scope, chord, command: `${command} ${name}` }] : [];
   }));
@@ -757,8 +759,9 @@ export function workspaceBindings(settings: TilingSettings | null, { id, name }:
 
 export function restoreBindings(settings: TilingSettings, bindings: WorkspaceBinding[]): TilingSettings {
   return bindings.reduce((next, { scope, chord, command }) => {
-    const keys = next.shortcuts?.[scope] ?? {};
+    const keys = (scope === "gestures" ? next.gestures : next.shortcuts?.[scope]) ?? {};
     if (Object.keys(keys).some((taken) => chordId(taken) === chordId(chord))) return next;
+    if (scope === "gestures") return { ...next, gestures: { ...keys, [chord]: command } };
     return { ...next, shortcuts: { ...next.shortcuts, [scope]: { ...keys, [chord]: command } } };
   }, settings);
 }
