@@ -12,6 +12,7 @@ import { keyCap } from "./menuKeys";
 import LeaderCaps from "./LeaderCaps";
 import { suggestKey } from "./triggers";
 import type { Leader, MenuItem } from "./types";
+import { useHeldKeys } from "./useHeldKeys";
 import "../live-workspaces/keyStyles.css";
 
 function Key({ letter }: { letter: string }) {
@@ -28,6 +29,8 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   const [pending, setPending] = useState<string | null>(null);
   const [said, setSaid] = useState<{ text: ReactNode; before: MenuItem[] | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const stillHeld = useHeldKeys(platform);
+  const spent = useRef(true);
   const { items } = leader;
   const at = (letter: string) => items.find((item) => item.key.toLowerCase() === letter);
   const keyOf = (app: InstalledApp) => items.find((item) => opens(item, app))?.key ?? null;
@@ -102,6 +105,12 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
   const use = chosen ? pending ?? spareFor(chosen.name) : null;
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!stillHeld(event)) spent.current = !!chosen || event.key === "Enter";
+    else if (spent.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!chosen) {
       if (event.target !== input.current) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {

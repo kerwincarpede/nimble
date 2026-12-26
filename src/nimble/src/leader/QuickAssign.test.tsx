@@ -52,6 +52,23 @@ describe("QuickAssign", () => {
     expect(keys()).toEqual({});
   });
 
+  it("does one thing for each press, however long the key is held", async () => {
+    const user = userEvent.setup();
+    const keys = show([appItem("f", FILES, "linux")]);
+    await screen.findByRole("option", { name: /Firefox/ });
+    await user.keyboard("fire{Enter>5/}");
+    expect(screen.getByText(/Press a letter for/)).toHaveTextContent("Press a letter for Firefox.");
+    expect(keys()).toEqual({ f: "Files" });
+    await user.keyboard("{f>5/}");
+    expect(keys()).toEqual({ f: "Files" });
+    expect(message()).toMatch(/^F already opens Files\./);
+    await user.keyboard("{f>5/}");
+    expect(keys()).toEqual({ f: "Firefox" });
+    expect(screen.getByRole("combobox")).toHaveValue("");
+    await user.keyboard("{e>3/}");
+    expect(screen.getByRole("combobox")).toHaveValue("eee");
+  });
+
   it("asks before taking a used letter, then replaces it", async () => {
     const user = userEvent.setup();
     const keys = show([appItem("f", FILES, "linux")]);
