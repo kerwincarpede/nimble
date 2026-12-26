@@ -5,7 +5,7 @@ use std::time::Duration;
 #[cfg(any(test, target_os = "macos"))]
 use super::processes::ProcessSample;
 use super::processes::ProcessSnapshot;
-use super::{CoreCounts, Detail, MemoryBreakdown, MemoryReading, Pressure, Reading, Swap};
+use super::{CoreCount, Detail, MemoryBreakdown, MemoryReading, Pressure, Reading, Swap};
 
 const HISTORY_LENGTH: usize = 30;
 const INTERVAL: Duration = Duration::from_secs(2);
@@ -89,7 +89,7 @@ pub(super) struct Sample {
 #[cfg(any(test, target_os = "macos"))]
 #[derive(Default)]
 pub(super) struct DetailSample {
-    pub core_counts: Option<CoreCounts>,
+    pub core_counts: Option<Vec<CoreCount>>,
     pub pressure: Option<Pressure>,
     pub processes: Option<ProcessSample>,
     pub swap: Option<Swap>,
@@ -104,7 +104,7 @@ pub(super) struct Measurement {
 
 #[derive(Default)]
 pub(super) struct DetailMeasurement {
-    pub core_counts: Option<CoreCounts>,
+    pub core_counts: Option<Vec<CoreCount>>,
     pub pressure: Option<Pressure>,
     pub processes: Option<ProcessSnapshot>,
     pub swap: Option<Swap>,

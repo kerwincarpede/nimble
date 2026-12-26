@@ -40,7 +40,7 @@ struct MemoryReading {
 #[serde(rename_all = "camelCase")]
 struct Detail {
     core_load: Vec<Option<u8>>,
-    core_counts: Option<CoreCounts>,
+    core_counts: Option<Vec<CoreCount>>,
     memory: Option<MemoryBreakdown>,
     pressure: Option<Pressure>,
     busiest_apps: Option<Vec<BusyApp>>,
@@ -75,9 +75,18 @@ struct BusyApp {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CoreCounts {
-    performance: u32,
-    efficiency: u32,
+struct CoreCount {
+    kind: CoreKind,
+    count: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+#[serde(rename_all = "camelCase")]
+enum CoreKind {
+    Super,
+    Performance,
+    Efficiency,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

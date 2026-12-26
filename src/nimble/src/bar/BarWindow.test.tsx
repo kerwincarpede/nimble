@@ -722,7 +722,7 @@ const gb = (amount: number) => Math.round(amount * 1024 ** 3);
 const breakdown = { appsBytes: gb(12.6), wiredBytes: gb(3.6), compressedBytes: gb(3.3), cachedBytes: gb(6.1) };
 const systemDetail = {
   coreLoad: [33, null, 2],
-  coreCounts: { performance: 2, efficiency: 1 },
+  coreCounts: [{ kind: "performance", count: 2 }, { kind: "efficiency", count: 1 }],
   memory: breakdown,
   pressure: "normal",
   swap: { usedBytes: gb(1), totalBytes: gb(2) },
