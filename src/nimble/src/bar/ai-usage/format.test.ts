@@ -52,6 +52,7 @@ describe("balanceText", () => {
     expect(balanceText(balance)).toBe("Claude: 64% left (Weekly)");
     expect(balanceText({ ...balance, limit: null, stale: true })).toBe("Claude: 64% left, stale");
     expect(balanceText({ ...balance, stale: true, ageMinutes: 120 })).toBe("Claude: 64% left (Weekly), 2 h old");
+    expect(balanceText({ ...balance, stale: true, ageMinutes: 0 })).toBe("Claude: 64% left (Weekly), stale");
     expect(balanceText({ ...balance, percent: null })).toBe("Claude: no reading");
   });
 });

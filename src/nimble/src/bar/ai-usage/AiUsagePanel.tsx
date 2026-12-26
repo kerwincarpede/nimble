@@ -82,7 +82,7 @@ function Provider({ provider, first, onOpenPage, inList = true }: { provider: Ai
         {waiting && <span className="bar-ai-stale" data-tone="warn">Waiting · 429</span>}
         {stale && !waiting && (
           <span className="bar-ai-stale" title={checkedText(provider.ageMinutes)}>
-            Stale{provider.ageMinutes !== null ? ` · ${ageText(provider.ageMinutes)} ago` : ""}
+            Stale{provider.ageMinutes !== null && provider.ageMinutes >= 1 ? ` · ${ageText(provider.ageMinutes)} ago` : ""}
           </span>
         )}
         {provider.signIn && <span className="bar-ai-stale" data-tone="warn">Needs sign-in</span>}
