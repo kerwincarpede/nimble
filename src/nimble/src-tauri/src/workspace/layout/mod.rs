@@ -917,18 +917,35 @@ impl Rect {
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
-const LARGEST_RESIZE_STEP: u32 = 32;
+const LARGEST_RESIZE_STEP: i32 = 32;
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn settled_near(frame: Rect, asked: Rect) -> bool {
+    let fits = |got: i32, asked: i32| (asked - LARGEST_RESIZE_STEP..=asked + 2).contains(&got);
     let moved = Rect {
         x: frame.x,
         y: frame.y,
         ..asked
     };
-    moved.near(asked, 2)
-        && frame.width.abs_diff(asked.width) <= LARGEST_RESIZE_STEP
-        && frame.height.abs_diff(asked.height) <= LARGEST_RESIZE_STEP
+    moved.near(asked, 2) && fits(frame.width, asked.width) && fits(frame.height, asked.height)
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn one_step_smaller(frame: Rect, asked: Rect) -> Option<Rect> {
+    const HALF: i32 = LARGEST_RESIZE_STEP / 2;
+    let over = |got: i32, asked: i32| (3..=HALF).contains(&(got - asked));
+    let less = |got: i32, asked: i32| {
+        if over(got, asked) {
+            (got - HALF - 1).max(1)
+        } else {
+            asked
+        }
+    };
+    (over(frame.width, asked.width) || over(frame.height, asked.height)).then(|| Rect {
+        width: less(frame.width, asked.width),
+        height: less(frame.height, asked.height),
+        ..asked
+    })
 }
 
 pub(super) struct Window<T> {
@@ -2841,30 +2858,47 @@ mod tests {
         assert_eq!(windows[1].rect, rect(25, 25, 50, 50));
     }
 
-    #[test]
-    fn a_window_that_snaps_to_rows_and_columns_counts_as_placed() {
-        let area = |x, y, width, height| Rect {
-            x,
-            y,
+    fn sized(width: i32, height: i32) -> Rect {
+        Rect {
+            x: 100,
+            y: 50,
             width,
             height,
-        };
-        let asked = area(100, 50, 503, 407);
-        for landed in [
-            asked,
-            area(101, 49, 505, 402),
-            area(100, 50, 497, 385),
-            area(100, 50, 510, 430),
-        ] {
+        }
+    }
+
+    #[test]
+    fn a_window_counts_as_placed_only_when_a_step_leaves_it_smaller() {
+        let asked = sized(503, 407);
+        for landed in [asked, sized(505, 402), sized(497, 385), sized(503, 376)] {
             assert!(settled_near(landed, asked), "{landed:?}");
         }
-        for elsewhere in [
-            area(110, 50, 503, 407),
-            area(100, 60, 503, 407),
-            area(100, 50, 700, 407),
-            area(100, 50, 503, 500),
-        ] {
+        let moved = Rect { x: 110, ..asked };
+        for elsewhere in [moved, sized(510, 407), sized(503, 430), sized(503, 300)] {
             assert!(!settled_near(elsewhere, asked), "{elsewhere:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_macos_rounds_up_steps_down_but_one_at_its_smallest_size_does_not() {
+        for step in 1..=32 {
+            for asked in 400..440 {
+                let round = |size: i32| (size + step / 2) / step * step;
+                let asked = sized(asked, asked);
+                let first = sized(round(asked.width), round(asked.height));
+                let landed = one_step_smaller(first, asked).map_or(first, |smaller| {
+                    sized(round(smaller.width), round(smaller.height))
+                });
+                assert!(settled_near(landed, asked), "{step} {asked:?} {landed:?}");
+            }
+        }
+        for smallest in [410, 420, 460] {
+            let asked = sized(400, 400);
+            let first = sized(smallest, 400);
+            let landed = one_step_smaller(first, asked).map_or(first, |smaller| {
+                sized(smaller.width.max(smallest), smaller.height)
+            });
+            assert!(!settled_near(landed, asked), "{smallest}");
         }
     }
 
