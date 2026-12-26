@@ -91,7 +91,8 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
   const current = profiles.find(({ id }) => id === selected) ?? profiles[0] ?? null;
   const run = activation.activation && activation.activation.id !== hiddenRun ? activation.activation : null;
   const running = activation.active;
-  const keepFocus = useKeptFocus(running || activation.busy);
+  const keepFocus = useKeptFocus(running || activation.busy, () =>
+    document.querySelector<HTMLElement>(".benches-page .run-foot button:enabled") ?? document.querySelector<HTMLElement>(".benches-page .wi-actions button:enabled"));
   const runInProgress = run && isRunning(run);
   const stopRun = () => { if (run) void activation.cancel(run.id); };
   const hideRun = () => { if (run) setHiddenRun(run.id); };

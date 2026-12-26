@@ -948,6 +948,7 @@ describe("WorkspacePage", () => {
     now = running("finished", { inBar: true });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument(), { timeout: 2000 });
     expect(screen.queryByText(/Client work is ready/)).not.toBeInTheDocument();
+    await waitFor(() => expect(within(inspector()).getByRole("button", { name: "Launch" })).toHaveFocus());
   });
 
   it("shows the step results for a problem the Workspace bar links to", async () => {
