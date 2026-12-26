@@ -11689,6 +11689,25 @@ mod tests {
     }
 
     #[test]
+    fn back_goes_to_the_workspace_before_a_swap_of_displays() {
+        let setup = workspaces_on_two_displays();
+        run_desk(&setup, "workspace-switch Chat").unwrap();
+        run_desk(&setup, "workspace-switch Code").unwrap();
+        run_desk(&setup, "workspace-swap-displays right").unwrap();
+        let now = || {
+            let state = setup.manager.state.lock().unwrap();
+            (
+                state.desks.focus().0.to_owned(),
+                state.desks.previous().to_owned(),
+            )
+        };
+        assert_eq!(now(), ("Code".into(), "Chat".into()));
+
+        run_desk(&setup, "workspace-move-to-display here Mail").unwrap();
+        assert_eq!(now(), ("Mail".into(), "Code".into()));
+    }
+
+    #[test]
     fn a_workspace_renamed_in_the_file_keeps_its_windows() {
         let setup = three_workspaces_with_a_window_hidden_on_the_last();
         rewrite_workspaces(

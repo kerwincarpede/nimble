@@ -121,6 +121,11 @@ impl Manager {
             .edit_workspace
             .as_ref()
             .ok_or("Workspaces can't be saved yet.")?;
+        let (current, previous) = {
+            let state = self.state.lock().unwrap();
+            let desks = &state.desks;
+            (desks.focus().0.to_owned(), desks.previous().to_owned())
+        };
         // A swap saves two edits; when the second fails, the first is put
         // back, so the two Workspaces never end up on one display.
         let mut done: Vec<(String, PreferredDisplays)> = Vec::new();
@@ -143,9 +148,13 @@ impl Manager {
             }
             done.push((name, before));
         }
-        for name in plan.show {
-            self.desk_command(DeskVerb::Switch, Some(&name), false)?;
-        }
-        Ok(())
+        let shown = plan
+            .show
+            .iter()
+            .try_for_each(|name| self.desk_command(DeskVerb::Switch, Some(name), false));
+        let desks = &mut self.state.lock().unwrap().desks;
+        let stayed = desks.focus().0 == current;
+        desks.set_previous(if stayed { previous } else { current });
+        shown
     }
 }
