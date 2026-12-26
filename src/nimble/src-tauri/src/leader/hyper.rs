@@ -317,7 +317,7 @@ pub fn transition(
             }
             Err(failure) => next_error = Some(failure),
         }
-    } else if !want_live {
+    } else if target.is_none() {
         next_error = None;
     }
     let active = want_live && next.installed_remap() == target && next_error.is_none();
@@ -1454,6 +1454,31 @@ mod tests {
         );
         assert_eq!(off.error, None);
         assert!(off.emit);
+    }
+
+    #[test]
+    fn a_setup_that_needs_no_remap_clears_an_earlier_error() {
+        let direct = Settings {
+            config: HyperConfig {
+                key: HyperKey::RightControl,
+                secure_input: true,
+                ..cfg(true).config
+            },
+            ..Settings::default()
+        };
+        for force in [false, true] {
+            let step = transition(
+                &direct,
+                false,
+                Some("No keyboard was found to remap for the Hyper key."),
+                true,
+                true,
+                force,
+                never,
+            );
+            assert!(step.active && step.emit);
+            assert_eq!(step.error, None);
+        }
     }
 
     #[test]
