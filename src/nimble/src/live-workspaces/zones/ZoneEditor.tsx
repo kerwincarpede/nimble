@@ -50,10 +50,10 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onReloa
   onSaveDragKeys?: (keys: DragKeys) => Promise<boolean>;
 }) {
   const [base, setBase] = useState(snapshot);
-  const [reload, setReload] = useState<"asked" | "done" | null>(null);
-  if (reload === "asked" && snapshot.revision !== base.revision) {
+  const [reload, setReload] = useState<"asked" | "applied" | "done" | null>(null);
+  if ((reload === "asked" || reload === "applied") && snapshot.revision !== base.revision) {
     setBase(snapshot);
-    setReload("done");
+    setReload(reload === "asked" ? "done" : null);
   }
   const { status } = snapshot;
   const { tiling, workspaces } = base;
@@ -132,7 +132,12 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onReloa
           ...undo, layouts: [...undo.layouts, ...deleting.map((layout) => ({ id: layout.id, value: layout }))],
         }, name, zonesChanged ? undefined : `Deleted ${joinNames(deleting.map((layout) => layout.name))}`);
       }
-      if (keysChanged && onSaveDragKeys) await onSaveDragKeys(dragKeys);
+      if (keysChanged && onSaveDragKeys && !(await onSaveDragKeys(dragKeys))) {
+        if (zonesChanged || deleting.length) setReload("applied");
+        setError("Nimble couldn’t save the key to hold while dragging. Choose Apply to try again.");
+        setSaving(false);
+        return;
+      }
       onClose();
     } catch (failure) {
       setError(String(failure));
