@@ -278,10 +278,13 @@ pub(crate) fn display_label(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+const NUMBERS_TWINS: bool = cfg!(target_os = "macos");
+
 fn model_label(name: &str) -> String {
     let label = display_label(name);
     let model = label
         .strip_suffix(')')
+        .filter(|_| NUMBERS_TWINS)
         .and_then(|label| label.rsplit_once(" ("))
         .filter(|(_, number)| {
             !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
@@ -571,7 +574,8 @@ mod tests {
 
     #[test]
     fn a_second_monitor_of_the_same_model_leaves_the_first_one_s_workspaces_there() {
-        for [first, second] in [["DELL", "DELL"], ["DELL (1)", "DELL (2)"]] {
+        let numbered = [["DELL", "DELL"], ["DELL (1)", "DELL (2)"]];
+        for [first, second] in &numbered[..if NUMBERS_TWINS { 2 } else { 1 }] {
             let dir = tempfile::tempdir().unwrap();
             let store = ConfigStore::new(dir.path()).upgraded();
             let mut noted = Noted::default();
@@ -607,6 +611,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_number_in_a_model_s_name_keeps_it_apart_except_on_macos() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let both = displays(&[("small", "Studio (27)"), ("large", "Studio (32)")]);
+        Noted::default().note(&store, &both).unwrap();
+        assert_eq!(
+            file(&store).contains(IDENTICAL_DISPLAYS),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(Noted::list(&store).len(), 2);
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn a_numbered_name_saved_beside_its_twin_stays_with_its_monitor() {
         let dir = tempfile::tempdir().unwrap();
