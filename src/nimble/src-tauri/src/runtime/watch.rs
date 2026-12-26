@@ -15,8 +15,9 @@ const RETURN_CHECK: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 
 fn next_batch(
     store: &ConfigStore,
     receiver: &mpsc::Receiver<Option<DebounceEventResult>>,
+    missing: bool,
 ) -> Option<Option<DebounceEventResult>> {
-    if !store.deleted() {
+    if !missing {
         return receiver.recv().ok()?.map(Some);
     }
     loop {
@@ -196,10 +197,12 @@ fn start_includes(
     watch_parents(&mut debouncer, &mut parents, &paths);
     let folder = store.folder().to_path_buf();
     watch_presets(&mut debouncer, &folder);
+    let mut missing = store.deleted() || config::held_upgrade(&folder).is_some();
     std::thread::Builder::new()
         .name("nimble-config-watch".into())
         .spawn(move || {
-            while let Some(result) = next_batch(&store, &receiver) {
+            while let Some(result) = next_batch(&store, &receiver, missing) {
+                missing = store.deleted();
                 let returned = result.is_none();
                 if result
                     .as_ref()
@@ -435,5 +438,28 @@ mod tests {
             Some("abc".into())
         );
         assert_eq!(outside_revision("abc".into(), None), Some("abc".into()));
+    }
+
+    #[test]
+    fn a_missing_folder_that_returns_without_a_file_event_is_noticed() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("drive");
+        std::fs::create_dir(&folder).unwrap();
+        let root = folder.join("settings.toml");
+        let settings = "version = 2\n[settings]\ntheme = \"dark\"\n";
+        std::fs::write(&root, settings).unwrap();
+        let store = ConfigStore::new(&folder).with_local(home.path().join("local"));
+        store.load().unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(store.deleted());
+        let (_events, receiver) = mpsc::channel();
+        let (done, noticed) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ =
+                done.send(next_batch(&store, &receiver, true).is_some_and(|batch| batch.is_none()));
+        });
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&root, settings).unwrap();
+        assert!(noticed.recv_timeout(Duration::from_secs(10)).unwrap());
     }
 }
