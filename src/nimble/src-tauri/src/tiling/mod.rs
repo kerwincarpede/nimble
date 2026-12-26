@@ -2523,12 +2523,14 @@ impl Engine {
                 .filter(|tree| tree.mode == tree::Mode::MainAndStack)
             {
                 let display = self.desks.display(&key);
-                let name = screens
+                let (name, display_area) = screens
                     .iter()
                     .find(|screen| screen.id == display)
-                    .map_or("", |screen| screen.name.as_str());
+                    .map_or(("", *area), |screen| {
+                        (screen.name.as_str(), screen.bounds())
+                    });
                 let settings = config.main_and_stack_for(display, name);
-                let side = settings.side.resolve(*area);
+                let side = settings.side.resolve(display_area);
                 let main = self.main_areas.entry(key.to_string()).or_default();
                 let shape = self
                     .main_shapes
@@ -15725,6 +15727,41 @@ mod tests {
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.trees["A"].windows().len(), 3);
         assert!(tiler.engine.trees["A"].has_accordion());
+    }
+
+    #[test]
+    fn auto_picks_the_main_side_from_the_display_not_the_space_left_on_it() {
+        let config = main_and_stack(60);
+        for (display, area, main) in [
+            (
+                rect(0, 0, 1920, 1080),
+                rect(0, 61, 1920, 939),
+                rect(0, 61, 1152, 939),
+            ),
+            (
+                rect(0, 0, 2000, 1000),
+                rect(100, 0, 1900, 1000),
+                rect(480, 0, 1140, 1000),
+            ),
+            (
+                rect(0, 0, 1000, 1040),
+                rect(0, 80, 1000, 960),
+                rect(0, 80, 1000, 576),
+            ),
+        ] {
+            let mut scenario = Scenario::new(
+                vec![Screen {
+                    bounds: Some(display),
+                    ..screen("A", "Built-in", area, true)
+                }],
+                (1..=3)
+                    .map(|id| window(id, "Editor", rect(10 * id as i32, 100, 300, 300)))
+                    .collect(),
+                config.clone(),
+            );
+            scenario.step();
+            assert_eq!(scenario.step().1[&1], main, "{display:?}");
+        }
     }
 
     #[test]

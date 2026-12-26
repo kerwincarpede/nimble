@@ -49,6 +49,8 @@ export interface WorkspaceDisplay {
   formerName?: string;
   builtIn?: boolean;
   resolution?: [number, number] | null;
+  /** The whole display, with the space the menu bar, Dock or panels take. */
+  bounds?: DisplayRect;
 }
 
 export interface Displays {
