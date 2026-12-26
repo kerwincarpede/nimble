@@ -7205,6 +7205,68 @@ mod tests {
     type Frames = BTreeMap<WindowId, Rect>;
 
     #[test]
+    fn a_window_in_a_pair_comes_back_at_its_own_size() {
+        use actions::{Action, Direction};
+        for (layout, rotated) in [
+            (tree::Mode::Tiles, false),
+            (tree::Mode::Split, false),
+            (tree::Mode::Split, true),
+        ] {
+            for minimise in [false, true] {
+                let config = TilingConfig {
+                    layout,
+                    ..no_gaps()
+                };
+                let (state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1600, 1000));
+                state.lock().unwrap().focused = 2;
+                settle_history(&mut tiler, &screens, &config);
+                match (layout, rotated) {
+                    (tree::Mode::Tiles, _) => tiler
+                        .action(Action::Join(Direction::Right), &screens, &config)
+                        .unwrap(),
+                    (_, true) => tiler
+                        .action(Action::RotateSplit, &screens, &config)
+                        .unwrap(),
+                    _ => {}
+                }
+                for _ in 0..3 {
+                    tiler.action(Action::Grow, &screens, &config).unwrap();
+                }
+                settle_history(&mut tiler, &screens, &config);
+                let arranged = all_frames(&state);
+                let (grown, other) = (frame_of(&state, 2), frame_of(&state, 3));
+                assert!((grown.height, grown.width) > (other.height, other.width));
+
+                for id in [2, 3] {
+                    state.lock().unwrap().focused = id;
+                    settle_history(&mut tiler, &screens, &config);
+                    if minimise {
+                        let mut held = state.lock().unwrap();
+                        let index = held.windows.iter().position(|w| w.id == id).unwrap();
+                        let hidden = held.windows.remove(index);
+                        held.focused = 1;
+                        held.minimised = Some(id);
+                        drop(held);
+                        settle_history(&mut tiler, &screens, &config);
+                        state.lock().unwrap().windows.insert(index, hidden);
+                    } else {
+                        tiler.action(Action::Float, &screens, &config).unwrap();
+                        settle_history(&mut tiler, &screens, &config);
+                        tiler.action(Action::Float, &screens, &config).unwrap();
+                    }
+                    settle_history(&mut tiler, &screens, &config);
+                    for (before, after) in arranged.iter().zip(all_frames(&state)) {
+                        assert!(
+                            before.0 == after.0 && before.1.near(after.1, 1),
+                            "{layout:?} {id} {minimise}: {before:?} {after:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_window_floated_or_minimised_comes_back_to_its_zone() {
         let config: TilingConfig = serde_json::from_value(serde_json::json!({
             "inner": 0, "outer": 0, "layout": "zones", "zoneLayout": "halves",
