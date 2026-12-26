@@ -352,14 +352,19 @@ pub(super) fn save(
         }
     }
     let value = serde_json::to_value(&config).map_err(|error| error.to_string())?;
-    let revision = store
-        .update_namespace_and(
+    let write = |renamed: &[(String, String)]| {
+        store.update_namespace_and(
             NAMESPACE,
             based_on,
-            |raw| preserve_unknown(raw, value),
-            |namespaces| follow_renames(namespaces, &renamed),
+            |raw| preserve_unknown(raw, value.clone()),
+            |namespaces| follow_renames(namespaces, renamed),
         )
-        .map_err(|error| error.to_string())?;
+    };
+    let revision = match write(&renamed) {
+        Err(ConfigError::Io(_)) if !renamed.is_empty() => write(&[]),
+        written => written,
+    }
+    .map_err(|error| error.to_string())?;
     Ok(WorkspaceSnapshot {
         folder,
         revision,
@@ -533,6 +538,37 @@ mod tests {
             json!([{"bench": "Drafting"}, {"command": "true"}])
         );
         assert_eq!(workspaces["named"][0]["leave"], json!([{"bench": "Other"}]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bench_is_renamed_when_the_workspace_settings_are_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(
+            locked.join("spaces.toml"),
+            "[[tiling.workspaces.named]]\nid = \"code\"\nname = \"Code\"\nenter = [{ bench = \"Writing\" }]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("settings.toml"),
+            "version = 2\ninclude = [\"locked/spaces.toml\"]\n\n[[benches.profiles]]\nid = \"w\"\nname = \"Writing\"\nitems = []\n",
+        )
+        .unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let store = ConfigStore::new(dir.path()).with_local(local.path());
+        let mut before = load(&store).unwrap();
+        before.config.profiles[0].name = "Drafting".into();
+        allow(0o555);
+        let saved = save(&store, before.config, before.folder, &before.revision);
+        allow(0o755);
+        saved.unwrap();
+        assert_eq!(load(&store).unwrap().config.profiles[0].name, "Drafting");
     }
 
     #[test]
