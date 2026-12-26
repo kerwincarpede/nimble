@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde_json::Value;
 
 use super::transport::Machine;
@@ -13,6 +15,9 @@ pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
         Some(saved) => saved,
         None => system_login(machine)?,
     };
+    if waits_for_claude_code(&credentials) {
+        return Err(Error::Renew);
+    }
     let usage = (machine.fetch)(
         "https://api.anthropic.com/api/oauth/usage",
         token(&credentials).ok_or(Error::SignIn)?,
@@ -43,6 +48,20 @@ fn system_login(machine: &Machine) -> Result<Value, Error> {
 #[cfg(not(target_os = "macos"))]
 fn system_login(_: &Machine) -> Result<Value, Error> {
     Err(Error::SignIn)
+}
+
+fn waits_for_claude_code(credentials: &Value) -> bool {
+    let login = &credentials["claudeAiOauth"];
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    login["expiresAt"]
+        .as_u64()
+        .is_some_and(|at| u128::from(at) <= now)
+        && login["refreshToken"]
+            .as_str()
+            .is_some_and(|token| !token.trim().is_empty())
 }
 
 fn token(credentials: &Value) -> Option<&str> {

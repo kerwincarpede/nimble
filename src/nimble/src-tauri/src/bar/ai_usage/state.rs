@@ -321,6 +321,25 @@ mod tests {
     }
 
     #[test]
+    fn a_login_claude_code_renews_keeps_the_reading_without_asking_for_sign_in() {
+        let mut state = configured(5);
+        state.checked("claude", Ok(reading(50.0)), 1000);
+        state.checked("claude", Err(Error::Renew), 1010);
+        let providers = state.usage(true).providers.unwrap();
+        assert_eq!(
+            (providers[0].status, providers[0].sign_in),
+            ("stale", false)
+        );
+        assert!(
+            providers[0]
+                .message
+                .as_ref()
+                .is_some_and(|message| message.contains("to renew its sign-in"))
+        );
+        assert_eq!(state.usage(true).summary.percent, Some(50));
+    }
+
+    #[test]
     fn a_failed_check_keeps_the_reading_and_can_recover() {
         let mut state = configured(5);
         state.checked("claude", Ok(reading(50.0)), 1000);

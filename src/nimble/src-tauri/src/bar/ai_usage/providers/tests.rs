@@ -90,10 +90,14 @@ impl Fake {
     }
 
     fn with_claude_login(self, token: &str) -> Self {
+        self.with_claude_credentials(json!({"accessToken": token, "subscriptionType": "max"}))
+    }
+
+    fn with_claude_credentials(self, login: Value) -> Self {
         let claude = self.folder.path().join(".claude");
         fs::create_dir(&claude).unwrap();
-        let login = json!({"claudeAiOauth": {"accessToken": token, "subscriptionType": "max"}});
-        fs::write(claude.join(".credentials.json"), login.to_string()).unwrap();
+        let credentials = json!({"claudeAiOauth": login});
+        fs::write(claude.join(".credentials.json"), credentials.to_string()).unwrap();
         self
     }
 
@@ -218,6 +222,21 @@ fn an_expired_login_asks_for_sign_in() {
 }
 
 #[test]
+fn a_claude_login_that_claude_code_renews_is_not_a_lost_sign_in() {
+    let login = |expires_at: i64, refresh: &str| {
+        Fake::new().with_claude_credentials(json!({
+            "accessToken": "expired-token", "refreshToken": refresh, "expiresAt": expires_at
+        }))
+    };
+    assert_eq!(login(1_000, "refresh").error(Claude), Some(Error::Renew));
+    assert_eq!(login(1_000, "").error(Claude), Some(Error::SignIn));
+    assert_eq!(
+        login(i64::MAX, "refresh").error(Claude),
+        Some(Error::SignIn)
+    );
+}
+
+#[test]
 fn a_silent_tool_times_out() {
     for (tool, provider) in [("codex", Codex), ("gh", Copilot), ("agy", Antigravity)] {
         let fake = Fake::with_tool(tool, "hang").waiting(Duration::from_millis(300));
@@ -255,6 +274,10 @@ fn setup_and_sign_in_messages_name_each_system() {
     assert_eq!(
         message(Error::SignIn, Platform::Macos),
         "Sign in with the Codex CLI to check limits."
+    );
+    assert_eq!(
+        Error::Renew.message(Claude, Platform::Linux),
+        "Open Claude Code on this computer to renew its sign-in."
     );
     assert_eq!(
         message(Error::Missing, Platform::Windows),
