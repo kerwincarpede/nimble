@@ -168,6 +168,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     return queue(task, writesConfig).finally(() => setPendingEdits((count) => count - 1));
   };
   const save = (edit: WorkspaceEdit) => {
+    if (edit.kind === "label") return queue(() => saveEdit(edit, latest.current));
     const setup = edit.kind === "overlay";
     if (!setup && saving) return;
     const dialogueBase = setup ? null : dialogue?.base;
@@ -188,7 +189,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         setAnnouncement(edit.app ? "Overlay app saved." : "Overlay app turned off.");
         return true;
       }
-      setDialogue(null);
+      setDialogue((open) => open && edit.kind === "label" ? { ...open, base: next } : null);
       const name = edit.kind === "rename" || edit.kind === "remove" ? edit.target : edit.name;
       const index = next.workspaces.findIndex((row) => row.name === name);
       if (edit.kind === "create" || edit.kind === "rename") {

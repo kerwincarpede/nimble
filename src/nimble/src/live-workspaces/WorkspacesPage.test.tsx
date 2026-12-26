@@ -857,3 +857,27 @@ describe("Workspaces", () => {
     });
   });
 });
+
+describe("leaving the Label field with a click", () => {
+  it("saves the label and still does what was clicked", async () => {
+    const user = userEvent.setup();
+    const { edits } = backend([first, second]);
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    await user.type(screen.getByRole("textbox", { name: "Label" }), "t");
+    await user.click(screen.getByRole("button", { name: "Blue" }));
+    await waitFor(() => expect(edits.mock.calls.map(([edit]) => edit.kind)).toEqual(["label", "color"]));
+  });
+
+  it("keeps a dialog the click opened, and lets it save", async () => {
+    const user = userEvent.setup();
+    const { edits } = backend([first, second]);
+    render(<WorkspacesPage />);
+    await openWorkspace(user, "Code");
+    await user.type(screen.getByRole("textbox", { name: "Label" }), "t");
+    await user.click(screen.getAllByRole("button", { name: "New Workspace" })[0]);
+    await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "label", name: "Code", label: "T" }));
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Design{Enter}");
+    await waitFor(() => expect(edits.mock.calls.map(([edit]) => edit.kind)).toEqual(["label", "create"]));
+  });
+});
