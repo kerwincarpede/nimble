@@ -684,7 +684,14 @@ fn begin_activate(
                 let mut late = late.borrow_mut();
                 let reopened = result == ItemResult::Reused
                     && check().is_ok()
-                    && bring_back(&plan, item, platform, &SystemLauncher, &mut requested_apps);
+                    && bring_back(
+                        &plan,
+                        item,
+                        platform,
+                        &SystemLauncher,
+                        apps::presence,
+                        &mut requested_apps,
+                    );
                 late.after_item(opens_windows(target, &result), check, report);
                 let fresh = reopened || result != ItemResult::Reused;
                 let (wait, patience) = if fresh {
@@ -692,7 +699,10 @@ fn begin_activate(
                 } else {
                     (Duration::ZERO, Duration::ZERO)
                 };
-                let placements = late.place(item, &result, wait, patience, folder_ok);
+                let placements =
+                    late.place_before_stopping(item, &result, (wait, patience), folder_ok, || {
+                        check().is_err()
+                    });
                 (result, placements)
             },
             |_, _| Settled::placed(late.borrow_mut().settle(check, report)),
@@ -767,6 +777,7 @@ fn bring_back<D: WindowAccess>(
     item: &Action,
     platform: Platform,
     launcher: &dyn crate::runtime::executor::Launcher,
+    presence: impl FnOnce(&AppId) -> apps::Presence,
     requested_apps: &mut Vec<AppId>,
 ) -> bool {
     let Target::App { app, .. } = item.targets.for_platform(platform) else {
@@ -775,7 +786,8 @@ fn bring_back<D: WindowAccess>(
     if let LayoutPlan::Selected { desktop, .. } = plan {
         desktop.unhide_app(app);
     }
-    let reopened = may_have_no_window(plan, app, platform)
+    let reopened = platform == Platform::Macos
+        && lacks_a_window(plan, app, presence(app))
         && crate::runtime::executor::run(item, platform, launcher).is_ok();
     if reopened {
         requested_apps.push(app.clone());
@@ -783,17 +795,17 @@ fn bring_back<D: WindowAccess>(
     reopened
 }
 
-fn may_have_no_window<D: WindowAccess>(
+fn lacks_a_window<D: WindowAccess>(
     plan: &LayoutPlan<'_, D>,
     app: &AppId,
-    platform: Platform,
+    presence: apps::Presence,
 ) -> bool {
-    platform == Platform::Macos
+    presence.in_dock
         && match plan {
             LayoutPlan::Selected { desktop, .. } => {
                 desktop.windows(app).is_ok_and(|windows| windows.is_empty())
             }
-            _ => true,
+            _ => !presence.on_screen,
         }
 }
 
@@ -819,7 +831,7 @@ fn prefer_in_view<D: WindowAccess>(
 
 fn folder_is_open<D: WindowAccess>(plan: &LayoutPlan<'_, D>, app: &AppId, folder: &str) -> bool {
     let LayoutPlan::Selected { desktop, .. } = plan else {
-        return false;
+        return true;
     };
     desktop.windows(app).map_or(true, |windows| {
         windows
@@ -887,8 +899,13 @@ fn begin_switch(
                 let mut late = late.borrow_mut();
                 late.after_item(opens_windows(target, &result), check, report);
                 if matches!(result, ItemResult::HandedOff | ItemResult::AlreadyRequested) {
-                    let placements =
-                        late.place(item, &result, late::FIRST_WAIT, late::FINAL_WAIT, folder_ok);
+                    let placements = late.place_before_stopping(
+                        item,
+                        &result,
+                        (late::FIRST_WAIT, late::FINAL_WAIT),
+                        folder_ok,
+                        || check().is_err(),
+                    );
                     return (result, placements);
                 }
                 let (placements, candidate) =
@@ -1008,6 +1025,7 @@ fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, 
             displays,
             placements,
             ambiguous,
+            lone,
             exact_topology,
             tiling,
         } => LayoutPlan::Selected {
@@ -1018,6 +1036,7 @@ fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, 
             displays,
             placements,
             ambiguous,
+            lone,
             exact_topology,
             tiling,
         },
@@ -1818,6 +1837,7 @@ mod tests {
             displays: Vec::new(),
             placements: &[],
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         };
@@ -1967,6 +1987,7 @@ mod tests {
             displays: Vec::new(),
             placements: &[],
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         };

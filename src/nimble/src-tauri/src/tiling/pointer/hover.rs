@@ -39,7 +39,6 @@ pub struct Holds {
     pub button: bool,
     pub key: bool,
     pub surface: bool,
-    pub covered: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -246,6 +245,7 @@ impl Hover {
         &mut self,
         wait: Duration,
         holds: Holds,
+        covers: impl FnOnce(WindowId) -> bool,
         focused: Option<WindowId>,
         now: Instant,
     ) -> Option<WindowId> {
@@ -259,7 +259,7 @@ impl Hover {
             return None;
         }
         self.pending = None;
-        if holds.covered {
+        if covers(id) {
             self.over = None;
             return None;
         }
@@ -279,6 +279,8 @@ mod tests {
         focused: Option<WindowId>,
         now: Instant,
         holds: Holds,
+        covered: bool,
+        cover_checks: usize,
     }
 
     const WAIT: Duration = Duration::from_millis(150);
@@ -292,6 +294,8 @@ mod tests {
                 focused: Some(1),
                 now: Instant::now(),
                 holds: Holds::default(),
+                covered: false,
+                cover_checks: 0,
             };
             pointing.refresh();
             pointing
@@ -314,7 +318,13 @@ mod tests {
 
         fn wait(&mut self, by: Duration) -> Option<WindowId> {
             self.now += by;
-            let focus = self.hover.due(WAIT, self.holds, self.focused, self.now);
+            let covers = |_| {
+                self.cover_checks += 1;
+                self.covered
+            };
+            let focus = self
+                .hover
+                .due(WAIT, self.holds, covers, self.focused, self.now);
             if focus.is_some() {
                 self.focused = focus;
             }
@@ -468,15 +478,28 @@ mod tests {
     }
 
     #[test]
+    fn what_covers_a_window_is_read_only_once_the_wait_is_over() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.point((600, 100));
+        for _ in 0..5 {
+            assert_eq!(desk.wait(Duration::from_millis(25)), None);
+        }
+        assert_eq!(desk.cover_checks, 0);
+        assert_eq!(desk.wait(Duration::from_millis(25)), Some(2));
+        assert_eq!(desk.cover_checks, 1);
+    }
+
+    #[test]
     fn leaving_a_popup_inside_a_window_counts_as_crossing_into_it() {
         let mut desk = Pointing::tiles();
         desk.point((100, 100));
         desk.point((600, 100));
-        desk.holds.covered = true;
+        desk.covered = true;
         assert_eq!(desk.wait(WAIT), None, "over the popup");
         desk.point((610, 100));
         assert_eq!(desk.wait(WAIT), None, "still over the popup");
-        desk.holds.covered = false;
+        desk.covered = false;
         assert_eq!(desk.wait(WAIT), None, "the popup closed by itself");
         desk.point((700, 300));
         assert_eq!(desk.wait(Duration::from_millis(100)), None);

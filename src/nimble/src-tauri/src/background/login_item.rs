@@ -26,13 +26,19 @@ fn available() -> bool {
     objc2::runtime::AnyClass::get(c"SMAppService").is_some()
 }
 
+fn status_of(path: &str) -> Option<SMAppServiceStatus> {
+    objc2::rc::autoreleasepool(|_| {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+        available().then(|| unsafe { SMAppService::statusForLegacyURL(&url) })
+    })
+}
+
 pub(super) fn is_blocked(path: &Path) -> bool {
-    let Some(path) = path.to_str().filter(|_| available() && path.exists()) else {
-        return false;
-    };
-    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
-    let status = unsafe { SMAppService::statusForLegacyURL(&url) };
-    status == SMAppServiceStatus::RequiresApproval
+    blocked_by(path, status_of)
+}
+
+fn blocked_by(path: &Path, status_of: impl FnOnce(&str) -> Option<SMAppServiceStatus>) -> bool {
+    path.exists() && path.to_str().and_then(status_of) == Some(SMAppServiceStatus::RequiresApproval)
 }
 
 pub(super) fn open_settings() -> Result<(), String> {
@@ -74,7 +80,11 @@ fn moved_from<'a>(stored: &Path, running: &'a Path) -> Option<&'a str> {
         .flatten()
 }
 
-pub(super) fn update_existing(path: &Path, label: &str, running: &Path) -> Result<(), String> {
+pub(super) fn update_existing(
+    path: &Path,
+    label: &str,
+    running: Option<&Path>,
+) -> Result<(), String> {
     let before = std::fs::read(path).map_err(|e| e.to_string())?;
     let contents = plutil(path, &["-convert", "json", "-o", "-"])?;
     let agent: LaunchAgent = serde_json::from_slice(&contents).map_err(|e| e.to_string())?;
@@ -85,7 +95,7 @@ pub(super) fn update_existing(path: &Path, label: &str, running: &Path) -> Resul
         return Err("The login item has an unexpected label or program.".into());
     }
     let mut arguments = agent.program_arguments.clone();
-    if let Some(program) = moved_from(Path::new(executable), running) {
+    if let Some(program) = running.and_then(|running| moved_from(Path::new(executable), running)) {
         program.clone_into(&mut arguments[0]);
     }
     if !arguments[1..].iter().any(|arg| arg == ARG) {
@@ -152,16 +162,19 @@ mod tests {
         let (old, new) = (app("Downloads"), app("Applications"));
         std::fs::write(&path, agent_for(&old)).unwrap();
 
+        update_existing(&path, "Nimble", None).unwrap();
+        assert_eq!(Path::new(&program_in(&path)), old, "an unknown place");
+
         let temporary = app("AppTranslocation");
-        update_existing(&path, "Nimble", &temporary).unwrap();
+        update_existing(&path, "Nimble", Some(&temporary)).unwrap();
         assert_eq!(Path::new(&program_in(&path)), old);
 
-        update_existing(&path, "Nimble", &new).unwrap();
+        update_existing(&path, "Nimble", Some(&new)).unwrap();
         assert_eq!(Path::new(&program_in(&path)), new);
 
         std::fs::create_dir_all(new.parent().unwrap()).unwrap();
         std::fs::write(&new, b"").unwrap();
-        update_existing(&path, "Nimble", &app("Another copy")).unwrap();
+        update_existing(&path, "Nimble", Some(&app("Another copy"))).unwrap();
         assert_eq!(Path::new(&program_in(&path)), new);
     }
 
@@ -175,9 +188,9 @@ mod tests {
         let original = agent_for(&running);
         std::fs::write(&path, &original).unwrap();
 
-        assert!(update_existing(&path, "Wrong label", &running).is_err());
+        assert!(update_existing(&path, "Wrong label", Some(&running)).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), original.as_bytes());
-        update_existing(&path, "Nimble", &running).unwrap();
+        update_existing(&path, "Nimble", Some(&running)).unwrap();
         let updated = std::fs::read(&path).unwrap();
         let data = plutil(&path, &["-convert", "json", "-o", "-"]).unwrap();
         assert_eq!(
@@ -189,8 +202,25 @@ mod tests {
             })
         );
 
-        update_existing(&path, "Nimble", &running).unwrap();
+        update_existing(&path, "Nimble", Some(&running)).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), updated);
+    }
+
+    #[test]
+    fn an_item_turned_off_under_login_items_is_blocked() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Nimble.plist");
+        let with = |status| {
+            blocked_by(&path, |asked| {
+                assert_eq!(Path::new(asked), path);
+                status
+            })
+        };
+        assert!(!with(Some(SMAppServiceStatus::RequiresApproval)));
+        std::fs::write(&path, b"").unwrap();
+        assert!(with(Some(SMAppServiceStatus::RequiresApproval)));
+        assert!(!with(Some(SMAppServiceStatus::Enabled)));
+        assert!(!with(None));
     }
 
     #[test]
@@ -206,7 +236,7 @@ mod tests {
     fn missing_agent_is_never_created_by_migration() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("Nimble.plist");
-        assert!(update_existing(&path, "Nimble", folder.path()).is_err());
+        assert!(update_existing(&path, "Nimble", Some(folder.path())).is_err());
         assert!(!path.exists());
     }
 }

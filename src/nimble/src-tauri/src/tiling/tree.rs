@@ -290,21 +290,32 @@ impl Container {
         removed
     }
 
+    pub(super) fn remove_keeping_groups(&mut self, id: WindowId, orientation: Orientation) {
+        if remove_from(self, id) {
+            self.tidy(orientation, false);
+        }
+    }
+
     pub fn normalise(&mut self, area_orientation: Orientation) {
+        self.tidy(area_orientation, true);
+    }
+
+    fn tidy(&mut self, area_orientation: Orientation, merge: bool) {
         let own = self.orientation.unwrap_or(area_orientation);
         let children = std::mem::take(&mut self.children);
         for mut child in children {
             if let Node::Container(inner) = &mut child.node {
                 let inner_orientation = inner.orientation.unwrap_or(own.opposite());
                 inner.orientation = Some(inner_orientation);
-                inner.normalise(inner_orientation);
+                inner.tidy(inner_orientation, merge);
                 match inner.children.len() {
                     0 => continue,
                     1 => {
                         let only = inner.children.pop().unwrap();
                         child.node = only.node;
                     }
-                    _ if inner_orientation == own
+                    _ if merge
+                        && inner_orientation == own
                         && inner.mode == Mode::Tiles
                         && self.mode == Mode::Tiles =>
                     {
@@ -399,6 +410,7 @@ pub struct Slot {
     mode: Mode,
     after: bool,
     nested: bool,
+    at_root: bool,
     share: f64,
 }
 
@@ -452,6 +464,7 @@ impl Container {
                 mode: self.mode,
                 after,
                 nested: self.children.len() == 2 && parent == Some(own),
+                at_root: parent.is_none(),
             });
         }
         self.children.iter().find_map(|child| match &child.node {
@@ -462,7 +475,30 @@ impl Container {
 
     /// Puts `id` back beside the windows it sat next to, splitting them the way its group did.
     pub fn put_back(&mut self, slot: &Slot, id: WindowId) -> bool {
+        let own = self.orientation.unwrap_or(slot.root);
+        if slot.at_root
+            && own == slot.orientation
+            && let Some(index) = self.children.iter().position(|child| {
+                let held = branch_windows(&child.node);
+                slot.branch.iter().all(|window| held.contains(window))
+            })
+        {
+            self.insert_share(index + usize::from(slot.after), id, slot.share);
+            return true;
+        }
         self.put_back_in(slot, id, slot.root)
+    }
+
+    fn insert_share(&mut self, index: usize, id: WindowId, share: f64) {
+        let average =
+            self.children.iter().map(|c| c.weight).sum::<f64>() / self.children.len() as f64;
+        self.children.insert(
+            index,
+            Child {
+                node: Node::Window(id),
+                weight: share * average,
+            },
+        );
     }
 
     fn put_back_in(&mut self, slot: &Slot, id: WindowId, inherited: Orientation) -> bool {
@@ -473,15 +509,7 @@ impl Container {
             .position(|child| branch_windows(&child.node) == slot.branch)
         {
             if own == slot.orientation && !slot.nested {
-                let weight = slot.share * self.children.iter().map(|c| c.weight).sum::<f64>()
-                    / self.children.len() as f64;
-                self.children.insert(
-                    index + usize::from(slot.after),
-                    Child {
-                        node: Node::Window(id),
-                        weight,
-                    },
-                );
+                self.insert_share(index + usize::from(slot.after), id, slot.share);
             } else {
                 let child = &mut self.children[index];
                 let sibling = std::mem::replace(&mut child.node, Node::Window(id));

@@ -205,6 +205,7 @@ mod tests {
             displays: Vec::new(),
             placements: &[],
             ambiguous: Default::default(),
+            lone: Default::default(),
             exact_topology: true,
             tiling: Default::default(),
         }
