@@ -345,6 +345,41 @@ describe("App rules", () => {
     }]);
   });
 
+  it("asks for whole numbers in range before it adds a rule with a size", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    const add = within(rule).getByRole("button", { name: "Add rule" });
+    const width = within(rule).getByRole("spinbutton", { name: "Width, percent of the display" });
+    const height = within(rule).getByRole("spinbutton", { name: "Height, percent of the display" });
+    const minimum = within(rule).getByRole("spinbutton", { name: "Minimum width, points" });
+    for (const [field, text, message] of [
+      [width, "300", "Enter a whole number from 10 to 100."],
+      [width, "5", "Enter a whole number from 10 to 100."],
+      [height, "55.5", "Enter a whole number from 10 to 100."],
+      [minimum, "0", "Enter a whole number from 1 to 10000."],
+    ] as const) {
+      await replaceText(user, field, text);
+      await user.tab();
+      expect(field).toBeInvalid();
+      expect(within(rule).getByText(message)).toBeVisible();
+      expect(add).toBeDisabled();
+      await user.clear(field);
+      expect(within(rule).queryByText(message)).not.toBeInTheDocument();
+      expect(add).toBeEnabled();
+    }
+    await user.type(width, "60");
+    await user.type(minimum, "1e3");
+    await user.click(add);
+    await waitFor(() => expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", width: 60, minWidth: 1000,
+    }]));
+  });
+
   it("adds a tiled rule that sends an app to its Workspace", async () => {
     const user = userEvent.setup();
     const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
