@@ -144,6 +144,7 @@ mod hooks;
 #[cfg_attr(windows, path = "install_windows.rs")]
 mod install;
 mod last_choice;
+mod quitting;
 mod shortcuts;
 #[cfg(any(test, windows))]
 mod user_path;
@@ -3989,6 +3990,8 @@ fn tiling_settings(
 }
 
 pub(crate) fn start(app: tauri::AppHandle, login_launch: bool) {
+    #[cfg(target_os = "macos")]
+    recover_before_system_quits(&app);
     std::thread::spawn(install::set_up_at_startup);
     std::thread::spawn(move || {
         let support = crate::tiling::system_support();
@@ -5597,34 +5600,58 @@ pub(crate) fn recover_before_exit(
     code: Option<i32>,
     api: &tauri::ExitRequestApi,
 ) {
-    use std::sync::atomic::{AtomicU8, Ordering};
-    const IDLE: u8 = 0;
-    const RECOVERING: u8 = 1;
-    const FINISHED: u8 = 2;
-    static EXIT_STATE: AtomicU8 = AtomicU8::new(IDLE);
-
     let Some(manager) = MANAGER.get() else {
         return;
     };
     if code == Some(tauri::RESTART_EXIT_CODE) {
         return;
     }
-    let begin =
-        match EXIT_STATE.compare_exchange(IDLE, RECOVERING, Ordering::AcqRel, Ordering::Acquire) {
-            Ok(_) => true,
-            Err(FINISHED) => return,
-            Err(_) => false,
-        };
+    match EXIT_RECOVERY.request(false) {
+        quitting::Step::Quit => return,
+        quitting::Step::Wait => {}
+        quitting::Step::Recover => recover_then_quit(app, manager, code.unwrap_or(0)),
+    }
     api.prevent_exit();
-    if begin {
-        let app = app.clone();
-        std::thread::spawn(move || {
-            if let Err(error) = manager.exit() {
-                eprintln!("Could not recover Nimble's windows before quitting: {error}");
+}
+
+static EXIT_RECOVERY: quitting::Recovery = quitting::Recovery::new();
+
+fn recover_then_quit(app: &tauri::AppHandle, manager: &'static Manager, code: i32) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = manager.exit() {
+            eprintln!("Could not recover Nimble's windows before quitting: {error}");
+        }
+        let system_waits = EXIT_RECOVERY.finish();
+        #[cfg(target_os = "macos")]
+        if system_waits {
+            let _ = app.run_on_main_thread(quitting::system::quit_now);
+            return;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = system_waits;
+        app.exit(code);
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn recover_before_system_quits(app: &tauri::AppHandle) {
+    let app = app.clone();
+    let asked = quitting::system::ask_before_quitting(move || {
+        let Some(manager) = MANAGER.get() else {
+            return true;
+        };
+        match EXIT_RECOVERY.request(true) {
+            quitting::Step::Quit => true,
+            quitting::Step::Wait => false,
+            quitting::Step::Recover => {
+                recover_then_quit(&app, manager, 0);
+                false
             }
-            EXIT_STATE.store(FINISHED, Ordering::Release);
-            app.exit(code.unwrap_or(0));
-        });
+        }
+    });
+    if !asked {
+        eprintln!("Quitting from the Dock can't bring hidden windows back first.");
     }
 }
 
