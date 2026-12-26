@@ -312,6 +312,18 @@ pub fn current() -> std::sync::Arc<Catalogue> {
     with_current(|slot| slot.get_or_insert_with(Default::default).clone())
 }
 
+#[derive(Default)]
+pub struct Followed(pub(super) Option<std::sync::Arc<Catalogue>>);
+
+impl Followed {
+    pub fn changed(&mut self) -> bool {
+        let latest = Some(current());
+        let changed = self.0 != latest;
+        self.0 = latest;
+        changed
+    }
+}
+
 /// Whether a change under the config folder touched a preset file, so the
 /// catalogue should be read again. The folder itself does not count: macOS
 /// can report its creation just after the watcher starts.
@@ -450,6 +462,31 @@ mod tests {
         let presets = super::folder(folder);
         std::fs::create_dir_all(&presets).unwrap();
         std::fs::write(presets.join(name), text).unwrap();
+    }
+
+    #[test]
+    fn an_edited_theme_file_redraws_a_bar_whose_settings_stayed_the_same() {
+        let config = tempfile::tempdir().unwrap();
+        write(
+            config.path(),
+            "studio.toml",
+            "type = \"bar\"\n[[bars]]\nthickness = 30\n",
+        );
+        reload(config.path());
+        let mut followed = Followed::default();
+        assert!(followed.changed());
+
+        reload(config.path());
+        assert!(!followed.changed());
+
+        write(
+            config.path(),
+            "studio.toml",
+            "type = \"bar\"\n[[bars]]\nthickness = 44\n",
+        );
+        reload(config.path());
+        assert!(followed.changed());
+        assert!(!followed.changed());
     }
 
     #[test]

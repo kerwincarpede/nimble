@@ -31,6 +31,7 @@ use tauri::{
 };
 
 use super::appbar::{self, NoticeCard, ScreenRect};
+use super::bar_presets::Followed;
 use super::bench::BenchProgress;
 use super::edge;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
@@ -147,6 +148,7 @@ struct Desktop {
     enabled: bool,
     settings: BarSettings,
     ai_configured: bool,
+    themes: Followed,
     asleep: bool,
     closed: BTreeSet<String>,
     panels: BTreeMap<String, Panel>,
@@ -505,7 +507,9 @@ fn apply(app: &AppHandle) {
                 return;
             }
             let changed = DESKTOP.with_borrow_mut(|desktop| {
-                if desktop.enabled == saved.enabled
+                let themes_changed = desktop.themes.changed();
+                if !themes_changed
+                    && desktop.enabled == saved.enabled
                     && desktop.settings == saved
                     && desktop.ai_configured == ai_configured
                 {
