@@ -32,7 +32,7 @@ export default defineConfig({
 				{ label: 'Benches', items: [{ label: 'Overview', slug: 'benches' }, 'place-windows'] },
 				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'snap-windows', 'workspace-rules', 'mouse-and-trackpad', { label: 'Workspace bar', items: [{ label: 'Overview', slug: 'workspace-bar' }, { label: 'Widgets', slug: 'widgets' }, { label: 'Readings', slug: 'bar-readings' }, { label: 'GitHub', slug: 'bar-github' }, { label: 'AI usage', slug: 'bar-ai-usage' }] }] },
 				{ label: 'Themes', items: [{ label: 'Overview', slug: 'themes' }, 'focus-highlight'] },
-				{ label: 'Reference', items: ['troubleshooting', 'config-files', 'config-reference', 'commands', 'privacy'] },
+				{ label: 'Reference', items: ['troubleshooting', 'reset', 'config-files', 'config-reference', 'commands', 'privacy'] },
 			],
 		}),
 	],

@@ -1,0 +1,106 @@
+---
+title: Reset Nimble
+description: Clear Nimble's settings and saved state on Windows, macOS or Linux, and go through setup again.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+<p class="lead">Start again as if you had just installed Nimble. You don't need to uninstall it, and you can undo the reset.</p>
+
+If you only want the setup pages and have no keys set up, you don't need a reset: open **Workspaces → Keys** and choose **Set up Nimble…**.
+
+## What a reset clears
+
+| Cleared | Stays as it is |
+| --- | --- |
+| Your settings, keys, leaders, Workspaces, Benches, themes and update channel | Nimble itself and the `nimble` command |
+| Which windows were on which Workspace, and what Nimble kept for each display | Your open apps and windows |
+| Accounts added to the AI usage widget, and repositories added to the GitHub widget | **Start at login** |
+| Logs and usage counts | Permissions your system gave Nimble, and Nimble's GNOME extension |
+
+## Before you start
+
+- To keep a copy of your configuration, open **Settings → Configuration** and choose **Export…**. You can **Import…** it later. It leaves out your own [theme files](/nimble/config-files/#theme-files), which stay in the renamed folder.
+- On a Mac, if Nimble hid your menu bar, turn off the Workspace bar in **Workspaces → Themes** and choose **Show the menu bar**. A reset clears Nimble's record of the setting you had before.
+
+## Reset
+
+The commands rename Nimble's folders instead of deleting them, so you can go back. They add the date and time to each name.
+
+<Tabs syncKey="os">
+<TabItem label="Windows" icon="seti:windows">
+
+1. Right-click Nimble's icon in the system tray and choose **Quit Nimble**. Closing the window isn't enough.
+2. Open **PowerShell** from the Start menu, paste this and press `Enter`:
+
+   ```powershell
+   $stamp = Get-Date -Format yyyyMMdd-HHmmss
+   "$HOME\.config\nimble",
+   "$env:LOCALAPPDATA\com.kerwincarpede.nimble",
+   "$env:APPDATA\com.kerwincarpede.nimble" |
+     Where-Object { Test-Path $_ } |
+     ForEach-Object { Rename-Item $_ "$(Split-Path $_ -Leaf).$stamp" }
+   ```
+
+3. Open Nimble from the Start menu.
+
+If PowerShell shows an error, such as a folder being in use or access being denied, Nimble may still be closing. Wait a few seconds and paste the commands again.
+
+</TabItem>
+<TabItem label="macOS" icon="apple">
+
+1. Click Nimble's icon in the menu bar and choose **Quit Nimble**. `⌘ Q` only closes the window.
+2. Open **Terminal**, paste this and press `Return`:
+
+   ```sh
+   stamp=$(date +%Y%m%d-%H%M%S)
+   for folder in \
+     "$HOME/.config/nimble" \
+     "$HOME/Library/Application Support/com.kerwincarpede.nimble" \
+     "$HOME/Library/WebKit/com.kerwincarpede.nimble"
+   do
+     if [ -e "$folder" ]; then mv "$folder" "$folder.$stamp"; fi
+   done
+   ```
+
+3. Open Nimble from Applications.
+
+</TabItem>
+<TabItem label="Linux" icon="linux">
+
+1. Choose **Quit Nimble** from its tray icon, or run `nimble quit`. Closing the window isn't enough.
+2. Open a terminal, paste this and press `Enter`:
+
+   ```sh
+   stamp=$(date +%Y%m%d-%H%M%S)
+   for folder in \
+     "$HOME/.config/nimble" \
+     "${XDG_CONFIG_HOME:-$HOME/.config}/com.kerwincarpede.nimble" \
+     "${XDG_DATA_HOME:-$HOME/.local/share}/com.kerwincarpede.nimble"
+   do
+     if [ -e "$folder" ]; then mv "$folder" "$folder.$stamp"; fi
+   done
+   ```
+
+3. Open Nimble from your app menu.
+
+</TabItem>
+</Tabs>
+
+Nimble opens on the **Welcome** page. [Set up Nimble](/nimble/setup/) explains each step.
+
+If you chose your own folder in **Settings → Configuration**, the reset leaves it alone and Nimble goes back to `~/.config/nimble`. To use your folder again, choose it with **Change…**.
+
+## If setup doesn't open
+
+- **Nimble was still running.** Quit it, then run the commands again.
+- **A folder was missed.** Setup stays closed while any of the folders above still holds your old setup. Move all of them: if only the configuration is gone, Nimble brings it back from the copy in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things).
+
+## Undo the reset
+
+1. Quit Nimble.
+2. Delete the new folders Nimble made, which have the names without a date.
+3. Rename the old folders to remove the date and time from the end of each name.
+4. Open Nimble.
+
+Once you're happy with the new setup, you can delete the folders with a date.
