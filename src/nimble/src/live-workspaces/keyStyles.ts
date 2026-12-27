@@ -128,6 +128,11 @@ export function workspaceModifiers(choice: StyleChoice | null, platform: Platfor
   return { go: tiling.modifier, send: joinChord(moveModifier(tiling, platform), "X").slice(0, -2) };
 }
 
+export function undoKey(style: StyleId, platform: Platform): string {
+  if (platform !== "windows") return "Z";
+  return style === "scrolling" ? "Y" : "U";
+}
+
 export function snapLetterModifier(key: string, { platform, layout }: Pick<StyleContext, "platform" | "layout">): string {
   const shifted = (platform === "windows" && layout.modifierTypes) || (platform === "linux" && key === "T");
   return shifted ? "Control+Alt+Shift" : "Control+Alt";
@@ -296,8 +301,9 @@ export function styleKeys(choice: StyleChoice, context: StyleContext, saved: Sav
   window("Windows", `${shifted}+Space`, "toggle-float");
   window("Windows", `${scrolling ? shifted : modifier}+F`, "toggle-fullscreen", "Full screen");
   window("Windows", `${shifted}+Q`, "close-window");
-  window("Windows", `${modifier}+Z`, "undo");
-  window("Windows", `${shifted}+Z`, "redo");
+  const undo = undoKey(style, platform);
+  window("Windows", `${modifier}+${undo}`, "undo");
+  window("Windows", `${shifted}+${undo}`, "redo");
   const workspace = (chord: string, cell: KeyCell, label: string) => put("Workspaces", chord, commandFor(cell, "workspace-", true), label);
   const named = (name: string, key: string) => {
     workspace(`${modifier}+${key}`, { kind: "switch", workspace: name }, `Go to ${name}`);
@@ -415,11 +421,20 @@ function withoutOldKeys(entries: SavedKey[], current: StyleChoice | null, { plat
   });
 }
 
+function withoutOldUndo(entries: SavedKey[], current: StyleChoice | null, platform: Platform): SavedKey[] {
+  if (!current || !TILING_STYLES.some((style) => style === current.style) || undoKey(current.style, platform) === "Z") return entries;
+  const old = new Map([[chordId(`${current.modifier}+Z`), "undo"], [chordId(`${current.modifier}+Shift+Z`), "redo"]]);
+  return entries.filter(([chord, value]) => {
+    const command = old.get(chordId(chord));
+    return command === undefined || !same(value, command);
+  });
+}
+
 export function ownKeys(settings: TilingSettings | null, current: StyleChoice | null, context: StyleContext): Record<"direct" | "service", SavedKey[]> {
   const saved = Object.entries(directKeys(settings));
   const keys = current ? styleKeys(current, context, saved) : [];
   return {
-    direct: unstyled(withoutOldKeys(saved, current, context), keys.filter((key) => key.group !== "Service mode")),
+    direct: unstyled(withoutOldUndo(withoutOldKeys(saved, current, context), current, context.platform), keys.filter((key) => key.group !== "Service mode")),
     service: unstyled(Object.entries(settings?.shortcuts?.service ?? {}), keys.filter((key) => key.group === "Service mode")),
   };
 }

@@ -874,6 +874,18 @@ mod tests {
     }
 
     #[test]
+    fn every_theme_rounds_the_focus_mark_like_the_window() {
+        for style in shipped() {
+            assert_eq!(
+                style.focus.roundness,
+                crate::highlight::Roundness::default(),
+                "{}",
+                style.id
+            );
+        }
+    }
+
+    #[test]
     fn every_theme_ships_and_monolith_is_the_default() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
         assert_eq!(

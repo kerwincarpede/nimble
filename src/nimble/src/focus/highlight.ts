@@ -49,7 +49,7 @@ export const DEFAULT_HIGHLIGHT: HighlightSettings = {
   presets: [],
 };
 
-const PLAIN_LOOK: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
+const PLAIN_LOOK: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: "auto", placement: "outside", motion: "jump" };
 
 export type PresetId = "frame" | "aura";
 
@@ -180,11 +180,12 @@ export function withUnlistedPresets(next: HighlightSettings, stored: unknown) {
 }
 
 const KEPT_LOOK = "Custom look";
+const OLD_ROUNDNESS = 16;
 
 function withKeptLook(presets: SavedPreset[], value: unknown): SavedPreset[] {
   const raw = record(value);
   if (!Object.keys(raw).length) return presets;
-  const look = normaliseLook(raw);
+  const look = normaliseLook(raw.roundness === OLD_ROUNDNESS ? { ...raw, roundness: "auto" } : raw);
   const known = [...PRESETS.map(({ id }) => presetLook(id, PLAIN_LOOK)), ...presets];
   if (known.some((other) => sameLook(other, look)) || presets.some(({ name }) => name.toLowerCase() === KEPT_LOOK.toLowerCase())) return presets;
   return [...presets, { name: KEPT_LOOK, ...look }];

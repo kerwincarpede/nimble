@@ -11,7 +11,7 @@ import { replaceText } from "../../../test/replaceText";
 import { startClock, stopClock } from "../../../test/stoppedClock";
 import FocusDialog from "./FocusDialog";
 
-const EMBER: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: 16, placement: "outside", motion: "jump" };
+const EMBER: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: "auto", placement: "outside", motion: "jump" };
 const ACCENT: ThemeFocus["accent"] = { dark: "#f4a259", light: "#b0611a" };
 const MAC: HighlightSupport = { backend: "macos", compositor: null, composited: true, autoRadius: 10 };
 const ON: HighlightSettings = { ...DEFAULT_HIGHLIGHT, enabled: true };
@@ -64,15 +64,17 @@ describe("a theme's window focus", () => {
     await user.click(pick("Placement", "Inside"));
     await user.click(pick("Motion", "Glide"));
     await user.click(pick("Colour", "Accent"));
-    await user.click(pick("Roundness", "Automatic"));
-    expect(last()).toEqual({ mark: "aura", placement: "inside", motion: "glide", color: "accent", roundness: "auto" });
-    expect(screen.queryByRole("slider", { name: "Blend" })).toBeNull();
+    expect(pick("Roundness", "Automatic")).toBeChecked();
     expect(screen.queryByRole("slider", { name: "Corner size" })).toBeNull();
+    await user.click(pick("Roundness", "Custom"));
+    expect(last()).toEqual({ mark: "aura", placement: "inside", motion: "glide", color: "accent", roundness: 16 });
+    expect(screen.queryByRole("slider", { name: "Blend" })).toBeNull();
+    expect(screen.getByRole("slider", { name: "Corner size" })).toHaveValue("16");
     expect(mark()).toHaveClass("hl-aura", "hl-glide");
     for (const name of ["colour", "style", "roundness", "motion"]) await user.click(screen.getByRole("button", { name: `Use Ember’s ${name}` }));
     expect(last()).toEqual({ placement: "inside" });
     expect(pick("Motion", "Jump")).toHaveFocus();
-    expect(screen.getByRole("slider", { name: "Corner size" })).toHaveValue("16");
+    expect(pick("Roundness", "Automatic")).toBeChecked();
     const sent = changes.length;
     await user.click(pick("Placement", "Inside"));
     expect(changes).toHaveLength(sent);
@@ -92,18 +94,18 @@ describe("a theme's window focus", () => {
   it("follows a slider in the preview at once and saves when it rests", () => {
     vi.useFakeTimers();
     try {
-      const { changes } = start();
+      const { changes } = start({ overrides: { roundness: 8 } });
       slide("Opacity", 70);
       slide("Opacity", 80);
       expect(mark()).toHaveStyle({ "--hl-o": "0.8" });
       expect(changes).toEqual([]);
       act(() => vi.advanceTimersByTime(300));
-      expect(changes).toEqual([{ opacity: 80 }]);
+      expect(changes).toEqual([{ opacity: 80, roundness: 8 }]);
       slide("Width", 7);
       slide("Blend", 20);
       slide("Corner size", 4);
       act(() => vi.advanceTimersByTime(300));
-      expect(changes).toEqual([{ opacity: 80 }, { opacity: 80, width: 7, blend: 20, roundness: 4 }]);
+      expect(changes).toEqual([{ opacity: 80, roundness: 8 }, { opacity: 80, width: 7, blend: 20, roundness: 4 }]);
     } finally {
       vi.useRealTimers();
     }

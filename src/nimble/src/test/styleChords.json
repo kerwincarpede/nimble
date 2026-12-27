@@ -59,11 +59,11 @@
   },
   "windows": {
     "us vim Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+Slash",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+U Alt+Shift+U Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+Slash",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Minus Equal"
     },
     "us scrolling Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+Slash",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Y Alt+Shift+Y Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+Slash",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Minus Equal"
     },
     "us snap Control+Alt": {
@@ -71,11 +71,11 @@
       "service": ""
     },
     "german vim Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+BracketLeft",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+U Alt+Shift+U Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+BracketLeft",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Minus Equal"
     },
     "german scrolling Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+BracketLeft",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Y Alt+Shift+Y Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+BracketLeft",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Minus Equal"
     },
     "german snap Control+Alt": {
@@ -83,11 +83,11 @@
       "service": ""
     },
     "french vim Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+Slash",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+U Alt+Shift+U Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+Slash",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Equal"
     },
     "french scrolling Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+Slash",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Y Alt+Shift+Y Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+Slash",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Equal"
     },
     "french snap Control+Alt": {
@@ -95,11 +95,11 @@
       "service": ""
     },
     "czech vim Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+Slash",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+Slash Alt+V Alt+Shift+Enter Alt+0 Alt+X Alt+Shift+Space Alt+F Alt+Shift+Q Alt+U Alt+Shift+U Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+Comma Alt+Period Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+C Alt+Shift+Slash",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Minus Equal"
     },
     "czech scrolling Alt": {
-      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Z Alt+Shift+Z Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+Slash",
+      "direct": "Alt+H Alt+J Alt+K Alt+L Alt+Shift+H Alt+Shift+J Alt+Shift+K Alt+Shift+L Alt+BracketLeft Alt+BracketRight Alt+Minus Alt+Equal Alt+R Alt+F Alt+C Alt+0 Alt+X Alt+Shift+Space Alt+Shift+F Alt+Shift+Q Alt+Y Alt+Shift+Y Alt+1 Alt+Shift+1 Alt+2 Alt+Shift+2 Alt+3 Alt+Shift+3 Alt+4 Alt+Shift+4 Alt+5 Alt+Shift+5 Alt+6 Alt+Shift+6 Alt+7 Alt+Shift+7 Alt+8 Alt+Shift+8 Alt+9 Alt+Shift+9 Alt+U Alt+I Alt+Shift+Comma Alt+Shift+Period Alt+Backquote Alt+O Alt+Shift+O Alt+Shift+N Alt+T Alt+Shift+Semicolon Alt+Shift+Slash",
       "service": "T D M A S Z R F Backspace 0 H J K L ArrowLeft ArrowDown ArrowUp ArrowRight P Minus Equal"
     },
     "czech snap Control+Alt": {

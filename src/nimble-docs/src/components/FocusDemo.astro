@@ -23,7 +23,7 @@ const SIGNALS = [['', 'No signal'], ['leader', 'Leader menu open'], ['paused', '
 	import { appWindow } from '../landing/kit.js';
 	import { tiles } from '../walkthroughs/geometry';
 
-	const BASE: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
+	const BASE: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: "auto", placement: "outside", motion: "jump" };
 	const ACCENT = { dark: "var(--accent)", light: "var(--accent)" };
 	const SIGNALS: Record<string, string> = {
 		"": "",

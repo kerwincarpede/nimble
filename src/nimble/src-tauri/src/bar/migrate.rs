@@ -5,7 +5,7 @@ use super::settings::WidgetSetting;
 use super::styles;
 use super::theme::{self, Source};
 use crate::highlight::look::{FocusOverrides, FocusStyle, LOOK_KEYS, THEME_COLOUR};
-use crate::highlight::{MIN_OPACITY, Mark};
+use crate::highlight::{MIN_OPACITY, Mark, Roundness};
 use crate::manager::desk_config::is_hex_color;
 
 type Fields = Map<String, Value>;
@@ -318,6 +318,8 @@ enum Look {
     Given(FocusOverrides),
 }
 
+const OLD_ROUNDNESS: Roundness = Roundness::Pixels(16);
+
 fn take_look(highlight: Option<&mut Fields>, old: bool, leftovers: bool) -> Option<Look> {
     let highlight = highlight?;
     let enabled = highlight.get("enabled") == Some(&Value::Bool(true));
@@ -326,8 +328,9 @@ fn take_look(highlight: Option<&mut Fields>, old: bool, leftovers: bool) -> Opti
         .filter_map(|key| Some((key.to_owned(), highlight.remove(key)?)))
         .collect();
     let written = !given.is_empty();
-    let own = FocusOverrides::read(&Value::Object(given));
+    let mut own = FocusOverrides::read(&Value::Object(given));
     if old {
+        own.roundness = own.roundness.filter(|own| *own != OLD_ROUNDNESS);
         (written || (enabled && leftovers))
             .then(|| Look::Whole(own.or(FocusOverrides::all_of(&FocusStyle::plain()))))
     } else {
@@ -416,7 +419,10 @@ fn keep_custom_look(mut highlight: Fields) -> Fields {
         ..frame.clone()
     };
     let look = |value: &Value| FocusOverrides::read(value).over(&frame);
-    let custom = look(&custom);
+    let mut custom = look(&custom);
+    if custom.roundness == OLD_ROUNDNESS {
+        custom.roundness = frame.roundness;
+    }
     let mut saved = match highlight.remove("presets") {
         Some(Value::Array(saved)) => saved,
         _ => Vec::new(),

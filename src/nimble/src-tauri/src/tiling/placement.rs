@@ -265,7 +265,11 @@ impl super::Tiler {
             let targets = self
                 .engine
                 .targets(id, screens, self.engine.config.as_ref()?, point)?;
-            return Some(DropPreview::Zones(targets.area, targets.preview));
+            return Some(DropPreview::Zones(
+                targets.area,
+                targets.preview,
+                self.desktop.window_number(id),
+            ));
         }
         self.drop_zone_now()
             .map(|(rect, zone, order)| DropPreview::Tile(rect, zone, order))
