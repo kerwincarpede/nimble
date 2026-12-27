@@ -71,6 +71,7 @@
 .sc-said > span { min-width: 0; line-height: 1.7; }
 .sc-said .sc-caps { margin-right: 4px; vertical-align: middle; }
 .sc-said .btn { flex: none; }
+.sc-cut.on .kc.lost { text-decoration: none; }
 @media (max-width: 760px) {
   .dlg.shortcuts { height: 100%; }
   .sc-search { margin-inline: 12px; }
@@ -96,6 +97,7 @@
 @media (max-height: 460px) {
   .sc-ask small:not(.sc-note, .seg small) { display: none; }
   .sc-list:has(.recording) .sc-title { position: static; }
+  .sc-list:has(.recording) .sc-row { scroll-margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sc-board button { transition: none; }
