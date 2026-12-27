@@ -99,27 +99,22 @@ A command that works shows nothing. If it fails, stops at the limit or can't sta
 
 A cut written as `run = "…"` in your [configuration](/nimble/config-reference/#leader-cuts) runs through `sh -c`, or `cmd /C` on Windows, and shows as one **Command** box.
 
-### Quick assign
+### Shortcuts
 
-Choose **Quick assign** to give several apps letters in your leader's first menu without leaving the keyboard:
+Choose **Shortcuts** to give apps, links, folders, commands and Benches their keys from one searchable list. Each row shows its shortcuts, and one app can have as many as you like, in any leader.
 
-1. Type part of an app's name. Apps with open windows come first.
-2. Press `Enter`, then the letter you want. `Enter` again uses the letter Nimble suggests.
-3. Search for the next app, or choose **Done**.
+1. Type part of a name. Apps with open windows come first. To add something new, type a link such as `github.com`, a folder such as `~/Projects`, or `>` and a command.
+2. Press `Enter`, or choose the row.
+3. Press the shortcut: your leader then a key, or `Hyper` with a key when your [Hyper key](/nimble/hyper-key/) is set up. A key on its own goes to the leader you used last. `Enter` takes the key Nimble suggests.
 
-If the letter is taken, press it again to replace the other app, or press `Space` to move that app to a free letter. **Undo** takes back the last change, and **Remove key** takes an app's letter away.
+A new shortcut never removes the ones an app has. To put it inside a menu, press the menu's key first: with an **Apps** menu on `A`, press `A` then `G`. `Backspace` steps back out, and `Esc` stops without a change. `?`, `Esc` and `Backspace` belong to every menu.
 
-### App shortcuts
+- **If the key is taken**, Nimble names the app that has it. Press `Enter` to move that app to the free key shown, or choose **Replace** to take its key away. When you change a shortcut to another app's key in the same menu, the two swap.
+- **Change or remove a shortcut:** choose it on its row and press the new one, or press `Backspace` to remove it. The **…** menu lists every shortcut an app has, and the [Workspace it opens on](#open-an-app-on-a-workspace).
+- **Set up several apps at once:** choose **Suggest keys** beside **Open now**. Skip any you don't want, then choose **Keep**.
+- **After a search**, `Tab` gives an app without a shortcut its suggested key straight away.
 
-Choose **App shortcuts**, beside **Quick assign**, to set keys for many apps across all your leaders at once. Each installed app has a row, and each leader has a column. When your Hyper key is set up, a **Hyper Key** column comes first. Apps that already have a key are listed first, and the search box filters the list by name.
-
-1. Click an app's cell in the column you want.
-2. Press the keys that follow the leader, one at a time, without the leader itself. A cell takes the same keys as a leader menu, except `?`, `Esc` and `Backspace`. To put the app inside a menu, press the menu's key first: with an **Apps** menu on `A`, press `A` then `G`. `Backspace` steps back out of the menu, and `Esc` stops without a change.
-3. Click the next cell, or choose **Done**.
-
-One app can have a key in every column, such as Hyper and `T` as well as your leader then `T`. Each key goes in as an [app cut](#open-or-hide-an-app), the same one **Quick assign** adds, in the leader's first menu or the menu you went into. A new key moves the app's cut rather than adding a second one. To take a key away, choose the cross beside it, or click the cell and press `Backspace`.
-
-If another app has the key, the cell names that app: press the key again to replace it. **Undo** takes back the last change. The cell shows the app's shortest key. Any other keys that open the app show in grey under it. Your changes save the same way as every other change on this page.
+**Undo** takes back the last change. Your changes save the same way as every other change on this page.
 
 ## The keyboard map
 

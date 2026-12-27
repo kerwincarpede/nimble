@@ -24,9 +24,8 @@ import MenuTree, { type Drop } from "./MenuTree";
 import { followPath, itemsAt, openMenu } from "./navigation";
 import { capsLockTapStatusProblem, conflicts, countItems, leaderError, leaderSummary, suggestedTriggers, triggerPhrase } from "./triggers";
 import { canonicalLeader, HYPER_LEADER_NAME, leaderName, newLeader, type Leader, type MenuItem } from "./types";
-import QuickAssign from "./QuickAssign";
-import AppShortcuts from "./AppShortcuts";
 import SaveStatus from "./SaveStatus";
+import ShortcutsPanel from "./ShortcutsPanel";
 import { useAutosave } from "./useAutosave";
 import { useLeaders } from "./useLeaders";
 import FileText from "../app/FileText";
@@ -74,7 +73,6 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ mode: "add" | "edit"; leader: Leader; focus: "name" | "key" } | null>(null);
   const [hyperOpen, setHyperOpen] = useState(false);
-  const [assigning, setAssigning] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [workspaceKeyOpen, setWorkspaceKeyOpen] = useState(false);
   const [clipboard, setClipboard] = useKeyClipboard();
@@ -165,11 +163,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     edit({ leaders: [next, ...leaders] });
     chooseLeader(next.id);
   };
-  const quickAssign = () => {
-    ensureMain();
-    setAssigning(true);
-  };
-  const appShortcuts = () => {
+  const openShortcuts = () => {
     ensureMain();
     setShortcutsOpen(true);
   };
@@ -323,8 +317,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
 
   return (
     <div className="lc" style={{ "--band": band.value } as CSSProperties}>
-      {assigning && main && <QuickAssign leader={main} onItems={(items) => setLeader({ ...main, items })} onClose={() => setAssigning(false)} />}
-      {shortcutsOpen && <AppShortcuts leaders={leaders} hyper={hyperSupported && (hyperConfigured || !!hyperLeader?.items.length)}
+      {shortcutsOpen && <ShortcutsPanel leaders={leaders} hyper={hyperSupported && (hyperConfigured || !!hyperLeader?.items.length)} start={main?.id ?? null}
+        profiles={profiles} workspaces={managesWorkspaces ? workspaces.snapshot?.workspaces : undefined}
         onLeaders={(next) => edit({ leaders: next })} onClose={() => setShortcutsOpen(false)} />}
       <PanelRow panel="leaders" first={
         <aside className="lc-left" aria-label="Leaders">
@@ -413,10 +407,9 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
             )}
           </ul>
           <div className="lp-assign">
-            <button type="button" className="btn ink sm" onClick={quickAssign}><Icon name="app" />Quick assign</button>
-            <button type="button" className="btn sm" onClick={appShortcuts}><Icon name="key" />App shortcuts</button>
+            <button type="button" className="btn ink sm" onClick={openShortcuts}><Icon name="key" />Shortcuts</button>
+            <button type="button" className="btn sm" onClick={addLeader}><Icon name="plus" />Add leader</button>
           </div>
-          <div><button type="button" className="btn sm" onClick={addLeader}><Icon name="plus" />Add leader</button></div>
           {hyperSupported && !hyperConfigured && !hyperLeader && (
             <div><button type="button" className="btn sm" onClick={() => setHyperOpen(true)}>Configure Hyper key</button></div>
           )}

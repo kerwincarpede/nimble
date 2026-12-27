@@ -103,6 +103,12 @@ export function recordedKey(event: Pick<KeyboardEvent, "code" | "keyCode" | "key
   return [...modifiers.filter(Boolean), code].join("+");
 }
 
+export function pressesTrigger(event: Parameters<typeof recordedKey>[0], trigger: Trigger, platform: Platform): boolean {
+  if (!trigger.key || trigger.mode === "hyper") return false;
+  const key = recordedKey(event, trigger.mode, platform);
+  return !!key && identity(key) === identity(trigger.key);
+}
+
 export function holdsCommandModifier(chord: string): boolean {
   return /(^|\+)(Control|Alt|Super|Hyper)\+/.test(chord);
 }
