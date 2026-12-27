@@ -52,7 +52,7 @@ const SIGNALS = [['', 'No signal'], ['leader', 'Leader menu open'], ['paused', '
 				const look = { ...presetLook(preset, BASE), motion };
 				const rects = tiles({ x: 18, y: 22, w: room.clientWidth - 36, h: room.clientHeight - 40 }, [1, 1, 1], 18);
 				windows.forEach((el, i) => Object.assign(el.style, { left: `${rects[i].x}px`, top: `${rects[i].y}px`, width: `${rects[i].w}px`, height: `${rects[i].h}px` }));
-				const { x, y, w, h } = rects[focused], out = markOffset(look), r = radius(look, "");
+				const { x, y, w, h } = rects[focused], out = markOffset(look), r = radius(look, "", 16);
 				mark.className = `hl-mark hl-${look.mark} hl-${look.motion}`;
 				if (signal) mark.dataset.signal = signal;
 				else delete mark.dataset.signal;
