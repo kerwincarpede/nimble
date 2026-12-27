@@ -1,6 +1,8 @@
 //! Rules for Windows windows that do not need the Win32 API, so they are
 //! tested on every system.
 
+use std::time::Duration;
+
 use super::tree::Rect;
 use crate::runtime::action::AppId;
 
@@ -24,6 +26,27 @@ pub(crate) struct Candidate {
     pub own_process: bool,
     /// The window's process runs as administrator while Nimble does not.
     pub elevated: bool,
+}
+
+const SHORTEST_REFRESH: Duration = Duration::from_millis(1);
+const LONGEST_REFRESH: Duration = Duration::from_millis(50);
+
+pub(crate) fn until_next_refresh(
+    now: i64,
+    refreshed: i64,
+    period: i64,
+    per_second: i64,
+) -> Option<Duration> {
+    if period <= 0 || per_second <= 0 {
+        return None;
+    }
+    let time = |ticks: i64| Duration::from_secs_f64(ticks as f64 / per_second as f64);
+    if !(SHORTEST_REFRESH..=LONGEST_REFRESH).contains(&time(period)) {
+        return None;
+    }
+    let left = period - now.checked_sub(refreshed)?.rem_euclid(period);
+    let too_soon = left < period / 4;
+    Some(time(if too_soon { left + period } else { left }))
 }
 
 pub(crate) const APP_FRAME: &str = "ApplicationFrameWindow";
@@ -458,6 +481,40 @@ mod tests {
             titled: true,
             class: "Notepad".into(),
             ..Candidate::default()
+        }
+    }
+
+    #[test]
+    fn the_next_step_waits_for_the_next_refresh() {
+        let wait = |now| until_next_refresh(now, 1_000, 100, 10_000);
+        assert_eq!(wait(1_000), Some(Duration::from_millis(10)));
+        assert_eq!(wait(1_040), Some(Duration::from_millis(6)));
+        assert_eq!(wait(1_340), Some(Duration::from_millis(6)));
+    }
+
+    #[test]
+    fn a_step_never_lands_just_before_the_refresh_it_missed() {
+        let wait = |now| until_next_refresh(now, 1_000, 100, 10_000);
+        assert_eq!(wait(1_075), Some(Duration::from_micros(2_500)));
+        assert_eq!(wait(1_090), Some(Duration::from_millis(11)));
+    }
+
+    #[test]
+    fn a_refresh_reported_ahead_of_time_still_sets_the_pace() {
+        let wait = until_next_refresh(950, 1_000, 100, 10_000);
+        assert_eq!(wait, Some(Duration::from_millis(5)));
+    }
+
+    #[test]
+    fn an_unusable_refresh_rate_leaves_the_pace_to_the_timer() {
+        for (period, per_second) in [
+            (0, 10_000),
+            (-1, 10_000),
+            (100, 0),
+            (5, 10_000),
+            (501, 10_000),
+        ] {
+            assert_eq!(until_next_refresh(1_000, 1_000, period, per_second), None);
         }
     }
 

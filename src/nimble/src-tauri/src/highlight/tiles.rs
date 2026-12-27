@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::{
     Rect,
     paint::{Content, Ring, Trail},
@@ -8,6 +10,11 @@ const BLEED: usize = 1;
 const GRAIN: f64 = 1024.0;
 const LONGEST: usize = 16384;
 const LENGTH_STEP: usize = 256;
+
+pub(crate) fn covered_rows(height: i32, ring: Range<i32>) -> (i32, i32) {
+    let bare_top = ring.end >= height && ring.start > 0;
+    (i32::from(bare_top), (height - 1).max(1))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Span {
@@ -338,6 +345,14 @@ mod tests {
             None,
         );
         screen
+    }
+
+    #[test]
+    fn the_window_never_covers_a_whole_display() {
+        assert_eq!(covered_rows(1080, 100..700), (0, 1079));
+        assert_eq!(covered_rows(1080, 0..700), (0, 1079));
+        assert_eq!(covered_rows(1080, 100..1080), (1, 1079));
+        assert_eq!(covered_rows(1080, 0..1080), (0, 1079));
     }
 
     #[test]

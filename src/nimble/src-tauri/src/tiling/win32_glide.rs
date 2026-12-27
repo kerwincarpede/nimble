@@ -6,18 +6,26 @@ use std::time::{Duration, Instant};
 
 use windows::{
     Win32::{
-        Graphics::Dwm::DwmFlush,
+        Foundation::{HANDLE, HWND, WAIT_OBJECT_0},
+        Graphics::Dwm::{DWM_TIMING_INFO, DwmGetCompositionTimingInfo},
+        System::{
+            Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
+            Threading::{
+                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer,
+                TIMER_ALL_ACCESS, WaitForSingleObject,
+            },
+        },
         UI::WindowsAndMessaging::{
             SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
         },
     },
-    core::BOOL,
+    core::{BOOL, Owned, PCWSTR},
 };
 
 use super::{
     Rect, WindowId,
     glide::{Glider, Lag},
-    win32::Insets,
+    win32::{self, Insets},
     win32_desktop::{Post, hwnd, move_outer, outer_frame, visible_frame},
     win32_drag::button_down,
 };
@@ -26,8 +34,42 @@ use super::{
 /// landed, and the longest to wait for any window.
 const STILL: Duration = Win32Glider::SLOW;
 const LANDING: Duration = Duration::from_millis(300);
-const SHORTEST_WAIT: Duration = Duration::from_micros(500);
-const CATCH_UP: Duration = Duration::from_millis(4);
+const TIMER_LIMIT_MS: u32 = 100;
+
+thread_local! {
+    static TIMER: Option<Owned<HANDLE>> = precise_timer();
+}
+
+fn precise_timer() -> Option<Owned<HANDLE>> {
+    let timer = unsafe {
+        CreateWaitableTimerExW(
+            None,
+            PCWSTR::null(),
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            TIMER_ALL_ACCESS.0,
+        )
+    };
+    timer.ok().map(|timer| unsafe { Owned::new(timer) })
+}
+
+fn until_next_refresh() -> Option<Duration> {
+    let mut timing = DWM_TIMING_INFO {
+        cbSize: size_of::<DWM_TIMING_INFO>() as u32,
+        ..Default::default()
+    };
+    let (mut now, mut per_second) = (0, 0);
+    unsafe {
+        DwmGetCompositionTimingInfo(HWND::default(), &raw mut timing).ok()?;
+        QueryPerformanceCounter(&raw mut now).ok()?;
+        QueryPerformanceFrequency(&raw mut per_second).ok()?;
+    }
+    win32::until_next_refresh(
+        now,
+        i64::try_from(timing.qpcVBlank).ok()?,
+        i64::try_from(timing.qpcRefreshPeriod).ok()?,
+        per_second,
+    )
+}
 
 pub(super) struct Win32Glider;
 
@@ -84,14 +126,16 @@ impl Glider for Win32Glider {
     }
 
     fn wait_for_display(&self) -> bool {
-        let started = Instant::now();
-        if unsafe { DwmFlush() }.is_err() {
+        let Some(wait) = until_next_refresh() else {
             return false;
-        }
-        if started.elapsed() < SHORTEST_WAIT {
-            std::thread::sleep(CATCH_UP);
-        }
-        true
+        };
+        let due = -i64::try_from(wait.as_nanos().div_ceil(100)).unwrap_or(i64::MAX);
+        TIMER.with(|timer| {
+            timer.as_ref().is_some_and(|timer| unsafe {
+                SetWaitableTimer(**timer, &raw const due, 0, None, None, false).is_ok()
+                    && WaitForSingleObject(**timer, TIMER_LIMIT_MS) == WAIT_OBJECT_0
+            })
+        })
     }
 
     fn write(&self, flying: &mut Flying, frame: Rect) -> Duration {

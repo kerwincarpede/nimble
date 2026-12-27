@@ -186,6 +186,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "the taskbar stays in front of a highlighted window",
+        taskbar_stays_in_front,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "the highlight hides while a window is dragged and returns after",
         highlight_hides_while_moving,
     ),
@@ -1841,6 +1846,46 @@ fn highlight_glides() -> Result<(), String> {
     wait_until("an interrupted glide ends on the last window", || {
         Ok(highlighted(&system, frame(&system, 2)?)? && !highlighted(&system, frame(&system, 1)?)?)
     })
+}
+
+#[cfg(target_os = "windows")]
+fn taskbar_stays_in_front() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_with_settings("")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let work = system.work_area()?;
+    let display = system.capture()?;
+    let bottom = display.height as i32;
+    if work.y + work.height >= bottom {
+        return Err("This case needs a taskbar along the bottom of the display.".into());
+    }
+    system.focus(&title(1))?;
+    for reach in [work.y + work.height + 10, bottom - 1, bottom, bottom + 40] {
+        let height = work.height / 2;
+        system.place(
+            &title(1),
+            Frame {
+                x: work.x + 200,
+                y: reach - height,
+                width: work.width / 2,
+                height,
+            },
+        )?;
+        let shown = frame(&system, 1)?;
+        let middle = shown.x + shown.width / 2;
+        let above = shown.y - HIGHLIGHT_WIDTH / 2;
+        wait_until("the highlight reaches the window", || {
+            let red = system.capture()?.pixel(middle, above);
+            Ok(red.is_some_and(|[red, green, blue]| red > 200 && green < 80 && blue < 80))
+        })?;
+        std::thread::sleep(Duration::from_millis(700));
+        if system.reachable(&title(1), (middle, work.y + work.height + 5))? {
+            return Err(format!(
+                "The taskbar went behind a window that ends at {reach} on a display {bottom} high."
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

@@ -1,6 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
+    ops::Range,
     sync::LazyLock,
 };
 
@@ -183,6 +184,15 @@ enum Drawn {
     Whole(paint::Content, i32, i32),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Covered {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    first_row: i32,
+}
+
 struct Scene {
     hwnd: HWND,
     _target: IDCompositionTarget,
@@ -192,13 +202,12 @@ struct Scene {
     whole: IDCompositionVisual,
     painted: Option<(Look, [usize; 2])>,
     drawn: Drawn,
-    placed: Option<[i32; 4]>,
+    placed: Option<Covered>,
 }
 
 impl Scene {
-    fn create(gpu: &Gpu, bounds: [i32; 4]) -> Result<Self> {
+    fn create(gpu: &Gpu, covered: Covered) -> Result<Self> {
         register_class().ok_or_else(Error::from_thread)?;
-        let [x, y, width, height] = bounds;
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_NOREDIRECTIONBITMAP
@@ -210,25 +219,26 @@ impl Scene {
                 CLASS_NAME,
                 w!("Nimble focus"),
                 WS_POPUP,
-                x,
-                y,
-                width,
-                height,
+                covered.x,
+                covered.y,
+                covered.width,
+                covered.height,
                 None,
                 None,
                 Some(HINSTANCE(GetModuleHandleW(None)?.0)),
                 None,
             )?
         };
-        Self::fill_window(gpu, hwnd, bounds).inspect_err(|_| {
+        Self::fill_window(gpu, hwnd, covered).inspect_err(|_| {
             let _ = unsafe { DestroyWindow(hwnd) };
         })
     }
 
-    fn fill_window(gpu: &Gpu, hwnd: HWND, bounds: [i32; 4]) -> Result<Self> {
+    fn fill_window(gpu: &Gpu, hwnd: HWND, covered: Covered) -> Result<Self> {
         unsafe {
             let target = gpu.device.CreateTargetForHwnd(hwnd, true)?;
             let root = gpu.device.CreateVisual()?;
+            root.SetOffsetY2(-covered.first_row as f32)?;
             target.SetRoot(&root)?;
             let ring = gpu.device.CreateVisual()?;
             let whole = gpu.device.CreateVisual()?;
@@ -252,29 +262,30 @@ impl Scene {
                 whole,
                 painted: None,
                 drawn: Drawn::Nothing,
-                placed: Some(bounds),
+                placed: Some(covered),
             })
         }
     }
 
-    fn cover(&mut self, bounds: [i32; 4]) -> Result<()> {
-        if self.placed == Some(bounds) {
+    fn cover(&mut self, gpu: &Gpu, covered: Covered) -> Result<()> {
+        if self.placed == Some(covered) {
             return Ok(());
         }
         self.placed = None;
-        let [x, y, width, height] = bounds;
         unsafe {
+            self.root.SetOffsetY2(-covered.first_row as f32)?;
+            gpu.device.Commit()?;
             SetWindowPos(
                 self.hwnd,
                 None,
-                x,
-                y,
-                width,
-                height,
+                covered.x,
+                covered.y,
+                covered.width,
+                covered.height,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             )?;
         }
-        self.placed = Some(bounds);
+        self.placed = Some(covered);
         Ok(())
     }
 
@@ -399,15 +410,15 @@ impl Drop for Scene {
     }
 }
 
-fn bounds(area: Rect, bottom: i32) -> [i32; 4] {
-    let height = area.height as i32;
-    let kept = if bottom >= height { height } else { height - 1 };
-    [
-        area.x as i32,
-        area.y as i32,
-        (area.width as i32).max(1),
-        kept.max(1),
-    ]
+fn covered(area: Rect, ring: Range<i32>) -> Covered {
+    let (first_row, height) = tiles::covered_rows(area.height as i32, ring);
+    Covered {
+        x: area.x as i32,
+        y: area.y as i32 + first_row,
+        width: (area.width as i32).max(1),
+        height,
+        first_row,
+    }
 }
 
 #[derive(Default)]
@@ -451,14 +462,14 @@ impl Stage {
                 continue;
             };
             let (x, y) = (patch.x - entry.area.x as i32, patch.y - entry.area.y as i32);
-            let covered = bounds(entry.area, y + patch.height as i32);
+            let covered = covered(entry.area, y..y + patch.height as i32);
             let scene = match self.scenes.entry(entry.label.clone()) {
                 std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
                 std::collections::btree_map::Entry::Vacant(slot) => {
                     slot.insert(Scene::create(gpu, covered)?)
                 }
             };
-            scene.cover(covered)?;
+            scene.cover(gpu, covered)?;
             let ring = paint::Ring::resolve(
                 entry.area.width as usize,
                 entry.area.height as usize,
