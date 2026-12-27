@@ -1,9 +1,11 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import { appItem } from "../onboarding/setup";
+import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import type { Platform } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
 import type { InstalledApp, OpenWindow, Profile } from "../workspace/api";
@@ -95,10 +97,10 @@ describe("ShortcutsPanel", () => {
     expect(saved()).toMatch(/W also opens Firefox\./);
   });
 
-  it("shows three shortcuts on a row and counts the rest", async () => {
+  it("shows four shortcuts on a row and counts the rest", async () => {
     const user = userEvent.setup();
     show([leader("Main", [..."abcde"].map((key) => opens(key, FIREFOX)))]);
-    expect(await shortcuts("Firefox")).toHaveLength(3);
+    expect(await shortcuts("Firefox")).toHaveLength(4);
     await user.click(screen.getByRole("button", { name: "Show all 5 shortcuts for Firefox" }));
     expect(await shortcuts("Firefox")).toHaveLength(5);
   });
@@ -150,7 +152,7 @@ describe("ShortcutsPanel", () => {
     const { keys } = show([leader("Main", [opens("f", FILES)])]);
     await user.click(await row("Firefox"));
     await user.keyboard("f");
-    await user.click(screen.getByRole("button", { name: "Replace" }));
+    await user.click(screen.getByRole("button", { name: "Replace Files" }));
     expect(keys()).toEqual({ f: "Firefox" });
     expect(saved()).toMatch(/Files lost that shortcut\./);
   });
@@ -270,13 +272,15 @@ describe("ShortcutsPanel", () => {
     expect(keys()).toEqual({ w: "Firefox" });
   });
 
-  it("pauses leaders while it records, and stops when the window loses focus", async () => {
+  it("pauses leaders while it records, again after a save ends the pause, and stops when the window loses focus", async () => {
     const user = userEvent.setup();
     const { paused } = show([leader("Main", [])]);
     await user.click(await row("Firefox"));
     await waitFor(() => expect(paused).toEqual([true]));
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "l2" }));
+    await waitFor(() => expect(paused).toEqual([true, true]));
     fireEvent.blur(window);
-    await waitFor(() => expect(paused).toEqual([true, false]));
+    await waitFor(() => expect(paused).toEqual([true, true, false]));
     expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
 

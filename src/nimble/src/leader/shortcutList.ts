@@ -84,7 +84,7 @@ export function idOf(item: MenuItem, platform: Platform): string {
   if (item.type === "workspace") return `bench:${item.mode}:${item.profileId}`;
   const target = item.action.targets[platform];
   if (target.type === "unavailable") return `elsewhere:${stable(item.action.targets)}`;
-  return target.type === "app" ? `app:${stable(target.app)}` : `${target.type}:${stable(target)}`;
+  return target.type === "app" && !target.folder && !target.args?.length ? `app:${stable(target.app)}` : `${target.type}:${stable(target)}`;
 }
 
 function detailOf(item: MenuItem, kind: Kind, platform: Platform): string {
@@ -94,7 +94,8 @@ function detailOf(item: MenuItem, kind: Kind, platform: Platform): string {
   if (target.type === "unavailable") return "Not set up here";
   if (target.type === "folder") return `Folder · ${target.path}`;
   if (target.type === "url") return `Website · ${target.url.replace(/^https?:\/\/(www\.)?|\/$/g, "")}`;
-  return target.type === "app" ? "Not installed here" : does;
+  if (target.type !== "app") return does;
+  return target.folder ? `App · ${target.folder}` : target.args?.length ? `App · ${target.args.join(" ")}` : "Not installed here";
 }
 
 export function listThings(lanes: Lane[], installed: InstalledApp[], windows: OpenWindow[], profiles: Profile[], platform: Platform): Thing[] {
@@ -143,6 +144,12 @@ export function sectionsOf(things: Thing[], held: ReadonlySet<string>): Section[
   return ["Open now", "With shortcuts", "Apps", "Benches"]
     .map((title, index) => ({ title, things: things.filter((thing) => place(thing) === index) }))
     .filter((section) => section.things.length > 0);
+}
+
+export function withTyped(found: Thing[], typed: Thing): Thing[] {
+  const apps = found.filter((thing) => thing.app);
+  const known = found.find(({ id }) => id === typed.id);
+  return [...apps, known ?? typed, ...found.filter((thing) => !thing.app && thing !== known)];
 }
 
 export function searchThings(things: Thing[], query: string, lane: Lane | null): Thing[] {

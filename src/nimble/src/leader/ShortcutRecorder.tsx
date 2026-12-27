@@ -36,11 +36,11 @@ export function ItemIcon({ item, name, platform, size }: { item: MenuItem; name:
   return <span className={`sc-kind ty-${kind}`} style={{ width: size, height: size }}><Icon name={KIND_ICONS[kind]} /></span>;
 }
 
-export function Caps({ lane, path, platform, children }: { lane: Lane; path: string[]; platform: Platform; children?: ReactNode }) {
+export function Caps({ lane, path, platform, lost, children }: { lane: Lane; path: string[]; platform: Platform; lost?: boolean; children?: ReactNode }) {
   return (
     <span className="sc-caps">
       <kbd className="kc sm sc-lead">{leadCap(lane, platform)}</kbd>
-      {path.map((key, index) => <kbd key={`${key}-${index}`} className="kc sm signal">{keyCap(key, platform)}</kbd>)}
+      {path.map((key, index) => <kbd key={`${key}-${index}`} className={`kc sm signal${lost ? " lost" : ""}`}>{keyCap(key, platform)}</kbd>)}
       {children}
     </span>
   );
@@ -69,7 +69,7 @@ export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platfo
     hint = "Or press another key.";
   } else if (inside?.type === "submenu") {
     ask = <>Press a key for <b>{thing.name}</b> in <b>{inside.label}</b>.</>;
-    hint = "Backspace goes back out of the menu.";
+    hint = "⌫ goes back out of the menu.";
   } else {
     ask = from ? <>Press a new shortcut for <b>{thing.name}</b>, in place of <Caps lane={laneAt(lanes, from.leaderId)!} path={from.path} platform={platform} />.</>
       : <>Press {thing.cuts.length ? "another" : "a"} shortcut for <b>{thing.name}</b>.</>;
@@ -84,8 +84,8 @@ export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platfo
           <small className={note ? "sc-note" : undefined}>{note ?? hint}</small>
         </div>
         {clash && other ? <div className="sc-choices">
-          <button type="button" className="btn" onClick={onReplace}>Replace</button>
-          {spare && <button type="button" className="btn ink" onClick={onMove}>Move {labelOf(other)} to {keyCap(spare, platform)} <kbd className="kc xs">↵</kbd></button>}
+          <button type="button" className="btn" tabIndex={0} onClick={onReplace}>Replace {labelOf(other)}{!spare && <> <kbd className="kc xs">↵</kbd></>}</button>
+          {spare && <button type="button" className="btn ink" tabIndex={0} onClick={onMove}>Move {labelOf(other)} to <kbd className="kc xs">{keyCap(spare, platform)}</kbd> <kbd className="kc xs">↵</kbd></button>}
         </div> : lanes.length > 1 && <Segmented label="Leader" size="sm" id="sc-lane" value={lane.id} onChange={onLane}
           options={lanes.map((each) => ({ value: each.id, label: <>{leadCap(each, platform)}{lanes.filter((twin) => !twin.hyper).length > 1 && !each.hyper && each.trigger.key ? <small>{each.name}</small> : null}</> }))} />}
       </div>

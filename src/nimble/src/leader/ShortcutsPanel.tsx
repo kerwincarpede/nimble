@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import Menu from "../app/Menu";
@@ -10,9 +10,9 @@ import { plural } from "../workspace/profile";
 import { CAPS_LOCK_EVENT } from "./api";
 import { labelOf } from "./keymap";
 import { isReservedKey, keyCap, latinKeyOf, letterPlace, menuKeyOf } from "./menuKeys";
-import { isModifierKey } from "./navigation";
+import { isModifierKey, openMenu } from "./navigation";
 import ShortcutRecorder, { Caps, ItemIcon, type Recording } from "./ShortcutRecorder";
-import { assignKey, hyperPressed, idOf, itemOn, laneAt, lanesOf, leadCap, listThings, menuKey, newClash, openOn, removeCut, sameCut, searchThings, sectionsOf, spareFor, spokenCut, suggestFor, takenKeys, typedThing, writtenCut, type Cut, type Lane, type Thing } from "./shortcutList";
+import { assignKey, hyperPressed, idOf, itemOn, laneAt, lanesOf, leadCap, listThings, menuKey, newClash, openOn, removeCut, sameCut, searchThings, sectionsOf, spareFor, spokenCut, suggestFor, takenKeys, typedThing, withTyped, writtenCut, type Cut, type Lane, type Thing } from "./shortcutList";
 import { pressesTrigger } from "./triggers";
 import type { Leader } from "./types";
 import { undoLeaders } from "./undo";
@@ -21,7 +21,7 @@ import { usePausedKeys } from "./usePausedKeys";
 import "../live-workspaces/keyStyles.css";
 import "./shortcutsPanel.css";
 
-const SHOWN = 3;
+const SHOWN = 4;
 
 const rowId = (index: number) => `shortcut-row-${index}`;
 
@@ -57,16 +57,19 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   const things = useMemo(() => listThings(lanes, installed ?? [], windows, profiles, platform), [lanes, installed, windows, profiles, platform]);
   const [held] = useState(() => new Set(listThings(lanes, [], [], [], platform).map(({ id }) => id)));
   const typed = typedThing(query, platform);
-  const known = typed && things.find(({ id }) => id === typed.id);
   const searching = !!query.trim();
   const found = searchThings(things, query, lane);
   const sections = searching
-    ? [{ title: "", things: [...found, ...(typed && !found.includes(known!) ? [known ?? typed] : [])] }]
+    ? [{ title: "", things: typed ? withTyped(found, things.find(({ id }) => id === typed.id) ?? typed) : found }]
     : sectionsOf(things, held);
   const rows = sections.flatMap((section) => section.things);
   const at = Math.max(0, rows.findIndex(({ id }) => id === (rec?.thing.id ?? chosen)));
   const current = rows[at] as Thing | undefined;
-  const live = rec && { ...rec, thing: things.find(({ id }) => id === rec.thing.id) ?? { ...rec.thing, cuts: [] } };
+  const listening = rec && (things.find(({ id }) => id === rec.thing.id) ?? { ...rec.thing, cuts: [] });
+  const live = rec && listening && {
+    ...rec, thing: listening, path: openMenu(lane?.leader?.items ?? [], rec.path),
+    from: listening.cuts.find((cut) => sameCut(cut, rec.from)) ?? null,
+  };
   const without = things.filter((thing) => thing.open && !thing.cuts.length);
 
   useEffect(() => {
@@ -172,12 +175,12 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
     const hyperLane = lanes.find((each) => each.hyper);
     if (hyperLane && event.ctrlKey && event.altKey && event.metaKey) {
       const key = hyperPressed(event, platform);
-      setLaneId(hyperLane.id);
+      choose(hyperLane.id);
       if (key) press(key, hyperLane, []);
       return;
     }
     if (event.ctrlKey || event.metaKey) {
-      return setRec({ ...live, note: `Start with ${lanes.map((each) => leadCap(each, platform)).join(" or ")}. Other combinations stay with your apps.` });
+      return setRec({ ...live, note: `Start with ${lanes.map((each) => leadCap(each, platform)).join(", ").replace(/, ([^,]*)$/, " or $1")}. Other combinations stay with your apps.` });
     }
     if (event.key === "Escape") return live.clash ? setRec({ ...live, clash: null }) : stop();
     if (event.key === "Backspace") return back();
@@ -285,9 +288,9 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
     const spoken = spokenCut(on, cut.path, platform);
     const changing = !!recording && sameCut(recording.from, cut);
     return (
-      <span key={`${cut.leaderId} ${cut.path.join(" ")}`} className={`sc-cut${recording ? " open" : ""}${changing ? " on" : ""}`}>
+      <span className={`sc-cut${recording ? " open" : ""}${changing ? " on" : ""}`}>
         <button type="button" className="sc-chip" tabIndex={thing === current ? 0 : -1} title="Change this shortcut" aria-pressed={recording ? changing : undefined}
-          aria-label={`Change ${spoken} for ${thing.name}`} onClick={() => listen(thing, changing ? null : cut)}><Caps lane={on} path={cut.path} platform={platform} /></button>
+          aria-label={`Change ${spoken} for ${thing.name}`} onClick={() => listen(thing, changing ? null : cut)}><Caps lane={on} path={cut.path} platform={platform} lost={changing} /></button>
         {recording && <button type="button" className="icon-btn" aria-label={`Remove ${spoken} from ${thing.name}`} title="Remove this shortcut" onClick={() => remove(thing, cut)}><Icon name="x" /></button>}
       </span>
     );
@@ -314,6 +317,9 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
     const picked = batch?.[thing.id];
     const offer = index === at && !live && !batch && !thing.cuts.length ? suggestion(thing) : null;
     const tab = thing === current ? 0 : -1;
+    const waiting = recording && lane && <span className="sc-waiting"><Caps lane={lane} path={recording.path} platform={platform}>
+      <kbd className={`kc sm ${recording.clash ? "empty" : "listening"}`} aria-hidden={!recording.clash || undefined}>{recording.clash ? keyCap(recording.clash, platform) : "…"}</kbd>
+    </Caps></span>;
     const shown = recording ? thing.cuts : thing.cuts.slice(0, SHOWN);
     return (
       <div key={thing.id} id={rowId(index)} role="row" aria-selected={index === at} className={`sc-row${recording ? " recording" : ""}`}
@@ -325,22 +331,20 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
         <span role="gridcell" className="sc-name">
           <ItemIcon item={thing.sample} name={thing.name} platform={platform} size={28} />
           <span><b>{thing.name}</b>{thing.detail && <small>{thing.detail}</small>}</span>
-          {searching && thing.open && <i className="run-dot" role="img" aria-label="Running" />}
+          {searching && thing.open && <i className="run-dot" role="img" aria-label="Open now" title="Open now" />}
         </span>
         <span role="gridcell" className="sc-cuts" onClick={(event) => { if ((event.target as Element).closest("button")) event.stopPropagation(); }}>
-          {shown.map((cut) => chip(thing, cut, recording))}
+          {shown.map((cut) => <Fragment key={`${cut.leaderId} ${cut.path.join(" ")}`}>{chip(thing, cut, recording)}{sameCut(cut, recording?.from ?? null) && waiting}</Fragment>)}
           {thing.cuts.length > shown.length && <button type="button" className="sc-more" tabIndex={tab} aria-label={`Show all ${thing.cuts.length} shortcuts for ${thing.name}`} onClick={() => listen(thing)}>+{thing.cuts.length - shown.length}</button>}
-          {recording && lane && <span className="sc-waiting"><Caps lane={lane} path={recording.clash ? [...recording.path, recording.clash] : recording.path} platform={platform}>
-            {!recording.clash && <kbd className="kc sm listening" aria-hidden="true">…</kbd>}
-          </Caps></span>}
+          {!recording?.from && waiting}
           {picked && lane && <span className="sc-picked"><Caps lane={lane} path={[]} platform={platform}><kbd className="kc sm empty">{keyCap(picked, platform)}</kbd></Caps>
             <button type="button" className="icon-btn" aria-label={`Skip ${thing.name}`} title="Skip" onClick={() => skip(thing.id)}><Icon name="x" /></button></span>}
-          {offer && <button type="button" className="sc-offer" onClick={() => takeSuggestion(thing)}>{searching && <kbd className="kc xs">Tab</kbd>} Use <kbd className="kc sm empty">{keyCap(offer, platform)}</kbd></button>}
+          {offer && <button type="button" tabIndex={0} className="sc-offer" onClick={() => takeSuggestion(thing)}>Use <Caps lane={lane!} path={[]} platform={platform}><kbd className="kc sm empty">{keyCap(offer, platform)}</kbd></Caps>{searching && <kbd className="kc xs">Tab</kbd>}</button>}
         </span>
         <span role="gridcell" className="sc-tools" onClick={(event) => event.stopPropagation()}>
           {!live && !batch && <>
             <button type="button" className="icon-btn" tabIndex={tab} aria-label={`Add a shortcut for ${thing.name}`} title="Add a shortcut" onClick={() => listen(thing)}><Icon name="plus" /></button>
-            {thing.cuts.length > 0 && <Menu label={`Actions for ${thing.name}`} className="icon-btn" align="end" floating items={actions(thing)}><Icon name="more" /></Menu>}
+            {thing.cuts.length > 0 && <Menu label={`Actions for ${thing.name}`} className="icon-btn" align="end" floating tabIndex={tab} items={actions(thing)}><Icon name="more" /></Menu>}
           </>}
         </span>
       </div>
@@ -355,23 +359,23 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
 
   let foot: ReactNode;
   if (live) foot = <>
-    {(live.path.length > 0 || live.from) && <button type="button" className="btn ghost sm" onClick={back}>{live.path.length ? "Back" : "Remove"} <kbd className="kc xs">⌫</kbd></button>}
-    <button type="button" className="btn ghost sm" onClick={stop}>Cancel <kbd className="kc xs">Esc</kbd></button>
-    {best && !live.clash && <button type="button" className="btn sm" onClick={() => press(best)}>Use {keyCap(best, platform)} <kbd className="kc xs">↵</kbd></button>}
+    {(live.path.length > 0 || live.from) && <button type="button" tabIndex={0} className="btn ghost sm" onClick={back}>{live.path.length ? "Back" : "Remove"} <kbd className="kc xs">⌫</kbd></button>}
+    <button type="button" tabIndex={0} className="btn ghost sm" onClick={stop}>Cancel <kbd className="kc xs">Esc</kbd></button>
+    {best && !live.clash && <button type="button" tabIndex={0} className="btn sm" onClick={() => press(best)}>Use {keyCap(best, platform)} <kbd className="kc xs">↵</kbd></button>}
   </>;
   else if (batch) foot = <>
-    <button type="button" className="btn ghost sm" onClick={() => { setBatch(null); refocus(); }}>Cancel <kbd className="kc xs">Esc</kbd></button>
-    <button type="button" className="btn ink sm" onClick={keepAll}>Keep {plural(count, "key")} <kbd className="kc xs">↵</kbd></button>
+    <button type="button" tabIndex={0} className="btn ghost sm" onClick={() => { setBatch(null); refocus(); }}>Cancel <kbd className="kc xs">Esc</kbd></button>
+    <button type="button" tabIndex={0} className="btn ink sm" onClick={keepAll}>Keep {plural(count, "key")} <kbd className="kc xs">↵</kbd></button>
   </>;
   else foot = <>
-    {current && <button type="button" className="btn ghost sm" onClick={() => listen(current)}>{current.cuts.length ? "Add another shortcut" : "Add a shortcut"} <kbd className="kc xs">↵</kbd></button>}
-    <button type="button" className="btn sm" onClick={onClose}>Done</button>
+    {current && <button type="button" tabIndex={0} className="btn ghost sm" onClick={() => listen(current)}>{current.cuts.length ? "Add another shortcut" : "Add a shortcut"} <kbd className="kc xs">↵</kbd></button>}
+    <button type="button" tabIndex={0} className="btn sm" onClick={onClose}>Done</button>
   </>;
 
   return (
     <Dialog title="Shortcuts" className="shortcuts" scrimCloses={!live && !batch} onClose={onClose} onKeyDown={onKeyDown}
       footer={<div className="sc-foot" onMouseDown={keepFocus}>
-        <div role="status" className="sc-said">{!live && (batch ? "Skip any key you don't want." : said && <><span>{said.text}</span>{undone && <button type="button" className="btn sm" onClick={undo}>Undo</button>}</>)}</div>
+        <div role="status" className="sc-said">{!live && (batch ? "Skip any key you don't want." : said && <><span>{said.text}</span>{undone && <button type="button" tabIndex={0} className="btn sm" onClick={undo}>Undo</button>}</>)}</div>
         {foot}
       </div>}>
       <div className="sc-body" onMouseDown={keepFocus}>
@@ -388,7 +392,7 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
           {sections.map((section) => (
             <div key={section.title} role="rowgroup" aria-label={section.title || "Results"}>
               {section.title && <div className="sc-title"><span>{section.title}</span>
-                {section.title === "Open now" && without.length > 1 && !live && !batch && lane && <button type="button" className="btn ghost sm" onClick={suggestAll}>Suggest {plural(without.length, "key")}</button>}
+                {section.title === "Open now" && without.length > 1 && !live && !batch && lane && <button type="button" tabIndex={0} className="btn ghost sm" onClick={suggestAll}>Suggest {plural(without.length, "key")}</button>}
               </div>}
               {section.things.map((thing) => row(thing, index++))}
             </div>

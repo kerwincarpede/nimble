@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { readyToRecord } from "../app/keyLayout";
 import { liveWorkspaces } from "../live-workspaces/api";
+import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import type { Platform } from "../runtime/types";
+import { usePageEvent } from "../runtime/usePageEvent";
 import { leader } from "./api";
 
 const RENEW_EVERY = 10_000;
@@ -13,9 +15,10 @@ const pause = (paused: boolean) => Promise.allSettled([
 
 export function usePausedKeys(active: boolean, platform: Platform) {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const next = useCallback((paused: boolean) => { queue.current = queue.current.then(() => pause(paused)); }, []);
+  usePageEvent(CONFIG_CHANGED_EVENT, () => next(true), active);
   useEffect(() => {
     if (!active) return;
-    const next = (paused: boolean) => { queue.current = queue.current.then(() => pause(paused)); };
     next(true);
     void readyToRecord(platform);
     const timer = window.setInterval(() => next(true), RENEW_EVERY);
@@ -23,5 +26,5 @@ export function usePausedKeys(active: boolean, platform: Platform) {
       window.clearInterval(timer);
       next(false);
     };
-  }, [active, platform]);
+  }, [active, next, platform]);
 }

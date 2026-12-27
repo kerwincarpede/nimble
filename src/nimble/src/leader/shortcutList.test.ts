@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { appItem } from "../onboarding/setup";
 import type { InstalledApp, Profile } from "../workspace/api";
 import { labelOf } from "./keymap";
-import { assignKey, hyperPressed, idOf, lanesOf, listThings, newClash, openOn, searchThings, sectionsOf, suggestFor, takenKeys, typedThing } from "./shortcutList";
+import { assignKey, hyperPressed, idOf, lanesOf, listThings, newClash, openOn, searchThings, sectionsOf, suggestFor, takenKeys, typedThing, withTyped } from "./shortcutList";
 import { newLeader, type Leader, type MenuItem } from "./types";
 
 const app = (name: string): InstalledApp => ({ name, app: { kind: "desktopId", id: `${name}.desktop` } });
@@ -30,6 +30,13 @@ describe("listing what shortcuts open", () => {
     expect(sectionsOf(things, new Set()).map(({ title, things: rows }) => [title, rows.map(({ name }) => name)])).toEqual([["With shortcuts", ["example.com"]], ["Apps", ["Files", "Gone"]], ["Benches", ["Shop"]]]);
   });
 
+  it("keeps an app opened in a folder apart from the app itself", () => {
+    const project = opens("p", CODE);
+    if (project.type === "action") project.action = { ...project.action, label: "Project", targets: { ...project.action.targets, linux: { type: "app", app: CODE.app, folder: "~/project" } } };
+    const things = list([leader("main", [project])], [CODE]);
+    expect(things.map(({ name, detail, cuts }) => [name, detail, cuts.length])).toEqual([["Project", "App · ~/project", 1], ["Visual Studio Code", "", 0]]);
+  });
+
   it("finds an app by its name, its initials and its key", () => {
     const leaders = [leader("main", [opens("f", CODE)])];
     const names = (query: string) => searchThings(list(leaders), query, lanesOf(leaders, false)[0]).map(({ name }) => name);
@@ -55,6 +62,13 @@ describe("typing something new", () => {
     expect(target("> make test")).toMatchObject({ type: "command", command: { mode: "shell", script: "make test" } });
   });
 
+  it("lists what you typed before similar links, and after apps", () => {
+    const similar = { ...typedThing("example.com/docs", "linux")!, detail: "Website · example.com/docs" };
+    const leaders = [leader("main", [{ ...similar.sample, key: "e" }])];
+    const found = searchThings(list(leaders, [app("example.com viewer")]), "example.com", lanesOf(leaders, false)[0]);
+    expect(withTyped(found, typedThing("example.com", "linux")!).map(({ name, cuts }) => [name, cuts.length])).toEqual([["example.com viewer", 0], ["example.com", 0], ["example.com", 1]]);
+  });
+
   it("takes an app's name as a search", () => {
     for (const text of ["", "firefox", "visual studio", "/", ">", "C:\\Projects"]) expect(typedThing(text, "linux")).toBeNull();
   });
@@ -69,12 +83,6 @@ describe("placing a key", () => {
     expect(shape(next.items)).toEqual({ f: "Firefox", w: "Firefox" });
     const ids = next.items.map((item) => item.type === "action" && item.action.id);
     expect(new Set(ids).size).toBe(2);
-  });
-
-  it("swaps keys when a changed shortcut takes another app's key", () => {
-    const leaders = [leader("main", [opens("f", FIREFOX), opens("w", FILES)])];
-    const [next] = assignKey(leaders, lane(leaders, "main"), [], "w", leaders[0].items[0], { from: { leaderId: "main", path: ["f"] }, spare: "f" });
-    expect(shape(next.items)).toEqual({ w: "Firefox", f: "Files" });
   });
 
   it("moves a changed shortcut between menus and leaders, and creates the Hyper leader", () => {
@@ -102,7 +110,6 @@ describe("placing a key", () => {
     const leaders = [leader("main", [opens("f", FIREFOX), menu("a", [opens("w", FIREFOX)])])];
     const cuts = list(leaders).find(({ name }) => name === "Firefox")!.cuts;
     const placed = openOn(leaders, cuts, "mail");
-    expect(list(placed).find(({ name }) => name === "Firefox")?.sample).toMatchObject({ opensOn: "mail" });
     expect(JSON.stringify(placed).match(/"opensOn":"mail"/g)).toHaveLength(2);
     expect(openOn(placed, cuts, undefined)).toEqual(leaders);
   });

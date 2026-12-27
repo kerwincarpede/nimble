@@ -21,7 +21,7 @@ interface Props {
   onKeyDown?: (event: KeyboardEvent) => void;
 }
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"]):not([disabled])';
 
 function reachable(element: HTMLElement): boolean {
   if (element.closest("[hidden]") || element.getAttribute("tabindex") === "-1") return false;
@@ -112,7 +112,7 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
             <h2 id={titleId}>{title}</h2>
           </div>
           {headerActions}
-          <button type="button" className="icon-btn" aria-label="Close" onClick={() => close.current()}>
+          <button type="button" tabIndex={0} className="icon-btn" aria-label="Close" onClick={() => close.current()}>
             <Icon name="x" />
           </button>
         </header>}
