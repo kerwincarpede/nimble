@@ -17,7 +17,7 @@ it("keeps the name of a new look when it could not be saved", async () => {
   });
   const theme = { id: "ember", name: "Ember" } as PresetSummary;
   const focus = {
-    defaults: { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: 16, placement: "outside", motion: "jump" },
+    defaults: { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: "auto", placement: "outside", motion: "jump" },
     overrides: { width: 6 }, accent: { dark: "#f4a259", light: "#b0611a" },
   } as ThemeFocus;
   render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider>

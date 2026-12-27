@@ -1466,6 +1466,18 @@ fn wayland() -> bool {
     crate::wayland::wayland_session()
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn window_radius(window: Option<u32>) -> f64 {
+    window
+        .and_then(skylight::corner_radius)
+        .unwrap_or_else(paint::auto_radius)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn window_radius(_window: Option<u32>) -> f64 {
+    paint::auto_radius()
+}
+
 #[cfg(target_os = "linux")]
 fn auto_radius(backend: &str) -> f64 {
     if backend == "gnome" {
@@ -2035,7 +2047,7 @@ mod tests {
         };
         let json = serde_json::to_value(state_for(&inner, screen(0.0, 1.0))).unwrap();
         assert_eq!(json["settings"]["width"], json!(2));
-        assert_eq!(json["settings"]["roundness"], json!(16));
+        assert_eq!(json["settings"]["roundness"], json!("auto"));
         assert_eq!(json["moving"], json!(false));
         assert!(json["settings"].get("presets").is_none());
     }

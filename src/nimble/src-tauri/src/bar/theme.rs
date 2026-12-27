@@ -260,9 +260,11 @@ impl ThemeSettings {
     }
 
     pub(super) fn focus_of(&self, source: &Source<'_>) -> ThemeFocus {
+        let defaults = source.focus();
+        let saved = self.focus.get(source.id()).cloned().unwrap_or_default();
         ThemeFocus {
-            defaults: source.focus(),
-            overrides: self.focus.get(source.id()).cloned().unwrap_or_default(),
+            overrides: saved.beyond(&defaults),
+            defaults,
             accent: self.accent(source),
         }
     }
@@ -358,6 +360,20 @@ mod tests {
 
     fn change<T: serde::de::DeserializeOwned>(value: Value) -> T {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_saved_value_the_theme_now_starts_with_is_not_a_change() {
+        let theme: ThemeSettings = change(json!({
+            "id": "ember",
+            "focus": { "ember": { "roundness": "auto", "width": 4 } }
+        }));
+        let catalogue = files();
+        let focus = theme.focus_of(&theme.source(&catalogue));
+        assert_eq!(
+            serde_json::to_value(&focus.overrides).unwrap(),
+            json!({ "width": 4 })
+        );
     }
 
     #[test]

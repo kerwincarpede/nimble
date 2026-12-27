@@ -24,7 +24,7 @@ import {
   waylandSnippet,
 } from "./highlight";
 
-const EMBER: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: 16, placement: "outside", motion: "jump" };
+const EMBER: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 55, roundness: "auto", placement: "outside", motion: "jump" };
 const ACCENT = { dark: "#f4a259", light: "#b0611a" };
 
 describe("the settings every theme shares", () => {
@@ -45,7 +45,7 @@ describe("the settings every theme shares", () => {
     });
     expect(presets).toEqual([
       { name: "Mine", mark: "aura", color: "#abcdef", blend: 0, width: 12, opacity: 10, roundness: "auto", placement: "outside", motion: "jump" },
-      { name: "Odd", mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" },
+      { name: "Odd", mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: "auto", placement: "outside", motion: "jump" },
     ]);
     expect(normalise({ presets: "x" }).presets).toEqual([]);
   });
@@ -53,7 +53,7 @@ describe("the settings every theme shares", () => {
   it("keeps an old custom look as a saved look, once", () => {
     const custom = { mark: "frame", color: "accent", blend: 0, width: 7, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
     const kept = normalise({ custom });
-    expect(kept.presets).toEqual([{ name: "Custom look", ...custom }]);
+    expect(kept.presets).toEqual([{ name: "Custom look", ...custom, roundness: "auto" }]);
     expect(normalise({ ...kept, custom }).presets).toHaveLength(1);
     expect(normalise({ custom: { ...custom, width: 2 } }).presets).toEqual([]);
     expect(normalise({ custom: { ...custom, width: 5 }, presets: kept.presets }).presets).toEqual(kept.presets);

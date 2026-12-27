@@ -41,7 +41,7 @@ impl FocusStyle {
             blend: 0,
             width: 2,
             opacity,
-            roundness: Roundness::Pixels(16),
+            roundness: Roundness::Auto(Auto::Auto),
             placement: Placement::Outside,
             motion: Motion::Jump,
         }
@@ -239,12 +239,14 @@ mod tests {
     #[test]
     fn the_page_s_changes_are_checked_clamped_and_kept_only_where_they_differ() {
         let defaults = FocusStyle::themed(55);
-        let change = json!({ "opacity": 55, "width": 20, "color": "theme", "roundness": "auto" });
+        let change = json!({ "opacity": 55, "width": 20, "color": "theme", "roundness": 16, "motion": "jump" });
         let saved = FocusOverrides::checked(&change).unwrap().beyond(&defaults);
         assert_eq!(
             serde_json::to_value(&saved).unwrap(),
-            json!({ "width": 12, "roundness": "auto" })
+            json!({ "width": 12, "roundness": 16 })
         );
+        let automatic = FocusOverrides::checked(&json!({ "roundness": "auto" })).unwrap();
+        assert!(automatic.beyond(&defaults).is_empty());
         for wrong in [
             json!({ "color": "red" }),
             json!({ "mark": "neon" }),

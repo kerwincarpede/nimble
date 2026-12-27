@@ -24,7 +24,7 @@ interface FakeStyle {
 }
 
 const ZONES: CapsuleZone[] = ["start", "centre", "end"];
-const FRAME: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
+const FRAME: FocusStyle = { mark: "frame", color: "theme", blend: 0, width: 2, opacity: 100, roundness: "auto", placement: "outside", motion: "jump" };
 
 const shipped = (summary: Omit<PresetSummary, "source" | "placeable" | "fixedPosition">): PresetSummary =>
   ({ ...summary, source: "shipped", fixedPosition: false, placeable: Object.fromEntries(summary.positions.map((position) => [position, { ok: true }])) });

@@ -197,8 +197,8 @@ describe("key styles", () => {
     }
   });
 
-  it("binds Undo and Redo layout change to the style's modifier with Z and Shift+Z in every tiling style", () => {
-    for (const platform of ["macos", "windows", "linux"] as const) {
+  it("binds Undo and Redo layout change to the style's modifier with Z and Shift+Z on macOS and Linux", () => {
+    for (const platform of ["macos", "linux"] as const) {
       for (const style of TILING_STYLES) {
         for (const modifier of modifiersFor(platform, style)) {
           const bound = keys(pick(style, modifier), context(platform, { workspaces: NINE }));
@@ -209,6 +209,34 @@ describe("key styles", () => {
     const { bound } = planStyle(pick("vim"), context("macos"));
     expect(bound.filter(({ command }) => command === "undo" || command === "redo").map(({ label }) => label))
       .toEqual(["Undo layout change", "Redo layout change"]);
+  });
+
+  it("leaves Alt+Z to graphics overlays on Windows", () => {
+    const where = context("windows", { workspaces: NINE });
+    expect(keys(pick("vim"), where)).toMatchObject({ undo: "Alt+U", redo: "Alt+Shift+U" });
+    expect(keys(pick("scrolling"), where)).toMatchObject({ undo: "Alt+Y", redo: "Alt+Shift+Y" });
+    for (const style of TILING_STYLES) {
+      const { bound } = planStyle(pick(style), where);
+      expect(bound.filter(({ chord }) => chord === "Alt+Z" || chord === "Alt+Shift+Z")).toEqual([]);
+    }
+  });
+
+  it("moves the old Undo and Redo keys on Windows, and keeps anything else on them", () => {
+    const where = context("windows", { workspaces: NINE });
+    for (const style of TILING_STYLES) {
+      const choice = pick(style);
+      const direct = Object.fromEntries(Object.entries(applyStyle(null, planStyle(choice, where)).shortcuts!.direct!)
+        .filter(([, command]) => command !== "undo" && command !== "redo"));
+      const again = (own: Record<string, string>) => {
+        const settings = { shortcuts: { direct: { ...direct, ...own } } };
+        return applyStyle(settings, planStyle(choice, where, settings, currentStyle(settings, where))).shortcuts!.direct!;
+      };
+      const moved = again({ "Alt+Z": "undo", "Alt+Shift+Z": "redo" });
+      expect(moved).not.toHaveProperty("Alt+Z");
+      expect(moved).not.toHaveProperty("Alt+Shift+Z");
+      expect(Object.values(moved)).toEqual(expect.arrayContaining(["undo", "redo"]));
+      expect(again({ "Alt+Z": "flatten" })).toHaveProperty("Alt+Z", "flatten");
+    }
   });
 
   it("binds the chords the Rust shortcut tests check on each platform", async () => {

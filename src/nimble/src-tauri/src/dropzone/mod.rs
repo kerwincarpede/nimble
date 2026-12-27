@@ -35,7 +35,19 @@ pub const STATE_EVENT: &str = "dropzone://state";
 #[derive(Clone, Debug, PartialEq)]
 pub enum DropPreview {
     Tile(Rect, Zone, OverlayOrder),
-    Zones(Rect, ZonePreview),
+    Zones(Rect, ZonePreview, Option<u32>),
+}
+
+impl DropPreview {
+    fn window(&self) -> Option<u32> {
+        match self {
+            Self::Tile(_, _, OverlayOrder::Above(window) | OverlayOrder::Below(window)) => {
+                Some(*window)
+            }
+            Self::Tile(_, _, OverlayOrder::Front) => None,
+            Self::Zones(_, _, dragged) => *dragged,
+        }
+    }
 }
 
 /// What each system does with an overlay window. All of it runs on the main
@@ -65,6 +77,7 @@ pub struct ZoneState {
     pub label: String,
     pub rect: Option<Rect>,
     pub swap: bool,
+    pub(crate) radius: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) zones: Option<ZonePreview>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -77,6 +90,7 @@ impl ZoneState {
             label,
             rect: None,
             swap: false,
+            radius: 0.0,
             zones: None,
             solid: false,
         }
@@ -281,6 +295,9 @@ fn show<P: Preview>(app: &AppHandle, preview: Option<DropPreview>) {
         Some(DropPreview::Tile(_, _, order)) => *order,
         _ => OverlayOrder::Front,
     };
+    let radius = preview.as_ref().map_or(0.0, |preview| {
+        crate::highlight::window_radius(preview.window())
+    });
     let mut states = match preview {
         Some(DropPreview::Tile(rect, zone, _)) => {
             let mut areas = Vec::new();
@@ -298,7 +315,7 @@ fn show<P: Preview>(app: &AppHandle, preview: Option<DropPreview>) {
                 .map(|(state, css)| state.scaled(css))
                 .collect()
         }
-        Some(DropPreview::Zones(area, zones)) => {
+        Some(DropPreview::Zones(area, zones, _)) => {
             let label = ZONES_LABEL.to_owned();
             let (x, y) = area.centre();
             let css = if cfg!(target_os = "macos") {
@@ -319,6 +336,7 @@ fn show<P: Preview>(app: &AppHandle, preview: Option<DropPreview>) {
     let solid = P::solid();
     for state in &mut states {
         state.solid = solid;
+        state.radius = radius;
     }
     *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = states.clone();
     for (label, window) in app.webview_windows() {
@@ -429,6 +447,31 @@ mod tests {
             assert_eq!((display.area.x, display.area.width), (200, 2000));
             assert_eq!(display.css, 0.5);
         }
+    }
+
+    #[test]
+    fn a_preview_takes_its_corners_from_the_window_it_sits_beside() {
+        let tile = |order| DropPreview::Tile(area(0), Zone::Swap, order).window();
+        assert_eq!(tile(OverlayOrder::Below(7)), Some(7));
+        assert_eq!(tile(OverlayOrder::Above(9)), Some(9));
+        assert_eq!(tile(OverlayOrder::Front), None);
+        let zones = ZonePreview {
+            layout: "Halves".into(),
+            workspace: None,
+            switches_layout: false,
+            zones: Vec::new(),
+            selected: None,
+        };
+        assert_eq!(
+            DropPreview::Zones(area(0), zones, Some(5)).window(),
+            Some(5)
+        );
+        let state = ZoneState {
+            radius: 8.0,
+            ..ZoneState::hidden("a".into())
+        };
+        let sent = serde_json::to_value(state.scaled(0.5)).unwrap();
+        assert_eq!(sent["radius"], 8.0, "the page's own pixels already");
     }
 
     #[test]

@@ -76,6 +76,18 @@ describe("DropZoneWindow", () => {
     expect(screen.queryByText("Place in zone 1")).not.toBeInTheDocument();
   });
 
+  it("rounds the preview and the zones like the window that lands there", async () => {
+    mockCommands({});
+    render(<DropZoneWindow />);
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: RECT, swap: true, radius: 0 }));
+    expect(zone()).toHaveStyle({ borderRadius: "0px" });
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: RECT, swap: true, radius: 16 }));
+    expect(zone()).toHaveStyle({ borderRadius: "16px" });
+    const zones = { layout: "Halves", workspace: null, switchesLayout: false, zones: [{ rect: RECT, number: 1, occupants: 0 }], selected: 0 };
+    await act(() => emit(DROPZONE_STATE_EVENT, { rect: null, swap: false, radius: 16, zones }));
+    expect(screen.getByText("Place in zone 1").parentElement).toHaveStyle({ borderRadius: "16px" });
+  });
+
   it("keeps only the states sent to its own window", async () => {
     window.history.replaceState(null, "", "/?window=dropzone&label=dropzone-0");
     mockCommands({});
