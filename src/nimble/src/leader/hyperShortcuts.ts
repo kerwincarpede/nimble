@@ -11,3 +11,11 @@ export function hyperShortcutKey(key: string): string | null {
   };
   return punctuation[key] ?? null;
 }
+
+const PUNCTUATION = new Set(";=,-./`[\\]'".split(""));
+
+export function hyperKey(key: string): string | null {
+  if (isNamedKey(key)) return key;
+  const lower = key.toLowerCase();
+  return /^[a-z0-9]$/.test(lower) || PUNCTUATION.has(key) ? lower : null;
+}

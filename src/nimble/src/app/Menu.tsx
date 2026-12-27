@@ -21,10 +21,11 @@ interface Props {
   disabled?: boolean;
   floating?: boolean;
   popClassName?: string;
+  tabIndex?: number;
   items: MenuItem[];
 }
 
-export default function Menu({ label, children = label, className = "btn", align = "start", disabled, floating, popClassName = "", items }: Props) {
+export default function Menu({ label, children = label, className = "btn", align = "start", disabled, floating, popClassName = "", tabIndex, items }: Props) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>();
   const menuId = useId();
@@ -138,7 +139,7 @@ export default function Menu({ label, children = label, className = "btn", align
     <div ref={root} className="menu" onKeyDown={onKeyDown} onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !popup.current?.contains(event.relatedTarget)) setOpen(false);
     }}>
-      <button ref={trigger} type="button" className={className} disabled={disabled} aria-label={label}
+      <button ref={trigger} type="button" tabIndex={tabIndex} className={className} disabled={disabled} aria-label={label}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
         onClick={() => {
           initialFocus.current = "first";
