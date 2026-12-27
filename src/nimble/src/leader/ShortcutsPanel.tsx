@@ -62,7 +62,7 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   const found = searchThings(things, query, lane);
   const sections = searching
     ? [{ title: "", things: typed ? withTyped(found, things.find(({ id }) => id === typed.id) ?? typed) : found }]
-    : batch ? [{ title: "Open now", things: without }] : sectionsOf(things, grouping);
+    : batch ? [{ title: "Open now", things: without.filter(({ id }) => batch[id]) }] : sectionsOf(things, grouping);
   const rows = sections.flatMap((section) => section.things);
   const at = Math.max(0, rows.findIndex(({ id }) => id === (rec?.thing.id ?? chosen)));
   const current = rows[at] as Thing | undefined;
@@ -223,7 +223,8 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
       taken.push(key);
       keys[id] = key;
     }
-    setBatch(keys);
+    if (Object.keys(keys).length) setBatch(keys);
+    else setSaid({ text: `${leadCap(lane, platform)} has no free keys to suggest.`, made: null });
     refocus();
   };
   const skip = (id: string) => {

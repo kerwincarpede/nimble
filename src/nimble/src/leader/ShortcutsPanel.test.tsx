@@ -306,10 +306,19 @@ describe("ShortcutsPanel", () => {
     expect(keys()).toEqual({ x: "Terminal" });
     expect(rows()).toEqual([["Open now", ["Files", "Firefox"]]]);
     await user.click(screen.getByRole("button", { name: "Skip Files" }));
+    expect(rows()).toEqual([["Open now", ["Firefox"]]]);
     await user.click(screen.getByRole("button", { name: /^Keep 1 key/ }));
     expect(keys()).toEqual({ x: "Terminal", i: "Firefox" });
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(keys()).toEqual({ x: "Terminal" });
+  });
+
+  it("says so when a leader has no free key to suggest", async () => {
+    const user = userEvent.setup();
+    show([leader("Main", [..."abcdefghijklmnopqrstuvwxyz0123456789"].map((key) => opens(key, TERMINAL)))], { windows: [FIREFOX, FILES] });
+    await user.click(await screen.findByRole("button", { name: "Suggest 2 keys" }));
+    expect(saved()).toMatch(/has no free keys to suggest\.$/);
+    expect(rows()).toEqual([["All apps", ["Files", "Firefox", "Terminal"]]]);
   });
 
   it("lists everything from A to Z, and remembers how you group it", async () => {
