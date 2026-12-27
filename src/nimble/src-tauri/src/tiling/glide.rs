@@ -351,7 +351,7 @@ mod tests {
         lag: Mutex<Duration>,
         refuses: bool,
         airborne: Mutex<u32>,
-        display_frame: Option<Duration>,
+        display_waits: Option<Mutex<usize>>,
     }
 
     impl Glider for Recorder {
@@ -362,7 +362,12 @@ mod tests {
             false
         }
         fn wait_for_display(&self) -> bool {
-            self.display_frame.map(std::thread::sleep).is_some()
+            let Some(waits) = &self.display_waits else {
+                return false;
+            };
+            std::thread::sleep(Duration::from_millis(1));
+            *waits.lock().unwrap() += 1;
+            true
         }
         fn write(&self, window: &mut u8, frame: Rect) -> Duration {
             self.writes.lock().unwrap().push((*window, frame));
@@ -526,9 +531,9 @@ mod tests {
     }
 
     #[test]
-    fn a_display_faster_than_the_timer_sets_the_pace() {
+    fn every_step_waits_for_the_display_where_it_sets_the_pace() {
         let (glides, _) = started(Recorder {
-            display_frame: Some(Duration::from_millis(1)),
+            display_waits: Some(Mutex::default()),
             ..Recorder::default()
         });
         let hold = Arc::new(());
@@ -538,8 +543,10 @@ mod tests {
             assert!(Instant::now() < deadline, "the glide never landed");
             std::thread::sleep(FRAME);
         }
-        let timed = config().length().as_millis() / FRAME.as_millis();
-        assert!(writes(&glides).len() as u128 > timed * 2);
+        let steps = writes(&glides);
+        assert_eq!(steps.last(), Some(&(1, TO)));
+        let waits = glides.0.glider.display_waits.as_ref().unwrap();
+        assert_eq!(*waits.lock().unwrap(), steps.len());
     }
 
     #[test]
