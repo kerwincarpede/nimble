@@ -1,42 +1,48 @@
 {
-  "version": "0.99.3",
-  "notes": "- Fix the smaller bugs across layouts, Benches, configuration and the Workspace bar",
-  "pub_date": "2026-12-26T14:31:52Z",
+  "version": "0.99.5",
+  "notes": "- Match window corners by default, clear the cropped bar shadows on Windows and leave Alt+Z to graphics overlays",
+  "pub_date": "2026-12-27T10:51:39Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9iKzRvbE9mSDRxRnl3S2J4RW5FTGE2WlJYakdyWm1mbW1vOVRaK3NLRkJZQUhabC9OdFc3TnRnUmk3YW1naytNczM1OUx5SFRnTGNUam1nMG9OcXdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk1NDU2CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk5LjMKZ0F4djViUTBWOUU4NzgxTlZoQXJvczBEdW1renpyNkhWZWRyM2NnN0FLcUE2bENzWUdPcVloQzJ2MWt1V1NLTFVGenBrMTNyYXhTRldQVHNRdlFjQUE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIandhQlAyWTVCNEgvaUFqTEtoSFc1VjhXZW9FQ1A5eXV4NCtlYjRLUjBMdS8vaGoxUlp2MEc4T2wrQkkxaDFERGRjQTJiWHd0aGdSWk1ydVh3b001OEFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY4MzU3CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk5LjUKOUF6OXl4UWRad1NVNmdETmZpMlFmOC8zQ0t6QVNnVUNpVXZCV2hFb3UybTNaWjduVGxNZXRlN0Q3aGdnenNCUjZUNEx3aHU3YnBTNERoWXpUdnFQRHc9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble_aarch64.app.tar.gz"
     },
     "darwin-aarch64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9iKzRvbE9mSDRxRnl3S2J4RW5FTGE2WlJYakdyWm1mbW1vOVRaK3NLRkJZQUhabC9OdFc3TnRnUmk3YW1naytNczM1OUx5SFRnTGNUam1nMG9OcXdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk1NDU2CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk5LjMKZ0F4djViUTBWOUU4NzgxTlZoQXJvczBEdW1renpyNkhWZWRyM2NnN0FLcUE2bENzWUdPcVloQzJ2MWt1V1NLTFVGenBrMTNyYXhTRldQVHNRdlFjQUE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIandhQlAyWTVCNEgvaUFqTEtoSFc1VjhXZW9FQ1A5eXV4NCtlYjRLUjBMdS8vaGoxUlp2MEc4T2wrQkkxaDFERGRjQTJiWHd0aGdSWk1ydVh3b001OEFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY4MzU3CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjk5LjUKOUF6OXl4UWRad1NVNmdETmZpMlFmOC8zQ0t6QVNnVUNpVXZCV2hFb3UybTNaWjduVGxNZXRlN0Q3aGdnenNCUjZUNEx3aHU3YnBTNERoWXpUdnFQRHc9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble_aarch64.app.tar.gz"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9NNzNiNFVpNVFYM0k0TTRGdi90UXZEdm1pRkFwd0V6Q0RVTS9keWVjUUtiYlhSVElFdmNCQytFV2JtenpRMjN1aGZOL0RkSFFhTjBPR21DQ0JhQUFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk0NjQwCWZpbGU6TmltYmxlXzAuOTkuM19hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTkuMwp3d0NzbkF4K0V5V3V3QXVpS0VRR3JzMXA2SzlnTWtmMzhZYyt1YU5Pb3ltcnVTUE14azdtS3YrMVNEUkJOVm9KVUNkMG4xWU5TQkdmSEtHS0JSVEtDZz09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble_0.99.3_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhVNVhFRW16TWp2b3h2azh4NzFhcHh6dEhPUWxGeVl3TkVmbXliTU5PQ0I1YlV4bVFoS24ySWUyOEgweVFFY1VJSXVub0JzL0xSVUxEZFRMVnB0MEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY3NDIyCWZpbGU6TmltYmxlXzAuOTkuNV9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTkuNQpycGtLYTNjWWxqWWQxRjdVem5RR1E1Tzc0T0oyZ3JwMXBxVmR6QnFpY2Y5UWFaVUUxZnQxSThLcnRLa3VOUVVIaWUwQk9EenAxSk5uQ3E1VTMrdUpCZz09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble_0.99.5_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9NNzNiNFVpNVFYM0k0TTRGdi90UXZEdm1pRkFwd0V6Q0RVTS9keWVjUUtiYlhSVElFdmNCQytFV2JtenpRMjN1aGZOL0RkSFFhTjBPR21DQ0JhQUFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk0NjQwCWZpbGU6TmltYmxlXzAuOTkuM19hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTkuMwp3d0NzbkF4K0V5V3V3QXVpS0VRR3JzMXA2SzlnTWtmMzhZYyt1YU5Pb3ltcnVTUE14azdtS3YrMVNEUkJOVm9KVUNkMG4xWU5TQkdmSEtHS0JSVEtDZz09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble_0.99.3_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajhVNVhFRW16TWp2b3h2azh4NzFhcHh6dEhPUWxGeVl3TkVmbXliTU5PQ0I1YlV4bVFoS24ySWUyOEgweVFFY1VJSXVub0JzL0xSVUxEZFRMVnB0MEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY3NDIyCWZpbGU6TmltYmxlXzAuOTkuNV9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuOTkuNQpycGtLYTNjWWxqWWQxRjdVem5RR1E1Tzc0T0oyZ3JwMXBxVmR6QnFpY2Y5UWFaVUUxZnQxSThLcnRLa3VOUVVIaWUwQk9EenAxSk5uQ3E1VTMrdUpCZz09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble_0.99.5_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIaitxQ0NpYm42aXR6enFSK04rSWlLZFFzelZIVFE2QmovdWJMVnNoTzNzY2s4aGdrQXN3RDFKSnZ3VUNZZUNaeExmOWFlK3hCTWZOQXpQaHdTRjQzZEFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk0NjQwCWZpbGU6TmltYmxlXzAuOTkuM19hbWQ2NC5kZWIJdmVyc2lvbjowLjk5LjMKenZub0I5UC9mNkJ0WDc1NjYyTmNFMDhLNE1oOFJKL0hvWlJ2bVlXWjErT09GVkhuN3l3Z0hmN1NNVkxnV3ZjMWJSQzNyMU5LU1pHRjhWVFdCQkJpQ0E9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble_0.99.3_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajQ0RExzVk9VaHdDNmpacFo5L3lKRzZwZmZYVmFaNXZNd2hnYkpFV0ttcnlCVGc0SXRoU2JHdG51Um4vNHlSTUwrUWhXSXNQQUp2azJJd2ZBYXVvalFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY3NDIyCWZpbGU6TmltYmxlXzAuOTkuNV9hbWQ2NC5kZWIJdmVyc2lvbjowLjk5LjUKRk9pY0M1eG5lN0IxWjFkRGdJUzdrUmdjT3JyN3dZd0xON2VGa0VqclFqaFFPRk55VEl6dnZYQ3hXMHFMUnpYc01jMXZwM25hZmJUTUMvTzJjbGo4QlE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble_0.99.5_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajdDWm5ESWZwMzF3RmUwSmt6NWJwajVkalBkMnBMZFEyOXIyajdxZTRuU0VaTVh2T1lhckEyRkJ2NE50UXJsVjJLSDJob0NiL09SNXNQZjFaNURnbmdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk0NjQwCWZpbGU6TmltYmxlLTAuOTkuMy0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjk5LjMKaXAxQkZ2ZWd5Zkg2bnd6YjgyMklXTFliaTFHYmNoV3hMQ0N6T0hXc0tnMzJ6K00rUkI4QXdHdXc0NG1lVEUxMGJFMmc4S296QlAxVnU1cUtIU1VyREE9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble-0.99.3-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajZIQ0ErbEkrajVaRDNuckJ5R1YyM2RTdU0wenl1aVhJbnhTYUJGTlMxUklPOHUrTWkzeGkvTjB0SGRHdVFuUUtHMm8zSytTaFBWTzF5QUh4dXJlWUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY3NDIyCWZpbGU6TmltYmxlLTAuOTkuNS0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjk5LjUKdkZRaTRVcENlekt0aTFnaVAxVDRldVN1QWYwVEpjMVFGRGh2d3ZCMGJQL0c0RmN2Y3F6Mml3R1I4aVJGTEE5b1BmcEhiVHQzMjc1Q0UwL0RJWlhpQ1E9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble-0.99.5-1.x86_64.rpm"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajNqY2pRc3NLREc5M2dLNzRyTjRFTDhFQjk2aGpYZjRPOTNLTkJ6dFlIYyt3REhVbHAxWjkxZm51RCs4RDdBRTdWd1NLOGFyYi9PbW9vNU9jY1ZGZlFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk0NzM3CWZpbGU6TmltYmxlXzAuOTkuM194NjRfZW4tVVMubXNpCXZlcnNpb246MC45OS4zCjBBMi9EN1g0am5ERHdQQXNnQzIwUXVhUWovMUtEYWszdGZad3lZWitMaFBCblNLa0l3cDI2YVFJdzY0OHhKakFPTElVMW54S2crWko2K0dmbWhSS0NRPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble_0.99.3_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9XOXZ3RHJYakRtbFB4cG4rS0wrb000YlZydmV6clUxN1Rqam1VZng2K00yYmpFMkpQdlIrN3VOZVN0cDZMbEt4WXlqdFFDc1NBNnRTdzhMclJ1b0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY3MzQzCWZpbGU6TmltYmxlXzAuOTkuNV94NjRfZW4tVVMubXNpCXZlcnNpb246MC45OS41ClhERlg0NXhRKzZkZVBNN2NHWGRrb0taQ2ZJT3V3SGExSE85UlNaTS9veUdGemdFVGlXclJUK3dlMUJuYlVuVEkvRE93dWlWYllPRDNzNURkSTdHaUFnPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble_0.99.5_x64_en-US.msi"
     },
     "windows-x86_64-msi": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajNqY2pRc3NLREc5M2dLNzRyTjRFTDhFQjk2aGpYZjRPOTNLTkJ6dFlIYyt3REhVbHAxWjkxZm51RCs4RDdBRTdWd1NLOGFyYi9PbW9vNU9jY1ZGZlFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk0NzM3CWZpbGU6TmltYmxlXzAuOTkuM194NjRfZW4tVVMubXNpCXZlcnNpb246MC45OS4zCjBBMi9EN1g0am5ERHdQQXNnQzIwUXVhUWovMUtEYWszdGZad3lZWitMaFBCblNLa0l3cDI2YVFJdzY0OHhKakFPTElVMW54S2crWko2K0dmbWhSS0NRPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.3/Nimble_0.99.3_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9XOXZ3RHJYakRtbFB4cG4rS0wrb000YlZydmV6clUxN1Rqam1VZng2K00yYmpFMkpQdlIrN3VOZVN0cDZMbEt4WXlqdFFDc1NBNnRTdzhMclJ1b0FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzY3MzQzCWZpbGU6TmltYmxlXzAuOTkuNV94NjRfZW4tVVMubXNpCXZlcnNpb246MC45OS41ClhERlg0NXhRKzZkZVBNN2NHWGRrb0taQ2ZJT3V3SGExSE85UlNaTS9veUdGemdFVGlXclJUK3dlMUJuYlVuVEkvRE93dWlWYllPRDNzNURkSTdHaUFnPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.99.5/Nimble_0.99.5_x64_en-US.msi"
     }
   },
   "changes": [
+    {
+      "version": "0.99.5",
+      "items": [
+        "Match window corners by default, clear the cropped bar shadows on Windows and leave Alt+Z to graphics overlays"
+      ]
+    },
     {
       "version": "0.99.3",
       "items": [
@@ -348,12 +354,6 @@
       "version": "0.81.1",
       "items": [
         "Open a right modifier leader on a quick tap or a hold"
-      ]
-    },
-    {
-      "version": "0.81.0",
-      "items": [
-        "Turn Wi-Fi and Bluetooth on or off from their bar panels"
       ]
     }
   ]
