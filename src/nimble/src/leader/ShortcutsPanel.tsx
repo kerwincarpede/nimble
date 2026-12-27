@@ -280,11 +280,16 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
     }
   };
 
-  const chip = (thing: Thing, cut: Cut) => {
+  const chip = (thing: Thing, cut: Cut, recording: Recording | null) => {
     const on = laneAt(lanes, cut.leaderId)!;
+    const spoken = spokenCut(on, cut.path, platform);
+    const changing = !!recording && sameCut(recording.from, cut);
     return (
-      <button key={`${cut.leaderId} ${cut.path.join(" ")}`} type="button" className="sc-chip" tabIndex={thing === current ? 0 : -1} title="Change this shortcut"
-        aria-label={`Change ${spokenCut(on, cut.path, platform)} for ${thing.name}`} onClick={() => listen(thing, cut)}><Caps lane={on} path={cut.path} platform={platform} /></button>
+      <span key={`${cut.leaderId} ${cut.path.join(" ")}`} className={`sc-cut${recording ? " open" : ""}${changing ? " on" : ""}`}>
+        <button type="button" className="sc-chip" tabIndex={thing === current ? 0 : -1} title="Change this shortcut" aria-pressed={recording ? changing : undefined}
+          aria-label={`Change ${spoken} for ${thing.name}`} onClick={() => listen(thing, changing ? null : cut)}><Caps lane={on} path={cut.path} platform={platform} /></button>
+        {recording && <button type="button" className="icon-btn" aria-label={`Remove ${spoken} from ${thing.name}`} title="Remove this shortcut" onClick={() => remove(thing, cut)}><Icon name="x" /></button>}
+      </span>
     );
   };
   const actions = (thing: Thing) => {
@@ -306,11 +311,10 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   };
   const row = (thing: Thing, index: number) => {
     const recording = live?.thing.id === thing.id ? live : null;
-    const listed = recording?.from ? thing.cuts.filter((cut) => !sameCut(cut, recording.from)) : thing.cuts;
     const picked = batch?.[thing.id];
     const offer = index === at && !live && !batch && !thing.cuts.length ? suggestion(thing) : null;
     const tab = thing === current ? 0 : -1;
-    const limit = recording ? SHOWN - 1 : SHOWN;
+    const shown = recording ? thing.cuts : thing.cuts.slice(0, SHOWN);
     return (
       <div key={thing.id} id={rowId(index)} role="row" aria-selected={index === at} className={`sc-row${recording ? " recording" : ""}`}
         onClick={() => {
@@ -324,8 +328,8 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
           {searching && thing.open && <i className="run-dot" role="img" aria-label="Running" />}
         </span>
         <span role="gridcell" className="sc-cuts" onClick={(event) => { if ((event.target as Element).closest("button")) event.stopPropagation(); }}>
-          {listed.slice(0, limit).map((cut) => chip(thing, cut))}
-          {listed.length > limit && <button type="button" className="sc-more" tabIndex={tab} aria-label={`Show all ${thing.cuts.length} shortcuts for ${thing.name}`} onClick={() => listen(thing)}>+{listed.length - limit}</button>}
+          {shown.map((cut) => chip(thing, cut, recording))}
+          {thing.cuts.length > shown.length && <button type="button" className="sc-more" tabIndex={tab} aria-label={`Show all ${thing.cuts.length} shortcuts for ${thing.name}`} onClick={() => listen(thing)}>+{thing.cuts.length - shown.length}</button>}
           {recording && lane && <span className="sc-waiting"><Caps lane={lane} path={recording.clash ? [...recording.path, recording.clash] : recording.path} platform={platform}>
             {!recording.clash && <kbd className="kc sm listening" aria-hidden="true">…</kbd>}
           </Caps></span>}
@@ -392,8 +396,7 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
           {!rows.length && <p>{installed === null ? "Finding your apps…" : <>Nothing matches “{query.trim()}”. You can also type a link such as <code>github.com</code>, a folder such as <code>{platform === "windows" ? "C:\\Projects" : "~/Projects"}</code>, or <code>&gt;</code> and a command.</>}</p>}
         </div>
         {live && lane && <ShortcutRecorder rec={live} lane={lane} lanes={lanes} best={best} spare={spare} platform={platform} onLane={choose} onPress={press}
-          onReplace={() => live.clash && settle({ ...live, clash: null }, lane, live.clash)} onMove={() => live.clash && press(live.clash)}
-          onChange={(cut) => listen(live.thing, sameCut(live.from, cut) ? null : cut)} onRemove={(cut) => remove(live.thing, cut)} />}
+          onReplace={() => live.clash && settle({ ...live, clash: null }, lane, live.clash)} onMove={() => live.clash && press(live.clash)} />}
       </div>
     </Dialog>
   );

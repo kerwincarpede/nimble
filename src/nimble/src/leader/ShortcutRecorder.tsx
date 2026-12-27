@@ -6,7 +6,7 @@ import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import { KIND_ICONS, kindOf, labelOf } from "./keymap";
 import { keyCap, keySpoken } from "./menuKeys";
-import { idOf, itemOn, laneAt, leadCap, sameCut, spokenCut, type Cut, type Lane, type Thing } from "./shortcutList";
+import { idOf, itemOn, laneAt, leadCap, type Cut, type Lane, type Thing } from "./shortcutList";
 import type { MenuItem } from "./types";
 
 export interface Recording {
@@ -46,7 +46,7 @@ export function Caps({ lane, path, platform, children }: { lane: Lane; path: str
   );
 }
 
-export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platform, onLane, onPress, onReplace, onMove, onChange, onRemove }: {
+export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platform, onLane, onPress, onReplace, onMove }: {
   rec: Recording;
   lane: Lane;
   lanes: Lane[];
@@ -57,18 +57,11 @@ export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platfo
   onPress: (key: string) => void;
   onReplace: () => void;
   onMove: () => void;
-  onChange: (cut: Cut) => void;
-  onRemove: (cut: Cut) => void;
 }) {
   const { thing, from, path, clash, note } = rec;
   const other = clash ? itemOn(lane, path, clash) : undefined;
   const lead = leadCap(lane, platform);
   const inside = path.length ? itemOn(lane, path.slice(0, -1), path[path.length - 1]) : undefined;
-  const written = (cut: Cut) => {
-    const own = laneAt(lanes, cut.leaderId)!;
-    return { own, spoken: spokenCut(own, cut.path, platform) };
-  };
-
   let ask: ReactNode;
   let hint: string;
   if (clash && other) {
@@ -78,7 +71,7 @@ export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platfo
     ask = <>Press a key for <b>{thing.name}</b> in <b>{inside.label}</b>.</>;
     hint = "Backspace goes back out of the menu.";
   } else {
-    ask = from ? <>Press a new shortcut for <b>{thing.name}</b>, in place of <Caps lane={written(from).own} path={from.path} platform={platform} />.</>
+    ask = from ? <>Press a new shortcut for <b>{thing.name}</b>, in place of <Caps lane={laneAt(lanes, from.leaderId)!} path={from.path} platform={platform} />.</>
       : <>Press {thing.cuts.length ? "another" : "a"} shortcut for <b>{thing.name}</b>.</>;
     hint = lane.hyper ? "Hold Hyper and press a key, or just press the key." : `Press ${lead} then a key, or just the key.`;
   }
@@ -96,18 +89,6 @@ export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platfo
         </div> : lanes.length > 1 && <Segmented label="Leader" size="sm" id="sc-lane" value={lane.id} onChange={onLane}
           options={lanes.map((each) => ({ value: each.id, label: <>{leadCap(each, platform)}{lanes.filter((twin) => !twin.hyper).length > 1 && !each.hyper && each.trigger.key ? <small>{each.name}</small> : null}</> }))} />}
       </div>
-      {thing.cuts.length > 0 && <ul className="sc-tags" aria-label={`Shortcuts for ${thing.name}`}>
-        {thing.cuts.map((cut) => {
-          const { own, spoken } = written(cut);
-          const on = sameCut(cut, from);
-          return (
-            <li key={`${cut.leaderId} ${cut.path.join(" ")}`} className={on ? "on" : undefined}>
-              <button type="button" aria-pressed={on} aria-label={`Change ${spoken}`} title="Change this shortcut" onClick={() => onChange(cut)}><Caps lane={own} path={cut.path} platform={platform} /></button>
-              <button type="button" className="icon-btn" aria-label={`Remove ${spoken}`} title="Remove this shortcut" onClick={() => onRemove(cut)}><Icon name="x" /></button>
-            </li>
-          );
-        })}
-      </ul>}
       <div className="sc-board" role="group" aria-label="Keys">
         {BOARD.map((row) => (
           <div key={row[0]}>

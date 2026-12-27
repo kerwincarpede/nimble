@@ -100,7 +100,7 @@ describe("ShortcutsPanel", () => {
     show([leader("Main", [..."abcde"].map((key) => opens(key, FIREFOX)))]);
     expect(await shortcuts("Firefox")).toHaveLength(3);
     await user.click(screen.getByRole("button", { name: "Show all 5 shortcuts for Firefox" }));
-    expect(within(within(recorder("Firefox")).getByRole("list")).getAllByRole("listitem")).toHaveLength(5);
+    expect(await shortcuts("Firefox")).toHaveLength(5);
   });
 
   it("changes one shortcut and leaves the others", async () => {
@@ -116,7 +116,7 @@ describe("ShortcutsPanel", () => {
     const user = userEvent.setup();
     const { keys } = show([leader("Main", [..."abc"].map((key) => opens(key, FIREFOX)))]);
     await user.click(await row("Firefox"));
-    await user.click(within(recorder("Firefox")).getByRole("button", { name: /^Remove .* then A$/ }));
+    await user.click(within(await row("Firefox")).getByRole("button", { name: /^Remove .* then A from Firefox$/ }));
     expect(keys()).toEqual({ b: "Firefox", c: "Firefox" });
     await user.keyboard("{Escape}");
     await user.click(within(await row("Firefox")).getByRole("button", { name: /then B for Firefox$/ }));
