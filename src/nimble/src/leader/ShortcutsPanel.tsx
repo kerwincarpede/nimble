@@ -410,7 +410,7 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
           ))}
           {!rows.length && <p>{installed === null ? "Finding your apps…" : <>Nothing matches “{query.trim()}”. You can also type a link such as <code>github.com</code>, a folder such as <code>{platform === "windows" ? "C:\\Projects" : "~/Projects"}</code>, or <code>&gt;</code> and a command.</>}</p>}
         </div>
-        {live && lane && <ShortcutRecorder rec={live} lane={lane} lanes={lanes} best={best} spare={spare} platform={platform} onLane={choose} onPress={press}
+        {live && lane && <ShortcutRecorder rec={live} lane={lane} lanes={lanes} spare={spare} platform={platform} onLane={choose}
           onReplace={() => live.clash && settle({ ...live, clash: null }, lane, live.clash)} onMove={() => live.clash && press(live.clash)} />}
       </div>
     </Dialog>

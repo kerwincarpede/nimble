@@ -53,20 +53,6 @@
 .sc-ask .seg { flex: none; max-width: 60%; overflow-x: auto; scrollbar-width: none; }
 .sc-ask .seg small { margin-left: 7px; }
 .sc-choices { flex: none; display: flex; gap: 8px; }
-.sc-board { display: grid; gap: 7px; }
-.sc-board > div { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 7px; }
-.sc-board > div:nth-child(2) { margin: 0 -1% 0 1%; }
-.sc-board > div:nth-child(3) { margin: 0 -2% 0 2%; }
-.sc-board > div:nth-child(4) { margin: 0 -3% 0 3%; }
-.sc-board { padding-right: 3%; }
-.sc-board button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; height: 40px; padding: 0; border: 1px solid var(--key-line); border-radius: 7px; background: var(--key-top); box-shadow: 0 2px 0 var(--key-edge); color: var(--ink); font: 500 13px var(--mono); transition: background var(--d1), transform var(--d1) var(--ease); }
-.sc-board button:hover { background: var(--surface-2); }
-.sc-board button:active { transform: translateY(2px); box-shadow: none; }
-.sc-board .taken { background: var(--surface); color: var(--ink-2); }
-.sc-board .own { border-color: var(--signal-2); }
-.sc-board .best { border: 1px dashed var(--signal-2); background: var(--signal-soft); box-shadow: none; }
-.sc-board .hit .sc-kind { --tc: var(--signal-ink); }
-.sc-board .hit { border-color: var(--signal-2); background: var(--signal); color: var(--signal-ink); }
 .sc-foot { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .sc-foot .kc.xs { font-size: 12px; }
 .sc-said { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 30px; color: var(--ink-2); font-size: 13px; }
@@ -87,21 +73,12 @@
   .sc-ask { flex-direction: column; align-items: stretch; gap: 8px; }
   .sc-ask .seg { align-self: flex-start; max-width: 100%; }
   .sc-choices > .btn { flex: 1; }
-  .sc-board { gap: 5px; }
-  .sc-board > div { gap: 5px; }
-  .sc-board button { flex-direction: column; gap: 1px; height: 42px; font-size: 11px; }
   .sc-foot { flex-wrap: wrap; }
   .sc-said { flex: 1 0 100%; min-height: 0; }
   .shortcuts > .dlg-foot { padding: 10px 12px; }
-}
-@media (max-height: 620px) {
-  .sc-board { display: none; }
 }
 @media (max-height: 460px) {
   .sc-ask small:not(.sc-note, .seg small) { display: none; }
   .sc-list:has(.recording) .sc-title { position: static; }
   .sc-list:has(.recording) .sc-row { scroll-margin: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sc-board button { transition: none; }
 }

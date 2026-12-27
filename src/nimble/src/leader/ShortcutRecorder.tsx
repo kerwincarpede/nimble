@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
 import { Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
-import { keyName } from "../app/keys";
 import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import { KIND_ICONS, kindOf, labelOf } from "./keymap";
-import { keyCap, keySpoken } from "./menuKeys";
-import { idOf, itemOn, laneAt, leadCap, type Cut, type Lane, type Thing } from "./shortcutList";
+import { keyCap } from "./menuKeys";
+import { itemOn, laneAt, leadCap, type Cut, type Lane, type Thing } from "./shortcutList";
 import type { MenuItem } from "./types";
 
 export interface Recording {
@@ -15,18 +14,6 @@ export interface Recording {
   path: string[];
   clash: string | null;
   note: string | null;
-}
-
-const BOARD = [
-  ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0"],
-  ["KeyQ", "KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyU", "KeyI", "KeyO", "KeyP"],
-  ["KeyA", "KeyS", "KeyD", "KeyF", "KeyG", "KeyH", "KeyJ", "KeyK", "KeyL", "Semicolon"],
-  ["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma", "Period", "Slash"],
-];
-
-function boardKey(code: string, platform: Platform): string {
-  const name = keyName(code, platform).toLowerCase();
-  return /^[\p{Script=Latin}\p{P}\p{S}\d]$/u.test(name) ? name : code.slice(-1).toLowerCase();
 }
 
 export function ItemIcon({ item, name, platform, size }: { item: MenuItem; name: string; platform: Platform; size: number }) {
@@ -46,15 +33,13 @@ export function Caps({ lane, path, platform, lost, children }: { lane: Lane; pat
   );
 }
 
-export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platform, onLane, onPress, onReplace, onMove }: {
+export default function ShortcutRecorder({ rec, lane, lanes, spare, platform, onLane, onReplace, onMove }: {
   rec: Recording;
   lane: Lane;
   lanes: Lane[];
-  best: string | null;
   spare: string | null;
   platform: Platform;
   onLane: (id: string) => void;
-  onPress: (key: string) => void;
   onReplace: () => void;
   onMove: () => void;
 }) {
@@ -88,24 +73,6 @@ export default function ShortcutRecorder({ rec, lane, lanes, best, spare, platfo
           {spare && <button type="button" className="btn ink" tabIndex={0} onClick={onMove}>Move {labelOf(other)} to <kbd className="kc xs">{keyCap(spare, platform)}</kbd> <kbd className="kc xs">↵</kbd></button>}
         </div> : lanes.length > 1 && <Segmented label="Leader" size="sm" id="sc-lane" value={lane.id} onChange={onLane}
           options={lanes.map((each) => ({ value: each.id, label: <>{leadCap(each, platform)}{lanes.filter((twin) => !twin.hyper).length > 1 && !each.hyper && each.trigger.key ? <small>{each.name}</small> : null}</> }))} />}
-      </div>
-      <div className="sc-board" role="group" aria-label="Keys">
-        {BOARD.map((row) => (
-          <div key={row[0]}>
-            {row.map((code) => {
-              const key = boardKey(code, platform);
-              const item = itemOn(lane, path, key);
-              const label = item ? (item.type === "submenu" ? `${item.label} menu` : labelOf(item)) : key === best ? "suggested" : "free";
-              const state = [item ? "taken" : "", item && idOf(item, platform) === thing.id ? "own" : "", !clash && key === best ? "best" : "", key === clash ? "hit" : ""].filter(Boolean).join(" ");
-              return (
-                <button key={code} type="button" tabIndex={-1} className={state || undefined} aria-label={`${keySpoken(key, platform)}, ${label}`} title={item ? label : undefined} onClick={() => onPress(key)}>
-                  {keyCap(key, platform)}
-                  {item && <ItemIcon item={item} name={labelOf(item)} platform={platform} size={20} />}
-                </button>
-              );
-            })}
-          </div>
-        ))}
       </div>
     </section>
   );
