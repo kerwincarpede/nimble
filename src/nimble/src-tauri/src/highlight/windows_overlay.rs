@@ -34,10 +34,10 @@ use windows::{
     core::{BOOL, PCWSTR, w},
 };
 
-use super::{HighlightState, Motion, Rect, paint};
+use super::{HighlightState, Motion, Rect, paint, windows_composition};
 
-const CLASS_NAME: PCWSTR = w!("NimbleHighlightOverlay");
-const GLIDE_DURATION: Duration = Duration::from_millis(140);
+pub(super) const CLASS_NAME: PCWSTR = w!("NimbleHighlightOverlay");
+pub(super) const GLIDE_DURATION: Duration = Duration::from_millis(140);
 const GLIDE_FRAME_MS: u32 = 16;
 
 struct Glide {
@@ -278,7 +278,7 @@ unsafe extern "system" fn wnd_proc(
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
-fn register_class() -> Option<()> {
+pub(super) fn register_class() -> Option<()> {
     static REGISTERED: OnceLock<bool> = OnceLock::new();
     let ok = *REGISTERED.get_or_init(|| {
         let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
@@ -393,6 +393,7 @@ pub(super) fn clear() {
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     sync_timer(false);
     SURFACES.with_borrow_mut(|surfaces| surfaces.clear());
+    windows_composition::clear();
 }
 
 pub(super) fn tick_glide() {
@@ -446,6 +447,9 @@ pub(super) fn render(seq: u64, entries: &[OverlayEntry], dark: bool) {
         .then(system_accent)
         .flatten();
     let animated = animations_enabled();
+    if windows_composition::render(entries, dark, accent, animated) {
+        return;
+    }
     let any_gliding = SURFACES.with_borrow_mut(|surfaces| {
         let keep: Vec<&str> = entries.iter().map(|entry| entry.label.as_str()).collect();
         surfaces.retain(|label, _| keep.contains(&label.as_str()));

@@ -497,7 +497,7 @@ impl Trail {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Ring {
+pub(crate) struct Ring {
     frame: Rect,
     r: f64,
     stroke: f64,
@@ -511,7 +511,7 @@ struct Ring {
 }
 
 impl Ring {
-    fn resolve(
+    pub(crate) fn resolve(
         width: usize,
         height: usize,
         state: &HighlightState,
@@ -589,14 +589,26 @@ impl Ring {
         })
     }
 
-    fn band(&self, width: usize, height: usize) -> Band {
-        Band::around(
-            self.frame,
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn frame(&self) -> Rect {
+        self.frame
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn around(self, frame: Rect) -> Self {
+        Self { frame, ..self }
+    }
+
+    pub(crate) fn reach(&self) -> (f64, f64) {
+        (
             self.glow + 1.5,
             self.border_w.max(self.inner_glow) + 1.5 + self.r,
-            width,
-            height,
         )
+    }
+
+    fn band(&self, width: usize, height: usize) -> Band {
+        let (outside, inside) = self.reach();
+        Band::around(self.frame, outside, inside, width, height)
     }
 
     fn centre(&self) -> (f64, f64, f64, f64) {
@@ -643,7 +655,7 @@ impl Ring {
         premultiplied(self.rgb, alpha)
     }
 
-    fn spans_are_exact(&self) -> bool {
+    pub(crate) fn spans_are_exact(&self) -> bool {
         let (cx, cy, half_w, half_h) = self.centre();
         !self.paused
             && [cx, cy, half_w, half_h, self.r]
@@ -825,6 +837,20 @@ impl Content {
             height,
             ring: Ring::resolve(width, height, state, scale, dark, system_accent),
         }
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn around(width: usize, height: usize, ring: Ring) -> Self {
+        Self {
+            width,
+            height,
+            ring: Some(ring),
+        }
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
     }
 
     pub(crate) fn paint(&self, buffer: &mut [u8], trail: &mut Trail) {

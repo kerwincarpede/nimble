@@ -5,8 +5,11 @@
 use std::time::{Duration, Instant};
 
 use windows::{
-    Win32::UI::WindowsAndMessaging::{
-        SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    Win32::{
+        Graphics::Dwm::DwmFlush,
+        UI::WindowsAndMessaging::{
+            SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+        },
     },
     core::BOOL,
 };
@@ -23,6 +26,8 @@ use super::{
 /// landed, and the longest to wait for any window.
 const STILL: Duration = Win32Glider::SLOW;
 const LANDING: Duration = Duration::from_millis(300);
+const SHORTEST_WAIT: Duration = Duration::from_micros(500);
+const CATCH_UP: Duration = Duration::from_millis(4);
 
 pub(super) struct Win32Glider;
 
@@ -76,6 +81,17 @@ impl Glider for Win32Glider {
 
     fn button_down(&self) -> bool {
         button_down()
+    }
+
+    fn wait_for_display(&self) -> bool {
+        let started = Instant::now();
+        if unsafe { DwmFlush() }.is_err() {
+            return false;
+        }
+        if started.elapsed() < SHORTEST_WAIT {
+            std::thread::sleep(CATCH_UP);
+        }
+        true
     }
 
     fn write(&self, flying: &mut Flying, frame: Rect) -> Duration {

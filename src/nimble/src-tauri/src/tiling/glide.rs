@@ -46,6 +46,10 @@ pub(super) trait Glider: Send + Sync + 'static {
 
     fn button_down(&self) -> bool;
 
+    fn wait_for_display(&self) -> bool {
+        false
+    }
+
     /// Moves the window part of the way. Returns how far behind the window
     /// is: how long the move took where it blocks, or how long the window
     /// has ignored the moves where it doesn't (see [`Lag`]).
@@ -219,6 +223,9 @@ impl<G: Glider> Shared<G> {
             if !self.frame(started, pressed) {
                 return;
             }
+            if self.glider.wait_for_display() {
+                continue;
+            }
             let remaining = FRAME.saturating_sub(started.elapsed());
             if !remaining.is_zero()
                 && let Ok(mut state) = self.state.lock()
@@ -344,6 +351,7 @@ mod tests {
         lag: Mutex<Duration>,
         refuses: bool,
         airborne: Mutex<u32>,
+        display_frame: Option<Duration>,
     }
 
     impl Glider for Recorder {
@@ -352,6 +360,9 @@ mod tests {
 
         fn button_down(&self) -> bool {
             false
+        }
+        fn wait_for_display(&self) -> bool {
+            self.display_frame.map(std::thread::sleep).is_some()
         }
         fn write(&self, window: &mut u8, frame: Rect) -> Duration {
             self.writes.lock().unwrap().push((*window, frame));
@@ -512,6 +523,23 @@ mod tests {
         assert_eq!(writes(&glides).last(), Some(&(1, TO)));
         glides.run(Arc::clone(&hold));
         assert_eq!(Arc::strong_count(&hold), 1);
+    }
+
+    #[test]
+    fn a_display_faster_than_the_timer_sets_the_pace() {
+        let (glides, _) = started(Recorder {
+            display_frame: Some(Duration::from_millis(1)),
+            ..Recorder::default()
+        });
+        let hold = Arc::new(());
+        glides.run(Arc::clone(&hold));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Arc::strong_count(&hold) > 1 {
+            assert!(Instant::now() < deadline, "the glide never landed");
+            std::thread::sleep(FRAME);
+        }
+        let timed = config().length().as_millis() / FRAME.as_millis();
+        assert!(writes(&glides).len() as u128 > timed * 2);
     }
 
     #[test]

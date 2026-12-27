@@ -24,12 +24,16 @@ pub mod paint;
 mod skylight;
 #[cfg(target_os = "macos")]
 pub(crate) use skylight::on_another_space;
+#[cfg(any(target_os = "windows", test))]
+mod tiles;
 #[cfg(target_os = "macos")]
 pub(crate) mod wake;
 #[cfg(target_os = "macos")]
 use macos as platform;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(target_os = "windows")]
+mod windows_composition;
 #[cfg(target_os = "windows")]
 mod windows_overlay;
 #[cfg(target_os = "windows")]

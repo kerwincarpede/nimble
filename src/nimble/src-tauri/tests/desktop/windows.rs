@@ -32,15 +32,16 @@ use windows::{
             },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
-                AllowSetForegroundWindow, FindWindowW, GUI_INMOVESIZE, GUITHREADINFO,
+                AllowSetForegroundWindow, FindWindowW, GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE,
                 GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
-                GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-                HWND_BROADCAST, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN,
-                SM_CYSCREEN, SMTO_ABORTIFHUNG, SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS,
-                SPI_SETCLIENTAREAANIMATION, SPI_SETDRAGFULLWINDOWS, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
-                SetCursorPos, SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WM_CLOSE,
-                WM_SETTINGCHANGE,
+                GetSystemMetrics, GetWindowLongW, GetWindowRect, GetWindowTextW,
+                GetWindowThreadProcessId, HWND_BROADCAST, IsIconic, IsWindowVisible, IsZoomed,
+                PostMessageW, SM_CXSCREEN, SM_CYSCREEN, SMTO_ABORTIFHUNG,
+                SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS, SPI_SETCLIENTAREAANIMATION,
+                SPI_SETDRAGFULLWINDOWS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW, SetCursorPos,
+                SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WM_CLOSE,
+                WM_SETTINGCHANGE, WS_EX_NOREDIRECTIONBITMAP,
             },
         },
     },
@@ -543,6 +544,12 @@ impl System {
         let window = self.require(title)?;
         let point = windows::Win32::Foundation::POINT { x, y };
         Ok(unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) } == window)
+    }
+
+    pub fn highlight_uses_gpu(&self) -> Result<bool, String> {
+        let window = unsafe { FindWindowW(w!("NimbleHighlightOverlay"), None) }.map_err(text)?;
+        let style = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
+        Ok(style & WS_EX_NOREDIRECTIONBITMAP.0 != 0)
     }
 
     pub fn display_at(&self, (x, y): (i32, i32)) -> bool {

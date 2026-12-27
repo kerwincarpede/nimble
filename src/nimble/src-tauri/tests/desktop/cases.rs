@@ -181,6 +181,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "windows")]
     (
+        "the highlight glides between windows on the GPU",
+        highlight_glides,
+    ),
+    #[cfg(target_os = "windows")]
+    (
         "the highlight hides while a window is dragged and returns after",
         highlight_hides_while_moving,
     ),
@@ -1806,6 +1811,35 @@ fn pointer_over_a_dialog() -> Result<(), String> {
     system.point_at(middle(first))?;
     wait_until("pointing at the blocked window focuses its dialog", || {
         Ok(system.focused()? == DIALOG)
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn highlight_glides() -> Result<(), String> {
+    let system = System::open()?;
+    system.set_animations(true)?;
+    let nimble = Nimble::start_with_settings("motion = \"glide\"\n")?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    for focused in [1, 2, 1] {
+        system.focus(&title(focused))?;
+        wait_until(&format!("the highlight reaches {}", title(focused)), || {
+            highlighted(&system, frame(&system, focused)?)
+        })?;
+    }
+    if !system.highlight_uses_gpu()? {
+        return Err("The highlight fell back to the layered window.".into());
+    }
+    let front = frame(&system, 1)?;
+    let middle = (front.x + front.width / 2, front.y + front.height / 2);
+    if !system.reachable(&title(1), middle)? {
+        return Err("The highlight blocks the pointer from the window beneath it.".into());
+    }
+    for focused in [2, 1, 2] {
+        system.focus(&title(focused))?;
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    wait_until("an interrupted glide ends on the last window", || {
+        Ok(highlighted(&system, frame(&system, 2)?)? && !highlighted(&system, frame(&system, 1)?)?)
     })
 }
 
