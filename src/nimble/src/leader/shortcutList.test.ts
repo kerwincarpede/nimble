@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { appItem } from "../onboarding/setup";
 import type { InstalledApp, Profile } from "../workspace/api";
 import { labelOf } from "./keymap";
-import { assignKey, hyperPressed, idOf, lanesOf, listThings, newClash, openOn, searchThings, sectionsOf, suggestFor, takenKeys, typedThing, withTyped } from "./shortcutList";
+import { assignKey, hyperPressed, idOf, lanesOf, listThings, newClash, openOn, searchThings, sectionsOf, suggestFor, takenKeys, typedThing, withTyped, type Grouping } from "./shortcutList";
 import { newLeader, type Leader, type MenuItem } from "./types";
 
 const app = (name: string): InstalledApp => ({ name, app: { kind: "desktopId", id: `${name}.desktop` } });
@@ -27,7 +27,11 @@ describe("listing what shortcuts open", () => {
     const site = typedThing("https://www.example.com/docs/", "linux")!;
     const things = list([leader("main", [{ ...site.sample, key: "e" }, opens("g", app("Gone"))])], [FILES], [{ id: "shop", name: "Shop", items: [] }]);
     expect(things.map(({ name, detail }) => [name, detail])).toEqual([["example.com", "Website · example.com/docs"], ["Files", ""], ["Gone", "Not installed here"], ["Shop", "Bench"]]);
-    expect(sectionsOf(things, new Set()).map(({ title, things: rows }) => [title, rows.map(({ name }) => name)])).toEqual([["With shortcuts", ["example.com"]], ["Apps", ["Files", "Gone"]], ["Benches", ["Shop"]]]);
+    const grouped = (grouping: Grouping) => sectionsOf(things, grouping).map(({ title, things: rows }) => [title, rows.map(({ name }) => name)]);
+    expect(grouped("none")).toEqual([["", ["example.com", "Files", "Gone", "Shop"]]]);
+    expect(grouped("open")).toEqual([["Not open", ["example.com", "Files", "Gone", "Shop"]]]);
+    expect(grouped("shortcuts")).toEqual([["With shortcuts", ["example.com", "Gone"]], ["Without shortcuts", ["Files", "Shop"]]]);
+    expect(grouped("type")).toEqual([["Apps", ["Files", "Gone"]], ["Websites", ["example.com"]], ["Benches", ["Shop"]]]);
   });
 
   it("keeps an app opened in a folder apart from the app itself", () => {

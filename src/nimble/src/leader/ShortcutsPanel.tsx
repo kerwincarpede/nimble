@@ -12,7 +12,7 @@ import { labelOf } from "./keymap";
 import { isReservedKey, keyCap, latinKeyOf, letterPlace, menuKeyOf } from "./menuKeys";
 import { isModifierKey, openMenu } from "./navigation";
 import ShortcutRecorder, { Caps, ItemIcon, type Recording } from "./ShortcutRecorder";
-import { assignKey, hyperPressed, idOf, itemOn, laneAt, lanesOf, leadCap, listThings, menuKey, newClash, openOn, removeCut, sameCut, searchThings, sectionsOf, spareFor, spokenCut, suggestFor, takenKeys, typedThing, withTyped, writtenCut, type Cut, type Lane, type Thing } from "./shortcutList";
+import { assignKey, GROUPINGS, hyperPressed, idOf, itemOn, laneAt, lanesOf, leadCap, listThings, menuKey, newClash, openOn, rememberedGrouping, rememberGrouping, removeCut, sameCut, searchThings, sectionsOf, spareFor, spokenCut, suggestFor, takenKeys, typedThing, withTyped, writtenCut, type Cut, type Grouping, type Lane, type Thing } from "./shortcutList";
 import { pressesTrigger } from "./triggers";
 import type { Leader } from "./types";
 import { undoLeaders } from "./undo";
@@ -42,6 +42,7 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   const [laneId, setLaneId] = useState(start);
   const [rec, setRec] = useState<Recording | null>(null);
   const [batch, setBatch] = useState<Record<string, string> | null>(null);
+  const [grouping, setGrouping] = useState(rememberedGrouping);
   const [said, setSaid] = useState<{ text: ReactNode; made: { before: Leader[]; after: Leader[] } | null } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const spent = useRef(false);
@@ -55,13 +56,13 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   const lanes = useMemo(() => lanesOf(leaders, hyper), [leaders, hyper]);
   const lane = laneAt(lanes, laneId);
   const things = useMemo(() => listThings(lanes, installed ?? [], windows, profiles, platform), [lanes, installed, windows, profiles, platform]);
-  const [held] = useState(() => new Set(listThings(lanes, [], [], [], platform).map(({ id }) => id)));
+  const without = things.filter((thing) => thing.open && !thing.cuts.length);
   const typed = typedThing(query, platform);
   const searching = !!query.trim();
   const found = searchThings(things, query, lane);
   const sections = searching
     ? [{ title: "", things: typed ? withTyped(found, things.find(({ id }) => id === typed.id) ?? typed) : found }]
-    : sectionsOf(things, held);
+    : batch ? [{ title: "Open now", things: without }] : sectionsOf(things, grouping);
   const rows = sections.flatMap((section) => section.things);
   const at = Math.max(0, rows.findIndex(({ id }) => id === (rec?.thing.id ?? chosen)));
   const current = rows[at] as Thing | undefined;
@@ -70,15 +71,19 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
     ...rec, thing: listening, path: openMenu(lane?.leader?.items ?? [], rec.path),
     from: listening.cuts.find((cut) => sameCut(cut, rec.from)) ?? null,
   };
-  const without = things.filter((thing) => thing.open && !thing.cuts.length);
 
   useEffect(() => {
     document.getElementById(rowId(at))?.scrollIntoView?.({ block: "nearest" });
-  }, [at, rec, query]);
+  }, [at, rec, query, grouping]);
 
   const refocus = (select = false) => {
     input.current?.focus();
     if (select) input.current?.select();
+  };
+  const group = (next: Grouping) => {
+    setGrouping(next);
+    rememberGrouping(next);
+    refocus();
   };
   const suggestion = (thing: Thing, path: string[] = []) => (lane ? suggestFor(thing.name, takenKeys(lane, path)) : null);
   const listen = (thing: Thing, from: Cut | null = null) => {
@@ -331,7 +336,7 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
         <span role="gridcell" className="sc-name">
           <ItemIcon item={thing.sample} name={thing.name} platform={platform} size={28} />
           <span><b>{thing.name}</b>{thing.detail && <small>{thing.detail}</small>}</span>
-          {searching && thing.open && <i className="run-dot" role="img" aria-label="Open now" title="Open now" />}
+          {thing.open && !batch && (searching || grouping !== "open") && <i className="run-dot" role="img" aria-label="Open now" title="Open now" />}
         </span>
         <span role="gridcell" className="sc-cuts" onClick={(event) => { if ((event.target as Element).closest("button")) event.stopPropagation(); }}>
           {shown.map((cut) => <Fragment key={`${cut.leaderId} ${cut.path.join(" ")}`}>{chip(thing, cut, recording)}{sameCut(cut, recording?.from ?? null) && waiting}</Fragment>)}
@@ -354,6 +359,7 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   const keepFocus = (event: ReactMouseEvent) => {
     if (event.target !== input.current) event.preventDefault();
   };
+  const grouped = GROUPINGS.find(({ id }) => id === grouping)!.name;
   const count = batch ? Object.keys(batch).length : 0;
   let index = 0;
 
@@ -379,21 +385,25 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
         {foot}
       </div>}>
       <div className="sc-body" onMouseDown={keepFocus}>
-        <label className="search-field sc-search"><Icon name="search" />
-          <input ref={input} type="search" role="combobox" data-autofocus aria-label="Search apps, or type a link or folder" placeholder="Search apps, or type a link or folder" autoComplete="off" spellCheck={false}
-            aria-expanded="true" aria-haspopup="grid" aria-controls="shortcut-rows" aria-activedescendant={rows.length ? rowId(at) : undefined} readOnly={!!live} value={query}
-            onClick={() => { if (live) stop(); }} onChange={(event) => {
-              setQuery(event.target.value);
-              setChosen(null);
-              setBatch(null);
-            }} />
-        </label>
+        <div className="sc-top">
+          <label className="search-field sc-search"><Icon name="search" />
+            <input ref={input} type="search" role="combobox" data-autofocus aria-label="Search apps, or type a link or folder" placeholder="Search or type a link" autoComplete="off" spellCheck={false}
+              aria-expanded="true" aria-haspopup="grid" aria-controls="shortcut-rows" aria-activedescendant={rows.length ? rowId(at) : undefined} readOnly={!!live} value={query}
+              onClick={() => { if (live) stop(); }} onChange={(event) => {
+                setQuery(event.target.value);
+                setChosen(null);
+                setBatch(null);
+              }} />
+          </label>
+          {without.length > 1 && lane && <button type="button" tabIndex={0} className="btn ghost sm" disabled={!!live || !!batch || searching} onClick={suggestAll}>Suggest {plural(without.length, "key")}</button>}
+          <Menu label={`Group by: ${grouped}`} className="btn ghost sm" align="end" floating tabIndex={0} disabled={!!live || !!batch || searching}
+            items={GROUPINGS.map(({ id, name }) => ({ label: name, detail: id === grouping ? "✓" : undefined, onSelect: () => group(id) }))}>
+            <span>Group<span className="sc-by"> by: {grouped}</span></span><Icon name="down" /></Menu>
+        </div>
         <div id="shortcut-rows" role="grid" aria-label="Apps and shortcuts" className="sc-list">
           {sections.map((section) => (
-            <div key={section.title} role="rowgroup" aria-label={section.title || "Results"}>
-              {section.title && <div className="sc-title"><span>{section.title}</span>
-                {section.title === "Open now" && without.length > 1 && !live && !batch && lane && <button type="button" tabIndex={0} className="btn ghost sm" onClick={suggestAll}>Suggest {plural(without.length, "key")}</button>}
-              </div>}
+            <div key={section.title} role="rowgroup" aria-label={section.title || (searching ? "Results" : "All apps")}>
+              {section.title && <div className="sc-title">{section.title}</div>}
               {section.things.map((thing) => row(thing, index++))}
             </div>
           ))}

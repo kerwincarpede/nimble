@@ -56,8 +56,8 @@ function show(start: Leader[], { hyper = false, windows = [], platform = "linux"
       <button type="button" onClick={() => change(outside(own))}>Change the file</button>
     </>;
   }
-  render(<HostContext.Provider value={{ platform, wayland: false }}><Harness /></HostContext.Provider>);
-  return { keys: (name = "Main") => shape(leaders.find((each) => each.name === name)?.items ?? []), leaders: () => leaders, paused, closed };
+  const { unmount } = render(<HostContext.Provider value={{ platform, wayland: false }}><Harness /></HostContext.Provider>);
+  return { unmount, keys: (name = "Main") => shape(leaders.find((each) => each.name === name)?.items ?? []), leaders: () => leaders, paused, closed };
 }
 
 const row = (name: string) => screen.findByRole("row", { name: new RegExp(`^${name}`) });
@@ -69,7 +69,10 @@ const rows = () => screen.getAllByRole("rowgroup").map((group) => [group.getAttr
 const shortcuts = async (name: string) => within(await row(name)).queryAllByRole("button", { name: /^Change / }).map((chip) => chip.textContent);
 
 describe("ShortcutsPanel", () => {
-  beforeEach(forgetInstalledApps);
+  beforeEach(() => {
+    forgetInstalledApps();
+    localStorage.clear();
+  });
 
   it("finds an app and gives it a key without the mouse, then undoes it", async () => {
     const user = userEvent.setup();
@@ -301,6 +304,7 @@ describe("ShortcutsPanel", () => {
     const { keys } = show([leader("Main", [opens("x", TERMINAL)])], { windows: [FIREFOX, FILES, TERMINAL] });
     await user.click(await screen.findByRole("button", { name: "Suggest 2 keys" }));
     expect(keys()).toEqual({ x: "Terminal" });
+    expect(rows()).toEqual([["Open now", ["Files", "Firefox"]]]);
     await user.click(screen.getByRole("button", { name: "Skip Files" }));
     await user.click(screen.getByRole("button", { name: /^Keep 1 key/ }));
     expect(keys()).toEqual({ x: "Terminal", i: "Firefox" });
@@ -308,15 +312,29 @@ describe("ShortcutsPanel", () => {
     expect(keys()).toEqual({ x: "Terminal" });
   });
 
-  it("lists open apps first, then what has a shortcut, and keeps rows in place", async () => {
+  it("lists everything from A to Z, and remembers how you group it", async () => {
     const user = userEvent.setup();
-    show([leader("Main", [opens("t", TERMINAL)])], { windows: [FIREFOX], profiles: [{ id: "shop", name: "Shop", items: [] }] });
-    await screen.findByRole("rowgroup", { name: "Open now" });
-    const order = [["Open now", ["Firefox"]], ["With shortcuts", ["Terminal"]], ["Apps", ["Files"]], ["Benches", ["Shop"]]];
-    expect(rows()).toEqual(order);
+    const leaders = [leader("Main", [opens("t", TERMINAL)])];
+    const { unmount } = show(leaders, { windows: [FIREFOX], profiles: [{ id: "shop", name: "Shop", items: [] }] });
+    await row("Files");
+    expect(rows()).toEqual([["All apps", ["Files", "Firefox", "Shop", "Terminal"]]]);
+    await user.click(screen.getByRole("button", { name: "Group by: None" }));
+    await user.click(screen.getByRole("menuitem", { name: "Open now" }));
+    expect(rows()).toEqual([["Open now", ["Firefox"]], ["Not open", ["Files", "Shop", "Terminal"]]]);
+    expect(search()).toHaveFocus();
+    unmount();
+    show(leaders);
+    expect(await screen.findByRole("button", { name: "Group by: Open now" })).toBeVisible();
+  });
+
+  it("moves an app to With shortcuts once it has one, and keeps it chosen", async () => {
+    localStorage.setItem("nimble.leaderCuts.shortcutsGroupBy", "shortcuts");
+    const user = userEvent.setup();
+    show([leader("Main", [opens("t", TERMINAL)])]);
     await user.click(await row("Files"));
     await user.keyboard("w");
-    expect(rows()).toEqual(order);
+    expect(rows()).toEqual([["With shortcuts", ["Files", "Terminal"]], ["Without shortcuts", ["Firefox"]]]);
+    expect(await row("Files")).toHaveAttribute("aria-selected", "true");
   });
 
   it("gives a typed link and a Bench a key", async () => {

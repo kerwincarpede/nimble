@@ -7,6 +7,7 @@ import { hyperKey, hyperShortcutKey } from "./hyperShortcuts";
 import { itemAt, kindOf, KINDS, labelOf, newItem, pasted, removeAt, workspaceLabel, type Kind } from "./keymap";
 import { keyCap, keySpoken, MENU_KEY_NAMES } from "./menuKeys";
 import { itemsAt } from "./navigation";
+import { remember, remembered } from "./storage";
 import { targetLabel } from "./targetLabel";
 import { replaceAt } from "./tree";
 import { conflicts, registeredCode, suggestKey, triggerPhrase } from "./triggers";
@@ -135,14 +136,37 @@ export function listThings(lanes: Lane[], installed: InstalledApp[], windows: Op
   return [...things.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function sectionsOf(things: Thing[], held: ReadonlySet<string>): Section[] {
-  const place = (thing: Thing) => {
-    if (thing.open) return 0;
-    if (held.has(thing.id) || !["app", "launch"].includes(thing.kind)) return 1;
-    return thing.kind === "app" ? 2 : 3;
+export const GROUPINGS = [
+  { id: "none", name: "None" },
+  { id: "open", name: "Open now" },
+  { id: "shortcuts", name: "Shortcuts" },
+  { id: "type", name: "Type" },
+] as const;
+
+export type Grouping = (typeof GROUPINGS)[number]["id"];
+
+const GROUPING_KEY = "nimble.leaderCuts.shortcutsGroupBy";
+
+export function rememberedGrouping(): Grouping {
+  const kept = remembered(GROUPING_KEY);
+  return GROUPINGS.find(({ id }) => id === kept)?.id ?? "none";
+}
+
+export function rememberGrouping(grouping: Grouping) {
+  remember(GROUPING_KEY, grouping);
+}
+
+const TYPES: Partial<Record<Kind, string>> = { app: "Apps", url: "Websites", folder: "Folders", cmd: "Commands" };
+
+export function sectionsOf(things: Thing[], grouping: Grouping): Section[] {
+  const titleOf: Record<Grouping, (thing: Thing) => string> = {
+    none: () => "",
+    open: ({ open }) => (open ? "Open now" : "Not open"),
+    shortcuts: ({ cuts }) => (cuts.length ? "With shortcuts" : "Without shortcuts"),
+    type: ({ kind }) => TYPES[kind] ?? "Benches",
   };
-  return ["Open now", "With shortcuts", "Apps", "Benches"]
-    .map((title, index) => ({ title, things: things.filter((thing) => place(thing) === index) }))
+  return ["", "Open now", "Not open", "With shortcuts", "Without shortcuts", ...Object.values(TYPES), "Benches"]
+    .map((title) => ({ title, things: things.filter((thing) => titleOf[grouping](thing) === title) }))
     .filter((section) => section.things.length > 0);
 }
 
