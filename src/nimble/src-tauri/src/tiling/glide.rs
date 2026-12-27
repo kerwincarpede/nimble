@@ -46,6 +46,10 @@ pub(super) trait Glider: Send + Sync + 'static {
 
     fn button_down(&self) -> bool;
 
+    fn wait_for_display(&self) -> bool {
+        false
+    }
+
     /// Moves the window part of the way. Returns how far behind the window
     /// is: how long the move took where it blocks, or how long the window
     /// has ignored the moves where it doesn't (see [`Lag`]).
@@ -219,6 +223,9 @@ impl<G: Glider> Shared<G> {
             if !self.frame(started, pressed) {
                 return;
             }
+            if self.glider.wait_for_display() {
+                continue;
+            }
             let remaining = FRAME.saturating_sub(started.elapsed());
             if !remaining.is_zero()
                 && let Ok(mut state) = self.state.lock()
@@ -344,6 +351,7 @@ mod tests {
         lag: Mutex<Duration>,
         refuses: bool,
         airborne: Mutex<u32>,
+        display_waits: Option<Mutex<usize>>,
     }
 
     impl Glider for Recorder {
@@ -352,6 +360,14 @@ mod tests {
 
         fn button_down(&self) -> bool {
             false
+        }
+        fn wait_for_display(&self) -> bool {
+            let Some(waits) = &self.display_waits else {
+                return false;
+            };
+            std::thread::sleep(Duration::from_millis(1));
+            *waits.lock().unwrap() += 1;
+            true
         }
         fn write(&self, window: &mut u8, frame: Rect) -> Duration {
             self.writes.lock().unwrap().push((*window, frame));
@@ -512,6 +528,25 @@ mod tests {
         assert_eq!(writes(&glides).last(), Some(&(1, TO)));
         glides.run(Arc::clone(&hold));
         assert_eq!(Arc::strong_count(&hold), 1);
+    }
+
+    #[test]
+    fn every_step_waits_for_the_display_where_it_sets_the_pace() {
+        let (glides, _) = started(Recorder {
+            display_waits: Some(Mutex::default()),
+            ..Recorder::default()
+        });
+        let hold = Arc::new(());
+        glides.run(Arc::clone(&hold));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Arc::strong_count(&hold) > 1 {
+            assert!(Instant::now() < deadline, "the glide never landed");
+            std::thread::sleep(FRAME);
+        }
+        let steps = writes(&glides);
+        assert_eq!(steps.last(), Some(&(1, TO)));
+        let waits = glides.0.glider.display_waits.as_ref().unwrap();
+        assert_eq!(*waits.lock().unwrap(), steps.len());
     }
 
     #[test]

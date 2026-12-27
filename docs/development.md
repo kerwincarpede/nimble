@@ -45,6 +45,14 @@ To see the **Updates** dialog in a debug build without a newer release, run this
 NIMBLE_FAKE_UPDATE=1 npm run tauri dev
 ```
 
+### Focus highlight on Windows
+
+Windows draws and glides the focus highlight on the GPU through DirectComposition. If that fails, Nimble goes back to a layered window that it paints on the CPU. Set `NIMBLE_HIGHLIGHT=layered` to use the layered window from the start and compare the two:
+
+```powershell
+$env:NIMBLE_HIGHLIGHT = "layered"; npm run tauri dev
+```
+
 ### Usage statistics
 
 A published release sends the daily usage summary to the address in the `NIMBLE_STATS_URL` repository variable, which `installers.yml` passes to the build only for a release. The address is compiled in and must start with `https://`. Without it, and in every debug, test or branch build, Nimble counts and shows the preview but never sends.
