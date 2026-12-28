@@ -47,7 +47,7 @@ The Hyper mark blends accent into signal through OKLCH, the one place the two me
 
 - **Instrument Sans** (`--ui`) for the interface, at 13.5 px with tabular figures.
 - **IBM Plex Mono** (`--mono`) for anything you could type: keys, commands, paths, URLs, and small uppercase eyebrows.
-- The Workspace bar uses **Geist** at 13 points with tabular figures and **Geist Mono** for keys, paths and section labels. Some themes differ: Ember and Overdrive use Geist Mono throughout, Overdrive at 12 points; Orchid sets figures and headings in **Space Grotesk**; Folio sets headings in **Newsreader**.
+- The Workspace bar uses **Geist** at 13 points with tabular figures and **Geist Mono** for keys, paths and section labels. Some themes differ: Ember and Overdrive use Geist Mono throughout, Overdrive at 12 points; Tide, Transit and Orchid use Geist for keys and labels too; Orchid sets figures and headings in **Space Grotesk**; Folio sets headings in **Newsreader**.
 - Headings are short, semi-bold and slightly tight (`letter-spacing` around `-0.03em`).
 
 ## Shape
@@ -90,7 +90,7 @@ Whatever the theme:
 - **Switching Workspaces.** The new Workspace's slot is highlighted in full on the first frame, so the bar never trails the windows. Apart from Monolith's light and Halo's rim, only the old highlight moves: it fades out over 80 ms. A switch within 300 ms of the last one has no motion at all.
 - **Bench progress.** The card takes the theme's colours. It unfolds from the camera or the bar's edge and folds back into it, with no overshoot. Its text fades in after the shape starts growing and fades out first. Orchid's is two islands that unfold 40 ms apart.
 - **Layout changes.** The notice takes the theme's colours and grows out of the notch extension or the bar as one shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. On a bar, **Drop** and **All layouts** hang only where the bar is wide enough to hold them; anywhere else, and always with Orchid and Tide, they float 6 points clear as a card. On a bottom bar it opens upwards. **All layouts** is always one row. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
-- Movement uses only transform, opacity and clip-path, apart from the Bench progress card, which also widens. Colours may fade. Nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every theme.
+- Movement uses only transform, opacity and clip-path, with two exceptions: the Bench progress card also widens, and meters and rings change length with their reading. Colours may fade. Nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every theme.
 
 ### How the mark moves
 
