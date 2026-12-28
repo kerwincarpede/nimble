@@ -12,6 +12,7 @@ import {
   boundNow, compareKeys, DEFAULT_STYLE, defaultModifier, modifierName, modifiersFor, modifierCaps, planStyle, STYLE_ABOUT, STYLE_HINTS, STYLE_NAMES, styleNotes, styleSummary, TILING_STYLES,
   type StyleChoice, type StyleContext, type StyleId, type StyleModifier, type StylePlan,
 } from "./keyStyles";
+import { layoutTitle } from "./zones/settings";
 import "./keyStyles.css";
 import "../onboarding/onboarding.css";
 
@@ -62,8 +63,6 @@ export interface StyleChange {
   plan: StylePlan;
 }
 
-const LAYOUTS: Partial<Record<string, string>> = { accordion: "Accordion", scrolling: "Scrolling", zones: "Zones" };
-
 export default function ChangeStyle({ snapshot, context, current, tiling, movable, busy, error, onApply, onClose }: {
   snapshot: WorkspaceSnapshot;
   context: StyleContext;
@@ -83,10 +82,10 @@ export default function ChangeStyle({ snapshot, context, current, tiling, movabl
   const plan = planStyle(choice, context, snapshot.tiling, current, given);
   const changes = compareKeys(boundNow(snapshot.tiling, current, context), plan.bound);
   const changed = changes.added.length + changes.replaced.length + changes.removed.length;
-  const saved = snapshot.tiling?.layout;
+  const saved = snapshot.tiling?.layout ?? "tiles";
   const snap = choice.style === "snap";
-  const before = tiling ? LAYOUTS[saved ?? ""] ?? "Tiles" : "Off";
-  const after = snap ? "Off" : choice.style === "scrolling" ? "Scrolling" : LAYOUTS[saved === "scrolling" ? "" : saved ?? ""] ?? "Tiles";
+  const before = tiling ? layoutTitle(saved) : "Off";
+  const after = snap ? "Off" : layoutTitle(choice.style === "scrolling" ? "scrolling" : saved === "scrolling" ? "tiles" : saved);
   const count = context.workspaces.length;
   const choose = (next: StyleChoice) => {
     setChoice(next);

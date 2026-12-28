@@ -27,7 +27,7 @@ export default function RunProgress({ activation, profile, busy, onCancel, onDon
   const recoveryLabel = profile?.items.find(({ id }) => id === failed?.id)?.label;
 
   return (
-    <section className={`wi-sec run bench-run${running ? " running" : ""}`}
+    <section className={`wi-sec run bench-run-card${running ? " running" : ""}`}
       aria-label={restore ? "Rearranging windows" : switching ? "Switching Bench" : "Launch progress"}>
       {count > 0 && (
         <div className="rail" style={{ "--n": count } as CSSProperties} aria-hidden="true">
