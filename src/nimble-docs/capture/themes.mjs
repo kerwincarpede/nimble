@@ -2,7 +2,7 @@
 // 1. In src/nimble: npx vite build --outDir <dist folder>
 // 2. node themes.mjs <dist folder> <chrome path> <out folder> [page|bars]
 // 3. Make the files the docs use:
-//    ffmpeg -ss 1.7 -i themes-page-<light|dark>.webm -vf "crop=1120:484:285:186,fps=30" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv420p -movflags +faststart -an ../public/videos/themes-page-<light|dark>.mp4
+//    ffmpeg -ss 1.8 -i themes-page-<light|dark>.webm -vf "crop=1120:484:285:186,fps=30" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv420p -movflags +faststart -an ../public/videos/themes-page-<light|dark>.mp4
 //    then a frame after Ember is chosen as its poster, ../public/videos/themes-page-<light|dark>.webp,
 //    and cwebp -q 85 bar-<theme>-<light|dark>.png -o ../src/shots/bar-<theme>-<light|dark>.webp
 // Needs playwright-core, which this package doesn't install. The page is served on an https origin, as crypto.randomUUID needs one.
@@ -80,20 +80,21 @@ for (const theme of only === 'bars' ? [] : ['dark', 'light']) {
   await page.mouse.move(700, 300);
   await page.waitForTimeout(1200);
   const card = (name) => page.getByRole('radiogroup', { name: 'Theme', exact: true }).getByRole('radio', { name, exact: true });
-  for (const name of ['Ember', 'Halo', 'Dynamic Capsule']) {
-    await point(page, card(name));
-    await page.waitForTimeout(1300);
+  // Three themes show at a time: try the first page, turn to the other two, then come back.
+  const turn = async (button) => {
+    await point(page, page.getByRole('button', { name: button }));
+    await page.mouse.down(); await page.mouse.up();
+    await page.waitForTimeout(600);
+  };
+  for (const [next, names] of [[null, ['Ember', 'Halo']], ['Next themes', ['Dynamic Capsule', 'Overdrive', 'Orchid']], ['Next themes', ['Folio', 'Transit', 'Tide']]]) {
+    if (next) await turn(next);
+    for (const name of names) {
+      await point(page, card(name));
+      await page.waitForTimeout(1000);
+    }
   }
-  await point(page, page.getByRole('button', { name: 'Next themes' }));
-  await page.mouse.down(); await page.mouse.up();
-  await page.waitForTimeout(700);
-  for (const name of ['Overdrive', 'Orchid']) {
-    await point(page, card(name));
-    await page.waitForTimeout(1300);
-  }
-  await point(page, page.getByRole('button', { name: 'Previous themes' }));
-  await page.mouse.down(); await page.mouse.up();
-  await page.waitForTimeout(700);
+  await turn('Previous themes');
+  await turn('Previous themes');
   await point(page, card('Ember'));
   await page.waitForTimeout(500);
   await page.mouse.down(); await page.mouse.up();

@@ -80,7 +80,7 @@ async function glide(page, locator, pause = 250) {
 }
 
 // Records the page through the DevTools screencast, which keeps the 2x pixels that Playwright's own recorder scales away.
-async function clip(name, { display, answers = {}, viewport, crop, poster = 0 }, act) {
+async function clip(name, { display, answers = {}, viewport, crop, width, poster = 0 }, act) {
   if (!name.startsWith(only)) return;
   const raw = join(out, '.raw-' + name);
   rmSync(raw, { recursive: true, force: true });
@@ -120,7 +120,7 @@ async function clip(name, { display, answers = {}, viewport, crop, poster = 0 },
   const list = frames.map((f, i) => `file '${f.file}'\nduration ${((frames[i + 1]?.at ?? end) - f.at).toFixed(4)}`).join('\n') + `\nfile '${frames.at(-1).file}'\n`;
   writeFileSync(join(raw, 'list.txt'), list);
   const [x, y, w, h] = crop.map((v) => v * 2);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', join(raw, 'list.txt'), '-vf', `crop=${w}:${h}:${x}:${y},fps=30`, '-an', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '30', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(out, name + '.mp4')]);
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', join(raw, 'list.txt'), '-vf', `crop=${w}:${h}:${x}:${y},${width ? `scale=${width}:-2:flags=lanczos,` : ''}fps=30`, '-an', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '30', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(out, name + '.mp4')]);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(poster), '-i', join(out, name + '.mp4'), '-frames:v', '1', join(out, name + '.png')]);
   execFileSync('cwebp', ['-quiet', '-q', '82', join(out, name + '.png'), '-o', join(out, name + '.webp')]);
   rmSync(join(out, name + '.png'));
@@ -157,7 +157,7 @@ await clip('bar-panels', { display: themed('monolith'), viewport: { width: W, he
 });
 
 // Opening the overview from the current Workspace, choosing Scrolling, then switching to another Workspace.
-await clip('bar-overview', { display: themed('monolith'), viewport: { width: W, height: H }, crop: [W / 2 - 380, 0, 760, 390], poster: 2.2 }, async (page) => {
+await clip('bar-overview', { display: themed('monolith'), viewport: { width: W, height: H }, crop: [W / 2 - 419, 0, 838, 430], width: 1520, poster: 2.2 }, async (page) => {
   const current = page.getByRole('button', { name: /^Workspace Code/ }).first();
   await glide(page, current);
   await current.click();
