@@ -84,7 +84,8 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each device change l
 1. Add it to `WIDGETS` in both `src-tauri/src/bar/widgets.rs` and `src/bar/widgets.ts`. A Rust test keeps the two in step. A widget with a panel also needs a `PanelId` in `bar/panels.rs`; one that shows by default goes in the theme lists in `bar/styles.rs`.
 2. If it needs a backend reading, build on `opt_in::Watch` (`bar/opt_in.rs`) and register its hooks in `bar/mod.rs` and `bar/registry.rs`. Record any network request in `AGENTS.md`.
 3. Render it in `BarFace.tsx`, and its panel in `PanelHost.tsx` and `BarWindow.tsx`. Subscribe through `useBarReading`, so unchanged readings don't redraw the bar.
-4. If the bar's status payload changed, rewrite its test fixture from `src/nimble/` on macOS or Linux, then run the frontend tests:
+4. Add a new panel's name to `PANELS` in `src-tauri/src/statistics/counts.rs`. Teach the statistics Worker the new widget and panel names before the release, because it refuses values it doesn't know.
+5. If the bar's status payload changed, rewrite its test fixture from `src/nimble/` on macOS or Linux, then run the frontend tests:
 
    ```sh
    NIMBLE_UPDATE_BAR_FIXTURE=1 cargo test --manifest-path src-tauri/Cargo.toml --lib owner_s_status
@@ -171,7 +172,7 @@ To start the test build by hand, run `src-tauri/target/debug/nimble` with `HOME`
 | [`main.yml`](../.github/workflows/main.yml) | Every push to `main` | The checks again, every desktop suite, signed installers, then the [release](#releases) |
 | [`performance.yml`](../.github/workflows/performance.yml) | By hand | Compares speed with Stable or another version |
 | [`installers.yml`](../.github/workflows/installers.yml) | From the main build, or by hand | Builds installers |
-| [`docs.yml`](../.github/workflows/docs.yml) | Docs site pull requests, from the main build, or by hand | Builds the docs site; deploys it from `main` |
+| [`docs.yml`](../.github/workflows/docs.yml) | Docs site pull requests, or by hand | Builds the docs site; a run by hand on `main` deploys it. The main build has its own docs jobs |
 | [`install.yml`](../.github/workflows/install.yml) | Pull requests that change `install.sh` | Tests the one-line installer on macOS and three Linux distributions |
 
 ### Main build
@@ -190,7 +191,7 @@ With `macos`, **Prove the macOS layout check rejects overlapping tiles** checks 
 
 ### Performance workflow
 
-Run it now and again, and before promoting a release to Stable. It takes up to an hour. On `main` it opens an issue for each slower benchmark. It also captures macOS screenshots of both versions, which nothing compares automatically.
+Run it now and again, and before promoting a release to Stable. It takes up to an hour. On `main` it opens one issue listing the slower benchmarks, unless earlier issues have already reported them all. It also captures macOS screenshots of both versions, which nothing compares automatically.
 
 ```sh
 gh workflow run performance.yml                                        # main with Stable
@@ -294,4 +295,4 @@ The secrets are in the `release` environment, which only `main` may deploy to:
 
 The owner keeps the backups in `~/.nimble-signing/`: `updater.key`, `updater.key.pub` and `updater.password` for the updater key, and `nimble-signing.p12`, `nimble-signing.password` and `cert.pem` for the certificate.
 
-Pull request builds get neither, so they make no update packages and sign the macOS app ad-hoc.
+Installer runs outside a release get neither, so they make no update packages and sign the macOS app ad-hoc.

@@ -13,7 +13,7 @@ Nimble sets up the `nimble` command for you. Open a new terminal after you insta
 - **Linux:** the `.deb` and `.rpm` put `nimble` in `/usr/bin`. The AppImage sets it up the first time it starts.
 - **Windows:** Nimble adds its folder to your user `PATH` the first time it starts. Use `nimble`, which runs the bundled `nimble.com` console command. From a graphical hotkey tool, call `nimble.exe` to avoid a console flash.
 
-On macOS and Linux, Nimble links the command at `~/.local/bin/nimble`. Unless your shell's startup file already puts `~/.local/bin` on your `PATH`, it adds a line there, which does nothing when the folder is on it already: `~/.zshenv` for zsh, `~/.bashrc` for bash (and `~/.bash_profile` on a Mac), `~/.config/fish/conf.d/nimble.fish` for fish, or `~/.profile` for any other shell. If the file can't be changed, Nimble still makes the link, and `install-cli` names the file. It leaves another program at `~/.local/bin/nimble` alone, but `install-cli` and `uninstall-cli` replace or remove a broken link or one to another copy of Nimble.
+On macOS and Linux, Nimble links the command at `~/.local/bin/nimble`. Unless your shell's startup file already puts `~/.local/bin` on your `PATH`, it adds a line there, which does nothing when the folder is on it already: `~/.zshenv` for zsh, `~/.bashrc` for bash (on a Mac, also the login file bash reads, usually `~/.bash_profile`), `~/.config/fish/conf.d/nimble.fish` for fish, or `~/.profile` for any other shell. If the file can't be changed, Nimble still makes the link, and `install-cli` names the file. It leaves another program at `~/.local/bin/nimble` alone, but `install-cli` and `uninstall-cli` replace or remove a broken link or one to another copy of Nimble.
 
 If `nimble` isn't found, run the app's own command with `install-cli`, for example `/Applications/Nimble.app/Contents/MacOS/nimble install-cli`, or `nimble.exe install-cli` on Windows. `nimble uninstall-cli` removes the link, the `PATH` line and the `PATH` entry, and Nimble doesn't set the command up again until you run `install-cli`. If you installed a package that provides the command, remove it through the package manager.
 
@@ -28,7 +28,7 @@ A mistyped command prints the nearest command, such as ``Did you mean `nimble st
 - A command that works exits with `0`. If Nimble refuses it or isn't running, the exit code is `1`, and the reason goes to standard error. An unknown command or a wrong argument exits with `2`.
 - If Nimble can't set up its side of the command when it starts, it still manages your windows and gives the reason on the **Workspaces** page.
 - Every command that talks to Nimble prints its state as one line of JSON. Pick out what you need with a tool such as `jq`, or send it to `/dev/null`.
-- Workspace and window commands work only while Nimble manages windows. Bench commands, `toggle-nimble`, `toggle-display-awake`, `show-keys` and `snap` work at any time.
+- Workspace and window commands work only while Nimble manages windows. Bench commands, `toggle-nimble`, `toggle-display-awake`, `toggle-pointer-focus`, `show-keys` and `snap` work at any time.
 
 ```sh
 # The Workspace you're on
@@ -105,7 +105,7 @@ Run these after `nimble`, as in `nimble focus left`, or give them a key. **In Ke
 | `move left`, `right`, `up` or `down` | **Move left** and so on | Move the focused window that way. |
 | `join left`, `right`, `up` or `down` | **Join left** and so on | [Group](/nimble/layouts/#group-windows) the window with the one in that direction. |
 | `previous`, `next` | **Previous window**, **Next window** | Focus the window before or after, in layout order. |
-| `resize grow`, `resize shrink` | **Grow**, **Shrink** | Make the window 50 points bigger or smaller (pixels on Windows and Linux). Repeats while you hold the key. |
+| `resize grow`, `resize shrink` | **Grow**, **Shrink** | Make the window 50 points bigger or smaller (pixels on Windows and Linux). In [Main and stack](/nimble/layouts/#main-and-stack), a main window changes the main size by 5% instead. Repeats while you hold the key. |
 | `balance` | **Even out sizes** | Make the tiles equal again. |
 | `flatten` | **Flatten the layout** | Put every window back in one row. In Split or Main and stack, rebuild the automatic arrangement. |
 | `rotate-split` | **Rotate split** | Turn the focused window's split between side by side and top and bottom, in Split and in Tiles groups. |

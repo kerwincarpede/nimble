@@ -35,7 +35,7 @@ Start a bug fix with a failing test that shows the problem. Before you push, run
 ./build.sh check
 ```
 
-CI runs the same checks on Linux, Windows and macOS. A maintainer starts the CI run for contributors from outside the project.
+CI runs them on Linux, runs Clippy and the Rust tests on Windows and macOS too, and runs the desktop tests on X11. A maintainer starts the CI run for contributors from outside the project.
 
 ## Open a pull request
 
@@ -44,7 +44,7 @@ CI runs the same checks on Linux, Windows and macOS. A maintainer starts the CI 
 - Link the issue, list what changed, and say how you tested it and on which systems.
 - Code, tests and docs ship together. Update the README or the docs site in `src/nimble-docs/` when what users see changes.
 
-Every merge to `main` is released to the Edge channel, so a pull request is merged only when it's ready for users.
+Every merge to `main` that changes more than docs is released to the Edge channel, so a pull request is merged only when it's ready for users.
 
 ## Licence
 

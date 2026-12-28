@@ -141,7 +141,7 @@ await record('add-a-cut', { size: { width: 1040, height: 927 }, opts: { view: 'l
 	await mouse(page.getByRole('menuitem', { name: 'Open app' })); await wait(page, 1100);
 	await mouse(page.getByRole('button', { name: /Choose from your apps/ })); await wait(page, 700);
 	await page.keyboard.type('no', { delay: 140 }); await wait(page, 700);
-	await mouse(page.getByRole('button', { name: /^Notes/ }).first()); await wait(page, 1200);
+	await mouse(page.getByRole('option', { name: /^Notes/ }).first()); await wait(page, 1200);
 	await mouse(page.getByRole('button', { name: /^E,/ }).first(), false); await wait(page, 1600);
 });
 

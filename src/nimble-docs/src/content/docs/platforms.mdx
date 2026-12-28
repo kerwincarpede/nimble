@@ -7,7 +7,7 @@ description: Which parts of Nimble work on macOS, Windows, Linux with X11, GNOME
 
 | | macOS | Windows | Linux X11 | GNOME Wayland | Sway | KDE Plasma Wayland | Hyprland |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Window management](/nimble/layouts/): Tiles, Accordion and Zones | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Window management](/nimble/layouts/): Tiles, Split, Main and stack, Accordion and Zones | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Scrolling](/nimble/layouts/#scroll-through-windows) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Snap](/nimble/snap-windows/): place one window at a time | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Workspaces](/nimble/workspaces/) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -36,7 +36,7 @@ Nimble finds a camera notch by itself only on macOS. On Windows and Linux, [choo
 - You can't move the keyboard to the bar with a shortcut.
 - `Alt` and a letter controls windows instead of opening an app's menu, if you use a tiling [key style](/nimble/workspace-shortcuts/#key-styles).
 - A window you let go at a screen edge goes back to its tile instead of staying snapped by Windows.
-- **Undo layout change** is `Alt+U` in the Vim key style and `Alt+Y` in Scrolling, because the AMD and NVIDIA overlays use `Alt+Z`. [Move your key](/nimble/workspace-shortcuts/#add-or-change-a-binding) if you set it up before that.
+- **Undo layout change** is `Alt+U` in the Vim key style and `Alt+Y` in Scrolling, because the AMD and NVIDIA overlays use `Alt+Z`. If yours is still on `Alt+Z`, [move it](/nimble/workspace-shortcuts/#add-or-change-a-binding).
 - **Animate retiling** starts off, as on every system. Nothing animates while **Animation effects** is off in Windows.
 
 ## Linux with X11
@@ -52,7 +52,7 @@ Nimble finds a camera notch by itself only on macOS. On Windows and Linux, [choo
 - Tap, Hold and Hyper keys need the [keyboard helper](/nimble/wayland-keyboard-helper/). Shortcut leaders don't.
 - Leader and Workspace shortcuts go through your desktop's shortcuts portal. Sway has none and Hyprland leaves the keys unbound, so [add them to your own config](/nimble/compositors/#workspace-keys), including `nimble undo` and `nimble redo`.
 - [Service mode](/nimble/workspace-shortcuts/#service-mode) isn't available. The Vim and Scrolling key styles use `Alt+Shift` with an arrow key to join windows and `Alt+Shift+R` to flatten the layout; give the other actions their own keys.
-- On GNOME the bar runs along the top edge only. On Sway, KDE Plasma and Hyprland it doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
+- On GNOME the bar runs along the top edge only. On Sway, KDE Plasma and Hyprland it doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. The bar needs `gtk-layer-shell` on Sway, KDE Plasma and Hyprland, and Nimble's extension on GNOME.
 
 ### GNOME
 

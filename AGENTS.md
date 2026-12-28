@@ -51,7 +51,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 Pull requests run the desktop tests on X11 only; the main build runs them on every desktop before it publishes. Before you push a change to window, highlight, leader or Workspace bar code:
 
-- On Linux, run `npm run test:desktop` from `src/nimble`, and the matching `.github/desktops/<desktop>/run.sh` for Sway, KDE Plasma, Hyprland or GNOME code.
+- On Linux, run `npm run test:desktop` from `src/nimble`, and the matching `.github/desktops/<desktop>/run.sh` for KDE Plasma, Hyprland or GNOME code, or `NIMBLE_DESKTOP_SESSION=sway npm run test:desktop` for Sway code.
 - For Windows or macOS code, which you cannot test on your own desktop, run that platform's suite on your branch: `gh workflow run main.yml --ref <branch> -f suites=windows` (or `macos`, or `windows,macos` for both at once). It publishes nothing.
 - For the GNOME extension, run the GNOME Shell container check the main build runs.
 

@@ -110,9 +110,10 @@ async function record(name, opts, steps, { crop = { x: 0, y: 0, ...size }, poste
     // Frames come at the size Chrome chooses, so the crop is measured against the first one.
     const shown = Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width', '-of', 'csv=p=0', frames[0].file]));
     const k = shown / size.width, { x, y, width, height } = crop, wide = Math.round((width * SCALE) / 2) * 2;
+    // The frames are JPEG, so the MP4 is full range: Chrome needs all three colour tags, or it plays it as limited range.
     ffmpeg(['-f', 'concat', '-safe', '0', '-i', join(dir, 'list.txt'), '-an',
       '-vf', `fps=30,crop=${Math.round(width * k)}:${Math.round(height * k)}:${Math.round(x * k)}:${Math.round(y * k)},scale=${wide}:-2:flags=lanczos`, '-c:v', 'libx264', '-preset', 'veryslow', '-crf', String(CRF),
-      '-tune', 'animation', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', `${out}/${name}-${theme}.mp4`]);
+      '-tune', 'animation', '-pix_fmt', 'yuv420p', '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=5', '-movflags', '+faststart', `${out}/${name}-${theme}.mp4`]);
     ffmpeg(['-ss', String(poster), '-i', `${out}/${name}-${theme}.mp4`, '-frames:v', '1', join(dir, 'poster.png')]);
     execFileSync('cwebp', ['-quiet', '-q', '82', join(dir, 'poster.png'), '-o', `${out}/${name}-${theme}.webp`]);
     rmSync(dir, { recursive: true });

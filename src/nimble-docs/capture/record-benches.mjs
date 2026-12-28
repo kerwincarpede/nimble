@@ -122,8 +122,12 @@ async function record(name, story, size = { width: 1180, height: 740 }) {
     const list = shots.map(({ file, at }, i) => `file '${file}'\nduration ${((shots[i + 1]?.at ?? end) - at).toFixed(3)}`).join('\n');
     writeFileSync(join(frames, 'list.txt'), `ffconcat version 1.0\n${list}\nfile '${shots.at(-1).file}'\n`);
     const video = join(out, `${name}-${theme}.mp4`);
+    // The frames are JPEG, so the MP4 is full range: Chrome needs all three colour tags, or it plays it as limited range.
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', join(frames, 'list.txt'), '-vf', `scale=${size.width}:${size.height},${crop[name] ?? 'null'},fps=24,format=yuv420p`,
-      '-c:v', 'libx264', '-crf', '26', '-preset', 'slow', '-an', '-movflags', '+faststart', video]);
+      '-c:v', 'libx264', '-crf', '26', '-preset', 'slow', '-an', '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=5', '-movflags', '+faststart', video]);
+    // Chrome can send frames that leave out the bottom of the window, and scaling those to size stretches the picture.
+    const [wide, high] = String(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=sample_aspect_ratio', '-of', 'csv=p=0', video])).split(':').map(Number);
+    if (Math.abs(wide / high - 1) > 0.01) throw new Error(`${name}-${theme} came out stretched; record it again.`);
     execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...(poster[name] ? ['-ss', poster[name]] : ['-sseof', '-0.3']), '-i', video, '-frames:v', '1', join(frames, 'poster.png')]);
     execFileSync('cwebp', ['-quiet', '-q', '80', join(frames, 'poster.png'), '-o', video.replace(/mp4$/, 'webp')]);
     rmSync(frames, { recursive: true });
