@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::access;
+use super::press::Presses;
 use super::protocol::{
-    Config, EMERGENCY_EXIT, Event, QUIET_LIMIT_MS, Request, SOCKET, VERSION, decode, encode,
+    Config, EMERGENCY_EXIT, Event, Keys, QUIET_LIMIT_MS, Request, SOCKET, VERSION, decode, encode,
     take_lines,
 };
 use super::router::{Output, Router};
@@ -65,6 +66,7 @@ struct Server {
     client: Option<Client>,
     devices: Vec<Device>,
     router: Router,
+    presses: Presses,
     grabbed: bool,
     active_uid: Option<u32>,
     seat_read: Instant,
@@ -152,6 +154,7 @@ impl Server {
             client: None,
             devices: Vec::new(),
             router: Router::default(),
+            presses: Presses::default(),
             grabbed: false,
             active_uid: seat(),
             seat_read: Instant::now(),
@@ -260,6 +263,9 @@ impl Server {
         let wait = self
             .router
             .deadline()
+            .into_iter()
+            .chain(self.presses.deadline())
+            .min()
             .map_or(Duration::from_millis(100), |at| {
                 at.saturating_duration_since(now)
             })
@@ -278,6 +284,25 @@ impl Server {
         self.read_devices();
         let outputs = self.router.tick(Instant::now());
         self.deliver(outputs, self.last_device);
+        self.presses.tick(Instant::now());
+    }
+
+    fn press(&mut self, keys: Keys) {
+        let active = self
+            .client
+            .as_ref()
+            .is_some_and(|client| self.active_uid == Some(client.uid));
+        let held = || {
+            self.devices
+                .iter()
+                .any(|device| Router::any_modifier(&device.keyboard.held()))
+        };
+        if !active || self.router.holds_modifier() || held() {
+            return;
+        }
+        if let Err(error) = self.presses.add(keys, Instant::now()) {
+            warn(&format!("Could not press keys. {error}"));
+        }
     }
 
     fn accept(&mut self) {
@@ -373,11 +398,13 @@ impl Server {
                     let outputs = self.router.menu_open();
                     self.deliver(outputs, self.last_device);
                 }
+                Request::Press { keys } => self.press(keys),
                 Request::Ping => {}
             }
         }
         if closed {
             self.client = None;
+            self.presses.stop();
             self.let_go("Nimble isn't connected.");
         }
     }

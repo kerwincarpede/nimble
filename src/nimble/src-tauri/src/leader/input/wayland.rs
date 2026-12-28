@@ -16,9 +16,36 @@ use super::super::hyper::{HyperKey, QuickPress as HyperQuickPress};
 use super::super::model::TriggerMode;
 use super::{Driver, lock};
 use crate::keyd::protocol::{
-    Config, Event, Hyper, LeaderKey, Mode, QuickPress, Request, SOCKET, VERSION, decode, encode,
+    Config, Event, Hyper, Keys, LeaderKey, Mode, QuickPress, Request, SOCKET, VERSION, decode,
+    encode,
 };
 use crate::keyd::setup::{self, HelperState};
+
+static PRESSES: std::sync::Mutex<Option<std::sync::mpsc::Sender<Keys>>> =
+    std::sync::Mutex::new(None);
+
+struct Pressing;
+
+impl Pressing {
+    fn start() -> (Self, std::sync::mpsc::Receiver<Keys>) {
+        let (send, receive) = std::sync::mpsc::channel();
+        *lock(&PRESSES) = Some(send);
+        (Self, receive)
+    }
+}
+
+impl Drop for Pressing {
+    fn drop(&mut self) {
+        *lock(&PRESSES) = None;
+    }
+}
+
+pub(crate) fn helper_keys(keys: Keys) -> Result<(), String> {
+    lock(&PRESSES)
+        .as_ref()
+        .and_then(|presses| presses.send(keys).ok())
+        .ok_or_else(|| "Turn on the keyboard helper to paste snippets.".into())
+}
 
 const PING_EVERY: Duration = Duration::from_millis(100);
 const RETRY_EVERY: Duration = Duration::from_secs(2);
@@ -214,7 +241,15 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
     let mut pinged = Instant::now();
     let mut ready = false;
     let mut line = Vec::new();
+    let mut pressing: Option<(Pressing, std::sync::mpsc::Receiver<Keys>)> = None;
     loop {
+        if let Some((_, presses)) = &pressing {
+            for keys in presses.try_iter() {
+                if !send(&Request::Press { keys }) {
+                    return unavailable_reason();
+                }
+            }
+        }
         let (mut bindings, hyper, paused, open) = {
             let rules = lock(&driver.input.rules);
             (
@@ -264,6 +299,7 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
         match event {
             Some(Event::Ready { .. }) => {
                 ready = true;
+                pressing = Some(Pressing::start());
                 driver.capability(true, None);
             }
             Some(Event::Restarting { .. }) => return "The keyboard helper is restarting.".into(),

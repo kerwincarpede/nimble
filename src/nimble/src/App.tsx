@@ -28,6 +28,8 @@ import SaveBar from "./leader/SaveBar";
 import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed, setupResumes } from "./onboarding/dismissed";
 import FirstRun, { type SetupStart } from "./onboarding/FirstRun";
+import SnippetsPage from "./snippets/SnippetsPage";
+import type { SnippetDraft } from "./snippets/draft";
 import { statistics } from "./statistics/api";
 import StatisticsPage from "./statistics/StatisticsPage";
 import { useTileLater } from "./onboarding/useTileLater";
@@ -37,7 +39,7 @@ import { useLanded } from "./workspace/useLanded";
 import { WorkspacesContext, useWorkspaceStore } from "./workspace/useWorkspaces";
 import WorkspacePage from "./workspace/WorkspacePage";
 
-const ORDER: View[] = ["live-workspaces", "workspaces", "leaders"];
+const ORDER: View[] = ["live-workspaces", "workspaces", "leaders", "snippets"];
 
 function TextSizeKeys({ macos, step }: { macos: boolean; step: (step: TextSizeStep) => Promise<string | null> }) {
   const toast = useToast();
@@ -64,6 +66,7 @@ function App() {
   const landed = useLanded();
   const leaders = useLeaderStore();
   const workspaceLayerDraft = useState<WorkspaceLayerDraft | null>(null);
+  const snippetDraft = useState<SnippetDraft | null>(null);
   const [view, setView] = useState<View>(() => ORDER.find((view) => view === remembered("nimble.view")) ?? "live-workspaces");
   const [page, setPage] = useState<Page>(DISPLAYS);
   const [pageRequest, setPageRequest] = useState(0);
@@ -259,7 +262,7 @@ function App() {
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} onKeys={() => setKeysOpen(true)} landed={landed} />
               <main className="content">
                 <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
-                  {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
+                  {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : shown === "snippets" ? <SnippetsPage draftState={snippetDraft} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>
               </main>
               {setup && (

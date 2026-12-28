@@ -1,0 +1,21 @@
+.snip-page { display: grid; grid-template: minmax(0, 1fr) / 300px minmax(0, 1fr); height: 100%; min-height: 0; }
+.snip-list { border-right: 1px solid var(--line); }
+.snip-list .snip-search { margin-top: 14px; }
+.snip-list .snip-row { padding-right: 8px; }
+.snip-apps { flex: none; max-width: 40%; overflow: hidden; padding: 2px 7px; border-radius: 5px; background: var(--fill); color: var(--ink-2); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.snip-loading { margin: 0; padding: 24px; color: var(--ink-3); }
+.snip-edit { min-width: 0; overflow: auto; padding: 18px clamp(16px, 4vw, 36px) 40px; }
+.snip-edit form { display: grid; gap: 18px; max-width: 720px; }
+.snip-edit h2 { margin: 0; overflow-wrap: anywhere; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+.snip-edit textarea { min-height: 200px; }
+.snip-edit .field small { color: var(--ink-3); font-size: 12px; }
+.snip-edit code { font-family: var(--mono); }
+.snip-text-head, .snip-foot { display: flex; align-items: center; gap: 8px; }
+.snip-text-head { justify-content: space-between; }
+.snip-foot { flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--line); }
+.snip-foot > :last-child:not(:first-child, .btn:not(.danger)) { margin-left: auto; }
+@media (max-width: 720px) {
+  .snip-page { grid-template: auto auto / minmax(0, 1fr); overflow: auto; }
+  .snip-list { max-height: 46vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .snip-edit { overflow: visible; }
+}

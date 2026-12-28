@@ -222,6 +222,14 @@ impl Shell {
         self.call("MovePointer", &(x, y))
     }
 
+    pub fn paste_keys(&self) -> Result<(), String> {
+        self.call("PasteKeys", &())
+    }
+
+    pub fn left_keys(&self, count: u32) -> Result<(), String> {
+        self.call("LeftKeys", &(count,))
+    }
+
     /// The lock screen is up.
     pub fn locked(&self) -> Result<bool, String> {
         self.call("Locked", &())

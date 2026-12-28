@@ -13,6 +13,9 @@ use crate::{
 type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
+    ("GNOME: a snippet is pasted at the cursor", || {
+        on_gnome(wayland::snippet_paste)
+    }),
     ("GNOME: Workspace layouts", || on_gnome(wayland::layouts)),
     (
         "GNOME: the pointer follows a window focused by a key",

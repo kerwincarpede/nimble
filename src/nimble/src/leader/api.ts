@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { RunOutcome } from "../runtime/types";
 import type { Activation as WorkspaceActivation } from "../workspace/api";
 import type { MenuLook, MenuSettings } from "./menuSettings";
+import type { SnippetSelector } from "./snippetFilter";
 import type { HyperConfig, HyperStatus, LeaderConfig, LeaderStatus, LoadedConfig, MenuItem } from "./types";
 
 export type LeaderRequest =
@@ -17,6 +18,8 @@ export type LeaderRequest =
   | { kind: "run"; leaderId: string; keys: string[]; revision?: string; capture?: number; leaveMs: number }
   /** A Bench's key was pressed at this time; its run follows once the menu has left. */
   | { kind: "handOff"; leaderId: string; keys: string[]; revision?: string; at: number }
+  | { kind: "snippets" }
+  | { kind: "pasteSnippet"; name: string; capture?: number; leaveMs: number }
   | { kind: "open"; leaderId: string }
   | { kind: "dismiss"; capture?: number; leaveMs: number }
   | { kind: "reveal" }
@@ -34,6 +37,8 @@ export interface LeaderResults {
   setMenuSettings: MenuSettings;
   run: RunOutcome | WorkspaceActivation;
   handOff: null;
+  snippets: SnippetSelector;
+  pasteSnippet: null;
   open: null;
   dismiss: null;
   reveal: null;

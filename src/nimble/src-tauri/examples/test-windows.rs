@@ -16,6 +16,10 @@ mod dialog;
 #[path = "test_support/text_fields.rs"]
 mod text_fields;
 
+#[cfg(target_os = "macos")]
+#[path = "test_support/typed.rs"]
+mod typed;
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use text_fields::TextFields;
 
@@ -45,6 +49,12 @@ enum Command {
     Reset(usize),
     Fullscreen(usize, bool),
     ReadField(usize),
+    #[cfg(target_os = "linux")]
+    FocusField(usize),
+    #[cfg(target_os = "linux")]
+    Copy(String),
+    #[cfg(target_os = "linux")]
+    ReadClipboard,
     Quit,
 }
 
@@ -77,6 +87,12 @@ fn parse(line: &str) -> Option<Command> {
         "restore" => number().map(Command::Restore),
         "reset" => number().map(Command::Reset),
         "field" => number().map(Command::ReadField),
+        #[cfg(target_os = "linux")]
+        "focus-field" => number().map(Command::FocusField),
+        #[cfg(target_os = "linux")]
+        "copy" => Some(Command::Copy(parts.next()?.to_owned())),
+        #[cfg(target_os = "linux")]
+        "clipboard" => Some(Command::ReadClipboard),
         "fullscreen" => {
             let index = number()?;
             let on = match parts.next()? {
@@ -180,7 +196,9 @@ fn main() {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let mut fields = TextFields::new(windows.iter().flatten());
     #[cfg(target_os = "macos")]
-    let mut typed = std::collections::HashMap::<_, String>::new();
+    let mut typed = std::collections::HashMap::<_, typed::Typed>::new();
+    #[cfg(target_os = "macos")]
+    let mut command_held = false;
 
     let proxy = events.create_proxy();
     std::thread::spawn(move || {
@@ -278,13 +296,28 @@ fn main() {
                     fields.report(window);
                 }
             }
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(Command::FocusField(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    fields.focus(window);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(Command::Copy(text)) => text_fields::copy(&text),
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(Command::ReadClipboard) => text_fields::report_clipboard(),
             #[cfg(target_os = "macos")]
             Event::UserEvent(Command::ReadField(index)) => {
                 if let Some(Some(window)) = windows.get(index) {
-                    let text = typed.get(&window.id());
+                    let text = typed.get(&window.id()).map(typed::Typed::text);
                     println!("field {}", serde_json::json!({ "text": text }));
                 }
             }
+            #[cfg(target_os = "macos")]
+            Event::WindowEvent {
+                event: WindowEvent::ModifiersChanged(held),
+                ..
+            } => command_held = held.super_key(),
             #[cfg(target_os = "macos")]
             Event::WindowEvent {
                 window_id,
@@ -295,7 +328,7 @@ fn main() {
                     typed
                         .entry(window_id)
                         .or_default()
-                        .push_str(event.text.unwrap_or_default());
+                        .press(&event, command_held);
                 }
             }
             Event::UserEvent(Command::Quit) => *flow = ControlFlow::Exit,

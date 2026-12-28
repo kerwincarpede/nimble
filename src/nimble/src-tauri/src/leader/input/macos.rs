@@ -11,7 +11,7 @@ use tauri_plugin_global_shortcut::Code;
 
 use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind};
 
-const REPLAY_TAG: i64 = 0x4749_4d42;
+pub(crate) const REPLAY_TAG: i64 = 0x4749_4d42;
 const LEFT_CONTROL_FLAG: u64 = 0x01;
 const LEFT_SHIFT_FLAG: u64 = 0x02;
 const RIGHT_SHIFT_FLAG: u64 = 0x04;

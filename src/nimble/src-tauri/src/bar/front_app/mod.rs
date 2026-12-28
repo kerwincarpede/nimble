@@ -10,9 +10,15 @@ mod windows;
 use serde::Serialize;
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{report, wanted};
+use linux::front_names;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{note, report, wanted};
+#[cfg(target_os = "macos")]
+use macos::front_names;
 #[cfg(target_os = "macos")]
 pub(in crate::bar) use macos::{current_front_app, is_running};
+#[cfg(target_os = "windows")]
+use windows::front_names;
 #[cfg(target_os = "windows")]
 pub(in crate::bar) use windows::{current_front_app, executable, is_running};
 
@@ -32,6 +38,25 @@ pub(super) struct ShownFrontApp {
     pub bundle_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<Option<String>>,
+}
+
+pub(crate) fn names() -> Vec<String> {
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    let found = front_names();
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    let found = Vec::new();
+    without_repeats(found)
+}
+
+fn without_repeats(found: Vec<String>) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in found {
+        let name = name.trim();
+        if !name.is_empty() && !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 impl FrontApp {
@@ -98,6 +123,12 @@ mod tests {
             serde_json::to_value(app(9, "Notes").shown(true)).unwrap(),
             serde_json::json!({ "pid": 9, "name": "Notes", "bundleId": null, "icon": null })
         );
+    }
+
+    #[test]
+    fn a_front_app_s_names_are_listed_once_with_the_shown_name_first() {
+        let names = ["Slack", "", " slack ", "Slack"].map(String::from);
+        assert_eq!(without_repeats(names.to_vec()), ["Slack", "slack"]);
     }
 
     #[test]

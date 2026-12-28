@@ -102,6 +102,22 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
 .ov-panel .ov-prompt { position: absolute; top: 50%; left: 50%; translate: -50% -50%; padding: 12px 15px; font-size: 13px; white-space: nowrap; }
 .ov-prompt kbd { min-width: 22px; height: 22px; }
 
+.ov-snippets { padding-bottom: 8px; }
+.ov .ov-find { display: block; width: calc(100% - 24px); height: 34px; margin: 6px 12px 4px; padding: 0 10px; border: 1px solid rgb(from var(--ink) r g b / .16); border-radius: var(--cap); background: var(--fill); box-shadow: none; color: var(--ink); font: inherit; font-size: 13.5px; appearance: none; }
+.ov .ov-find::placeholder { color: var(--inkMuted); }
+.ov .ov-find:focus-visible { outline: 0; border-color: var(--accent); }
+.ov-found { max-height: min(312px, 100vh - 140px); padding: 0 8px; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.ov-found::-webkit-scrollbar { display: none; }
+.ov-group { padding: 8px 9px 4px; color: var(--inkMuted); font-size: 11.5px; font-weight: 600; }
+.ov-panel .ov-snippet { display: grid; gap: 2px; width: 100%; padding: 7px 9px; text-align: left; }
+.ov-snippet :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-snippet b { font-size: 13.5px; font-weight: 550; }
+.ov-snippet small { color: var(--inkMuted); font-size: 12px; }
+.ov-panel .ov-snippet:hover { background: rgb(from var(--ink) r g b / .05); }
+.ov-panel .ov-snippet:is(.on, .pressed) { background: var(--fill); box-shadow: inset 2px 0 var(--accent); }
+.ov-none { padding: 14px 17px 12px; color: var(--inkMuted); font-size: 13px; }
+.ov-none:empty { display: none; }
+
 .ov-panel.long { isolation: isolate; padding-block: var(--pad); }
 .long .ov-keys { height: min(320px, 100vh - 120px); padding-block: 0; overflow: auto; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; }
 .long .ov-keys::-webkit-scrollbar { display: none; }

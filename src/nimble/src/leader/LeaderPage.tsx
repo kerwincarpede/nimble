@@ -18,7 +18,7 @@ import { hyperAttentionReason, hyperConfigFromStatus, hyperKeyCap, hyperKeySlotC
 import KeyboardMap from "./KeyboardMap";
 import LeaderDialog from "./LeaderDialog";
 import { useKeyClipboard } from "./clipboard";
-import { freeKeyFor, insertAt, itemAt, labelOf, moveTo, newItem, pasteKey, pasted, rekey, removeAt, updateAt, type Kind } from "./keymap";
+import { suggestedKeyFor, insertAt, itemAt, labelOf, moveTo, newItem, pasteKey, pasted, rekey, removeAt, updateAt, type Kind } from "./keymap";
 import { keyText } from "./menuKeys";
 import MenuTree, { type Drop } from "./MenuTree";
 import { followPath, itemsAt, openMenu } from "./navigation";
@@ -40,9 +40,10 @@ export interface LeaderFocus {
   keys?: string[];
 }
 
-const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launch" | "menu" }[] = [
+const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launch" | "paste" | "menu" }[] = [
   { kind: "app", title: "Action", text: "Opens an app, folder or website, or runs a command", icon: "app" },
   { kind: "launch", title: "Bench", text: "Launches, switches, goes back or rearranges windows", icon: "launch" },
+  { kind: "snippets", title: "Snippets", text: "Finds text you saved and pastes it", icon: "paste" },
   { kind: "menu", title: "Menu", text: "Holds more items behind one key", icon: "menu" },
 ];
 
@@ -214,7 +215,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     if (!leader) return;
     const menu = !key && selected !== "root" && itemAt(leader.items, selected)?.type === "submenu" ? selected : level;
     const siblings = itemsAt(leader.items, menu) ?? [];
-    const free = key ?? freeKeyFor(siblings);
+    const free = key ?? suggestedKeyFor(siblings, kind);
     if (!free) {
       toast("This menu has no free key. Change a key or add a menu.", "warn");
       return;

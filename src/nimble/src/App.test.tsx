@@ -232,7 +232,7 @@ it("has no Focus or Bar tab, and opens AI usage's settings on the Widgets page e
   render(<App />);
   await ready("⌘ ,");
   const names = within(sections()).getAllByRole("button").map((button) => button.textContent);
-  expect(names).toEqual(["Workspaces", "Benches", "Leader Cuts"]);
+  expect(names).toEqual(["Workspaces", "Benches", "Leader Cuts", "Snippets"]);
 
   await act(() => emit(BAR_OPEN_PAGE_EVENT));
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");

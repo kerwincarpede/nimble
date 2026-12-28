@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 use crate::{
     resize_limits, scrolling,
     session::{
-        Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, LOGIN_ARG, Nimble, TEST_BUNDLE_A, TEST_BUNDLE_B,
-        WAIT, allocate_home, nimble_cli, report_folder, title, wait_until, wait_within,
+        Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, LOGIN_ARG, Nimble, SNIPPET, TEST_BUNDLE_A,
+        TEST_BUNDLE_B, WAIT, add_snippet, allocate_home, nimble_cli, report_folder, title,
+        wait_until, wait_within,
     },
     system::{System, announce_menu_bar_change},
 };
@@ -66,6 +67,10 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "a click just above a bottom bar reaches the window there",
         click_above_a_bottom_bar,
+    ),
+    (
+        "a snippet is pasted at the cursor and the clipboard restored",
+        snippet_paste,
     ),
     ("resume from login item", resume_from_login_item),
     (
@@ -1505,6 +1510,58 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn pasteboard(program: &str, text: &str) -> Result<String, String> {
+    use std::io::Write;
+    let mut child = std::process::Command::new(program)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not run {program}. {error}"))?;
+    if let Some(mut input) = child.stdin.take() {
+        input
+            .write_all(text.as_bytes())
+            .map_err(|error| error.to_string())?;
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn snippet_paste() -> Result<(), String> {
+    const BEFORE: &str = "copied-before";
+    let (system, mut nimble) = start_managed(false, "")?;
+    let mut windows = nimble.open_windows(&system, 1)?;
+    add_snippet(nimble.home())?;
+    wait_for_input(&mut nimble)?;
+    pasteboard("pbcopy", BEFORE)?;
+    system.focus(&title(1))?;
+    open_tap_leader(&system)?;
+    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
+    nimble.request(&json!({ "probe": "leaderRequest", "request": paste }))?;
+    let mut expect = |text: &str| {
+        wait_until(&format!("the test window holds {text}"), || {
+            let field = windows.field(1)?;
+            if field["text"] == text {
+                Ok(true)
+            } else {
+                Err(format!("Its field is {field}."))
+            }
+        })
+    };
+    expect("abcd")?;
+    wait_until("the clipboard holds what it did before", || {
+        let now = pasteboard("pbpaste", "")?;
+        if now == BEFORE {
+            Ok(true)
+        } else {
+            Err(format!("It holds {now:?}."))
+        }
+    })?;
+    system.tap("s")?;
+    expect("abscd")
 }
 
 fn leaders_and_hide_front() -> Result<(), String> {

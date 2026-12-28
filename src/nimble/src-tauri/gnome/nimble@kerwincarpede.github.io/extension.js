@@ -52,6 +52,8 @@ const XML = `<node>
       <arg type="i" name="x" direction="in"/>
       <arg type="i" name="y" direction="in"/>
     </method>
+    <method name="PasteKeys"/>
+    <method name="LeftKeys"><arg type="u" name="count" direction="in"/></method>
     <method name="Focus"><arg type="t" name="id" direction="in"/></method>
     <method name="Raise"><arg type="t" name="id" direction="in"/></method>
     <method name="SetMinimised">
@@ -96,6 +98,11 @@ const XML = `<node>
 
 const BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
     Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK;
+const MODIFIERS = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK |
+    Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.MOD4_MASK |
+    Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD5_MASK;
+const MODIFIER_TRIES = 200;
+const MOST_LEFT = 5000;
 const COLOUR = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})?$/;
 
 // St reads #rrggbb and rgba() but not #rrggbbaa, which it draws as transparent.
@@ -180,6 +187,8 @@ export default class NimbleExtension extends Extension {
         this._returnTo = 0;
         // The check that the pointer MovePointer moved got there.
         this._pointerSource = 0;
+        this._keyboard = null;
+        this._modifierSources = new Set();
         this._clickWatch = 0;
         this._changeSource = 0;
         this._signals = [];
@@ -238,6 +247,10 @@ export default class NimbleExtension extends Extension {
         for (const source of this._pending.values())
             GLib.source_remove(source);
         this._pending.clear();
+        for (const source of this._modifierSources)
+            GLib.source_remove(source);
+        this._modifierSources.clear();
+        this._keyboard = null;
         if (this._watch)
             Gio.bus_unwatch_name(this._watch);
         this._watch = 0;
@@ -590,6 +603,57 @@ export default class NimbleExtension extends Extension {
                 this._movePointer(x, y, tries - 1);
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    PasteKeysAsync(_params, invocation) {
+        this._whenModifiersUp(invocation, () => {
+            this._pressKey(Clutter.KEY_Shift_L, true);
+            try {
+                this._pressKey(Clutter.KEY_Insert, true);
+                this._pressKey(Clutter.KEY_Insert, false);
+            } finally {
+                this._pressKey(Clutter.KEY_Shift_L, false);
+            }
+        });
+    }
+
+    LeftKeysAsync([count], invocation) {
+        this._whenModifiersUp(invocation, () => {
+            for (let pressed = 0; pressed < Math.min(count, MOST_LEFT); pressed++) {
+                this._pressKey(Clutter.KEY_Left, true);
+                this._pressKey(Clutter.KEY_Left, false);
+            }
+        });
+    }
+
+    _pressKey(key, down) {
+        this._keyboard ??= global.stage.context.get_backend().get_default_seat()
+            .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        this._keyboard.notify_keyval(GLib.get_monotonic_time(), key,
+            down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+    }
+
+    _whenModifiersUp(invocation, work) {
+        if (!this._allowed(invocation))
+            return;
+        let tries = 0;
+        const attempt = () => {
+            const [, , held] = global.get_pointer();
+            const waiting = (held & MODIFIERS) !== 0;
+            if (waiting && ++tries < MODIFIER_TRIES)
+                return GLib.SOURCE_CONTINUE;
+            this._modifierSources.delete(source);
+            this._run(invocation, () => {
+                if (waiting)
+                    throw new Error('A modifier key is still held.');
+                if (Main.sessionMode.isLocked)
+                    throw new Error('The screen is locked.');
+                work();
+            });
+            return GLib.SOURCE_REMOVE;
+        };
+        const source = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, attempt);
+        this._modifierSources.add(source);
     }
 
     LockedAsync(_params, invocation) {

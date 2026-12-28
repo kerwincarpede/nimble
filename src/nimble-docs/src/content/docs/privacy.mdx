@@ -86,6 +86,14 @@ The **Bluetooth** widget reads your paired devices, their connections and batter
 
 The **Teams** widget asks your computer whether Microsoft Teams is running, whether it's using the microphone, and what its badge or window title says about unread items. It contacts nothing, needs no Microsoft sign-in, and reads only while a bar shows it. It never opens the microphone, and it keeps only the number from a window title. **Open Teams** opens the app, which then connects as usual.
 
+## Snippets
+
+[Snippets](/nimble/snippets/) stay on your computer. They're plain text in your configuration, so don't store passwords in them. If you sync that folder, they sync with it.
+
+To paste one, Nimble puts it on the clipboard for a moment, then puts back what was there. It reads your clipboard only then, and keeps the copy in memory until it's back. It asks clipboard history and sync to skip the snippet, but a clipboard manager can ignore that. When Nimble can't paste for you, the snippet stays on the clipboard.
+
+Nimble remembers when you last used each snippet in a file on your computer, by name. It never logs a snippet's name or text, or puts them in the usage summary.
+
 ## Things you set up
 
 Beyond the checks above, only something you set up and then run can reach the network:
@@ -98,7 +106,7 @@ That includes anything in `settings.toml` or a file it includes, on every comput
 
 ## Wayland keyboard helper
 
-The optional [keyboard helper](/nimble/wayland-keyboard-helper/) reads every key typed on the computer while it runs. It has no network access, keeps and logs no keys, and tells Nimble only which leader you used.
+The optional [keyboard helper](/nimble/wayland-keyboard-helper/) reads every key typed on the computer while it runs. It has no network access, keeps and logs no keys, and tells Nimble only which leader you used. Nimble can ask it to press only `Shift+Insert` and `←`, to paste a snippet.
 
 ## This website
 

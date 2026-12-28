@@ -16,6 +16,9 @@ use crate::{
 type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
+    ("Sway: a snippet is pasted at the cursor", || {
+        on_sway(wayland::snippet_paste)
+    }),
     ("Sway: the bar reserves its space", bar_reserves_space),
     (
         "Sway: an outer rail reserves its own side, not the top",

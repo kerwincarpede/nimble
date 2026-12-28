@@ -93,6 +93,20 @@ impl Config {
     }
 }
 
+pub const MOST_LEFT: u32 = 5_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "key",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Keys {
+    Paste,
+    Left { count: u32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -100,6 +114,9 @@ impl Config {
     rename_all_fields = "camelCase"
 )]
 pub enum Request {
+    Press {
+        keys: Keys,
+    },
     Hello {
         version: String,
     },
@@ -230,6 +247,24 @@ mod tests {
         }
         .allowed();
         assert!(caps.hyper.is_some());
+    }
+
+    #[test]
+    fn nimble_can_press_only_shift_insert_and_left() {
+        for line in [
+            r#"{"kind":"press","keys":{"key":"enter"}}"#,
+            r#"{"kind":"press","keys":{"key":"left"}}"#,
+            r#"{"kind":"press","keys":30}"#,
+        ] {
+            assert_eq!(decode::<Request>(line.as_bytes()), None, "{line}");
+        }
+        for keys in [Keys::Paste, Keys::Left { count: 3 }] {
+            let request = Request::Press { keys };
+            assert_eq!(
+                decode::<Request>(encode(&request).trim_ascii_end()),
+                Some(request)
+            );
+        }
     }
 
     #[test]

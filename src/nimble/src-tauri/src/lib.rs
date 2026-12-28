@@ -24,6 +24,7 @@ pub mod manager;
 mod motion;
 mod region;
 pub mod runtime;
+pub mod snippets;
 mod startup;
 mod statistics;
 #[cfg(any(test, feature = "simulated-keys"))]
@@ -207,6 +208,7 @@ pub fn run() {
             statistics::set_share_statistics,
             statistics::confirm_statistics,
             runtime::runtime_request,
+            snippets::snippets_request,
             leader::leader_request,
             workspace::workspace_request,
             manager::editor::live_workspace_request,

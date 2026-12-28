@@ -1,0 +1,115 @@
+---
+title: Snippets
+description: Save text you type often, find it from the leader menu and paste it into any app.
+---
+
+<p class="lead">Save text you type often, then find it from the leader menu and paste it into the app in front. The cursor lands where you want it.</p>
+
+## Add Snippets to a leader
+
+1. Open **Leader Cuts** and choose **Add**, then **Snippets**. Nimble suggests `S`, and you can pick another key.
+2. Open your leader menu and press that key.
+
+In a file, the cut is `s = { snippets = true }` under a leader's `keys`. See [Leader Cuts](/nimble/config-reference/#leader-cuts).
+
+## Paste a snippet
+
+The snippets for the app in front come first, then the ones that work everywhere. In each group, the ones you used last are at the top. Snippets for other apps are left out.
+
+| Press | What it does |
+| --- | --- |
+| Any text | Finds snippets by name, then by their text. Capitals and accents don't matter. |
+| `↑` and `↓` | Choose another snippet |
+| `Enter`, or a click | Pastes the snippet |
+| `Backspace` (`delete` on a Mac) | Deletes a letter, or goes back when there's nothing left to delete |
+| `Esc` | Closes the menu |
+
+On Windows and X11, holding `Backspace` or an arrow counts as one press, and you can't use an input method in the filter.
+
+## Make and change snippets
+
+Open **Snippets** in Nimble's window and choose **New**.
+
+| Field | What it's for |
+| --- | --- |
+| **Name** | What you look for in the menu |
+| **Text** | What Nimble pastes, on as many lines as you like |
+| **Works in** | The apps it's for, such as `Slack, Teams`. Leave it empty to use it everywhere. |
+
+**Insert cursor** puts `{cursor}` in the text. Nimble removes it when it pastes, then moves the cursor there. A snippet can have one.
+
+**Don't store passwords or other secrets in snippets.** They're saved as plain text in your configuration.
+
+## Write them in a file
+
+Snippets go under `[snippets]` in `settings.toml`, or in [a file it includes](/nimble/config-files/#use-more-than-one-file). Nimble reads the file again when you save it. The name is the key. A snippet is its text, or a table with `text` and `apps`:
+
+```toml
+[snippets]
+"Email address" = "me@example.com"
+
+[snippets."PR review"]
+text = """
+Thanks for this!
+
+{cursor}
+"""
+apps = ["Slack"]
+```
+
+`apps` takes names as your system shows them. Capitals don't matter.
+
+## Ask an LLM to write them
+
+Give an LLM this example with a list of what you want, then paste its answer into `settings.toml`. Keep one `[snippets]` line in the file.
+
+```text
+Write snippets for Nimble as TOML. Follow these rules:
+
+- Put short snippets first, under one [snippets] line, as "Name" = "text".
+- Give a snippet its own [snippets."Name"] table when it has several lines
+  or is only for some apps.
+- text is required. Use """ for several lines.
+- apps is optional: a list of plain app names. Leave it out for every app.
+- {cursor} is optional: use it once at most, where I should carry on typing.
+- Every name is different. Add no other keys, and no passwords or secrets.
+
+Example:
+
+[snippets]
+"Email address" = "me@example.com"
+"Meeting link" = "https://example.com/meet/me"
+
+[snippets."PR review"]
+text = """
+Thanks for this!
+
+{cursor}
+
+Happy to approve once that's in."""
+apps = ["Slack", "Microsoft Teams"]
+
+[snippets."Support reply"]
+text = """
+Hi {cursor},
+
+Thanks for getting in touch. I'm looking into it."""
+
+I want snippets for:
+```
+
+## How pasting works
+
+Nimble puts the snippet on the clipboard, presses the paste keys once you let go of `Shift`, `Ctrl`, `Alt` and `⌘`, then puts back what you had copied. If something else changes the clipboard meanwhile, Nimble leaves it alone. It marks the snippet so clipboard history and sync skip it, though some clipboard managers ignore the mark.
+
+On Linux, Nimble pastes with `Shift+Insert`, which works in terminals too.
+
+| System | What pasting needs |
+| --- | --- |
+| macOS | Accessibility access, as window management does |
+| Windows | An app that isn't running as administrator, unless Nimble is too |
+| Linux on X11, Sway and Hyprland | Nothing more |
+| GNOME on Wayland | Nimble's [GNOME extension](/nimble/gnome/), up to date |
+| KDE Plasma on Wayland | The [keyboard helper](/nimble/wayland-keyboard-helper/) |
+
+Where Nimble can't press keys, the snippet stays on the clipboard and the menu says how to paste it. The same happens when the app doesn't take the paste within a second: the snippet stays copied, and the cursor isn't moved.

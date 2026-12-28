@@ -36,8 +36,9 @@ export function breadcrumbs(items: MenuItem[], path: string[]): string[] {
   let current = items;
   for (const key of path) {
     const next = current.find((item) => item.key === key);
-    if (!next || next.type !== "submenu") break;
+    if (!next || (next.type !== "submenu" && next.type !== "snippets")) break;
     labels.push(next.label);
+    if (next.type === "snippets") break;
     current = next.items;
   }
   return labels;
@@ -56,7 +57,7 @@ export function step(items: MenuItem[], path: string[], key: string, latin?: str
   const here = itemsAt(items, path) ?? [];
   const item = here.find((candidate) => candidate.key === key) ?? here.find((candidate) => candidate.key === latin);
   if (!item) return { kind: "unknown", key };
-  if (item.type === "submenu") return { kind: "enter", path: [...path, item.key] };
+  if (item.type === "submenu" || item.type === "snippets") return { kind: "enter", path: [...path, item.key] };
   return { kind: "run", keys: [...path, item.key], label: itemLabel(item) };
 }
 
@@ -68,6 +69,7 @@ export function itemLabel(item: MenuItem): string {
     case "bench":
       return item.label;
     case "submenu":
+    case "snippets":
       return `${item.label} …`;
   }
 }
@@ -102,7 +104,7 @@ function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefine
       if (!item.label.trim()) return "Give the menu a label.";
       const nested = itemsProblem(item.items, profiles, links);
       if (nested) return nested;
-    } else if (item.type === "bench") {
+    } else if (item.type === "bench" || item.type === "snippets") {
       if (!item.label.trim()) return "Give the action a label.";
     } else if (item.type === "workspace") {
       if (!item.label.trim()) return "Give the action a label.";

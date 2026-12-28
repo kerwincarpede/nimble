@@ -21,6 +21,7 @@ const REL_MAX: usize = 0x0f;
 const ABS_MAX: usize = 0x3f;
 const MSC_MAX: usize = 0x07;
 const LED_MAX: usize = 0x0f;
+const BUS_VIRTUAL: u16 = 0x06;
 /// Marks the helper's own virtual keyboards so it never grabs them.
 pub const PHYS: &str = "nimble-keyd";
 
@@ -337,6 +338,42 @@ pub fn event_devices() -> Vec<PathBuf> {
         .collect();
     paths.sort();
     paths
+}
+
+impl Virtual {
+    pub(super) fn pressing(name: &str, keys: &[u16]) -> std::io::Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open("/dev/uinput")?;
+        let fd = file.as_raw_fd();
+        let set = |nr: u64, value: u16| {
+            let request = ioc(WRITE, b'U', nr, std::mem::size_of::<libc::c_int>());
+            ioctl(fd, request, usize::from(value) as *mut libc::c_void)
+        };
+        set(100, EV_KEY)?;
+        for &key in keys {
+            set(101, key)?;
+        }
+        let phys = CString::new(PHYS).unwrap_or_default();
+        let request = ioc(WRITE, b'U', 108, std::mem::size_of::<*const libc::c_char>());
+        ioctl(fd, request, phys.as_ptr() as *mut libc::c_void)?;
+        let mut setup = UinputSetup {
+            id: InputId {
+                bustype: BUS_VIRTUAL,
+                ..InputId::default()
+            },
+            name: [0; 80],
+            ff_effects_max: 0,
+        };
+        let length = name.len().min(79);
+        setup.name[..length].copy_from_slice(&name.as_bytes()[..length]);
+        let request = ioc(WRITE, b'U', 3, std::mem::size_of::<UinputSetup>());
+        ioctl(fd, request, (&raw mut setup).cast())?;
+        ioctl(fd, ioc(0, b'U', 1, 0), std::ptr::null_mut())?;
+        Ok(Self { file })
+    }
 }
 
 #[cfg(test)]

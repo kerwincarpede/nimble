@@ -2,14 +2,18 @@
 mod desktop;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::REPLAY_TAG;
 #[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
-pub(super) use windows::REPLAY_TAG;
+pub(crate) use windows::REPLAY_TAG;
 #[cfg(target_os = "linux")]
 mod x11;
+#[cfg(target_os = "linux")]
+pub(crate) use wayland::helper_keys;
 #[cfg(target_os = "linux")]
 pub(crate) use x11::{enable_detectable_repeat, watch_keymap};
 

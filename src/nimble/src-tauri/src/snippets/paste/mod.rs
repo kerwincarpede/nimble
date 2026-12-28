@@ -1,0 +1,216 @@
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "linux")]
+mod wayland;
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "linux")]
+mod x11;
+
+use std::time::Duration;
+
+use super::text::Placed;
+
+pub(crate) const MOST_LEFT: usize = 5_000;
+const STEP: Duration = Duration::from_millis(10);
+const MODIFIERS_LIMIT: Duration = Duration::from_secs(3);
+const READ_LIMIT: Duration = Duration::from_secs(1);
+const SETTLE: Duration = Duration::from_millis(150);
+const SETTLE_UNSURE: Duration = Duration::from_millis(400);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Pasted,
+    Copied,
+}
+
+trait System {
+    fn offer(&mut self, text: &str) -> Result<(), String>;
+    fn pump(&mut self, time: Duration);
+    fn modifiers_down(&mut self) -> bool;
+    fn send_paste(&mut self) -> Result<(), String>;
+    fn reads(&self) -> usize;
+    fn send_left(&mut self, count: usize) -> Result<(), String>;
+    fn owns(&mut self) -> bool;
+    fn restore(&mut self);
+    fn keep(&mut self);
+}
+
+fn wait<S: System>(system: &mut S, limit: Duration, done: impl Fn(&mut S) -> bool) -> bool {
+    let steps = limit.as_millis() / STEP.as_millis();
+    for _ in 0..steps {
+        if done(system) {
+            return true;
+        }
+        system.pump(STEP);
+    }
+    done(system)
+}
+
+fn run(system: &mut impl System, placed: &Placed, reads_once: bool) -> Result<Outcome, String> {
+    system.offer(&placed.text)?;
+    let ready = wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down());
+    let before = system.reads();
+    if !ready || system.send_paste().is_err() {
+        system.keep();
+        return Ok(Outcome::Copied);
+    }
+    let unsure = reads_once && before > 0;
+    if !unsure && !wait(system, READ_LIMIT, |system| system.reads() > before) {
+        system.keep();
+        return Ok(Outcome::Copied);
+    }
+    system.pump(if unsure { SETTLE_UNSURE } else { SETTLE });
+    if (1..=MOST_LEFT).contains(&placed.left) {
+        let _ = system.send_left(placed.left);
+        system.pump(SETTLE);
+    }
+    if system.owns() {
+        system.restore();
+    }
+    Ok(Outcome::Pasted)
+}
+
+pub(crate) fn how_to_paste() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Copied. Press ⌘ V to paste it."
+    } else {
+        "Copied. Press Ctrl V to paste it, or Ctrl Shift V in a terminal."
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn paste(app: &tauri::AppHandle, placed: Placed) -> Result<Outcome, String> {
+    #[cfg(target_os = "linux")]
+    return linux::paste(placed);
+    #[cfg(target_os = "macos")]
+    return run(&mut macos::Mac::new(app), &placed, true);
+    #[cfg(target_os = "windows")]
+    return windows::paste(placed);
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    Err("Snippets can't be pasted on this system.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        clipboard: String,
+        reads: usize,
+        reads_after_keys: bool,
+        held_for: usize,
+        refuses_keys: bool,
+        replaced: bool,
+        log: Vec<String>,
+    }
+
+    impl System for Fake {
+        fn offer(&mut self, text: &str) -> Result<(), String> {
+            self.clipboard = text.into();
+            self.log.push("offer".into());
+            Ok(())
+        }
+        fn pump(&mut self, _: Duration) {
+            self.held_for = self.held_for.saturating_sub(1);
+        }
+        fn modifiers_down(&mut self) -> bool {
+            self.held_for > 0
+        }
+        fn send_paste(&mut self) -> Result<(), String> {
+            assert_eq!(self.held_for, 0, "a modifier was still held");
+            if self.refuses_keys {
+                return Err("no keys".into());
+            }
+            self.log.push("paste".into());
+            self.reads += usize::from(self.reads_after_keys);
+            Ok(())
+        }
+        fn reads(&self) -> usize {
+            self.reads
+        }
+        fn send_left(&mut self, count: usize) -> Result<(), String> {
+            self.log.push(format!("left {count}"));
+            Ok(())
+        }
+        fn owns(&mut self) -> bool {
+            !self.replaced
+        }
+        fn restore(&mut self) {
+            self.log.push("restore".into());
+        }
+        fn keep(&mut self) {
+            self.log.push("keep".into());
+        }
+    }
+
+    fn placed(left: usize) -> Placed {
+        Placed {
+            text: "Hello".into(),
+            left,
+        }
+    }
+
+    #[test]
+    fn a_read_snippet_moves_the_cursor_then_gives_the_clipboard_back() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            held_for: 20,
+            ..Fake::default()
+        };
+        assert_eq!(run(&mut system, &placed(3), false), Ok(Outcome::Pasted));
+        assert_eq!(system.clipboard, "Hello");
+        assert_eq!(system.log, ["offer", "paste", "left 3", "restore"]);
+    }
+
+    #[test]
+    fn a_snippet_nobody_reads_presses_nothing_and_stays_copied() {
+        let mut system = Fake {
+            reads: 1,
+            ..Fake::default()
+        };
+        assert_eq!(run(&mut system, &placed(3), false), Ok(Outcome::Copied));
+        assert_eq!(system.log, ["offer", "paste", "keep"]);
+    }
+
+    #[test]
+    fn a_system_that_only_tells_of_the_first_read_waits_instead() {
+        let mut system = Fake {
+            reads: 1,
+            ..Fake::default()
+        };
+        assert_eq!(run(&mut system, &placed(0), true), Ok(Outcome::Pasted));
+        assert_eq!(system.log, ["offer", "paste", "restore"]);
+    }
+
+    #[test]
+    fn keys_that_cannot_be_sent_or_a_held_modifier_leave_it_copied() {
+        for mut system in [
+            Fake {
+                refuses_keys: true,
+                ..Fake::default()
+            },
+            Fake {
+                held_for: usize::MAX,
+                ..Fake::default()
+            },
+        ] {
+            assert_eq!(run(&mut system, &placed(3), false), Ok(Outcome::Copied));
+            assert_eq!(system.log, ["offer", "keep"]);
+        }
+    }
+
+    #[test]
+    fn something_copied_meanwhile_is_left_alone() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            replaced: true,
+            ..Fake::default()
+        };
+        assert_eq!(run(&mut system, &placed(0), false), Ok(Outcome::Pasted));
+        assert_eq!(system.log, ["offer", "paste"]);
+    }
+}

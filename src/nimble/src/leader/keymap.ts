@@ -4,7 +4,7 @@ import type { MenuItem, WorkspaceMode } from "./types";
 
 export { RESERVED_ITEM_KEYS, keyCap } from "./menuKeys";
 
-export type Kind = "app" | "folder" | "url" | "cmd" | "launch" | "switch" | "rearrange" | "back" | "reapply" | "menu";
+export type Kind = "app" | "folder" | "url" | "cmd" | "launch" | "switch" | "rearrange" | "back" | "reapply" | "snippets" | "menu";
 
 export const KINDS: { kind: Kind; does: string; name: string }[] = [
   { kind: "app", does: "Open app", name: "App" },
@@ -16,6 +16,7 @@ export const KINDS: { kind: Kind; does: string; name: string }[] = [
   { kind: "rearrange", does: "Rearrange windows", name: "Rearrange" },
   { kind: "back", does: "Previous Bench", name: "Previous" },
   { kind: "reapply", does: "Reapply Bench", name: "Reapply" },
+  { kind: "snippets", does: "Paste snippet", name: "Snippets" },
   { kind: "menu", does: "Open menu", name: "Menu" },
 ];
 
@@ -29,6 +30,7 @@ export const KIND_ICONS = {
   rearrange: "rearrange",
   back: "back",
   reapply: "rearrange",
+  snippets: "paste",
   menu: "menu",
 } as const;
 
@@ -46,6 +48,7 @@ const WORKSPACE_PREFIX: Record<WorkspaceMode, { prefix: string; kind: Kind }> = 
 
 export function kindOf(item: MenuItem, platform: Platform): Kind {
   if (item.type === "submenu") return "menu";
+  if (item.type === "snippets") return "snippets";
   if (item.type === "bench") return item.run === "reapply" ? "reapply" : "back";
   if (item.type === "workspace") {
     return item.mode === "restore" ? "rearrange" : item.mode === "switch" ? "switch" : "launch";
@@ -70,13 +73,14 @@ export function labelOf(item: MenuItem): string {
 }
 
 function defaultLabel(kind: Kind): string {
+  if (kind === "snippets") return "Snippets";
   return kind === "menu" ? "New menu" : KINDS.find((k) => k.kind === kind)!.does;
 }
 
 const GENERIC_LABELS = new Set([
   ...KINDS.map((k) => k.does),
   "Launch workspace", "Launch bench", "Switch bench", "Previous bench", "Reapply bench",
-  defaultLabel("menu"),
+  defaultLabel("menu"), defaultLabel("snippets"),
 ]);
 
 export function followsTarget(item: MenuItem): boolean {
@@ -99,6 +103,8 @@ export function newItem(kind: Kind, key: string, platform: Platform, label?: str
   switch (kind) {
     case "menu":
       return { type: "submenu", key, autoLabel, label: name, items: [] };
+    case "snippets":
+      return { type: "snippets", key, autoLabel, label: name };
     case "launch":
     case "switch":
     case "rearrange":
@@ -177,6 +183,10 @@ export function insertAt(items: MenuItem[], menu: string[], item: MenuItem, inde
 export function freeKeyFor(level: MenuItem[], label = ""): string {
   const used = new Set(level.map((item) => item.key));
   return [...label.toLowerCase().replace(/[^a-z0-9]/g, ""), ..."abcdefghijklmnopqrstuvwxyz0123456789"].find((key) => !used.has(key)) ?? "";
+}
+
+export function suggestedKeyFor(level: MenuItem[], kind: Kind): string {
+  return freeKeyFor(level, kind === "snippets" ? "s" : "");
 }
 
 export function moveTo(items: MenuItem[], from: string[], menu: string[], index: number): { items: MenuItem[]; path: string[] } | null {

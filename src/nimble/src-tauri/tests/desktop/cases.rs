@@ -18,7 +18,8 @@ use crate::{
     scrolling::{self, Strip},
     session::{
         BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, LOGIN_ARG,
-        Nimble, OTHER_WINDOW, SavedBench, TestWindows, settled, title, wait_until, wait_within,
+        Nimble, OTHER_WINDOW, SavedBench, TestWindows, add_snippet, settled, title, wait_until,
+        wait_within,
     },
     system::System,
 };
@@ -51,6 +52,10 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "leader keys keep the text field focused",
         leader_keys_keep_focus,
+    ),
+    (
+        "a snippet is pasted at the cursor and the clipboard restored",
+        snippet_paste,
     ),
     (
         "leader clicks keep focus and click-away reaches the text field",
@@ -3933,6 +3938,82 @@ fn leader_keys_keep_focus() -> Result<(), String> {
     }
     system.tap("B")?;
     expect_field(&mut windows, 2, "ab")
+}
+
+fn snippet_paste() -> Result<(), String> {
+    const BEFORE: &str = "copied-before";
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    add_snippet(nimble.home())?;
+    wait_until("Nimble reads the snippet's leader", || {
+        let loaded = nimble.leader(json!({ "kind": "load" }))?;
+        Ok(loaded.to_string().contains("Text menu"))
+    })?;
+    leaders_ready(&mut nimble)?;
+    copy(&windows, BEFORE)?;
+    focus_field(&system, &mut windows, 2)?;
+    system.tap("X")?;
+    expect_field(&mut windows, 2, "x")?;
+    wait_until("the leader menu opens", || {
+        system.tap("F2")?;
+        std::thread::sleep(Duration::from_millis(500));
+        system.shown(LEADER_MENU)
+    })?;
+    system.tap("S")?;
+    wait_until("the snippet is listed", || {
+        let view = menu_view(&mut nimble)?;
+        let listed = view["buttons"].as_array().map_or(0, Vec::len) == 2;
+        if view["path"] == json!(["Text menu", "Snippets"]) && listed {
+            Ok(true)
+        } else {
+            Err(format!("The menu shows {view}."))
+        }
+    })?;
+    system.tap("R")?;
+    system.tap("E")?;
+    system.tap("Enter")?;
+    closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabcd")?;
+    wait_until("the clipboard holds what it did before", || {
+        let now = copied(&mut windows)?;
+        if now == BEFORE {
+            Ok(true)
+        } else {
+            Err(format!("It holds {now:?}."))
+        }
+    })?;
+    system.tap("Z")?;
+    expect_field(&mut windows, 2, "xabzcd")
+}
+
+#[cfg(target_os = "linux")]
+fn copy(windows: &TestWindows, text: &str) -> Result<(), String> {
+    windows.tell(&format!("copy {text}"))
+}
+
+#[cfg(target_os = "linux")]
+fn copied(windows: &mut TestWindows) -> Result<String, String> {
+    Ok(windows.clipboard()?.as_str().unwrap_or_default().to_owned())
+}
+
+#[cfg(target_os = "windows")]
+fn powershell(script: &str) -> Result<String, String> {
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .map_err(|error| error.to_string())?;
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+#[cfg(target_os = "windows")]
+fn copy(_: &TestWindows, text: &str) -> Result<(), String> {
+    powershell(&format!("Set-Clipboard -Value '{text}'")).map(|_| ())
+}
+
+#[cfg(target_os = "windows")]
+fn copied(_: &mut TestWindows) -> Result<String, String> {
+    powershell("Get-Clipboard -Raw")
 }
 
 fn leader_clicks_keep_focus() -> Result<(), String> {

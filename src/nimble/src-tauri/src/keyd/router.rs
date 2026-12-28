@@ -106,6 +106,16 @@ impl Router {
         &self.config
     }
 
+    pub fn any_modifier(keys: &[u16]) -> bool {
+        keys.iter().any(|key| MODIFIERS.contains(key))
+    }
+
+    pub fn holds_modifier(&self) -> bool {
+        MODIFIERS
+            .iter()
+            .any(|key| self.down.contains(key) || self.emitted.contains(key))
+    }
+
     /// The soonest time `tick` has something to do.
     pub fn deadline(&self) -> Option<Instant> {
         let hold = self.pending.as_ref().and_then(|pending| {

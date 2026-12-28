@@ -5,7 +5,7 @@ description: Every section, key and value you can write in Nimble's configuratio
 
 <p class="lead">Nimble's own pages can change almost all of this for you. Use this one when you'd rather write it.</p>
 
-Everything lives in `settings.toml` or a file it includes. Each heading below is one section of it: `[settings]`, `[tiling]`, `[benches]` and `[leaders]`. [Config files](/nimble/config-files/) explains where the file is, how to split it up and what happens when you save. Leave out anything you don't want to change: a key you leave out keeps the value in **Starts as**.
+Everything lives in `settings.toml` or a file it includes. Each heading below is one section of it: `[settings]`, `[tiling]`, `[benches]`, `[leaders]` and `[snippets]`. [Config files](/nimble/config-files/) explains where the file is, how to split it up and what happens when you save. Leave out anything you don't want to change: a key you leave out keeps the value in **Starts as**.
 
 ## The file itself
 
@@ -717,6 +717,7 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 | `{ run = "…" }` | Runs a shell command on every system, with `sh -c`, or `cmd /C` on Windows. It stops after 60 seconds. |
 | `{ type = "workspace", profileId = "…", mode = "activate" }` | Runs a Bench, by its ID. `mode` is `"activate"`, `"switch"` or `"restore"`. |
 | `{ type = "bench", run = "back" }` | **Previous Bench**, or `run = "reapply"` to rearrange the current one |
+| `{ snippets = true }` | Finds and pastes one of your [snippets](#snippets) |
 | `{ type = "submenu" }` | A menu with nothing in it yet |
 
 Each takes a `label`. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
@@ -746,6 +747,30 @@ preferredDisplays = [{ name = "Studio Display" }, { id = "DP-1" }]
 ```
 
 Nimble records each display's work area under `displayWorkAreas` in the setup's `[[benches.profiles.layouts]]` entry, by display ID. Older setups without work areas still run.
+
+## Snippets
+
+```toml
+[snippets]
+"Email address" = "me@example.com"
+
+[snippets."PR review"]
+text = """
+Thanks for this!
+
+{cursor}
+"""
+apps = ["Slack"]
+```
+
+Each key under `[snippets]` is a snippet's name. Its value is the text, or a table:
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `text` | The text to paste. Needed. `{cursor}`, once at most, marks where the cursor goes. | |
+| `apps` | The apps it's for, as a list of names such as `["Slack"]`. Capitals don't matter. | Every app |
+
+Don't put passwords or other secrets here. [Snippets](/nimble/snippets/) has an example to give an LLM.
 
 ## Older names
 

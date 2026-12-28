@@ -4,6 +4,9 @@ use serde_json::{Map, Value as Json, json};
 use toml::{Table, Value};
 use toml_edit::{DocumentMut, Item, Key};
 
+const SNIPPETS: &str = "snippets";
+const SNIPPETS_LABEL: &str = "Snippets";
+
 pub fn to_file(namespace: &Json, existing: Option<&Table>) -> Table {
     let Some(leaders) = namespace.get("leaders").and_then(Json::as_array) else {
         return match super::config::to_toml(namespace) {
@@ -128,7 +131,7 @@ impl Flat<'_> {
                 rest.remove("key");
                 let value = self
                     .kept(&path, &rest)
-                    .or_else(|| super::config::to_toml(&Json::Object(rest)));
+                    .or_else(|| super::config::to_toml(&Json::Object(short_snippets(rest))));
                 if let Some(value) = value {
                     self.keys.insert(path, value);
                 }
@@ -141,11 +144,33 @@ pub fn generated_id(leader: &str, chord: &str) -> String {
     format!("{leader}:{}", chord.replace(' ', "+"))
 }
 
+fn short_snippets(mut fields: Map<String, Json>) -> Map<String, Json> {
+    if fields.get("type").and_then(Json::as_str) != Some(SNIPPETS) {
+        return fields;
+    }
+    fields.remove("type");
+    if fields.get("label").and_then(Json::as_str) == Some(SNIPPETS_LABEL) {
+        fields.remove("label");
+    }
+    let mut short = Map::new();
+    short.insert(SNIPPETS.into(), Json::Bool(true));
+    short.extend(fields);
+    short
+}
+
 fn everywhere(target: Json) -> Json {
     json!({ "windows": target.clone(), "macos": target.clone(), "linux": target })
 }
 
 pub fn expand(leader: &str, chord: &str, mut entry: Map<String, Json>) -> Map<String, Json> {
+    if !entry.contains_key("type") && entry.get(SNIPPETS) == Some(&Json::Bool(true)) {
+        entry.remove(SNIPPETS);
+        entry.insert("type".into(), json!(SNIPPETS));
+        entry
+            .entry("label")
+            .or_insert_with(|| json!(SNIPPETS_LABEL));
+        return entry;
+    }
     if !entry.contains_key("type") && !entry.contains_key("action") {
         let short = ["url", "run", "app", "folder"]
             .into_iter()
@@ -499,6 +524,27 @@ mod tests {
             ]},
             {"id": "alt", "name": "Alt", "items": []}
         ]})
+    }
+
+    #[test]
+    fn a_snippets_cut_is_written_the_short_way() {
+        let root: Table = toml::from_str(
+            "[leaders.main]\nname = \"Main\"\n[leaders.main.keys]\ns = { snippets = true }\n\"t s\" = { snippets = true, label = \"Replies\" }\n",
+        )
+        .unwrap();
+        let read = from_file(root.clone());
+        assert_eq!(
+            read["leaders"][0]["items"][0],
+            json!({ "type": "snippets", "key": "s", "label": "Snippets" })
+        );
+        assert_eq!(
+            read["leaders"][0]["items"][1]["items"][0]["label"],
+            "Replies"
+        );
+        assert_eq!(
+            to_file(&read, None)["leaders"]["main"]["keys"],
+            root["leaders"]["main"]["keys"]
+        );
     }
 
     #[test]

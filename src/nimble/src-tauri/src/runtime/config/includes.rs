@@ -9,6 +9,7 @@ use crate::bar::bar_presets;
 
 pub(super) const ROOT: &str = "settings.toml";
 pub(super) const VERSION: i64 = 2;
+const SNIPPETS: &str = crate::snippets::SETTING;
 const LAST_GOOD: &str = "configuration";
 const LAST_GOOD_ASIDE: &str = "configuration-before-upgrade";
 const LIMIT: usize = 8 * 1024 * 1024;
@@ -716,13 +717,20 @@ impl Graph {
 
     fn parts(&self) -> Result<Parts, ConfigError> {
         let mut result = BTreeMap::new();
+        let mut snippets = self.snippets()?;
         for (section, name) in [
             ("settings", "settings"),
             ("tiling", "tiling"),
             ("benches", "benches"),
             ("leaders", "leaders"),
         ] {
-            let Some(value) = self.merged.get(section) else {
+            let empty = toml::Value::Table(toml::Table::new());
+            let snippets = snippets.take_if(|_| section == "settings");
+            let Some(value) = self
+                .merged
+                .get(section)
+                .or(snippets.as_ref().map(|_| &empty))
+            else {
                 continue;
             };
             let keys = [section.to_owned()];
@@ -732,7 +740,7 @@ impl Graph {
                 .find(|source| source.owns(&keys))
                 .map(|source| source.path.as_path())
                 .unwrap_or(Path::new(ROOT));
-            let fields = if section == "leaders" {
+            let mut fields = if section == "leaders" {
                 [(section.into(), value.clone())].into_iter().collect()
             } else {
                 value
@@ -740,6 +748,17 @@ impl Graph {
                     .cloned()
                     .ok_or_else(|| invalid(location, format!("{section} must be a table.")))?
             };
+            if section == "settings" && fields.contains_key(SNIPPETS) {
+                let place = [
+                    Step::Key(section.to_owned()),
+                    Step::Key(SNIPPETS.to_owned()),
+                ];
+                let error = "Put your snippets under [snippets], not [settings.snippets].";
+                return Err(self.mistake_at(&place, location, error));
+            }
+            if let Some(snippets) = snippets {
+                fields.insert(SNIPPETS.into(), snippets);
+            }
             for (namespace, found) in split(name, fields).map_err(|e| invalid(location, e))? {
                 if let Err(error) = check_value(&namespace, &found) {
                     let place = place_of_mistake(section, name, value, &namespace, &error);
@@ -749,6 +768,23 @@ impl Graph {
             }
         }
         Ok(result)
+    }
+
+    fn snippets(&self) -> Result<Option<toml::Value>, ConfigError> {
+        let Some(saved) = self.merged.get(SNIPPETS) else {
+            return Ok(None);
+        };
+        let Some(entries) = saved.as_table() else {
+            let place = [Step::Key(SNIPPETS.to_owned())];
+            return Err(self.mistake_at(&place, Path::new(ROOT), "snippets must be a table."));
+        };
+        for (name, entry) in entries {
+            if let Err(error) = crate::snippets::check(name, entry) {
+                let place = [Step::Key(SNIPPETS.to_owned()), Step::Key(name.clone())];
+                return Err(self.mistake_at(&place, Path::new(ROOT), &error));
+            }
+        }
+        Ok(Some(saved.clone()))
     }
 
     fn mistake_at(&self, place: &[Step], location: &Path, error: &str) -> ConfigError {
@@ -852,6 +888,12 @@ impl Graph {
             };
             let mut fields = join(name, after, existing)?;
             fields.remove("version");
+            if name == "settings" {
+                match fields.remove(SNIPPETS) {
+                    Some(snippets) => desired.insert(SNIPPETS.into(), snippets),
+                    None => desired.remove(SNIPPETS),
+                };
+            }
             if name == "leaders" {
                 if let Some(leaders) = fields.remove(section) {
                     desired.insert(section.into(), leaders);
@@ -1538,7 +1580,7 @@ impl ConfigStore {
                         Some(version) => version.as_integer().is_some_and(|v| v < VERSION),
                         None => {
                             !parsed.table.is_empty()
-                                && !["settings", "tiling", "benches", "leaders"]
+                                && !["settings", "tiling", "benches", "leaders", SNIPPETS]
                                     .iter()
                                     .any(|section| parsed.table.contains_key(*section))
                         }

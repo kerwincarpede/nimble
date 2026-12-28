@@ -72,6 +72,12 @@ pub enum MenuItem {
         mode: WorkspaceMode,
     },
     Bench(BenchItem),
+    Snippets {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto_label: Option<bool>,
+        label: String,
+    },
     Submenu {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,9 +90,10 @@ pub enum MenuItem {
 impl MenuItem {
     pub fn key(&self) -> &str {
         match self {
-            Self::Action { key, .. } | Self::Workspace { key, .. } | Self::Submenu { key, .. } => {
-                key
-            }
+            Self::Action { key, .. }
+            | Self::Workspace { key, .. }
+            | Self::Snippets { key, .. }
+            | Self::Submenu { key, .. } => key,
             Self::Bench(item) => &item.key,
         }
     }
@@ -509,6 +516,22 @@ fn unique_name(taken: &mut BTreeSet<String>, name: String) -> String {
     candidate
 }
 
+pub fn opens(items: &[MenuItem], path: &[String]) -> bool {
+    menu_at(items, path).is_some() || opens_snippets(items, path)
+}
+
+pub fn has_snippets(items: &[MenuItem]) -> bool {
+    items.iter().any(|item| match item {
+        MenuItem::Snippets { .. } => true,
+        MenuItem::Submenu { items, .. } => has_snippets(items),
+        _ => false,
+    })
+}
+
+pub fn opens_snippets(items: &[MenuItem], path: &[String]) -> bool {
+    matches!(find_leaf(items, path), Some(MenuItem::Snippets { .. }))
+}
+
 pub fn menu_at<'a>(mut items: &'a [MenuItem], path: &[String]) -> Option<&'a [MenuItem]> {
     for key in path {
         let MenuItem::Submenu {
@@ -640,6 +663,11 @@ pub fn validate(items: &[MenuItem]) -> Result<(), String> {
                     return Err(format!("{label}: choose a Bench."));
                 }
             }
+            MenuItem::Snippets { label, .. } => {
+                if label.trim().is_empty() {
+                    return Err("Give the action a label.".into());
+                }
+            }
             MenuItem::Bench(item) => {
                 if item.label.trim().is_empty() {
                     return Err("Give the action a label.".into());
@@ -689,6 +717,25 @@ mod tests {
                 targets: PlatformTargets::default(),
             }),
         }
+    }
+
+    #[test]
+    fn a_snippets_cut_opens_like_a_menu_and_runs_nothing_itself() {
+        let items: Vec<MenuItem> = serde_json::from_value(json!([
+            { "type": "submenu", "key": "t", "label": "Text", "items": [
+                { "type": "snippets", "key": "s", "label": "Snippets" }
+            ] },
+            { "type": "submenu", "key": "e", "label": "Empty", "items": [] }
+        ]))
+        .unwrap();
+        let path = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>();
+        assert!(validate(&items).is_ok());
+        assert!(has_snippets(&items) && !has_snippets(&items[1..]));
+        assert!(opens(&items, &path(&["t", "s"])) && opens(&items, &path(&["t"])));
+        assert!(!opens(&items, &path(&["t", "x"])));
+        assert!(opens_snippets(&items, &path(&["t", "s"])));
+        assert!(!opens_snippets(&items, &path(&["t"])));
+        assert!(find_action(&items, &path(&["t", "s"])).is_none());
     }
 
     #[test]
