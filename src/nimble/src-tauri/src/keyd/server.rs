@@ -284,7 +284,9 @@ impl Server {
         self.read_devices();
         let outputs = self.router.tick(Instant::now());
         self.deliver(outputs, self.last_device);
-        self.presses.tick(Instant::now());
+        if self.presses.tick(Instant::now()) {
+            self.pressed(true);
+        }
     }
 
     fn press(&mut self, keys: Keys) {
@@ -298,10 +300,16 @@ impl Server {
                 .any(|device| Router::any_modifier(&device.keyboard.held()))
         };
         if !active || self.router.holds_modifier() || held() {
-            return;
-        }
-        if let Err(error) = self.presses.add(keys, Instant::now()) {
+            self.pressed(false);
+        } else if let Err(error) = self.presses.add(keys, Instant::now()) {
             warn(&format!("Could not press keys. {error}"));
+            self.pressed(false);
+        }
+    }
+
+    fn pressed(&mut self, done: bool) {
+        if let Some(client) = &mut self.client {
+            client.send(&Event::Pressed { done });
         }
     }
 

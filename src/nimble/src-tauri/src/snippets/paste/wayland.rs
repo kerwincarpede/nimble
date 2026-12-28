@@ -21,21 +21,10 @@ use super::System;
 use super::linux::{Content, HINT, Keys, TEXT_TYPES, readable};
 
 const KEYMAP: &str = r#"xkb_keymap {
-xkb_keycodes "nimble" {
-minimum = 8;
-maximum = 255;
-<LFSH> = 50;
-<LEFT> = 113;
-<INS> = 118;
-};
-xkb_types "nimble" { include "complete" };
-xkb_compatibility "nimble" { include "complete" };
-xkb_symbols "nimble" {
-key <LFSH> { [ Shift_L ] };
-key <LEFT> { [ Left ] };
-key <INS> { [ Insert ] };
-modifier_map Shift { <LFSH> };
-};
+xkb_keycodes { include "evdev+aliases(qwerty)" };
+xkb_types { include "complete" };
+xkb_compat { include "complete" };
+xkb_symbols { include "pc+us+inet(evdev)" };
 };
 "#;
 const XKB_V1: u32 = 1;
@@ -45,6 +34,7 @@ const INSERT_KEY: u32 = 110;
 const SHIFT_MASK: u32 = 1;
 const READ_LIMIT: Duration = Duration::from_millis(500);
 const SAVE_LIMIT: Duration = Duration::from_secs(2);
+const NOTICED: Duration = Duration::from_millis(300);
 const KEY_PAUSE: Duration = Duration::from_millis(8);
 const LEFT_AT_ONCE: usize = 16;
 
@@ -456,6 +446,9 @@ impl Content for Clipboard {
 
 impl System for Clipboard {
     fn offer(&mut self, text: &str) -> Result<(), String> {
+        if self.keys == Keys::Virtual {
+            let _ = self.keyboard();
+        }
         self.saved = [self.save(0), self.save(1)];
         let bytes = Arc::new(text.as_bytes().to_vec());
         let formats: Vec<Format> = TEXT_TYPES
@@ -503,9 +496,18 @@ impl System for Clipboard {
         false
     }
 
+    fn prepare(&mut self) -> Result<(), String> {
+        if self.keys != Keys::Virtual {
+            return self.keys.get_ready(self);
+        }
+        let made = self.keyboard()?.started;
+        self.pump(NOTICED.saturating_sub(made.elapsed()));
+        Ok(())
+    }
+
     fn send_paste(&mut self) -> Result<(), String> {
         if self.keys != Keys::Virtual {
-            return self.keys.paste();
+            return self.keys.paste(self);
         }
         self.keyboard()?.shift(true);
         self.pump(KEY_PAUSE);
@@ -522,7 +524,7 @@ impl System for Clipboard {
 
     fn send_left(&mut self, count: usize) -> Result<(), String> {
         if self.keys != Keys::Virtual {
-            return self.keys.left(count);
+            return self.keys.left(self, count);
         }
         for sent in 1..=count {
             let keyboard = self.keyboard()?;

@@ -3952,6 +3952,14 @@ fn snippet_paste() -> Result<(), String> {
     })?;
     leaders_ready(&mut nimble)?;
     copy(&windows, BEFORE)?;
+    wait_until("the clipboard holds the text copied first", || {
+        let now = copied(&mut windows)?;
+        if now == BEFORE {
+            Ok(true)
+        } else {
+            Err(format!("It holds {now:?}."))
+        }
+    })?;
     focus_field(&system, &mut windows, 2)?;
     system.tap("X")?;
     expect_field(&mut windows, 2, "x")?;

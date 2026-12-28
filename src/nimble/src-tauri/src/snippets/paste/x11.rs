@@ -36,6 +36,7 @@ const SHIFT: u32 = 0xffe1;
 const INSERT: u32 = 0xff63;
 const LEFT: u32 = 0xff51;
 const REPLY_LIMIT: Duration = Duration::from_millis(500);
+const TAKEN_LIMIT: Duration = Duration::from_secs(1);
 const SAVE_LIMIT: Duration = Duration::from_secs(2);
 const HELD: [KeyButMask; 5] = [
     KeyButMask::SHIFT,
@@ -70,6 +71,7 @@ pub(super) struct Clipboard {
     snippet: Option<Vec<u8>>,
     taken_at: u32,
     reads: usize,
+    asked: bool,
     keys: Keys,
 }
 
@@ -129,6 +131,7 @@ impl Clipboard {
             snippet: None,
             taken_at: 0,
             reads: 0,
+            asked: false,
             keys,
         })
     }
@@ -319,6 +322,7 @@ impl Clipboard {
             );
         }
         if request.target == self.atoms.TARGETS {
+            self.asked |= request.selection == self.atoms.CLIPBOARD;
             let mut targets = vec![self.atoms.TARGETS, self.atoms.TIMESTAMP];
             if self.snippet.is_some() {
                 targets.extend(&self.text_targets);
@@ -464,6 +468,7 @@ impl System for Clipboard {
         }
         self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
         self.snippet = Some(text.as_bytes().to_vec());
+        self.asked = false;
         for selection in &mut self.selections {
             self.conn
                 .set_selection_owner(self.window, selection.atom, self.taken_at)
@@ -503,9 +508,23 @@ impl System for Clipboard {
             .is_some_and(|pointer| HELD.iter().any(|held| pointer.mask.contains(*held)))
     }
 
+    fn prepare(&mut self) -> Result<(), String> {
+        if self.keys == Keys::X11 {
+            return Ok(());
+        }
+        let until = Instant::now() + TAKEN_LIMIT;
+        while !self.asked {
+            let Some(event) = self.next_event(until) else {
+                return Err("The desktop didn't take the snippet.".into());
+            };
+            self.handle(event);
+        }
+        self.keys.get_ready(self)
+    }
+
     fn send_paste(&mut self) -> Result<(), String> {
         if self.keys != Keys::X11 {
-            return self.keys.paste();
+            return self.keys.paste(self);
         }
         let [shift, insert] = self.keycodes([SHIFT, INSERT])?;
         self.press(shift, true)?;
@@ -522,7 +541,7 @@ impl System for Clipboard {
 
     fn send_left(&mut self, count: usize) -> Result<(), String> {
         if self.keys != Keys::X11 {
-            return self.keys.left(count);
+            return self.keys.left(self, count);
         }
         let [left] = self.keycodes([LEFT])?;
         for _ in 0..count {

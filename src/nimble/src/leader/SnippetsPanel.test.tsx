@@ -1,6 +1,6 @@
 import userEvent from "@testing-library/user-event";
 import { act, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../test/mockCommands";
 import Overlay from "./Overlay";
 import type { SnippetSelector } from "./snippetFilter";
@@ -58,6 +58,33 @@ describe("the Snippets selector", () => {
     expect(screen.getAllByRole("option")).toHaveLength(1);
     await user.keyboard("{Enter}");
     expect(sent("pasteSnippet")).toEqual([expect.objectContaining({ name: "Sign-off" })]);
+  });
+
+  it("stays centred when the snippets load while the panel is still changing size", async () => {
+    let load: (selector: SnippetSelector) => void = () => {};
+    mockCommands({ leader_request: ({ request }) => request.kind === "snippets" ? new Promise<SnippetSelector>((done) => { load = done; }) : null });
+    let resizing = false;
+    const size = (name: "clientHeight" | "offsetHeight", value: () => number) => vi.spyOn(HTMLElement.prototype, name, "get").mockImplementation(value);
+    const canvas = size("clientHeight", () => 528);
+    const panel = size("offsetHeight", () => !resizing && screen.queryAllByRole("option").length ? 320 : 120);
+    const animate = (frames: Keyframe[]) => {
+      const changesSize = "height" in frames[0];
+      if (changesSize) resizing = true;
+      const move = { playState: "running", cancel: () => { move.playState = "idle"; if (changesSize) resizing = false; } };
+      return move;
+    };
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
+    try {
+      render(<Overlay leader={{ ...leader, helpMode: "always" }} platform="linux" />);
+      await userEvent.keyboard("s");
+      expect(resizing).toBe(true);
+      await act(async () => load(saved));
+      expect(document.querySelector<HTMLElement>(".ov-panel")!.style.top).toBe(`${(528 - 320) / 2}px`);
+    } finally {
+      canvas.mockRestore();
+      panel.mockRestore();
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
   });
 
   it("deletes the filter with Backspace, then goes back, and closes with Escape", async () => {

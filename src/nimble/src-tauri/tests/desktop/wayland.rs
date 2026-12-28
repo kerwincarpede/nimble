@@ -774,8 +774,11 @@ pub fn leader(shell: &dyn Shell) -> Result<(), String> {
     Ok(())
 }
 
-fn snippet_window(shell: &dyn Shell) -> Result<(Nimble, TestWindows), String> {
-    let nimble = Nimble::start()?;
+fn snippet_window(
+    shell: &dyn Shell,
+    vars: &[(&str, &str)],
+) -> Result<(Nimble, TestWindows), String> {
+    let nimble = Nimble::start_with_vars(vars)?;
     let windows = nimble.open_shell_windows(shell, 1)?;
     add_snippet(nimble.home())?;
     let app = title(1);
@@ -786,7 +789,17 @@ fn snippet_window(shell: &dyn Shell) -> Result<(Nimble, TestWindows), String> {
 }
 
 pub fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {
-    let (mut nimble, mut windows) = snippet_window(shell)?;
+    snippet_paste_with(shell, &[])
+}
+
+pub fn snippet_paste_with(shell: &dyn Shell, vars: &[(&str, &str)]) -> Result<(), String> {
+    const BEFORE: &str = "copied-before";
+    let (mut nimble, mut windows) = snippet_window(shell, vars)?;
+    wait_until("the test window copies its own text first", || {
+        windows.tell(&format!("copy {BEFORE}"))?;
+        holds(&mut windows, BEFORE)
+    })
+    .map_err(|error| explain(shell, &error))?;
     let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
     for expected in ["abcd", "ababcdcd"] {
         nimble.leader(paste.clone())?;
@@ -799,21 +812,29 @@ pub fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {
             }
         })
         .map_err(|error| explain(shell, &error))?;
+        wait_until("the clipboard holds what it did before", || {
+            holds(&mut windows, BEFORE)
+        })
+        .map_err(|error| explain(shell, &error))?;
     }
     Ok(())
 }
 
+fn holds(windows: &mut TestWindows, text: &str) -> Result<bool, String> {
+    let now = windows.clipboard()?;
+    if now == text {
+        Ok(true)
+    } else {
+        Err(format!("The clipboard holds {now}."))
+    }
+}
+
 pub fn snippet_copy(shell: &dyn Shell) -> Result<(), String> {
-    let (mut nimble, mut windows) = snippet_window(shell)?;
+    let (mut nimble, mut windows) = snippet_window(shell, &[])?;
     nimble.leader(json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 }))?;
     wait_until("the snippet is copied without its marker", || {
         shell.focus(&title(1))?;
-        let copied = windows.clipboard()?;
-        if copied == "abcd" {
-            Ok(true)
-        } else {
-            Err(format!("The clipboard holds {copied}."))
-        }
+        holds(&mut windows, "abcd")
     })
     .map_err(|error| explain(shell, &error))
 }

@@ -15,13 +15,18 @@ function Page() {
   return <ToastProvider><SnippetsPage draftState={draft} /></ToastProvider>;
 }
 
+const tidied = (snippet: Snippet): Snippet => ({
+  ...snippet,
+  apps: snippet.apps.filter((app, index, all) => all.findIndex((other) => other.toLowerCase() === app.toLowerCase()) === index),
+});
+
 function open(start: Snippet[] = [], refuse?: string) {
   const store = { snippets: start };
   mockCommands({
     snippets_request: ({ request }) => {
       if (request.kind === "save") {
         if (refuse) throw refuse;
-        store.snippets = [...store.snippets.filter(({ name }) => name !== request.previous), request.snippet];
+        store.snippets = [...store.snippets.filter(({ name }) => name !== request.previous), tidied(request.snippet)];
       } else if (request.kind === "delete") store.snippets = store.snippets.filter(({ name }) => name !== request.name);
       return { snippets: store.snippets };
     },
@@ -56,6 +61,21 @@ describe("Snippets page", () => {
     expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
     expect(store.snippets).toEqual([{ name: "Reply", text: "Hi , thanks{cursor}", apps: ["Slack", "Teams"] }]);
     expect(row("Reply")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows the apps as they were saved and has nothing left to save", async () => {
+    const user = userEvent.setup();
+    const store = open([review, address]);
+    await user.click(await screen.findByRole("button", { name: "PR review" }));
+    await user.clear(screen.getByLabelText("Works in"));
+    await user.type(screen.getByLabelText("Works in"), "Slack, slack , Teams,");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
+    expect(store.snippets).toContainEqual({ ...review, apps: ["Slack", "Teams"] });
+    expect(screen.getByLabelText("Works in")).toHaveValue("Slack, Teams");
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    await user.click(row("Address"));
+    expect(screen.getByLabelText("Name")).toHaveValue("Address");
   });
 
   it("finds, edits and deletes a snippet", async () => {

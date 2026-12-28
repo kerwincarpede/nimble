@@ -21,16 +21,24 @@ use crate::keyd::protocol::{
 };
 use crate::keyd::setup::{self, HelperState};
 
-static PRESSES: std::sync::Mutex<Option<std::sync::mpsc::Sender<Keys>>> =
+type Answer = std::sync::mpsc::Sender<bool>;
+
+static PRESSES: std::sync::Mutex<Option<std::sync::mpsc::Sender<(Keys, Answer)>>> =
     std::sync::Mutex::new(None);
 
-struct Pressing;
+struct Pressing {
+    asked: std::sync::mpsc::Receiver<(Keys, Answer)>,
+    waiting: std::collections::VecDeque<Answer>,
+}
 
 impl Pressing {
-    fn start() -> (Self, std::sync::mpsc::Receiver<Keys>) {
-        let (send, receive) = std::sync::mpsc::channel();
+    fn start() -> Self {
+        let (send, asked) = std::sync::mpsc::channel();
         *lock(&PRESSES) = Some(send);
-        (Self, receive)
+        Self {
+            asked,
+            waiting: std::collections::VecDeque::new(),
+        }
     }
 }
 
@@ -41,11 +49,23 @@ impl Drop for Pressing {
 }
 
 pub(crate) fn helper_keys(keys: Keys) -> Result<(), String> {
+    let limit = PRESS_LIMIT
+        + match keys {
+            Keys::Paste => Duration::ZERO,
+            Keys::Left { count } => Duration::from_millis(2) * count,
+        };
+    let (answer, pressed) = std::sync::mpsc::channel();
     lock(&PRESSES)
         .as_ref()
-        .and_then(|presses| presses.send(keys).ok())
-        .ok_or_else(|| "Turn on the keyboard helper to paste snippets.".into())
+        .and_then(|presses| presses.send((keys, answer)).ok())
+        .ok_or("Turn on the keyboard helper to paste snippets.")?;
+    match pressed.recv_timeout(limit) {
+        Ok(true) => Ok(()),
+        _ => Err("The keyboard helper didn't press the keys.".into()),
+    }
 }
+
+const PRESS_LIMIT: Duration = Duration::from_secs(2);
 
 const PING_EVERY: Duration = Duration::from_millis(100);
 const RETRY_EVERY: Duration = Duration::from_secs(2);
@@ -241,13 +261,14 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
     let mut pinged = Instant::now();
     let mut ready = false;
     let mut line = Vec::new();
-    let mut pressing: Option<(Pressing, std::sync::mpsc::Receiver<Keys>)> = None;
+    let mut pressing: Option<Pressing> = None;
     loop {
-        if let Some((_, presses)) = &pressing {
-            for keys in presses.try_iter() {
+        if let Some(pressing) = &mut pressing {
+            while let Ok((keys, answer)) = pressing.asked.try_recv() {
                 if !send(&Request::Press { keys }) {
                     return unavailable_reason();
                 }
+                pressing.waiting.push_back(answer);
             }
         }
         let (mut bindings, hyper, paused, open) = {
@@ -301,6 +322,14 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
                 ready = true;
                 pressing = Some(Pressing::start());
                 driver.capability(true, None);
+            }
+            Some(Event::Pressed { done }) => {
+                let answer = pressing
+                    .as_mut()
+                    .and_then(|pressing| pressing.waiting.pop_front());
+                if let Some(answer) = answer {
+                    let _ = answer.send(done);
+                }
             }
             Some(Event::Restarting { .. }) => return "The keyboard helper is restarting.".into(),
             Some(Event::Leader { id }) => {

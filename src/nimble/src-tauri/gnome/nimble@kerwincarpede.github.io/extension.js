@@ -53,6 +53,7 @@ const XML = `<node>
       <arg type="i" name="y" direction="in"/>
     </method>
     <method name="PasteKeys"/>
+    <method name="CopyText"><arg type="s" name="text" direction="in"/></method>
     <method name="LeftKeys"><arg type="u" name="count" direction="in"/></method>
     <method name="Focus"><arg type="t" name="id" direction="in"/></method>
     <method name="Raise"><arg type="t" name="id" direction="in"/></method>
@@ -614,6 +615,14 @@ export default class NimbleExtension extends Extension {
             } finally {
                 this._pressKey(Clutter.KEY_Shift_L, false);
             }
+        });
+    }
+
+    CopyTextAsync([text], invocation) {
+        this._run(invocation, () => {
+            const clipboard = St.Clipboard.get_default();
+            clipboard.set_text(St.ClipboardType.CLIPBOARD, text);
+            clipboard.set_text(St.ClipboardType.PRIMARY, text);
         });
     }
 

@@ -1,6 +1,7 @@
 //! Messages between Nimble and the helper: one JSON object per line over the
 //! helper's Unix socket. Nimble sends which keys to match; the helper answers
-//! only with which leader was used, never with the keys that were typed.
+//! only with which leader was used and whether keys Nimble asked for were
+//! pressed, never with the keys that were typed.
 
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +137,9 @@ pub enum Request {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    Pressed {
+        done: bool,
+    },
     Ready {
         version: String,
     },

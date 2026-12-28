@@ -42,12 +42,23 @@ const BUSY: &str = "Another app is using the clipboard. Try again.";
 thread_local! {
     static OFFERED: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
     static READS: Cell<usize> = const { Cell::new(0) };
+    static OFFERING: Cell<bool> = const { Cell::new(false) };
     static OWNED: Cell<bool> = const { Cell::new(false) };
 }
 
 enum Saved {
     Bytes(u32, Vec<u8>),
     Metafile(HENHMETAFILE),
+}
+
+fn gave_up(message: impl FnOnce() -> String) {
+    if cfg!(feature = "desktop-tests") {
+        eprintln!("Snippet clipboard: {}", message());
+    }
+}
+
+fn last_error() -> String {
+    windows::core::Error::from_thread().to_string()
 }
 
 struct Opened;
@@ -60,6 +71,7 @@ impl Opened {
             }
             std::thread::sleep(OPEN_PAUSE);
         }
+        gave_up(|| format!("it stayed open elsewhere: {}", last_error()));
         None
     }
 }
@@ -86,13 +98,15 @@ fn memory(bytes: &[u8]) -> Option<HGLOBAL> {
 
 fn put(format: u32, bytes: &[u8]) -> bool {
     let Some(memory) = memory(bytes) else {
+        gave_up(|| format!("no memory for format {format}: {}", last_error()));
         return false;
     };
-    let given = unsafe { SetClipboardData(format, Some(HANDLE(memory.0))) }.is_ok();
-    if !given {
+    let given = unsafe { SetClipboardData(format, Some(HANDLE(memory.0))) };
+    if let Err(error) = &given {
+        gave_up(|| format!("format {format} wasn't taken: {error}"));
         let _ = unsafe { GlobalFree(Some(memory)) };
     }
-    given
+    given.is_ok()
 }
 
 fn put_text() -> bool {
@@ -131,12 +145,18 @@ fn saved() -> Vec<Saved> {
         if !is_memory(format) && format != METAFILE {
             continue;
         }
-        let Ok(data) = (unsafe { GetClipboardData(format) }) else {
-            continue;
+        let data = match unsafe { GetClipboardData(format) } {
+            Ok(data) => data,
+            Err(error) => {
+                gave_up(|| format!("format {format} couldn't be saved: {error}"));
+                continue;
+            }
         };
         if format == METAFILE {
             let copy = unsafe { CopyEnhMetaFileW(HENHMETAFILE(data.0), PCWSTR::null()) };
-            if !copy.is_invalid() {
+            if copy.is_invalid() {
+                gave_up(|| "a metafile couldn't be saved".into());
+            } else {
                 saved.push(Saved::Metafile(copy));
             }
             continue;
@@ -144,7 +164,9 @@ fn saved() -> Vec<Saved> {
         let memory = HGLOBAL(data.0);
         unsafe {
             let from = GlobalLock(memory);
-            if !from.is_null() {
+            if from.is_null() {
+                gave_up(|| format!("format {format} couldn't be read: {}", last_error()));
+            } else {
                 let bytes = std::slice::from_raw_parts(from.cast::<u8>(), GlobalSize(memory));
                 saved.push(Saved::Bytes(format, bytes.to_vec()));
                 let _ = GlobalUnlock(memory);
@@ -167,7 +189,8 @@ unsafe extern "system" fn procedure(
             LRESULT(0)
         }
         WM_RENDERALLFORMATS => {
-            if let Some(_opened) = Opened::by(window)
+            if OFFERING.get()
+                && let Some(_opened) = Opened::by(window)
                 && owner() == Some(window)
             {
                 put_text();
@@ -175,6 +198,9 @@ unsafe extern "system" fn procedure(
             LRESULT(0)
         }
         WM_DESTROYCLIPBOARD => {
+            if OFFERING.get() {
+                gave_up(|| "another app replaced the snippet".into());
+            }
             OWNED.set(false);
             LRESULT(0)
         }
@@ -273,6 +299,8 @@ impl System for Clipboard {
         self.saved = saved();
         unsafe { EmptyClipboard() }.map_err(|error| error.to_string())?;
         OWNED.set(true);
+        OFFERING.set(true);
+        gave_up(|| format!("saved {} formats", self.saved.len()));
         for (name, value) in [
             (w!("ExcludeClipboardContentFromMonitorProcessing"), 0_u32),
             (w!("CanIncludeInClipboardHistory"), 0),
@@ -336,14 +364,31 @@ impl System for Clipboard {
     }
 
     fn owns(&mut self) -> bool {
-        OWNED.get() && owner() == Some(self.window)
+        let now = owner();
+        let ours = OWNED.get() && now == Some(self.window);
+        if !ours {
+            gave_up(|| {
+                format!(
+                    "not ours any more: told so {}, owner {now:?}, window {:?}",
+                    !OWNED.get(),
+                    self.window
+                )
+            });
+        }
+        ours
     }
 
     fn restore(&mut self) {
         let Some(_opened) = Opened::by(self.window) else {
             return self.keep();
         };
-        if !self.owns() || unsafe { EmptyClipboard() }.is_err() {
+        if !self.owns() {
+            return;
+        }
+        OFFERING.set(false);
+        if let Err(error) = unsafe { EmptyClipboard() } {
+            OFFERING.set(true);
+            gave_up(|| format!("it couldn't be emptied: {error}"));
             return;
         }
         for saved in self.saved.drain(..) {
@@ -352,7 +397,9 @@ impl System for Clipboard {
                     put(format, &bytes);
                 }
                 Saved::Metafile(copy) => {
-                    if unsafe { SetClipboardData(METAFILE, Some(HANDLE(copy.0))) }.is_err() {
+                    if let Err(error) = unsafe { SetClipboardData(METAFILE, Some(HANDLE(copy.0))) }
+                    {
+                        gave_up(|| format!("the metafile wasn't taken: {error}"));
                         let _ = unsafe { DeleteEnhMetaFile(Some(copy)) };
                     }
                 }
@@ -363,17 +410,19 @@ impl System for Clipboard {
     fn keep(&mut self) {
         if let Some(_opened) = Opened::by(self.window)
             && self.owns()
+            && put_text()
         {
-            put_text();
+            OFFERING.set(false);
         }
     }
 }
 
-pub(super) fn paste(placed: Placed) -> Result<Outcome, String> {
+pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
     std::thread::spawn(move || {
         READS.set(0);
         OWNED.set(false);
-        run(&mut Clipboard::new()?, &placed, true)
+        OFFERING.set(false);
+        run(&mut Clipboard::new()?, &placed, true, held)
     })
     .join()
     .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))

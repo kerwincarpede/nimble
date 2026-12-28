@@ -54,12 +54,13 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const [reporting, setReporting] = useState(initialError !== undefined);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const before = useRef<{ opened: number; depth: number; waiting: boolean; bounds: Bounds } | null>(null);
+  const before = useRef<{ opened: number; depth: number; loaded: boolean; waiting: boolean; bounds: Bounds } | null>(null);
   const rootScroll = useRef(0);
   const leaveTimer = useRef<number | undefined>(undefined);
   const pressedChoice = useRef<{ button: HTMLButtonElement; path: string[] } | null>(null);
   const selecting = !reporting && itemAt(leader.items, path)?.type === "snippets";
   const snippets = useSnippetSelector(selecting ? `${opened} ${path.join(" ")}` : null);
+  const loaded = snippets.total !== null || snippets.error !== null;
   const focus = useCallback(() => {
     if (capture === undefined) (root.current?.querySelector<HTMLElement>(".ov-find") ?? root.current)?.focus();
   }, [capture]);
@@ -279,7 +280,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (!canvas || !surface) return;
     const settle = () => placePanel(canvas, surface, place, anchor);
     // A resize in progress already ends in the right place, and its size is not the panel's own.
-    if (before.current?.depth !== path.length) stopResize(surface);
+    if (before.current?.depth !== path.length || before.current.loaded !== loaded) stopResize(surface);
     if (!resizing(surface)) settle();
     const resettle = () => {
       stopResize(surface);
@@ -293,7 +294,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     const surface = panel.current;
     if (!surface || leaving) return;
     const last = before.current;
-    const now = { opened, depth: path.length, waiting, bounds: boundsOf(surface) };
+    const now = { opened, depth: path.length, loaded, waiting, bounds: boundsOf(surface) };
     before.current = now;
     if (!last || last.opened !== opened) {
       openMenu(surface, skin, motion, place, anchor?.[0], waiting, showing);
@@ -304,7 +305,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     } else if (last.waiting && !waiting) {
       revealHelp(surface, skin, motion);
     }
-  }, [opened, path, waiting, showing, leaving, skin, motion, place, anchor]);
+  }, [opened, path, loaded, waiting, showing, leaving, skin, motion, place, anchor]);
 
   useMenuGlass(root, nativeGlass && alpha < 1);
 

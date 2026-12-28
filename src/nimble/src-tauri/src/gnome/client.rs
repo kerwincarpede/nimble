@@ -226,6 +226,10 @@ impl Shell {
         self.call("PasteKeys", &())
     }
 
+    pub fn copy_text(&self, text: &str) -> Result<(), String> {
+        self.call("CopyText", &(text,))
+    }
+
     pub fn left_keys(&self, count: u32) -> Result<(), String> {
         self.call("LeftKeys", &(count,))
     }

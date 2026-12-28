@@ -296,7 +296,7 @@ async function gnomeDesktop(older) {
   }, logind.failed, 'The stand-in for logind did not start within 20 seconds.');
   session.DBUS_SESSION_BUS_ADDRESS = await bus();
   const displays = ['--virtual-monitor', '1280x800', '--virtual-monitor', '1280x800'];
-  const shell = start('gnome-shell', ['--headless', '--wayland', '--no-x11', '--unsafe-mode', ...displays], {
+  const shell = start('gnome-shell', ['--headless', '--wayland', '--unsafe-mode', ...displays], {
     env: { ...isolated, ...session, ...system },
     stdio: ['ignore', 'ignore', process.env.NIMBLE_DESKTOP_SHELL_LOG === '1' ? 'inherit' : 'ignore'],
   });

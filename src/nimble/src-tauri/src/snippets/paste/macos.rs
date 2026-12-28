@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation, EventField, KeyCode};
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -12,9 +12,10 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSPasteboardWriting,
 };
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use super::System;
+use crate::leader::OVERLAY;
 use crate::leader::input::REPLAY_TAG;
 
 const TRANSIENT: &str = "org.nspasteboard.TransientType";
@@ -24,6 +25,9 @@ const LETTER_V: u16 = 9;
 const TYPING_KEYS: std::ops::Range<u16> = 0..51;
 const LEFT_AT_ONCE: usize = 16;
 const LEFT_PAUSE: Duration = Duration::from_millis(8);
+const MENU_LIMIT: Duration = Duration::from_secs(1);
+const MENU_EVERY: Duration = Duration::from_millis(10);
+const MENU_GONE_FOR: usize = 10;
 const UNAVAILABLE: &str = "Nimble couldn't use the clipboard. Try again.";
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -109,16 +113,34 @@ fn paste_key() -> u16 {
         .unwrap_or(LETTER_V)
 }
 
-fn press(key: u16, flags: CGEventFlags) -> Result<(), String> {
+fn key_events(keys: &[(u16, bool, CGEventFlags)]) -> Result<Vec<CGEvent>, String> {
     let source = CGEventSource::new(CGEventSourceStateID::Private).map_err(|()| UNAVAILABLE)?;
-    for down in [true, false] {
-        let event = CGEvent::new_keyboard_event(source.clone(), key, down)
-            .map_err(|()| UNAVAILABLE.to_owned())?;
-        event.set_flags(flags);
-        event.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
+    keys.iter()
+        .map(|(key, down, flags)| {
+            let event = CGEvent::new_keyboard_event(source.clone(), *key, *down)
+                .map_err(|()| UNAVAILABLE.to_owned())?;
+            event.set_flags(*flags);
+            event.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
+            Ok(event)
+        })
+        .collect()
+}
+
+fn press(keys: &[(u16, bool, CGEventFlags)]) -> Result<(), String> {
+    for event in key_events(keys)? {
         event.post(CGEventTapLocation::HID);
     }
     Ok(())
+}
+
+const fn command_and(key: u16) -> [(u16, bool, CGEventFlags); 4] {
+    let command = CGEventFlags::CGEventFlagCommand;
+    [
+        (KeyCode::COMMAND, true, command),
+        (key, true, command),
+        (key, false, command),
+        (KeyCode::COMMAND, false, CGEventFlags::CGEventFlagNull),
+    ]
 }
 
 impl Mac {
@@ -183,12 +205,29 @@ impl System for Mac {
         down & held.bits() != 0
     }
 
+    fn prepare(&mut self) -> Result<(), String> {
+        let Some(menu) = self.app.get_webview_window(OVERLAY) else {
+            return Ok(());
+        };
+        let until = Instant::now() + MENU_LIMIT;
+        let mut gone_for = 0;
+        while gone_for < MENU_GONE_FOR {
+            if Instant::now() >= until {
+                return Err("The leader menu kept the keyboard.".into());
+            }
+            let has_keys = menu.is_focused().unwrap_or(false);
+            gone_for = if has_keys { 0 } else { gone_for + 1 };
+            std::thread::sleep(MENU_EVERY);
+        }
+        Ok(())
+    }
+
     fn send_paste(&mut self) -> Result<(), String> {
         if !crate::macos_ax::process_trusted() {
             return Err("Nimble needs Accessibility to paste.".into());
         }
         let key = self.on_main(paste_key).unwrap_or(LETTER_V);
-        press(key, CGEventFlags::CGEventFlagCommand)
+        press(&command_and(key))
     }
 
     fn reads(&self) -> usize {
@@ -198,7 +237,10 @@ impl System for Mac {
     fn send_left(&mut self, count: usize) -> Result<(), String> {
         let flags = CGEventFlags::CGEventFlagNumericPad | CGEventFlags::CGEventFlagSecondaryFn;
         for sent in 1..=count {
-            press(KeyCode::LEFT_ARROW, flags)?;
+            press(&[
+                (KeyCode::LEFT_ARROW, true, flags),
+                (KeyCode::LEFT_ARROW, false, flags),
+            ])?;
             if sent % LEFT_AT_ONCE == 0 {
                 std::thread::sleep(LEFT_PAUSE);
             }
@@ -254,5 +296,18 @@ impl System for Mac {
             mark(&item);
             write(&board, &[item]);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pasting_lets_go_of_command_last() {
+        let [first, .., last] = command_and(LETTER_V);
+        assert_eq!((first.0, first.1), (KeyCode::COMMAND, true));
+        assert_eq!((last.0, last.1), (KeyCode::COMMAND, false));
+        assert!(last.2.is_empty());
     }
 }

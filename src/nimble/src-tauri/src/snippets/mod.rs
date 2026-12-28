@@ -131,12 +131,12 @@ pub(crate) fn select(app: &AppHandle) -> Result<Selector, String> {
     ))
 }
 
-pub(crate) fn paste_named(app: &AppHandle, name: &str) -> Result<Outcome, String> {
+pub(crate) fn paste_named(app: &AppHandle, name: &str, held: bool) -> Result<Outcome, String> {
     let library = read(&app.state::<RuntimeState>().store())?;
     let snippet = library
         .find(name)
         .ok_or("That snippet was removed. Open the menu again.")?;
-    let outcome = paste::paste(app, text::placed(&snippet.text))?;
+    let outcome = paste::paste(app, text::placed(&snippet.text), held)?;
     recent::note(&used_file(app)?, name);
     Ok(outcome)
 }

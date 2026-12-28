@@ -57,12 +57,13 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
     setProblem(null);
     setDraft(wanted);
   };
-  const send = async (change: SnippetRequest, after: SnippetDraft | null, done: string) => {
+  const send = async (change: SnippetRequest, after: (saved: Snippet[]) => SnippetDraft | null, done: string) => {
     if (busy) return;
     setBusy(true);
     try {
-      setSaved((await request(change)).snippets);
-      setDraft(after);
+      const { snippets } = await request(change);
+      setSaved(snippets);
+      setDraft(after(snippets));
       setNext(null);
       setProblem(null);
       toast(done);
@@ -77,7 +78,7 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
     const snippet = snippetOf(draft);
     if (!snippet.name) return setProblem("Give the snippet a name.");
     if (!unmarked(snippet.text).trim()) return setProblem("Give the snippet some text.");
-    void send({ kind: "save", previous: draft.previous, snippet }, draftOf(snippet), "Snippet saved");
+    void send({ kind: "save", previous: draft.previous, snippet }, (now) => draftOf(now.find(({ name }) => name === snippet.name) ?? snippet), "Snippet saved");
   };
   const insertCursor = () => {
     const field = textField.current;
@@ -143,7 +144,7 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
             <div className="snip-foot">
               <button type="submit" className="btn ink" disabled={!dirty || busy}>Save</button>
               {(dirty || !draft.previous) && <button type="button" className="btn" onClick={() => { setProblem(null); setDraft(draft.previous ? draftOf(saved.find(({ name }) => name === draft.previous)) : null); }}>{draft.previous ? "Discard" : "Cancel"}</button>}
-              {draft.previous && <InlineConfirm key={draft.previous} action="Delete…" confirmLabel="Delete" onConfirm={() => { if (draft.previous) void send({ kind: "delete", name: draft.previous }, null, "Snippet deleted"); }} />}
+              {draft.previous && <InlineConfirm key={draft.previous} action="Delete…" confirmLabel="Delete" onConfirm={() => { if (draft.previous) void send({ kind: "delete", name: draft.previous }, () => null, "Snippet deleted"); }} />}
             </div>
           </form>
         ) : (

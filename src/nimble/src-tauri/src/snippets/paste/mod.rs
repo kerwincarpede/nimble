@@ -30,6 +30,9 @@ trait System {
     fn offer(&mut self, text: &str) -> Result<(), String>;
     fn pump(&mut self, time: Duration);
     fn modifiers_down(&mut self) -> bool;
+    fn prepare(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     fn send_paste(&mut self) -> Result<(), String>;
     fn reads(&self) -> usize;
     fn send_left(&mut self, count: usize) -> Result<(), String>;
@@ -49,11 +52,22 @@ fn wait<S: System>(system: &mut S, limit: Duration, done: impl Fn(&mut S) -> boo
     done(system)
 }
 
-fn run(system: &mut impl System, placed: &Placed, reads_once: bool) -> Result<Outcome, String> {
+fn run(
+    system: &mut impl System,
+    placed: &Placed,
+    reads_once: bool,
+    held: bool,
+) -> Result<Outcome, String> {
     system.offer(&placed.text)?;
-    let ready = wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down());
+    let ready = !held
+        && wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down())
+        && system.prepare().is_ok();
     let before = system.reads();
-    if !ready || system.send_paste().is_err() {
+    let pressed = ready && system.send_paste().is_ok();
+    if cfg!(feature = "desktop-tests") {
+        eprintln!("Snippet paste: ready {ready}, keys pressed {pressed}, reads before {before}");
+    }
+    if !pressed {
         system.keep();
         return Ok(Outcome::Copied);
     }
@@ -82,13 +96,13 @@ pub(crate) fn how_to_paste() -> &'static str {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub(crate) fn paste(app: &tauri::AppHandle, placed: Placed) -> Result<Outcome, String> {
+pub(crate) fn paste(app: &tauri::AppHandle, placed: Placed, held: bool) -> Result<Outcome, String> {
     #[cfg(target_os = "linux")]
-    return linux::paste(placed);
+    return linux::paste(placed, held);
     #[cfg(target_os = "macos")]
-    return run(&mut macos::Mac::new(app), &placed, true);
+    return run(&mut macos::Mac::new(app), &placed, true, held);
     #[cfg(target_os = "windows")]
-    return windows::paste(placed);
+    return windows::paste(placed, held);
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     Err("Snippets can't be pasted on this system.".into())
 }
@@ -104,6 +118,8 @@ mod tests {
         reads_after_keys: bool,
         held_for: usize,
         refuses_keys: bool,
+        unprepared: bool,
+        read_while_preparing: bool,
         replaced: bool,
         log: Vec<String>,
     }
@@ -119,6 +135,14 @@ mod tests {
         }
         fn modifiers_down(&mut self) -> bool {
             self.held_for > 0
+        }
+        fn prepare(&mut self) -> Result<(), String> {
+            self.reads += usize::from(self.read_while_preparing);
+            if self.unprepared {
+                Err("not taken".into())
+            } else {
+                Ok(())
+            }
         }
         fn send_paste(&mut self) -> Result<(), String> {
             assert_eq!(self.held_for, 0, "a modifier was still held");
@@ -161,7 +185,10 @@ mod tests {
             held_for: 20,
             ..Fake::default()
         };
-        assert_eq!(run(&mut system, &placed(3), false), Ok(Outcome::Pasted));
+        assert_eq!(
+            run(&mut system, &placed(3), false, false),
+            Ok(Outcome::Pasted)
+        );
         assert_eq!(system.clipboard, "Hello");
         assert_eq!(system.log, ["offer", "paste", "left 3", "restore"]);
     }
@@ -172,7 +199,10 @@ mod tests {
             reads: 1,
             ..Fake::default()
         };
-        assert_eq!(run(&mut system, &placed(3), false), Ok(Outcome::Copied));
+        assert_eq!(
+            run(&mut system, &placed(3), false, false),
+            Ok(Outcome::Copied)
+        );
         assert_eq!(system.log, ["offer", "paste", "keep"]);
     }
 
@@ -182,7 +212,10 @@ mod tests {
             reads: 1,
             ..Fake::default()
         };
-        assert_eq!(run(&mut system, &placed(0), true), Ok(Outcome::Pasted));
+        assert_eq!(
+            run(&mut system, &placed(0), true, false),
+            Ok(Outcome::Pasted)
+        );
         assert_eq!(system.log, ["offer", "paste", "restore"]);
     }
 
@@ -197,10 +230,40 @@ mod tests {
                 held_for: usize::MAX,
                 ..Fake::default()
             },
+            Fake {
+                unprepared: true,
+                ..Fake::default()
+            },
         ] {
-            assert_eq!(run(&mut system, &placed(3), false), Ok(Outcome::Copied));
+            assert_eq!(
+                run(&mut system, &placed(3), false, false),
+                Ok(Outcome::Copied)
+            );
             assert_eq!(system.log, ["offer", "keep"]);
         }
+    }
+
+    #[test]
+    fn a_modifier_held_while_the_menu_was_open_leaves_it_copied() {
+        let mut system = Fake::default();
+        assert_eq!(
+            run(&mut system, &placed(3), false, true),
+            Ok(Outcome::Copied)
+        );
+        assert_eq!(system.log, ["offer", "keep"]);
+    }
+
+    #[test]
+    fn a_read_before_the_keys_is_not_taken_for_the_paste() {
+        let mut system = Fake {
+            read_while_preparing: true,
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &placed(3), false, false),
+            Ok(Outcome::Copied)
+        );
+        assert_eq!(system.log, ["offer", "paste", "keep"]);
     }
 
     #[test]
@@ -210,7 +273,10 @@ mod tests {
             replaced: true,
             ..Fake::default()
         };
-        assert_eq!(run(&mut system, &placed(0), false), Ok(Outcome::Pasted));
+        assert_eq!(
+            run(&mut system, &placed(0), false, false),
+            Ok(Outcome::Pasted)
+        );
         assert_eq!(system.log, ["offer", "paste"]);
     }
 }

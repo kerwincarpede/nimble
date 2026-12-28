@@ -1537,6 +1537,14 @@ fn snippet_paste() -> Result<(), String> {
     add_snippet(nimble.home())?;
     wait_for_input(&mut nimble)?;
     pasteboard("pbcopy", BEFORE)?;
+    wait_until("the clipboard holds the text copied first", || {
+        let now = pasteboard("pbpaste", "")?;
+        if now == BEFORE {
+            Ok(true)
+        } else {
+            Err(format!("It holds {now:?}."))
+        }
+    })?;
     system.focus(&title(1))?;
     open_tap_leader(&system)?;
     let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
@@ -1547,7 +1555,11 @@ fn snippet_paste() -> Result<(), String> {
             if field["text"] == text {
                 Ok(true)
             } else {
-                Err(format!("Its field is {field}."))
+                Err(format!(
+                    "Its field is {field}, {:?} has focus and the leader menu is shown: {:?}.",
+                    system.focused(),
+                    system.shown(LEADER_MENU)
+                ))
             }
         })
     };

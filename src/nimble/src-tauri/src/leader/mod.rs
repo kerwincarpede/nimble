@@ -926,9 +926,9 @@ async fn run_snippet(
     exit: &Exit,
 ) -> Result<Value, String> {
     #[cfg(target_os = "linux")]
-    if input::session() == input::Session::Wayland {
-        wait_for_free_modifiers(app).await;
-    }
+    let held = input::session() == input::Session::Wayland && !wait_for_free_modifiers(app).await;
+    #[cfg(not(target_os = "linux"))]
+    let held = false;
     let (menu, _) = menu.claim(app, exit).await?;
     if exit.released() {
         exit.hide_now(app).await;
@@ -950,7 +950,7 @@ async fn run_snippet(
             state.native.pause(true);
             std::thread::sleep(CLOSE_SETTLE);
         }
-        let outcome = crate::snippets::paste_named(&handle, &name);
+        let outcome = crate::snippets::paste_named(&handle, &name, held);
         if own_key {
             state.native.pause(false);
         }
@@ -965,7 +965,7 @@ async fn run_snippet(
 }
 
 #[cfg(target_os = "linux")]
-async fn wait_for_free_modifiers(app: &AppHandle) {
+async fn wait_for_free_modifiers(app: &AppHandle) -> bool {
     use gtk::gdk::{Display, Keymap, ModifierType};
 
     const LIMIT: Duration = Duration::from_secs(3);
@@ -976,7 +976,7 @@ async fn wait_for_free_modifiers(app: &AppHandle) {
         | ModifierType::MOD5_MASK
         | ModifierType::SUPER_MASK;
     let app = app.clone();
-    let _ = runtime::blocking(move || {
+    runtime::blocking(move || {
         wait_for(
             || {
                 let (reply, free) = std::sync::mpsc::channel();
@@ -986,13 +986,14 @@ async fn wait_for_free_modifiers(app: &AppHandle) {
                         .map(|keymap| ModifierType::from_bits_truncate(keymap.modifier_state()));
                     let _ = reply.send(state.is_none_or(|state| !state.intersects(held)));
                 });
-                asked.is_err() || free.recv().unwrap_or(true)
+                asked.is_err() || free.recv_timeout(LIMIT).unwrap_or(false)
             },
             LIMIT,
             Duration::from_millis(10),
-        );
+        )
     })
-    .await;
+    .await
+    .unwrap_or(false)
 }
 
 async fn switch_for_opens_on(

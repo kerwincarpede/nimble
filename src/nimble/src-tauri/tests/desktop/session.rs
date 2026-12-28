@@ -1033,6 +1033,11 @@ impl Nimble {
         Self::start_home(new_home()?, &[])
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn start_with_vars(vars: &[(&str, &str)]) -> Result<Self, String> {
+        Self::start_home(new_home()?, vars)
+    }
+
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start_with_settings(extra: &str) -> Result<Self, String> {
         let home = new_home()?;

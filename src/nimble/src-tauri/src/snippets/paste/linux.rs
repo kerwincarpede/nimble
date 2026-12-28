@@ -1,13 +1,17 @@
 use std::os::fd::{AsFd, AsRawFd};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use super::{Outcome, System, run};
+use crate::keyd::protocol::Keys as Press;
 use crate::snippets::text::Placed;
 use crate::wayland::Session;
 
 pub(super) const HINT: &str = "x-kde-passwordManagerHint";
 pub(super) const TEXT_TYPES: [&str; 4] =
     ["text/plain;charset=utf-8", "text/plain", "STRING", "TEXT"];
+const ANSWER_EVERY: Duration = Duration::from_millis(10);
+const NOTICED: Duration = Duration::from_millis(100);
 const SERVE_EVERY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,23 +34,44 @@ impl Keys {
         }
     }
 
-    pub(super) fn paste(self) -> Result<(), String> {
-        match self {
-            Self::Gnome => crate::gnome::client::Shell::shared()?.paste_keys(),
-            Self::Helper => crate::leader::input::helper_keys(crate::keyd::protocol::Keys::Paste),
-            Self::X11 | Self::Virtual => Err(NO_KEYS.into()),
+    fn press_now(self, keys: Press) -> Result<(), String> {
+        match (self, keys) {
+            (Self::Gnome, Press::Paste) => crate::gnome::client::Shell::shared()?.paste_keys(),
+            (Self::Gnome, Press::Left { count }) => {
+                crate::gnome::client::Shell::shared()?.left_keys(count)
+            }
+            (Self::Helper, keys) => crate::leader::input::helper_keys(keys),
+            (Self::X11 | Self::Virtual, _) => Err(NO_KEYS.into()),
         }
     }
 
-    pub(super) fn left(self, count: usize) -> Result<(), String> {
-        let count = u32::try_from(count).map_err(|error| error.to_string())?;
-        match self {
-            Self::Gnome => crate::gnome::client::Shell::shared()?.left_keys(count),
-            Self::Helper => {
-                crate::leader::input::helper_keys(crate::keyd::protocol::Keys::Left { count })
+    pub(super) fn press(self, system: &mut impl System, keys: Press) -> Result<(), String> {
+        let (send, pressed) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(self.press_now(keys));
+        });
+        loop {
+            match pressed.try_recv() {
+                Ok(outcome) => return outcome,
+                Err(TryRecvError::Empty) => system.pump(ANSWER_EVERY),
+                Err(TryRecvError::Disconnected) => return Err(NO_KEYS.into()),
             }
-            Self::X11 | Self::Virtual => Err(NO_KEYS.into()),
         }
+    }
+
+    pub(super) fn paste(self, system: &mut impl System) -> Result<(), String> {
+        self.press(system, Press::Paste)
+    }
+
+    pub(super) fn left(self, system: &mut impl System, count: usize) -> Result<(), String> {
+        let count = u32::try_from(count).map_err(|error| error.to_string())?;
+        self.press(system, Press::Left { count })
+    }
+
+    pub(super) fn get_ready(self, system: &mut impl System) -> Result<(), String> {
+        self.press(system, Press::Left { count: 0 })?;
+        system.pump(NOTICED);
+        Ok(())
     }
 }
 
@@ -66,42 +91,53 @@ pub(super) fn readable(source: &impl AsFd, limit: Duration) -> bool {
     unsafe { libc::poll(&raw mut poll, 1, limit) > 0 }
 }
 
-fn serve(
-    connect: impl FnOnce() -> Result<Box<dyn FnOnce(&Reply)>, String> + Send + 'static,
-) -> Result<Outcome, String> {
+type Reply = std::sync::mpsc::Sender<Result<Outcome, String>>;
+
+fn serve(work: impl FnOnce(&Reply) + Send + 'static) -> Result<Outcome, String> {
     let (reply, outcome) = std::sync::mpsc::channel();
-    std::thread::spawn(move || match connect() {
-        Ok(work) => work(&reply),
-        Err(error) => {
-            let _ = reply.send(Err(error));
-        }
-    });
+    std::thread::spawn(move || work(&reply));
     outcome
         .recv()
         .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
 }
 
-type Reply = std::sync::mpsc::Sender<Result<Outcome, String>>;
-
-fn work(mut clipboard: impl Content + 'static, placed: Placed) -> Box<dyn FnOnce(&Reply)> {
-    Box::new(move |reply| {
-        let outcome = run(&mut clipboard, &placed, false);
-        let done = outcome.is_err();
-        let _ = reply.send(outcome);
-        while !done && clipboard.serving() {
-            clipboard.pump(SERVE_EVERY);
-        }
-    })
+fn work(mut clipboard: impl Content, placed: &Placed, held: bool, reply: &Reply) {
+    let outcome = run(&mut clipboard, placed, false, held);
+    let done = outcome.is_err();
+    let _ = reply.send(outcome);
+    while !done && clipboard.serving() {
+        clipboard.pump(SERVE_EVERY);
+    }
 }
 
-pub(super) fn paste(placed: Placed) -> Result<Outcome, String> {
+fn copy_only(text: &str) -> Outcome {
+    let by_shell = crate::gnome::client::Shell::shared().and_then(|shell| shell.copy_text(text));
+    if by_shell.is_err() {
+        let text = text.to_owned();
+        gtk::glib::MainContext::default().invoke(move || {
+            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&text);
+            gtk::Clipboard::get(&gtk::gdk::SELECTION_PRIMARY).set_text(&text);
+        });
+    }
+    Outcome::Copied
+}
+
+pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
     let keys = Keys::here();
-    serve(move || {
+    serve(move |reply| {
         if keys != Keys::X11
             && let Some(clipboard) = super::wayland::Clipboard::connect(keys)
         {
-            return Ok(work(clipboard, placed));
+            return work(clipboard, &placed, held, reply);
         }
-        super::x11::Clipboard::connect(keys).map(|clipboard| work(clipboard, placed))
+        match super::x11::Clipboard::connect(keys) {
+            Ok(clipboard) => work(clipboard, &placed, held, reply),
+            Err(_) if keys != Keys::X11 => {
+                let _ = reply.send(Ok(copy_only(&placed.text)));
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
     })
 }

@@ -33,6 +33,7 @@ pub struct Presses {
     keyboard: Option<Virtual>,
     waiting: VecDeque<(u16, i32)>,
     next: Option<Instant>,
+    owed: bool,
 }
 
 impl Presses {
@@ -42,29 +43,36 @@ impl Presses {
             self.next = Some(now + NOTICED_AFTER);
         }
         self.waiting.extend(edges(keys));
+        self.owed = true;
         Ok(())
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        (!self.waiting.is_empty()).then(|| self.next.unwrap_or_else(Instant::now))
+        self.owed.then(|| self.next.unwrap_or_else(Instant::now))
     }
 
-    pub fn tick(&mut self, now: Instant) {
-        if self.waiting.is_empty() || self.next.is_some_and(|next| now < next) {
-            return;
+    pub fn tick(&mut self, now: Instant) -> bool {
+        if !self.owed || self.next.is_some_and(|next| now < next) {
+            return false;
+        }
+        if self.waiting.is_empty() {
+            self.owed = false;
+            return true;
         }
         let Some(keyboard) = &mut self.keyboard else {
-            return;
+            return false;
         };
         for (code, value) in self.waiting.drain(..AT_ONCE.min(self.waiting.len())) {
             let _ = keyboard.key(code, value);
         }
         self.next = Some(now + EVERY);
+        false
     }
 
     pub fn stop(&mut self) {
         self.waiting.clear();
         self.next = None;
+        self.owed = false;
         self.keyboard = None;
     }
 }
@@ -72,6 +80,21 @@ impl Presses {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_answers_once_after_the_new_keyboard_is_noticed_and_the_keys_are_out() {
+        let start = Instant::now();
+        let mut presses = Presses {
+            next: Some(start + NOTICED_AFTER),
+            owed: true,
+            ..Presses::default()
+        };
+        assert_eq!(presses.deadline(), Some(start + NOTICED_AFTER));
+        assert!(!presses.tick(start));
+        assert!(presses.tick(start + NOTICED_AFTER));
+        assert!(!presses.tick(start + NOTICED_AFTER));
+        assert_eq!(presses.deadline(), None);
+    }
 
     #[test]
     fn only_shift_insert_and_left_are_ever_pressed_and_each_is_let_go() {

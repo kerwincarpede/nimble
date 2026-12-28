@@ -17,6 +17,7 @@ type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
     ("Sway: a snippet is pasted at the cursor", || {
+        let _keyboard = KeyboardLeftPluggedIn::new()?;
         on_sway(wayland::snippet_paste)
     }),
     ("Sway: the bar reserves its space", bar_reserves_space),
