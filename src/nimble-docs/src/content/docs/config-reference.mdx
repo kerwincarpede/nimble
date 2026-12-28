@@ -236,7 +236,7 @@ accounts = [
 | --- | --- | --- |
 | `display` | `"lowest"` (**Lowest balance**), `"byProvider"` (**Rings**) or `"numbers"` (**Numbers**) | `"byProvider"` |
 | `intervalMinutes` | `1`, `2`, `5`, `10`, `15` or `30` | `5` |
-| `accounts` | The accounts you added in **Configure…**, in order | `[]` |
+| `accounts` | The accounts you added with **Add account**, in order | `[]` |
 
 These apply on every display.
 
@@ -493,7 +493,7 @@ exe = "obs64.exe"
 manage = "exclude"
 ```
 
-`manage` is `"float"` for **Float on its Workspace**, `"exclude"` for **Exclude from management**, or `"tile"` to keep matching windows in the layout. `platform` is `"macos"`, `"windows"` or `"linux"`, and `label` is the name the page shows. Use identifiers for one system in each rule: `bundleId` or `appName` on macOS, `exe` or `aumid` on Windows, and `desktopId` or `wmClass` on Linux. See [how each one matches](/nimble/workspace-rules/#app-rules).
+Every rule needs `manage`: `"float"` for **Float on its Workspace**, `"exclude"` for **Exclude from management**, or `"tile"` to keep matching windows in the layout. `platform` is `"macos"`, `"windows"` or `"linux"`, and `label` is the name the page shows. Use identifiers for one system in each rule: `bundleId` or `appName` on macOS, `exe` or `aumid` on Windows, and `desktopId` or `wmClass` on Linux. See [how each one matches](/nimble/workspace-rules/#app-rules).
 
 Nimble still reads older `[[tiling.float]]` and `[[tiling.exclude]]` rules. When you change one of those apps on the **App rules** page, Nimble moves its rule to `[[tiling.rules]]`.
 

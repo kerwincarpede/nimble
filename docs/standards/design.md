@@ -47,7 +47,7 @@ The Hyper mark blends accent into signal through OKLCH, the one place the two me
 
 - **Instrument Sans** (`--ui`) for the interface, at 13.5 px with tabular figures.
 - **IBM Plex Mono** (`--mono`) for anything you could type: keys, commands, paths, URLs, and small uppercase eyebrows.
-- The Workspace bar uses **Geist** at 13 points with tabular figures and **Geist Mono** for keys, paths and section labels.
+- The Workspace bar uses **Geist** at 13 points with tabular figures and **Geist Mono** for keys, paths and section labels. Some themes differ: Ember and Overdrive use Geist Mono throughout, Overdrive at 12 points; Orchid sets figures and headings in **Space Grotesk**; Folio sets headings in **Newsreader**.
 - Headings are short, semi-bold and slightly tight (`letter-spacing` around `-0.03em`).
 
 ## Shape
@@ -70,9 +70,9 @@ The bar's motion comes from its theme, not the app tokens. Each shipped theme ha
 
 **Monolith** (`nimble`, drop and glide) moves as follows.
 
-- **Opening.** When the bar appears, capsules drop in one after another and the notch extension unrolls from the top edge.
+- **Opening.** When the bar appears, capsules drop in one after another. A tab round the camera unrolls from the top edge.
 - **Hover and press.** A capsule settles half a point under the pointer; a pressed reading or Workspace shrinks slightly and springs back.
-- **Switching.** On a Mac with the bar at the bottom or a side, the Workspaces can sit in a tab round the camera. After a switch, a light runs along that tab the way it went.
+- **Switching.** On a Mac with a notch and the bar at the bottom or a side, the Workspaces sit in a tab round the camera. After a switch, a light runs along that tab the way it went.
 - **Panels.** A panel grows from the capsule that holds its reading. A panel that replaces another moves across from it, and a closing panel shrinks back into its capsule before the window lets it go.
 
 The other themes:
@@ -87,10 +87,10 @@ The other themes:
 
 Whatever the theme:
 
-- **Switching Workspaces.** The new Workspace's slot is highlighted in full on the first frame, so the bar never trails the windows. Only the old highlight moves: it fades out over 80 ms. A switch within 300 ms of the last one has no motion at all.
+- **Switching Workspaces.** The new Workspace's slot is highlighted in full on the first frame, so the bar never trails the windows. Apart from Monolith's light and Halo's rim, only the old highlight moves: it fades out over 80 ms. A switch within 300 ms of the last one has no motion at all.
 - **Bench progress.** The card takes the theme's colours. It unfolds from the camera or the bar's edge and folds back into it, with no overshoot. Its text fades in after the shape starts growing and fades out first. Orchid's is two islands that unfold 40 ms apart.
-- **Layout changes.** The notice takes the theme's colours and grows out of the notch extension or the bar as one shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. On a bar, it hangs only where the bar is wide enough to hold it; anywhere else, and always with Tide, it floats 6 points clear as a card. On a bottom bar it opens upwards. **All layouts** is always one row. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
-- Only transform, opacity and clip-path animate, and nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every theme.
+- **Layout changes.** The notice takes the theme's colours and grows out of the notch extension or the bar as one shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. On a bar, **Drop** and **All layouts** hang only where the bar is wide enough to hold them; anywhere else, and always with Orchid and Tide, they float 6 points clear as a card. On a bottom bar it opens upwards. **All layouts** is always one row. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
+- Movement uses only transform, opacity and clip-path, apart from the Bench progress card, which also widens. Colours may fade. Nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every theme.
 
 ### How the mark moves
 

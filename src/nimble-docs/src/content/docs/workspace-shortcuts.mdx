@@ -163,7 +163,9 @@ Under **Step through Workspaces**, **At the ends** decides what **Next** does on
 
 If you've reordered your Workspaces, **Match digit keys to the order** gives the first one `1`, the second `2` and so on. A Workspace with a [label](/nimble/workspaces/#give-a-workspace-a-label) gets its label's key, such as `⌥ G`, or the next free number key when something else uses that one. Changing your key style does the same. **Clear Workspace keys…** removes them all.
 
-On Windows, the AMD and NVIDIA overlays open with `Alt+Z`, so the key styles leave it alone. If **Undo layout change** or **Redo layout change** has no key, or uses `Alt+Z`, choose your style again with **Change key style…**, or use **Reset keys…**. You can also give either one a key here.
+On Windows, the AMD and NVIDIA overlays open with `Alt+Z`, so the key styles leave it alone. If **Undo layout change** or **Redo layout change** uses `Alt+Z`, choose your style again with **Change key style…**, or use **Reset keys…**.
+
+On any system, if either one has no key, do the same or give it a key here.
 
 A [leader](/nimble/leader-cuts/) menu cut can run `nimble undo` as a command.
 
@@ -171,7 +173,7 @@ A [leader](/nimble/leader-cuts/) menu cut can run `nimble undo` as a command.
 
 **Reset keys…** puts your window, Workspace, display, bar panel and service mode keys back to the defaults of the key style and modifier you use now. If your keys don't match a style, you get Vim, or Scrolling if you use that layout. Find it in **Workspaces → Keys**, or behind the gear beside **Leader Cuts → Workspace shortcuts**.
 
-Your [command keys](/nimble/config-reference/#command-keys) and the actions you added in **Workspace shortcuts** stay. If a default needs one of their keys, Nimble moves yours to a free one. The dialog lists each move, and every key that's added, replaced, kept or removed, before you confirm. **Same key again** goes back to **Stay**, and **At the ends** to **Stop**. Choose **Undo** afterwards to get your keys back; a key you changed in between stays.
+Keys that [run a shell command of your own](/nimble/config-reference/#command-keys) and the actions you added in **Workspace shortcuts** stay. If a default needs one of their keys, Nimble moves yours to a free one. The dialog lists each move, and every key that's added, replaced, kept or removed, before you confirm. **Same key again** goes back to **Stay**, and **At the ends** to **Stop**. Choose **Undo** afterwards to get your keys back; a key you changed in between stays.
 
 ### Suggested keys
 

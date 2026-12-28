@@ -84,7 +84,8 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each device change l
 1. Add it to `WIDGETS` in both `src-tauri/src/bar/widgets.rs` and `src/bar/widgets.ts`. A Rust test keeps the two in step. A widget with a panel also needs a `PanelId` in `bar/panels.rs`; one that shows by default goes in the theme lists in `bar/styles.rs`.
 2. If it needs a backend reading, build on `opt_in::Watch` (`bar/opt_in.rs`) and register its hooks in `bar/mod.rs` and `bar/registry.rs`. Record any network request in `AGENTS.md`.
 3. Render it in `BarFace.tsx`, and its panel in `PanelHost.tsx` and `BarWindow.tsx`. Subscribe through `useBarReading`, so unchanged readings don't redraw the bar.
-4. If the bar's status payload changed, rewrite its test fixture from `src/nimble/` on macOS or Linux, then run the frontend tests:
+4. Add a new panel's name to `PANELS` in `src-tauri/src/statistics/counts.rs`. Teach the statistics Worker the new widget and panel names before the release, because it refuses values it doesn't know.
+5. If the bar's status payload changed, rewrite its test fixture from `src/nimble/` on macOS or Linux, then run the frontend tests:
 
    ```sh
    NIMBLE_UPDATE_BAR_FIXTURE=1 cargo test --manifest-path src-tauri/Cargo.toml --lib owner_s_status

@@ -2,7 +2,7 @@
 
 ## Branches
 
-- Name a branch `<type>/<issue>-<short-description>`, or `<type>/<short-description>` when there is no issue. `<type>` is `feature`, `fix` or `ci`. Examples: `feature/12-monitor-profiles`, `fix/window-restore`.
+- Name a branch `<type>/<issue>-<short-description>`, or `<type>/<short-description>` when there is no issue. `<type>` is `feature`, `fix`, `ci` or `docs`. Examples: `feature/12-monitor-profiles`, `fix/window-restore`.
 - Branch from the latest `origin/main`. Give each change its own branch.
 
 ## Scope
@@ -18,6 +18,6 @@
 
 ## Before merging
 
-- Every check in CI is green. That covers the checks in [AGENTS.md](../../AGENTS.md) and the builds on all three platforms.
+- Every check in CI is green. That covers the checks in [AGENTS.md](../../AGENTS.md), Clippy and the Rust tests on Windows and macOS, and the X11 desktop tests.
 - A code PR merged to `main` is released right away. Merge only what is ready for users.
 - Version bumps are automatic. Don't edit the version in `tauri.conf.json`, `Cargo.toml` or `package.json` by hand.
