@@ -538,7 +538,7 @@ windows = "first"
 | Key | Does |
 | --- | --- |
 | `workspace` | Sends the windows the rule matches to the Workspace with this ID, on whichever display shows it |
-| `windows` | `"every"` new window, the default, or only the app's `"first"` window while none of its other windows is open |
+| `windows` | `"every"` new window, the default, or only the app's `"first"` window while none of its other windows is open. A rule with `windows` also needs a `workspace` |
 | `width`, `height` | The size a new floating window opens at, centred, from 10 to 100 percent of its display. In Scrolling, the window's column takes `width` while the window has focus. Other layouts ignore them |
 | `minWidth`, `minHeight` | The smallest size the window tiles at, in points on macOS and pixels elsewhere. Its neighbours give up room down to their own minimum; Zones ignore it |
 
@@ -587,7 +587,7 @@ writing = "Studio Display"
 | `color` | A colour such as `"#1f9d72"` |
 | `layout`, `zoneLayout` | The Workspace's layout and zone layout, as in `[tiling]`. Leave them out to follow the display. |
 | `displayLayouts` | A `layout` and `zoneLayout` for this Workspace on one display, by display ID |
-| `enter`, `leave` | Actions to run as you switch to or away from it |
+| `enter`, `leave` | Actions to run as you switch to or away from it, up to 50 in each |
 
 Nimble adds an `id` to each Workspace that lacks one, from its name in lowercase with hyphens for spaces, and keeps your comments. At the same time it changes Workspace keys, Bench targets and layouts, and preferred displays to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. An older Nimble ignores the IDs until it updates.
 
@@ -728,7 +728,7 @@ The app writes most of a Bench, because its windows and displays need exact IDs.
 | Key | Values |
 | --- | --- |
 | `name` | The Bench's name |
-| `color` | A number that picks one of Nimble's colours |
+| `color` | A number from 1 to 6 that picks one of Nimble's colours |
 | `glyph` | `"ring"`, `"square"`, `"tri"`, `"diamond"`, `"bars"` or `"cross"` |
 | `landingWorkspace` | The ID of its **Landing Workspace** |
 | `workspaceLayouts` | <span id="workspace-layouts-for-a-bench"></span>The layout a run sets on each of its Workspaces, such as `{ Code = "tiles", Review = "unchanged" }`. Use `"tiles"`, `"split"`, `"main-and-stack"`, `"accordion"`, `"scrolling"`, `"zones"`, `"float"` or `"unchanged"`, which is **Leave as it is**. An older `workspaceLayout` still applies to Workspaces without their own entry, and `"unchanged"` overrides it. |

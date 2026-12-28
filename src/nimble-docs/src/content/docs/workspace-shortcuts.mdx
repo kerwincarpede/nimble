@@ -163,9 +163,9 @@ Under **Step through Workspaces**, **At the ends** decides what **Next** does on
 
 If you've reordered your Workspaces, **Match digit keys to the order** gives the first one `1`, the second `2` and so on. A Workspace with a [label](/nimble/workspaces/#give-a-workspace-a-label) gets its label's key, such as `⌥ G`, or the next free number key when something else uses that one. Changing your key style does the same. **Clear Workspace keys…** removes them all.
 
-On Windows, the AMD and NVIDIA overlays open with `Alt+Z`, so the key styles leave it alone. If you set up your keys when **Undo layout change** used it, choose your style again with **Change key style…**, or use **Reset keys…**, to move it.
+On Windows, the AMD and NVIDIA overlays open with `Alt+Z`, so the key styles leave it alone. If **Undo layout change** or **Redo layout change** has no key, or uses `Alt+Z`, choose your style again with **Change key style…**, or use **Reset keys…**. You can also give either one a key here.
 
-If you set up your keys before **Undo layout change** and **Redo layout change** existed, add them with **Change key style…** or give them a key here. A [leader](/nimble/leader-cuts/) menu cut can run `nimble undo` as a command.
+A [leader](/nimble/leader-cuts/) menu cut can run `nimble undo` as a command.
 
 ### Reset your keys
 
@@ -175,7 +175,7 @@ Your [command keys](/nimble/config-reference/#command-keys) and the actions you 
 
 ### Suggested keys
 
-Already have keys you like? **Use the suggested keys…** fills only the gaps: `⌥ 1` to `⌥ 9`, `⌥ ⇧ 1` to `⌥ ⇧ 9`, `⌥ ,`, `⌥ .` and the key back to the last Workspace, wherever they're free. **Use the suggested window keys…** adds the Vim style's window keys the same way, but not its display, layout or service mode keys. Both use `⌥` (`Alt`) whatever your key style, and show you the list first.
+Already have keys you like? **Use the suggested keys…** fills only the gaps: `⌥ 1` to `⌥ 9`, `⌥ ⇧ 1` to `⌥ ⇧ 9`, `⌥ ,`, `⌥ .`, the key back to the last Workspace and the Vim style's window keys, wherever they're free. **Use the suggested window keys…** adds only the window keys. Neither adds the display keys, the keys that choose a layout, service mode, undo and redo, or the bar panel keys. Both use `⌥` (`Alt`) whatever your key style, and show you the list first.
 
 On a Mac, `⌥ T` for the next layout and `` ⌥ ` `` for Nimble's window work from the start, unless you give the action another key or use the key for something else. On Windows and Linux, set **Cycle Workspace layout** yourself, or choose a key style.
 

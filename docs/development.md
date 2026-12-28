@@ -171,7 +171,7 @@ To start the test build by hand, run `src-tauri/target/debug/nimble` with `HOME`
 | [`main.yml`](../.github/workflows/main.yml) | Every push to `main` | The checks again, every desktop suite, signed installers, then the [release](#releases) |
 | [`performance.yml`](../.github/workflows/performance.yml) | By hand | Compares speed with Stable or another version |
 | [`installers.yml`](../.github/workflows/installers.yml) | From the main build, or by hand | Builds installers |
-| [`docs.yml`](../.github/workflows/docs.yml) | Docs site pull requests, from the main build, or by hand | Builds the docs site; deploys it from `main` |
+| [`docs.yml`](../.github/workflows/docs.yml) | Docs site pull requests, or by hand | Builds the docs site; a run by hand on `main` deploys it. The main build has its own docs jobs |
 | [`install.yml`](../.github/workflows/install.yml) | Pull requests that change `install.sh` | Tests the one-line installer on macOS and three Linux distributions |
 
 ### Main build
@@ -190,7 +190,7 @@ With `macos`, **Prove the macOS layout check rejects overlapping tiles** checks 
 
 ### Performance workflow
 
-Run it now and again, and before promoting a release to Stable. It takes up to an hour. On `main` it opens an issue for each slower benchmark. It also captures macOS screenshots of both versions, which nothing compares automatically.
+Run it now and again, and before promoting a release to Stable. It takes up to an hour. On `main` it opens one issue listing the slower benchmarks, unless earlier issues have already reported them all. It also captures macOS screenshots of both versions, which nothing compares automatically.
 
 ```sh
 gh workflow run performance.yml                                        # main with Stable
@@ -294,4 +294,4 @@ The secrets are in the `release` environment, which only `main` may deploy to:
 
 The owner keeps the backups in `~/.nimble-signing/`: `updater.key`, `updater.key.pub` and `updater.password` for the updater key, and `nimble-signing.p12`, `nimble-signing.password` and `cert.pem` for the certificate.
 
-Pull request builds get neither, so they make no update packages and sign the macOS app ad-hoc.
+Installer runs outside a release get neither, so they make no update packages and sign the macOS app ad-hoc.

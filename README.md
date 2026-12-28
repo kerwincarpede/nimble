@@ -75,12 +75,12 @@ A Bench is a saved recipe for a project: its apps, folders, websites and command
 
 ### Workspaces: windows that arrange themselves
 
-On macOS, Windows and [most Linux desktops](#where-each-part-works), group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on (`Alt+1`, `Alt+2` on Windows and Linux). Each Workspace tiles its windows as **Tiles**, **Accordion**, **Scrolling**, which keeps one window in the centre, or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
+On macOS, Windows and [most Linux desktops](#where-each-part-works), group live windows into Workspaces and switch between them with `⌥ 1`, `⌥ 2` and so on (`Alt+1`, `Alt+2` on Windows and Linux). Each Workspace tiles its windows as **Tiles**, **Split**, **Main and stack**, **Accordion**, **Scrolling**, which keeps one window in the centre, or **Zones**, the numbered areas you draw yourself. On macOS, Windows and Linux with X11, drag a window onto another to swap them, onto an edge to insert it there, or hold `⌘` (`Ctrl` on Windows and Linux) to drop it in a zone.
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/layouts-light.webp">
-  <img src="src/nimble-docs/src/shots/layouts-dark.webp" width="820" alt="The Layout and spacing page, with the choice of Tiles, Accordion, Scrolling or Zones, a spacing preview and four Workspaces in the menu">
+  <img src="src/nimble-docs/src/shots/layouts-dark.webp" width="820" alt="The Layout and spacing page, with the choice of Tiles, Split, Main and stack, Accordion, Scrolling or Zones, a spacing preview and four Workspaces in the menu">
 </picture>
 </p>
 
@@ -127,7 +127,7 @@ Coming from another tiling window manager? See [Coming from AeroSpace or yabai](
 
 ## Updates and privacy
 
-Nimble checks for updates when it starts and every six hours, and asks before installing one. Every merge to `main` is published as an Edge pre-release; choose **Edge** under **Update channel** in **Settings → Updates** to get those.
+Nimble checks for updates when it starts and every six hours, and asks before installing one. Every merge to `main` that changes more than docs is published as an Edge pre-release; choose **Edge** under **Update channel** in **Settings → Updates** to get those.
 
 No account. Once you choose **Continue** on the **Help improve Nimble** page, Nimble sends one small usage summary a day: your version and system, which parts are on, rough counts of what you use, and whether something went wrong. It never holds app names, window titles, commands, paths, keys or names you chose. Turn it off with **Share usage statistics** in **Settings → Privacy**, or set `DO_NOT_TRACK=1`.
 
