@@ -73,5 +73,5 @@ await record('edit-scrolling', { width: 1180, height: 1000 }, async (page, now) 
 });
 await browser.close();
 // To make the MP4s in ../public/videos, cut the page load (`start`, in ms) and crop to `box`, for example:
-// ffmpeg -ss 2.6 -i edit-scrolling-light.webm -an -vf "crop=1136:819:22:22,scale=960:-2" -c:v libx264 -crf 30 -preset slow -pix_fmt yuv420p -movflags +faststart edit-scrolling-light.mp4
+// ffmpeg -ss 2.6 -i edit-scrolling-light.webm -an -vf "crop=1136:819:22:22,scale=960:-2,setparams=range=tv:colorspace=bt470bg" -c:v libx264 -crf 30 -preset slow -pix_fmt yuv420p -movflags +faststart edit-scrolling-light.mp4
 // and a poster from its last frame: ffmpeg -sseof -0.1 -i edit-scrolling-light.mp4 -frames:v 1 -c:v libwebp edit-scrolling-light.webp
