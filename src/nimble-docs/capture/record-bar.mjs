@@ -120,7 +120,8 @@ async function clip(name, { display, answers = {}, viewport, crop, width, poster
   const list = frames.map((f, i) => `file '${f.file}'\nduration ${((frames[i + 1]?.at ?? end) - f.at).toFixed(4)}`).join('\n') + `\nfile '${frames.at(-1).file}'\n`;
   writeFileSync(join(raw, 'list.txt'), list);
   const [x, y, w, h] = crop.map((v) => v * 2);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', join(raw, 'list.txt'), '-vf', `crop=${w}:${h}:${x}:${y},${width ? `scale=${width}:-2:flags=lanczos,` : ''}fps=30`, '-an', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '30', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(out, name + '.mp4')]);
+  // The frames are JPEG, so the MP4 is full range: Chrome needs all three colour tags, or it plays it as limited range.
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', join(raw, 'list.txt'), '-vf', `crop=${w}:${h}:${x}:${y},${width ? `scale=${width}:-2:flags=lanczos,` : ''}fps=30`, '-an', '-c:v', 'libx264', '-preset', 'veryslow', '-crf', '30', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=5', '-movflags', '+faststart', join(out, name + '.mp4')]);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(poster), '-i', join(out, name + '.mp4'), '-frames:v', '1', join(out, name + '.png')]);
   execFileSync('cwebp', ['-quiet', '-q', '82', join(out, name + '.png'), '-o', join(out, name + '.webp')]);
   rmSync(join(out, name + '.png'));
