@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Activation, ItemProgress } from "./api";
 import RunProgress from "./RunProgress";
 
@@ -20,6 +21,28 @@ function renderRun(run: Activation, busy = false) {
   const view = render(<RunProgress activation={run} busy={busy} onCancel={onCancel} onDone={onDone} />);
   return { ...view, onCancel, onDone };
 }
+
+const classNames = (file: string) => new Set([...readFileSync(file, "utf8").matchAll(/\.(bench-[\w-]+)/g)].map(([, name]) => name));
+
+describe("RunProgress beside the Workspace bar's styles", () => {
+  afterEach(() => document.head.querySelectorAll("style[data-bar]").forEach((sheet) => sheet.remove()));
+
+  it("stops a running Bench with a click", async () => {
+    const sheet = document.createElement("style");
+    sheet.dataset.bar = "";
+    sheet.textContent = readFileSync("src/bar/bench/bench.css", "utf8");
+    document.head.append(sheet);
+    const user = userEvent.setup();
+    const { onCancel } = renderRun(activation());
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares no class name with the bar's Bench progress", () => {
+    const page = classNames("src/workspace/benches.css");
+    expect([...classNames("src/bar/bench/bench.css")].filter((name) => page.has(name))).toEqual([]);
+  });
+});
 
 describe("RunProgress", () => {
   it("shows each item's state while a launch runs, and cancels it", async () => {

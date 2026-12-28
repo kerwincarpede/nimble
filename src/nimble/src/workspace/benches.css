@@ -175,24 +175,24 @@
 .pop.add-kinds b { display: block; font-weight: 550; }
 .pop.add-kinds small { display: block; margin: 0; padding: 0; font-size: 12px; color: var(--ink-2); }
 
-.bench-details { min-width: 0; min-height: 0; overflow: auto; padding: 18px 18px 24px; background: var(--chrome); scrollbar-gutter: stable; }
+.bench-settings { min-width: 0; min-height: 0; overflow: auto; padding: 18px 18px 24px; background: var(--chrome); scrollbar-gutter: stable; }
 .bench-details-top { display: flex; align-items: center; gap: 6px; min-height: 26px; margin: -6px -6px 10px; }
 .bench-details-top .bench-eyebrow { margin: 0 0 0 6px; }
 .bench-details-top .btn { padding-inline: 6px; }
 .bench-details-top .btn .i { width: 12px; height: 12px; }
 .bench-eyebrow { font: 500 10.5px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
-.bench-details > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
-.bench-details > .bench-details-top + section, .bench-details > .bench-sheet-toolbar + section { margin-top: 0; padding-top: 0; border-top: 0; }
-.bench-details > section.row { display: flex; gap: 8px; }
-.bench-details > section > :is(h2, h3) { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
-.bench-details > section > h2:focus { outline: none; }
-.bench-details .field { gap: 5px; }
-.bench-details .field > :is(label, .label) { color: var(--ink); font-weight: 550; }
-.bench-details :is(input[type="text"], input[type="url"], input[type="number"], textarea) { background: var(--bg); }
-.bench-details .bench-help { margin: 0; font-size: 12px; }
-.bench-details .target-fields { grid-template-columns: minmax(0, 1fr); }
-.bench-details .notice { margin: 14px 0 0; }
-.bench-details .exact { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
+.bench-settings > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.bench-settings > .bench-details-top + section, .bench-settings > .bench-sheet-toolbar + section { margin-top: 0; padding-top: 0; border-top: 0; }
+.bench-settings > section.row { display: flex; gap: 8px; }
+.bench-settings > section > :is(h2, h3) { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+.bench-settings > section > h2:focus { outline: none; }
+.bench-settings .field { gap: 5px; }
+.bench-settings .field > :is(label, .label) { color: var(--ink); font-weight: 550; }
+.bench-settings :is(input[type="text"], input[type="url"], input[type="number"], textarea) { background: var(--bg); }
+.bench-settings .bench-help { margin: 0; font-size: 12px; }
+.bench-settings .target-fields { grid-template-columns: minmax(0, 1fr); }
+.bench-settings .notice { margin: 14px 0 0; }
+.bench-settings .exact { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
 .bench-item-head { display: flex; align-items: center; gap: 11px; }
 .bench-item-head > div { flex: 1; min-width: 0; }
 .bench-item-head h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.25; letter-spacing: -0.025em; overflow-wrap: anywhere; }
@@ -240,16 +240,16 @@
 
 .bench-run-area { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; padding: 8px clamp(14px, 4.2cqi, 32px) 0; }
 .bench-run-error { margin: 0; max-height: 22dvh; overflow: auto; overflow-wrap: anywhere; }
-.bench-run { gap: 5px; padding: 8px 11px; border-radius: 10px; }
-.bench-run.running { border-color: var(--accent-edge); background: var(--bg); }
-.bench-run .tick { height: 3px; }
-.bench-run .tick.ok i { background: var(--ok); }
-.bench-run .tick.hand i { background: var(--info); }
-.bench-run .run-foot { flex-wrap: nowrap; gap: 8px; padding-top: 0; border-top: 0; }
-.bench-run .run-sum { overflow-wrap: anywhere; }
-.bench-run .run-list { max-height: min(185px, 22dvh); padding-top: 4px; overflow: auto; }
-.bench-run .run-list li { grid-template-columns: 9px minmax(60px, 1fr) minmax(0, 2fr); gap: 7px; font-size: 12px; }
-.bench-run .run-st { overflow-wrap: anywhere; }
+.bench-run-card { gap: 5px; padding: 8px 11px; border-radius: 10px; }
+.bench-run-card.running { border-color: var(--accent-edge); background: var(--bg); }
+.bench-run-card .tick { height: 3px; }
+.bench-run-card .tick.ok i { background: var(--ok); }
+.bench-run-card .tick.hand i { background: var(--info); }
+.bench-run-card .run-foot { flex-wrap: nowrap; gap: 8px; padding-top: 0; border-top: 0; }
+.bench-run-card .run-sum { overflow-wrap: anywhere; }
+.bench-run-card .run-list { max-height: min(185px, 22dvh); padding-top: 4px; overflow: auto; }
+.bench-run-card .run-list li { grid-template-columns: 9px minmax(60px, 1fr) minmax(0, 2fr); gap: 7px; font-size: 12px; }
+.bench-run-card .run-st { overflow-wrap: anywhere; }
 .bench-run-recovery { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 12px; }
 .bench-run-recovery p { margin: 0; }
 .bench-empty-run { position: sticky; top: 0; z-index: 2; max-width: 640px; margin: 0 auto; padding: 12px 24px 0; background: var(--bg); }
@@ -268,7 +268,7 @@
 .benches-page.slim .wsr-txt { position: absolute; top: 3px; right: 3px; }
 .benches-page.slim .wsr-txt small.warn { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); font-size: 0; }
 .benches-page.slim .list-pane :is(.wsr-txt b, .wsr-txt small:not(.warn), .wsr-end, .wsr-go, .lp-sub, .lp-foot, .health-sum) { display: none; }
-.bench-details[hidden] { display: none; }
+.bench-settings[hidden] { display: none; }
 .bench-sheet { position: absolute; z-index: 3; inset: auto 0 0; max-height: min(58dvh, calc(100% - var(--bench-pinned-height) - 6px)); padding: 0 clamp(16px, 4cqi, 32px) 28px; border: 1px solid var(--line-2); border-bottom: 0; border-radius: 14px 14px 0 0; background: var(--bg); box-shadow: 0 -12px 32px -12px var(--key-shade), var(--pop); scrollbar-gutter: auto; }
 .bench-sheet.expanded { max-height: calc(100% - var(--bench-pinned-height) - 6px); }
 .bench-sheet-toolbar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; padding: 12px 0 6px; background: var(--bg); }

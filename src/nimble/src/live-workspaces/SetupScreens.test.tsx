@@ -162,6 +162,14 @@ describe("changing key style on Keys", () => {
     expect(manages).toEqual([]);
   });
 
+  it.each([["split", "Split"], ["main-and-stack", "Main and stack"], ["float", "Float"]] as const)("names the %s layout it changes from", async (layout, name) => {
+    const user = userEvent.setup();
+    backend({ tiling: styled(VIM, layout) });
+    const dialog = await changeStyle(user);
+    await user.click(dialog.getByRole("radio", { name: /^Scrolling/ }));
+    expect(dialog.getByText(new RegExp(`^${name} → Scrolling`))).toBeVisible();
+  });
+
   it("leaves the Scrolling layout when another style is chosen", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: styled({ style: "scrolling", modifier: "Alt" }, "scrolling") });

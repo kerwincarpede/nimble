@@ -67,10 +67,6 @@ function bench() {
   };
   // A pointer you can see in the recording, since the real one isn't drawn.
   addEventListener('DOMContentLoaded', () => {
-    // The Workspace bar's own .bench-run and .bench-details rules also reach the Benches page. Keep the page as designed.
-    const fix = document.createElement('style');
-    fix.textContent = '.wi-sec.bench-run { position: relative; inset: auto; z-index: auto; pointer-events: auto; container-type: normal; } aside.bench-details:hover { text-decoration: none; }';
-    document.head.append(fix);
     const dot = document.createElement('div');
     dot.style.cssText = 'position:fixed;z-index:2147483647;left:0;top:0;width:22px;height:22px;pointer-events:none;transition:transform .08s;translate:-4px -3px;';
     dot.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 3l14 9-6.5 1.2L9 19z" fill="#fff" stroke="#16181c" stroke-width="1.6" stroke-linejoin="round"/></svg>';

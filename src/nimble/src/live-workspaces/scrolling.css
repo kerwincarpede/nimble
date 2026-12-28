@@ -18,6 +18,8 @@
 .sc-display .dd-win i { position: absolute; left: 6%; top: 22%; width: 34%; height: 40%; background: repeating-linear-gradient(var(--ink-3) 0 3px, transparent 3px 11px); opacity: .4; }
 .sc-next { align-self: stretch; display: grid; place-items: center; box-sizing: border-box; width: 92px; padding: 6px; border-radius: 8px; background: linear-gradient(150deg, var(--wall-a), var(--wall-b)); color: var(--glass-ink); font-size: 11.5px; text-align: center; }
 .sc-desk.portrait .sc-next { align-self: center; width: auto; padding: 4px 14px; }
+.wp-look-preview { flex: none; display: grid; gap: 10px; padding: 4px 22px 10px; }
+.wp-look-preview-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .sc-step { display: flex; gap: 6px; }
 .dlg.wp-big { width: min(1360px, 100%); height: min(960px, 100%); }
 .wp-look-dialog > .dlg-head { flex-wrap: wrap; align-items: center; }
@@ -33,7 +35,10 @@
 .sc-fields .set-row > div:first-child { flex: 1 1 130px; }
 .sc-fields .ws-muted { margin: 0; font-size: 12.5px; }
 @media (max-width: 1100px) { .sc-fields { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 859px) { .wp-look-scroll { padding: 12px 14px 30px; } }
+@media (max-width: 859px) {
+  .wp-look-preview { padding-inline: 14px; }
+  .wp-look-scroll { padding: 12px 14px 30px; }
+}
 @media (max-width: 700px) { .dlg.wp-big { height: 100%; } }
 @media (max-height: 480px) {
   .wp-look-dialog { overflow: auto; }

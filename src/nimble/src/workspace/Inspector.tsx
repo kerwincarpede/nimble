@@ -219,7 +219,7 @@ export default function Inspector(props: Props) {
     });
   };
   const revealDetails = (next: BenchSelection) => {
-    if (document.activeElement instanceof HTMLElement && !document.activeElement.closest(".bench-details")) {
+    if (document.activeElement instanceof HTMLElement && !document.activeElement.closest(".bench-settings")) {
       source.current = document.activeElement;
     }
     setMapFocus(null);
@@ -396,7 +396,7 @@ export default function Inspector(props: Props) {
   );
 
   const details = (
-      <aside className={`bench-details${props.compact ? " bench-sheet" : ""}${sheetExpanded ? " expanded" : ""}`}
+      <aside className={`bench-settings${props.compact ? " bench-sheet" : ""}${sheetExpanded ? " expanded" : ""}`}
         hidden={props.compact && !sheetVisible} aria-label={selectedItem ? "Item details" : "Bench settings"}
         style={props.compact ? { "--bench-pinned-height": `${pinnedHeight}px` } as CSSProperties : undefined}
         onKeyDown={(event) => {

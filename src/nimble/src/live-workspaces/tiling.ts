@@ -319,7 +319,7 @@ export function gapsText(gaps: Gaps): string {
 }
 
 export const LAYOUT_CHOICES: { value: WorkspaceLayout; title: string; text: string }[] = [
-  { value: "tiles", title: "Tiles", text: "Windows share the display side by side, splitting again as more open." },
+  { value: "tiles", title: "Tiles", text: "Windows share the display side by side, or one above another in portrait." },
   { value: "split", title: "Split", text: "Each new window halves the one you are using." },
   { value: "main-and-stack", title: "Main and stack", text: "Large main windows sit beside a stack of the rest." },
   { value: "accordion", title: "Accordion", text: "Windows overlap, each offset so its edge stays in reach." },

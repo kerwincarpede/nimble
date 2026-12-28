@@ -34,12 +34,9 @@ async function shot(name, opts, size, query = '', after) {
 const app = { width: 1180, height: 740 }, tall = { width: 620, height: 760 };
 // The Benches and Leader Cuts shots are smaller, at one and a half times the page's size.
 const compact = { ...app, scale: 1.5 };
-// As in record-benches.mjs: the Workspace bar's .bench-run rules also reach the Benches page and put the run over its heading.
-const asDesigned = (p) => p.addStyleTag({ content: '.wi-sec.bench-run { position: relative; inset: auto; z-index: auto; pointer-events: auto; container-type: normal; }' });
 for (const [bench, name] of ['Online shop', 'Photo edit', 'Week ahead'].entries()) {
   const choose = (p) => p.getByRole('button', { name: new RegExp('^' + name) }).first().click().then(() => p.mouse.move(0, 0)).then(() => p.waitForTimeout(300));
-  const running = (p) => asDesigned(p).then(() => (bench ? choose(p) : null));
-  for (const run of [0, 1, 2, 3]) await shot(`benches-${bench}-${run}`, { view: 'workspaces', bench, run }, compact, '', running);
+  for (const run of [0, 1, 2, 3]) await shot(`benches-${bench}-${run}`, { view: 'workspaces', bench, run }, compact, '', bench ? choose : null);
 }
 await shot('benches', { view: 'workspaces' }, compact);
 await shot('benches-tall', { view: 'workspaces' }, tall);
