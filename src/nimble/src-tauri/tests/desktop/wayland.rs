@@ -839,6 +839,15 @@ pub fn snippet_copy(shell: &dyn Shell) -> Result<(), String> {
     .map_err(|error| explain(shell, &error))
 }
 
+pub fn snippet_needs_an_update(shell: &dyn Shell) -> Result<(), String> {
+    let (mut nimble, _windows) = snippet_window(shell, &[])?;
+    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
+    match nimble.leader(paste) {
+        Err(error) if error.contains("Update Nimble's GNOME extension") => Ok(()),
+        answer => Err(format!("Nimble answered {answer:?}.")),
+    }
+}
+
 fn settle_at(shell: &dyn Shell, title: &str, frame: Frame) -> Result<(), String> {
     wait_until(&format!("{title} takes its new frame"), || {
         if shell.require(title)?.frame.near(frame, TOLERANCE) {

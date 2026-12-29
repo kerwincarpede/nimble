@@ -284,12 +284,12 @@ impl Server {
         self.read_devices();
         let outputs = self.router.tick(Instant::now());
         self.deliver(outputs, self.last_device);
-        if self.presses.tick(Instant::now()) {
-            self.pressed(true);
+        if let Some(id) = self.presses.tick(Instant::now()) {
+            self.pressed(id, true);
         }
     }
 
-    fn press(&mut self, keys: Keys) {
+    fn press(&mut self, id: u64, keys: Keys) {
         let active = self
             .client
             .as_ref()
@@ -300,16 +300,16 @@ impl Server {
                 .any(|device| Router::any_modifier(&device.keyboard.held()))
         };
         if !active || self.router.holds_modifier() || held() {
-            self.pressed(false);
-        } else if let Err(error) = self.presses.add(keys, Instant::now()) {
+            self.pressed(id, false);
+        } else if let Err(error) = self.presses.add(id, keys, Instant::now()) {
             warn(&format!("Could not press keys. {error}"));
-            self.pressed(false);
+            self.pressed(id, false);
         }
     }
 
-    fn pressed(&mut self, done: bool) {
+    fn pressed(&mut self, id: u64, done: bool) {
         if let Some(client) = &mut self.client {
-            client.send(&Event::Pressed { done });
+            client.send(&Event::Pressed { id, done });
         }
     }
 
@@ -340,6 +340,7 @@ impl Server {
                 continue;
             }
             let _ = client.stream.set_nonblocking(true);
+            self.presses.stop();
             self.let_go("Nimble connected again.");
             self.configure(Default::default());
             self.client = Some(client);
@@ -406,7 +407,7 @@ impl Server {
                     let outputs = self.router.menu_open();
                     self.deliver(outputs, self.last_device);
                 }
-                Request::Press { keys } => self.press(keys),
+                Request::Press { id, keys } => self.press(id, keys),
                 Request::Ping => {}
             }
         }

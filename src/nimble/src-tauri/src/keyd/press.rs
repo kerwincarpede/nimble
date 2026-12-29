@@ -28,51 +28,60 @@ pub fn edges(keys: Keys) -> Vec<(u16, i32)> {
     }
 }
 
+struct Asked {
+    id: u64,
+    waiting: VecDeque<(u16, i32)>,
+}
+
 #[derive(Default)]
 pub struct Presses {
     keyboard: Option<Virtual>,
-    waiting: VecDeque<(u16, i32)>,
+    asked: VecDeque<Asked>,
     next: Option<Instant>,
-    owed: bool,
 }
 
 impl Presses {
-    pub fn add(&mut self, keys: Keys, now: Instant) -> std::io::Result<()> {
+    pub fn add(&mut self, id: u64, keys: Keys, now: Instant) -> std::io::Result<()> {
         if self.keyboard.is_none() {
             self.keyboard = Some(Virtual::pressing(NAME, &PRESSES)?);
             self.next = Some(now + NOTICED_AFTER);
         }
-        self.waiting.extend(edges(keys));
-        self.owed = true;
+        self.queue(id, keys);
         Ok(())
     }
 
-    pub fn deadline(&self) -> Option<Instant> {
-        self.owed.then(|| self.next.unwrap_or_else(Instant::now))
+    fn queue(&mut self, id: u64, keys: Keys) {
+        self.asked.push_back(Asked {
+            id,
+            waiting: edges(keys).into(),
+        });
     }
 
-    pub fn tick(&mut self, now: Instant) -> bool {
-        if !self.owed || self.next.is_some_and(|next| now < next) {
-            return false;
+    pub fn deadline(&self) -> Option<Instant> {
+        (!self.asked.is_empty()).then(|| self.next.unwrap_or_else(Instant::now))
+    }
+
+    /// Presses the next keys, or returns the request whose keys are all out.
+    pub fn tick(&mut self, now: Instant) -> Option<u64> {
+        if self.next.is_some_and(|next| now < next) {
+            return None;
         }
-        if self.waiting.is_empty() {
-            self.owed = false;
-            return true;
+        let waiting = &mut self.asked.front_mut()?.waiting;
+        if waiting.is_empty() {
+            return self.asked.pop_front().map(|asked| asked.id);
         }
-        let Some(keyboard) = &mut self.keyboard else {
-            return false;
-        };
-        for (code, value) in self.waiting.drain(..AT_ONCE.min(self.waiting.len())) {
-            let _ = keyboard.key(code, value);
+        for (code, value) in waiting.drain(..AT_ONCE.min(waiting.len())) {
+            if let Some(keyboard) = &mut self.keyboard {
+                let _ = keyboard.key(code, value);
+            }
         }
         self.next = Some(now + EVERY);
-        false
+        None
     }
 
     pub fn stop(&mut self) {
-        self.waiting.clear();
+        self.asked.clear();
         self.next = None;
-        self.owed = false;
         self.keyboard = None;
     }
 }
@@ -82,17 +91,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_answers_once_after_the_new_keyboard_is_noticed_and_the_keys_are_out() {
+    fn each_request_is_answered_once_its_own_keys_are_out() {
         let start = Instant::now();
+        let noticed = start + NOTICED_AFTER;
         let mut presses = Presses {
-            next: Some(start + NOTICED_AFTER),
-            owed: true,
+            next: Some(noticed),
             ..Presses::default()
         };
-        assert_eq!(presses.deadline(), Some(start + NOTICED_AFTER));
-        assert!(!presses.tick(start));
-        assert!(presses.tick(start + NOTICED_AFTER));
-        assert!(!presses.tick(start + NOTICED_AFTER));
+        assert_eq!(presses.deadline(), None);
+        presses.queue(7, Keys::Left { count: 0 });
+        presses.queue(8, Keys::Paste);
+        presses.queue(9, Keys::Left { count: 1 });
+        assert_eq!(presses.deadline(), Some(noticed));
+        assert_eq!(presses.tick(start), None);
+        assert_eq!(presses.tick(noticed), Some(7));
+        assert_eq!(presses.tick(noticed), None);
+        assert_eq!(presses.tick(noticed), None);
+        assert_eq!(presses.tick(noticed + EVERY), Some(8));
+        assert_eq!(presses.tick(noticed + EVERY), None);
+        assert_eq!(presses.tick(noticed + EVERY * 2), Some(9));
         assert_eq!(presses.deadline(), None);
     }
 

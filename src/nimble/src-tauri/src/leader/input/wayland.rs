@@ -28,7 +28,8 @@ static PRESSES: std::sync::Mutex<Option<std::sync::mpsc::Sender<(Keys, Answer)>>
 
 struct Pressing {
     asked: std::sync::mpsc::Receiver<(Keys, Answer)>,
-    waiting: std::collections::VecDeque<Answer>,
+    waiting: std::collections::HashMap<u64, Answer>,
+    last: u64,
 }
 
 impl Pressing {
@@ -37,7 +38,24 @@ impl Pressing {
         *lock(&PRESSES) = Some(send);
         Self {
             asked,
-            waiting: std::collections::VecDeque::new(),
+            waiting: std::collections::HashMap::new(),
+            last: 0,
+        }
+    }
+
+    fn next(&mut self) -> Option<Request> {
+        let (keys, answer) = self.asked.try_recv().ok()?;
+        self.last += 1;
+        self.waiting.insert(self.last, answer);
+        Some(Request::Press {
+            id: self.last,
+            keys,
+        })
+    }
+
+    fn answered(&mut self, id: u64, done: bool) {
+        if let Some(answer) = self.waiting.remove(&id) {
+            let _ = answer.send(done);
         }
     }
 }
@@ -264,11 +282,10 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
     let mut pressing: Option<Pressing> = None;
     loop {
         if let Some(pressing) = &mut pressing {
-            while let Ok((keys, answer)) = pressing.asked.try_recv() {
-                if !send(&Request::Press { keys }) {
+            while let Some(request) = pressing.next() {
+                if !send(&request) {
                     return unavailable_reason();
                 }
-                pressing.waiting.push_back(answer);
             }
         }
         let (mut bindings, hyper, paused, open) = {
@@ -323,12 +340,9 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
                 pressing = Some(Pressing::start());
                 driver.capability(true, None);
             }
-            Some(Event::Pressed { done }) => {
-                let answer = pressing
-                    .as_mut()
-                    .and_then(|pressing| pressing.waiting.pop_front());
-                if let Some(answer) = answer {
-                    let _ = answer.send(done);
+            Some(Event::Pressed { id, done }) => {
+                if let Some(pressing) = &mut pressing {
+                    pressing.answered(id, done);
                 }
             }
             Some(Event::Restarting { .. }) => return "The keyboard helper is restarting.".into(),
@@ -530,6 +544,35 @@ mod tests {
         drop(helper);
         let reason = running.join().unwrap();
         assert!(!reason.is_empty());
+    }
+
+    #[test]
+    fn a_late_answer_never_reaches_a_later_paste() {
+        let (send, asked) = std::sync::mpsc::channel();
+        let mut pressing = Pressing {
+            asked,
+            waiting: std::collections::HashMap::new(),
+            last: 0,
+        };
+        let mut ask = |keys| {
+            let (answer, pressed) = std::sync::mpsc::channel();
+            send.send((keys, answer)).unwrap();
+            let Some(Request::Press { id, .. }) = pressing.next() else {
+                panic!("expected a press");
+            };
+            (id, pressed)
+        };
+        let (late, given_up) = ask(Keys::Paste);
+        drop(given_up);
+        let (first, paste) = ask(Keys::Paste);
+        let (second, left) = ask(Keys::Left { count: 1 });
+        pressing.answered(late, true);
+        assert!(paste.try_recv().is_err() && left.try_recv().is_err());
+        pressing.answered(second, false);
+        assert!(paste.try_recv().is_err());
+        assert_eq!(left.try_recv(), Ok(false));
+        pressing.answered(first, true);
+        assert_eq!(paste.try_recv(), Ok(true));
     }
 
     #[test]

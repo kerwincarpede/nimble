@@ -105,6 +105,10 @@ pub const OLDER_EXTENSION_CASES: &[(&str, Case)] = &[
         "GNOME with an older extension: Nimble says it can't move the pointer",
         || on_gnome(pointer_needs_an_update),
     ),
+    (
+        "GNOME with an older extension: a snippet that wasn't copied asks for an update",
+        || on_gnome(wayland::snippet_needs_an_update),
+    ),
 ];
 
 fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {

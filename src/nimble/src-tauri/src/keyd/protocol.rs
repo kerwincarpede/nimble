@@ -116,6 +116,7 @@ pub enum Keys {
 )]
 pub enum Request {
     Press {
+        id: u64,
         keys: Keys,
     },
     Hello {
@@ -138,6 +139,7 @@ pub enum Request {
 )]
 pub enum Event {
     Pressed {
+        id: u64,
         done: bool,
     },
     Ready {
@@ -256,14 +258,14 @@ mod tests {
     #[test]
     fn nimble_can_press_only_shift_insert_and_left() {
         for line in [
-            r#"{"kind":"press","keys":{"key":"enter"}}"#,
-            r#"{"kind":"press","keys":{"key":"left"}}"#,
-            r#"{"kind":"press","keys":30}"#,
+            r#"{"kind":"press","id":1,"keys":{"key":"enter"}}"#,
+            r#"{"kind":"press","id":1,"keys":{"key":"left"}}"#,
+            r#"{"kind":"press","id":1,"keys":30}"#,
         ] {
             assert_eq!(decode::<Request>(line.as_bytes()), None, "{line}");
         }
         for keys in [Keys::Paste, Keys::Left { count: 3 }] {
-            let request = Request::Press { keys };
+            let request = Request::Press { id: 1, keys };
             assert_eq!(
                 decode::<Request>(encode(&request).trim_ascii_end()),
                 Some(request)

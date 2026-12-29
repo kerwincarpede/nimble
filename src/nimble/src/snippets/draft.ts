@@ -9,13 +9,14 @@ export function unmarked(text: string): string {
 
 export interface SnippetDraft {
   previous: string | null;
+  opened: Snippet | null;
   name: string;
   text: string;
   apps: string;
 }
 
 export function draftOf(snippet?: Snippet): SnippetDraft {
-  return { previous: snippet?.name ?? null, name: snippet?.name ?? "", text: snippet?.text ?? "", apps: snippet?.apps.join(", ") ?? "" };
+  return { previous: snippet?.name ?? null, opened: snippet ?? null, name: snippet?.name ?? "", text: snippet?.text ?? "", apps: snippet?.apps.join(", ") ?? "" };
 }
 
 export function snippetOf({ name, text, apps }: SnippetDraft): Snippet {
@@ -23,7 +24,7 @@ export function snippetOf({ name, text, apps }: SnippetDraft): Snippet {
 }
 
 export function changed(draft: SnippetDraft, saved: Snippet[]): boolean {
-  const before = saved.find(({ name }) => name === draft.previous) ?? { name: "", text: "", apps: [] };
+  const before = saved.find(({ name }) => name === draft.previous) ?? draft.opened ?? { name: "", text: "", apps: [] };
   return JSON.stringify(snippetOf(draft)) !== JSON.stringify(snippetOf(draftOf(before)));
 }
 

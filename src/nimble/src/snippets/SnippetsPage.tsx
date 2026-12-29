@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmBlock, InlineConfirm, NameField } from "../app/forms";
 import { Icon } from "../app/icons";
 import { useToast } from "../app/toast";
@@ -14,11 +14,13 @@ export type SnippetDraftState = [SnippetDraft | null, (draft: SnippetDraft | nul
 export default function SnippetsPage({ draftState }: { draftState: SnippetDraftState }) {
   const [draft, setDraft] = draftState;
   const [saved, setSaved] = useState<Snippet[] | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [next, setNext] = useState<SnippetDraft | null>(null);
   const textField = useRef<HTMLTextAreaElement>(null);
+  const wasRemoved = useRef(false);
   const caret = useRef<number | null>(null);
   const toast = useToast();
   const ids = useId();
@@ -26,6 +28,7 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
   const load = useCallback(() => {
     request({ kind: "load" }).then(({ snippets }) => {
       setSaved(snippets);
+      setLoaded(true);
       setProblem(null);
     }, (error: unknown) => {
       setSaved((current) => current ?? []);
@@ -46,9 +49,16 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
     caret.current = null;
   });
 
+  const edited = !!draft && changed(draft, saved ?? []);
+  const removed = loaded && !busy && !!draft && draft.previous !== null && !saved?.some(({ name }) => name === draft.previous);
+  useLayoutEffect(() => {
+    if (removed && !wasRemoved.current && !edited) setDraft(null);
+    wasRemoved.current = removed;
+  }, [removed, edited, setDraft]);
+
   if (!saved) return <p className="snip-loading" role="status">Loading snippets…</p>;
 
-  const dirty = !!draft && changed(draft, saved);
+  const dirty = edited || removed;
   const edit = (change: Partial<SnippetDraft>) => {
     if (draft) setDraft({ ...draft, ...change });
   };
@@ -78,7 +88,7 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
     const snippet = snippetOf(draft);
     if (!snippet.name) return setProblem("Give the snippet a name.");
     if (!unmarked(snippet.text).trim()) return setProblem("Give the snippet some text.");
-    void send({ kind: "save", previous: draft.previous, snippet }, (now) => draftOf(now.find(({ name }) => name === snippet.name) ?? snippet), "Snippet saved");
+    void send({ kind: "save", previous: removed ? null : draft.previous, snippet }, (now) => draftOf(now.find(({ name }) => name === snippet.name) ?? snippet), "Snippet saved");
   };
   const insertCursor = () => {
     const field = textField.current;
@@ -126,6 +136,7 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
                 This snippet has changes you haven't saved.
               </ConfirmBlock>
             )}
+            {removed && <p className="msg warn" role="status"><Icon name="warn" />This snippet was removed from the configuration file. Save to add it again.</p>}
             <NameField key={draft.previous ?? ""} id={`${ids}-name`} label="Name" problem={null} value={draft.name} autoFocus={draft.previous === null} onChange={(event) => edit({ name: event.target.value })} />
             <div className="field">
               <div className="snip-text-head">
@@ -143,8 +154,8 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
             {problem && <p className="msg bad" role="alert"><Icon name="warn" />{problem}</p>}
             <div className="snip-foot">
               <button type="submit" className="btn ink" disabled={!dirty || busy}>Save</button>
-              {(dirty || !draft.previous) && <button type="button" className="btn" onClick={() => { setProblem(null); setDraft(draft.previous ? draftOf(saved.find(({ name }) => name === draft.previous)) : null); }}>{draft.previous ? "Discard" : "Cancel"}</button>}
-              {draft.previous && <InlineConfirm key={draft.previous} action="Delete…" confirmLabel="Delete" onConfirm={() => { if (draft.previous) void send({ kind: "delete", name: draft.previous }, () => null, "Snippet deleted"); }} />}
+              {(dirty || !draft.previous) && <button type="button" className="btn" onClick={() => { setProblem(null); setDraft(draft.previous && !removed ? draftOf(saved.find(({ name }) => name === draft.previous)) : null); }}>{draft.previous ? "Discard" : "Cancel"}</button>}
+              {draft.previous && !removed && <InlineConfirm key={draft.previous} action="Delete…" confirmLabel="Delete" onConfirm={() => { if (draft.previous) void send({ kind: "delete", name: draft.previous }, () => null, "Snippet deleted"); }} />}
             </div>
           </form>
         ) : (

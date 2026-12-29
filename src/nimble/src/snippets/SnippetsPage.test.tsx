@@ -26,6 +26,7 @@ function open(start: Snippet[] = [], refuse?: string) {
     snippets_request: ({ request }) => {
       if (request.kind === "save") {
         if (refuse) throw refuse;
+        if (request.previous !== null && !store.snippets.some(({ name }) => name === request.previous)) throw `The snippet "${request.previous}" was removed.`;
         store.snippets = [...store.snippets.filter(({ name }) => name !== request.previous), tidied(request.snippet)];
       } else if (request.kind === "delete") store.snippets = store.snippets.filter(({ name }) => name !== request.name);
       return { snippets: store.snippets };
@@ -123,5 +124,44 @@ describe("Snippets page", () => {
     store.snippets = [address, review];
     await act(async () => { await emit(CONFIG_CHANGED_EVENT); });
     expect(row("PR review")).toBeInTheDocument();
+  });
+
+  it("closes an unedited snippet that was removed from the file", async () => {
+    const user = userEvent.setup();
+    const store = open([review, address]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    store.snippets = [review];
+    await act(async () => { await emit(CONFIG_CHANGED_EVENT); });
+    expect(await screen.findByText("Choose a snippet to edit")).toBeInTheDocument();
+    await user.click(row("PR review"));
+    expect(screen.getByLabelText("Name")).toHaveValue("PR review");
+  });
+
+  it("offers to add an edited snippet again after it was removed from the file", async () => {
+    const user = userEvent.setup();
+    const store = open([review, address]);
+    const remove = async () => {
+      store.snippets = [review];
+      await act(async () => { await emit(CONFIG_CHANGED_EVENT); });
+      expect(await screen.findByText(/was removed from the configuration file/)).toBeInTheDocument();
+    };
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.type(screen.getByLabelText("Text"), "!");
+    await remove();
+    expect(screen.queryByRole("button", { name: "Delete…" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Text"), "{Backspace}");
+    expect(screen.getByLabelText("Text")).toHaveValue(address.text);
+    await user.clear(screen.getByLabelText("Name"));
+    await user.type(screen.getByLabelText("Name"), "Home");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
+    expect(store.snippets).toEqual([review, { ...address, name: "Home" }]);
+    expect(screen.queryByText(/was removed from/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete…" })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Text"), "!");
+    await remove();
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByText("Choose a snippet to edit")).toBeInTheDocument();
   });
 });

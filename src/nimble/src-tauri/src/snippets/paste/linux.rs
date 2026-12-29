@@ -110,16 +110,27 @@ fn work(mut clipboard: impl Content, placed: &Placed, held: bool, reply: &Reply)
     }
 }
 
-fn copy_only(text: &str) -> Outcome {
-    let by_shell = crate::gnome::client::Shell::shared().and_then(|shell| shell.copy_text(text));
-    if by_shell.is_err() {
-        let text = text.to_owned();
-        gtk::glib::MainContext::default().invoke(move || {
-            gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&text);
-            gtk::Clipboard::get(&gtk::gdk::SELECTION_PRIMARY).set_text(&text);
-        });
+const UPDATE_EXTENSION: &str = "Update Nimble's GNOME extension in Settings → Permissions, then sign out and in again to use snippets.";
+
+fn copy_only(keys: Keys, text: &str) -> Result<Outcome, String> {
+    if keys != Keys::Gnome {
+        return Err("This desktop doesn't let Nimble copy the snippet.".into());
     }
-    Outcome::Copied
+    let shell = crate::gnome::client::Shell::shared()?;
+    copied(shell.copy_text(text), || shell.version())
+}
+
+fn copied(
+    by_shell: Result<(), String>,
+    running: impl FnOnce() -> Result<(u32, u32), String>,
+) -> Result<Outcome, String> {
+    by_shell
+        .map(|()| Outcome::Copied)
+        .map_err(|error| match running() {
+            Ok((_, version)) if version < crate::gnome::SNIPPETS_VERSION => UPDATE_EXTENSION.into(),
+            Ok(_) => error,
+            Err(_) => crate::gnome::EXTENSION_OFF.into(),
+        })
 }
 
 pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
@@ -133,11 +144,31 @@ pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
         match super::x11::Clipboard::connect(keys) {
             Ok(clipboard) => work(clipboard, &placed, held, reply),
             Err(_) if keys != Keys::X11 => {
-                let _ = reply.send(Ok(copy_only(&placed.text)));
+                let _ = reply.send(copy_only(keys, &placed.text));
             }
             Err(error) => {
                 let _ = reply.send(Err(error));
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_snippet_is_called_copied_only_when_the_extension_copied_it() {
+        let failed = || Err("no answer".to_owned());
+        assert_eq!(copied(Ok(()), || Ok((1, 6))), Ok(Outcome::Copied));
+        assert_eq!(
+            copied(failed(), || Ok((1, 5))),
+            Err(UPDATE_EXTENSION.into())
+        );
+        assert_eq!(copied(failed(), || Ok((1, 6))), Err("no answer".into()));
+        assert_eq!(
+            copied(failed(), || Err("off".into())),
+            Err(crate::gnome::EXTENSION_OFF.into())
+        );
+    }
 }
