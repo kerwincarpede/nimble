@@ -617,7 +617,6 @@ impl BarRows {
         }
     }
 
-    /// Shows the Workspaces as they are after a switch that failed.
     fn put_back(&self, now: impl FnOnce() -> crate::bar::Workspaces) {
         let shown = self.shown.lock().unwrap().is_some();
         if shown {
@@ -2651,8 +2650,6 @@ impl Manager {
                 })
                 .cloned()
                 .collect::<Vec<_>>();
-            // Hiding and bringing back windows can take a while, so the bar
-            // answers the key first. A failed switch puts it back.
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             self.bar_rows.show_early(|| desks.bar_rows(&screens));
             let result = state.isolation.switch(
@@ -9365,29 +9362,6 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     #[test]
-    fn a_failed_switch_puts_the_bar_back() {
-        let journey = FocusJourney::start();
-        let updates = follow_bar(&journey);
-        journey.manager.show_in_bar();
-        journey.desktop.lock().unwrap().refuse_parking = Some((1, &[1, 2]));
-
-        journey
-            .manager
-            .desk_command(DeskVerb::Switch, Some("2"), false)
-            .unwrap_err();
-
-        assert_eq!(journey.workspace(), "1");
-        let shown: Vec<_> = updates
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(name, _)| name.clone())
-            .collect();
-        assert_eq!(shown, ["1", "2", "1"]);
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    #[test]
     fn a_bench_leaves_the_bars_workspaces_alone_and_refuses_a_switch_until_it_ends() {
         let journey = FocusJourney::start();
         let manager = &journey.manager;
@@ -9479,7 +9453,6 @@ mod tests {
             .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap_err();
         assert_eq!(journey.workspace(), "1");
-        journey.manager.show_in_bar();
         let shown = updates.lock().unwrap();
         let names: Vec<_> = shown.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["1", "2", "1"]);

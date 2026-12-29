@@ -156,8 +156,6 @@ struct Request {
 }
 
 fn write_json(output: &mut impl Write, value: &Value) -> io::Result<()> {
-    // One write for the whole line: written straight to the stream, each word
-    // and bracket would be its own system call.
     let mut line = serde_json::to_vec(value)?;
     line.push(b'\n');
     output.write_all(&line)?;

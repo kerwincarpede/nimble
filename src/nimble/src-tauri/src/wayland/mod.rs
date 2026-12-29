@@ -96,8 +96,6 @@ pub(crate) trait Compositor: Send + Sync {
     fn focus(&self, id: WindowId) -> Result<(), String>;
     fn raise(&self, id: WindowId) -> Result<(), String>;
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
-    /// Hides or shows windows together, in one request where the compositor
-    /// takes one, so a Workspace changes in one step.
     fn set_all_minimised(&self, ids: &[WindowId], minimised: bool) -> Result<(), String> {
         ids.iter()
             .try_for_each(|&id| self.set_minimised(id, minimised))

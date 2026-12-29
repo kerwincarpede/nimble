@@ -128,8 +128,6 @@ pub(crate) struct X11Desktop {
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
-    /// Where each window was when Nimble last hid it, which is where it comes
-    /// back to.
     homes: BTreeMap<WindowId, Rect>,
     /// The frame Nimble last asked each window to take.
     requested_frames: BTreeMap<WindowId, Rect>,
@@ -154,8 +152,6 @@ const MINIMISE_LIMIT: Duration = Duration::from_secs(2);
 const STEP: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(15);
 const SETTLE_HOLD: Duration = Duration::from_millis(60);
-/// How long a window that came back must stay at the frame it was hidden
-/// from. Some window managers slide it there, starting a moment later.
 const HOME_HOLD: Duration = Duration::from_millis(12);
 
 /// Whether this session is X11 with a local display, and not Wayland even
@@ -671,14 +667,10 @@ impl Connected {
         self.first(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL)
     }
 
-    /// Waits for the window manager's restore animation to finish, so the
-    /// frame read next is where the window rests.
     fn wait_still(&self, windows: &[u32]) {
         self.wait_home(windows, None);
     }
 
-    /// Waits as [`Self::wait_still`] does, and less once every window is back
-    /// at its frame in `homes`.
     fn wait_home(&self, windows: &[u32], homes: Option<Vec<Option<Rect>>>) {
         let rest = Rest {
             hold: SETTLE_HOLD,
@@ -1056,8 +1048,6 @@ impl Desktop for X11Desktop {
                 x.show_after_late_minimise(&late, active)?;
                 return Err("The X11 window manager did not minimise the window.".into());
             }
-            // Nothing reads a hidden window's frame, so there is no wait for
-            // it to rest.
             for (id, frame) in ids.iter().zip(frames) {
                 self.requested.remove(id);
                 match frame {

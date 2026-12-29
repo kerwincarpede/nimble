@@ -93,8 +93,6 @@ pub(crate) struct WaylandDesktop {
     /// change neither drops a dialog a rule brought in nor brings one in late.
     /// Held in memory only.
     dialog_titles: Mutex<BTreeMap<WindowId, (Instant, String)>>,
-    /// The windows as last read, while a [`Desktop::hold_reads`] lasts and
-    /// Nimble has changed nothing since.
     reads: Mutex<Reads>,
 }
 
@@ -154,8 +152,6 @@ impl WaylandDesktop {
         }
     }
 
-    /// The compositor, for a request that changes windows. A held read is
-    /// out of date after it.
     fn changing(&self) -> Result<&Arc<dyn Compositor>, String> {
         self.reads().windows = None;
         self.compositor()

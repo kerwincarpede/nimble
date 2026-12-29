@@ -600,8 +600,6 @@ fn place_batch(
     placement
 }
 
-/// Checks several windows against one read of them all, where the desktop
-/// can. Changing a window ends that read early.
 struct OneRead<'a>(&'a mut dyn Desktop);
 
 impl<'a> OneRead<'a> {

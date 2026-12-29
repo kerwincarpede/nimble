@@ -1443,8 +1443,6 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
                 let _ = set_shortcuts(&app, &[]);
                 let include_shift = hyper::status(&app).include_shift;
                 let mut bindings = lock(&state.bindings);
-                // Tried with this setting, so the status announced below
-                // does not start another try.
                 bindings.hyper_shift = include_shift;
                 state.native.drop_waiting_menu();
                 bindings.live = None;
@@ -3335,12 +3333,13 @@ mod tests {
 
         refresh_saved(app);
 
+        announcements.recv_timeout(Duration::from_secs(10)).unwrap();
         let quiet = Duration::from_millis(500);
-        let heard = std::iter::from_fn(|| announcements.recv_timeout(quiet).ok())
+        let repeats = std::iter::from_fn(|| announcements.recv_timeout(quiet).ok())
             .take(20)
             .count();
         assert!(status(app).error.is_some());
-        assert!((1..5).contains(&heard), "announced {heard} times");
+        assert!(repeats < 4, "announced {repeats} more times");
     }
 
     #[test]

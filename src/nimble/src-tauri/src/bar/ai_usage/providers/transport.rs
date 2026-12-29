@@ -206,9 +206,8 @@ impl Process {
 
     pub(super) fn send(&mut self, message: &Value) -> Result<(), Error> {
         let input = self.child.stdin.as_mut().ok_or(Error::Unavailable)?;
-        let mut line = serde_json::to_vec(message).map_err(|_| Error::Unavailable)?;
-        line.push(b'\n');
-        input.write_all(&line).map_err(|_| Error::Unavailable)
+        serde_json::to_writer(&mut *input, message).map_err(|_| Error::Unavailable)?;
+        input.write_all(b"\n").map_err(|_| Error::Unavailable)
     }
 }
 

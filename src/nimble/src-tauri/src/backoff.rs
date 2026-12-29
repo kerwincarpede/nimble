@@ -76,9 +76,6 @@ pub(crate) fn wait_placed<T: PartialEq, E>(
     wait_rest(clock, rest, Some(before), reached, read)
 }
 
-/// Waits as [`wait_still`] does, but only until `home` has been read for
-/// `hold`: a window back where it belongs has nowhere left to go. The short
-/// hold covers a window manager that starts its animation a moment later.
 #[cfg(target_os = "linux")]
 pub(crate) fn wait_home<T: PartialEq, E>(
     clock: &dyn Clock,
