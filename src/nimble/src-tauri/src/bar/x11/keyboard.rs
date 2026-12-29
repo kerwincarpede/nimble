@@ -157,6 +157,14 @@ pub(super) fn focus_behind(window: u32) -> bool {
 
 pub(crate) struct RestoreGuard;
 
+impl RestoreGuard {
+    /// Whether a bar has the keyboard, which a window coming back can take
+    /// a moment after it is in view.
+    pub(crate) fn bar_has_keyboard(&self) -> bool {
+        holder().is_some()
+    }
+}
+
 pub(super) fn hold_for_restore() -> RestoreGuard {
     lock(&KEYBOARD).restoring += 1;
     RestoreGuard
