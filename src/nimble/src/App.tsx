@@ -14,6 +14,7 @@ import { ToastProvider } from "./app/toasts";
 import { useToast } from "./app/toast";
 import { textSizeStep, type TextSizeStep } from "./app/textSize";
 import UpdateDialog from "./app/UpdateDialog";
+import { useOpened } from "./app/useOpened";
 import { useTextSize } from "./app/useTextSize";
 import { useUpdates } from "./app/useUpdates";
 import ConflictNotice from "./live-workspaces/ConflictNotice";
@@ -86,6 +87,7 @@ function App() {
     if (setupResumes()) setSetup("resume");
     else if (!setupDismissed() && !leaders.config.leaders.length && !workspaces.profiles.length) setSetup("new");
   }
+  const opened = useOpened();
   useTileLater();
   useReadKeyLayout();
   const updates = useUpdates();
@@ -261,9 +263,9 @@ function App() {
               <ConflictNotice show={showWorkspaces} />
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} onKeys={() => setKeysOpen(true)} landed={landed} />
               <main className="content">
-                <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
+                {opened && <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
                   {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : shown === "snippets" ? <SnippetsPage draftState={snippetDraft} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
-                </div>
+                </div>}
               </main>
               {setup && (
                 <FirstRun start={setup} onSettled={setupSettled} onDone={(next, keys) => {

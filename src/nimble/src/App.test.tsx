@@ -251,6 +251,47 @@ it("has no Focus or Bar tab, and opens AI usage's settings on the Widgets page e
   expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
 });
 
+describe("started out of view at login", () => {
+  const startHidden = async () => {
+    let visibility: DocumentVisibilityState = "hidden";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    const calls = backend({ platform: "macos", bar: barStatus(ownerSetup()) });
+    localStorage.setItem("nimble.view", "live-workspaces");
+    render(<App />);
+    await ready("⌘ ,");
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    return { calls, show: () => { visibility = "visible"; } };
+  };
+
+  it("draws its page the first time the window comes into view", async () => {
+    const { calls, show } = await startHidden();
+    expect(calls.some(({ cmd }) => cmd === "check_update")).toBe(true);
+
+    show();
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Nimble shows the window", () => emit(MAIN_SHOWN_EVENT)],
+    ["the window gets focus", async () => { window.dispatchEvent(new Event("focus")); }],
+    ["the pointer moves over it", async () => { window.dispatchEvent(new Event("pointermove")); }],
+  ])("draws its page when %s, even if the webview never says it is in view", async (_, open) => {
+    await startHidden();
+    await act(open);
+    expect(await screen.findByRole("heading", { name: "Displays", level: 1 })).toBeInTheDocument();
+  });
+
+  it("opens the page a bar asked for", async () => {
+    await startHidden();
+    await act(async () => {
+      await emit(MAIN_SHOWN_EVENT);
+      await emit(BAR_OPEN_PAGE_EVENT);
+    });
+    expect(await screen.findByRole("heading", { name: "Widgets", level: 1 })).toBeInTheDocument();
+  });
+});
+
 it("ignores saved Focus and Bar views and older page selections, and starts on Displays", async () => {
   localStorage.clear();
   backend({ platform: "macos" });
