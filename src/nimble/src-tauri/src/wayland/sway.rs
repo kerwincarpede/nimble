@@ -726,26 +726,40 @@ impl Compositor for Sway {
     }
 
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
+        self.set_all_minimised(&[id], minimised)
+    }
+
+    fn set_all_minimised(&self, ids: &[WindowId], minimised: bool) -> Result<(), String> {
         let tree = self.tree()?;
-        let held = tree.find(id)?;
-        if held.window.minimised == minimised {
-            return Ok(());
+        let mut changes = Vec::new();
+        let mut fullscreen = None;
+        for &id in ids {
+            let held = tree.find(id)?;
+            if held.window.minimised == minimised {
+                continue;
+            }
+            let steps = if minimised {
+                let mut steps = take_over(held);
+                steps.extend([add(HIDDEN, id), "move scratchpad".to_owned()]);
+                steps
+            } else if held.stashed_by_you() {
+                vec!["scratchpad show".to_owned()]
+            } else {
+                fullscreen = keep_fullscreen(&tree, id);
+                show(&tree, held)
+            };
+            changes.push((id, steps));
         }
-        let steps = if minimised {
-            let mut steps = take_over(held);
-            steps.extend([add(HIDDEN, id), "move scratchpad".to_owned()]);
-            steps
-        } else if held.stashed_by_you() {
-            vec!["scratchpad show".to_owned()]
-        } else {
-            let steps = show(&tree, held);
-            let mut commands = vec![on(id, &steps)];
-            commands.extend(keep_fullscreen(&tree, id));
-            self.run(&commands)?;
-            self.left_scratchpad(id, &steps);
-            return Ok(());
-        };
-        self.change(id, &steps)
+        let commands: Vec<String> = changes
+            .iter()
+            .map(|(id, steps)| on(*id, steps))
+            .chain(fullscreen)
+            .collect();
+        self.run(&commands)?;
+        for (id, steps) in &changes {
+            self.left_scratchpad(*id, steps);
+        }
+        Ok(())
     }
 
     fn hide_for_user(&self, id: WindowId) -> Result<(), String> {
@@ -1097,6 +1111,31 @@ mod tests {
             sent(&fake),
             ["[con_id=1] mark --add _nimble_cut_tiled_1, move scratchpad"]
         );
+    }
+
+    #[test]
+    fn a_workspace_hides_and_shows_its_windows_in_one_request() {
+        let (fake, sway) = sway(tree(
+            vec![view(1, "con", &[]), view(2, "con", &[])],
+            vec![],
+            vec![],
+            vec![
+                stashed(3, &["_nimble_hidden_3"]),
+                stashed(4, &["_nimble_hidden_4"]),
+            ],
+        ));
+        sway.set_all_minimised(&[1, 2, 3], true).unwrap();
+        let hidden = sent(&fake);
+        assert_eq!(hidden.len(), 1, "{hidden:?}");
+        assert_eq!(hidden[0].matches("move scratchpad").count(), 2);
+        sway.set_all_minimised(&[3, 4], false).unwrap();
+        let shown = sent(&fake);
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        for id in [3, 4] {
+            assert!(shown[0].contains(&format!("unmark _nimble_hidden_{id}")));
+        }
+        assert!(sway.set_all_minimised(&[1, 99], true).is_err());
+        assert!(sent(&fake).is_empty());
     }
 
     #[test]

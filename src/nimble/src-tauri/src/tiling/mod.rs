@@ -3536,6 +3536,10 @@ pub trait Desktop: Send {
     fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
         self.windows()
     }
+    /// While held, answers about windows may come from one read of them all,
+    /// until Nimble changes a window. Each hold starts with a new read. Hold
+    /// only while checking several windows, never while waiting for one.
+    fn hold_reads(&mut self, _hold: bool) {}
     fn isolation_topology(&self) -> Result<isolation::Topology, String> {
         Err("Hiding Workspaces is unavailable on this system.".into())
     }

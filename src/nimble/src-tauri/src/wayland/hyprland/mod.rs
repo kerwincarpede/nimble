@@ -654,18 +654,27 @@ impl Compositor for Hyprland {
     }
 
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
+        self.set_all_minimised(&[id], minimised)
+    }
+
+    fn set_all_minimised(&self, ids: &[WindowId], minimised: bool) -> Result<(), String> {
         let desk = self.desk()?;
-        let client = desk.find(id)?;
-        if client.workspace.parked() == minimised {
-            return Ok(());
+        let clients = ids
+            .iter()
+            .map(|&id| desk.find(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut steps = Vec::new();
+        for client in clients {
+            if client.workspace.parked() == minimised {
+                continue;
+            }
+            if minimised {
+                steps.extend(take_over(client));
+                steps.extend([tag(client, '+', HIDDEN), self.park(client)]);
+            } else {
+                steps.extend(self.show(&desk, client));
+            }
         }
-        let steps = if minimised {
-            let mut steps = take_over(client);
-            steps.extend([tag(client, '+', HIDDEN), self.park(client)]);
-            steps
-        } else {
-            self.show(&desk, client)
-        };
         self.eval(&steps)
     }
 

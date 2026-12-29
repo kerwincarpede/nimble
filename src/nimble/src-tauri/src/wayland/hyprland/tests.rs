@@ -301,6 +301,19 @@ fn a_hidden_window_comes_back_where_it_was() {
 }
 
 #[test]
+fn a_workspace_hides_its_windows_in_one_request() {
+    let (fake, hyprland) = hyprland(vec![
+        client(1, workspace(1), true, &["nimble_tile"]),
+        client(2, workspace(1), true, &["nimble_tile"]),
+    ]);
+    hyprland.set_all_minimised(&[id(1), id(2)], true).unwrap();
+    assert_eq!(fake.sent.lock().unwrap().len(), 1);
+    assert_eq!(sent(&fake).len(), 4);
+    assert!(hyprland.set_all_minimised(&[id(1), id(99)], true).is_err());
+    assert!(sent(&fake).is_empty());
+}
+
+#[test]
 fn a_tiled_window_a_leader_cut_hid_tiles_again_when_it_shows() {
     let (fake, hyprland) = hyprland(vec![client(1, workspace(1), false, &[])]);
     hyprland.hide_for_user(id(1)).unwrap();
