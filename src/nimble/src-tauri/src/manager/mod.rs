@@ -617,6 +617,14 @@ impl BarRows {
         }
     }
 
+    /// Shows the Workspaces as they are after a switch that failed.
+    fn put_back(&self, now: impl FnOnce() -> crate::bar::Workspaces) {
+        let shown = self.shown.lock().unwrap().is_some();
+        if shown {
+            self.show(now());
+        }
+    }
+
     fn forget(&self) {
         *self.shown.lock().unwrap() = None;
     }
@@ -2317,6 +2325,10 @@ impl Manager {
             }
             result = self.try_desk_action(request, true, &identify);
         }
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        if result.is_err() {
+            self.bar_rows.put_back(|| self.bar_workspaces());
+        }
         result.map_err(|error| {
             if error == WINDOW_MOVING && !bench {
                 WINDOW_MOVING_FOR_COMMAND.into()
@@ -2639,6 +2651,10 @@ impl Manager {
                 })
                 .cloned()
                 .collect::<Vec<_>>();
+            // Hiding and bringing back windows can take a while, so the bar
+            // answers the key first. A failed switch puts it back.
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            self.bar_rows.show_early(|| desks.bar_rows(&screens));
             let result = state.isolation.switch(
                 tiler.desktop(),
                 crate::tiling::isolation::Switch {
@@ -9320,6 +9336,54 @@ mod tests {
             *updates.lock().unwrap(),
             [("1".to_owned(), Some(1)), ("2".to_owned(), Some(1))]
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn the_bar_shows_the_new_workspace_before_any_window_moves() {
+        let journey = FocusJourney::start();
+        let updates = Arc::new(Mutex::new(Vec::new()));
+        let (seen, desktop) = (updates.clone(), journey.desktop.clone());
+        let send = move |workspaces: crate::bar::Workspaces| {
+            let current = workspaces.rows.iter().find(|row| row.focused).unwrap();
+            let moved = desktop.lock().unwrap().written.len();
+            seen.lock().unwrap().push((current.name.clone(), moved));
+        };
+        assert!(journey.manager.bar_rows.send.set(Box::new(send)).is_ok());
+        journey.manager.show_in_bar();
+        journey.desktop.lock().unwrap().written.clear();
+        updates.lock().unwrap().clear();
+
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+
+        assert!(!journey.desktop.lock().unwrap().written.is_empty());
+        assert_eq!(*updates.lock().unwrap(), [("2".to_owned(), 0)]);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn a_failed_switch_puts_the_bar_back() {
+        let journey = FocusJourney::start();
+        let updates = follow_bar(&journey);
+        journey.manager.show_in_bar();
+        journey.desktop.lock().unwrap().refuse_parking = Some((1, &[1, 2]));
+
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap_err();
+
+        assert_eq!(journey.workspace(), "1");
+        let shown: Vec<_> = updates
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert_eq!(shown, ["1", "2", "1"]);
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]

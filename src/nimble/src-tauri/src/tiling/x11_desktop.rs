@@ -119,41 +119,6 @@ impl Connected {
     }
 }
 
-/// Windows that came back from minimised where they rest, without moving
-/// again. Waiting to see whether a window moves takes [`SETTLE_HOLD`] on every
-/// Workspace switch, so it is done only until the window has kept still once.
-#[derive(Debug, Default)]
-struct Steady(BTreeSet<WindowId>);
-
-impl Steady {
-    /// Runs `wait` unless every window is known to come back still, and
-    /// remembers the windows whose frame it left alone.
-    fn settle(
-        &mut self,
-        ids: &[WindowId],
-        frames: impl Fn() -> Vec<Option<Rect>>,
-        wait: impl FnOnce(),
-    ) {
-        if ids.iter().all(|id| self.0.contains(id)) {
-            return;
-        }
-        let arrived = frames();
-        wait();
-        for ((&id, arrived), rested) in ids.iter().zip(arrived).zip(frames()) {
-            if arrived.is_some() && arrived == rested {
-                self.0.insert(id);
-            } else {
-                self.0.remove(&id);
-            }
-        }
-    }
-
-    /// The window was not where it should be, so watch it again next time.
-    fn doubt(&mut self, id: WindowId) {
-        self.0.remove(&id);
-    }
-}
-
 pub(crate) struct X11Desktop {
     x: Option<Connected>,
     known: BTreeMap<WindowId, Known>,
@@ -163,8 +128,9 @@ pub(crate) struct X11Desktop {
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
-    /// Windows that kept still the last time they came back.
-    steady: Steady,
+    /// Where each window was when Nimble last hid it, which is where it comes
+    /// back to.
+    homes: BTreeMap<WindowId, Rect>,
     /// The frame Nimble last asked each window to take.
     requested_frames: BTreeMap<WindowId, Rect>,
     /// Listed windows that were fullscreen at the last scan.
@@ -188,6 +154,9 @@ const MINIMISE_LIMIT: Duration = Duration::from_secs(2);
 const STEP: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(15);
 const SETTLE_HOLD: Duration = Duration::from_millis(60);
+/// How long a window that came back must stay at the frame it was hidden
+/// from. Some window managers slide it there, starting a moment later.
+const HOME_HOLD: Duration = Duration::from_millis(12);
 
 /// Whether this session is X11 with a local display, and not Wayland even
 /// with XWayland running.
@@ -702,16 +671,22 @@ impl Connected {
         self.first(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL)
     }
 
-    /// Waits for the window manager's minimise or restore animation to
-    /// finish, so the frame read next is where the window rests.
+    /// Waits for the window manager's restore animation to finish, so the
+    /// frame read next is where the window rests.
     fn wait_still(&self, windows: &[u32]) {
+        self.wait_home(windows, None);
+    }
+
+    /// Waits as [`Self::wait_still`] does, and less once every window is back
+    /// at its frame in `homes`.
+    fn wait_home(&self, windows: &[u32], homes: Option<Vec<Option<Rect>>>) {
         let rest = Rest {
             hold: SETTLE_HOLD,
             limit: SETTLE,
             poll: POLL,
         };
         let frames = || -> Result<Vec<_>, std::convert::Infallible> { Ok(self.frames(windows)) };
-        let Ok(()) = backoff::wait_still(&SystemClock, &rest, frames);
+        let Ok(()) = backoff::wait_home(&SystemClock, &rest, homes.as_ref(), HOME_HOLD, frames);
     }
 
     fn wait_minimised(&self, windows: &[u32], minimised: bool, limit: Duration) -> Vec<u32> {
@@ -883,7 +858,7 @@ impl X11Desktop {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
             requested: BTreeMap::new(),
-            steady: Steady::default(),
+            homes: BTreeMap::new(),
             requested_frames: BTreeMap::new(),
             covering: BTreeSet::new(),
             glides: Glides::new(X11Glider::default()),
@@ -1069,6 +1044,7 @@ impl Desktop for X11Desktop {
             // ICCCM asks the window manager to iconify the windows, which it
             // does in its own time.
             let active = x.active();
+            let frames = x.frames(&windows);
             for (&id, &window) in ids.iter().zip(&windows) {
                 self.hidden.insert(id);
                 self.requested.insert(id, Instant::now());
@@ -1082,19 +1058,22 @@ impl Desktop for X11Desktop {
             }
             // Nothing reads a hidden window's frame, so there is no wait for
             // it to rest.
-            for id in ids {
+            for (id, frame) in ids.iter().zip(frames) {
                 self.requested.remove(id);
+                match frame {
+                    Some(frame) => self.homes.insert(*id, frame),
+                    None => self.homes.remove(id),
+                };
             }
             return Ok(());
         }
         let bar_hold = crate::bar::x11_hold_for_restore();
+        let homes: Option<Vec<_>> = ids
+            .iter()
+            .map(|id| self.homes.get(id).copied().map(Some))
+            .collect();
         let left = x.restore(&windows)?;
-        if bar_hold.bar_has_keyboard() {
-            x.wait_still(&windows);
-        } else {
-            self.steady
-                .settle(ids, || x.frames(&windows), || x.wait_still(&windows));
-        }
+        x.wait_home(&windows, homes.filter(|_| !bar_hold.bar_has_keyboard()));
         drop(bar_hold);
         for (id, window) in ids.iter().zip(&windows) {
             if !left.contains(window) {
@@ -1152,7 +1131,7 @@ impl Desktop for X11Desktop {
         let (windows, live) = self.scan();
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
-        self.steady.0.retain(|id| live.contains(id));
+        self.homes.retain(|id, _| live.contains(id));
         self.requested.retain(|id, _| live.contains(id));
         self.requested_frames.retain(|id, _| live.contains(id));
         let x = self.x()?;
@@ -1425,9 +1404,6 @@ impl Desktop for X11Desktop {
         let frames = |x: &Connected| -> Vec<Option<Rect>> { x.frames(&handles) };
         // A glide still moving a window would read as the window settling.
         drop(self.glides.stop(moves.iter().map(|change| change.id)));
-        for change in moves {
-            self.steady.doubt(change.id);
-        }
         let before = frames(self.x()?);
         // A window manager still settling a restored window can drop the
         // first request, so it is sent once more if the windows never move.
@@ -1682,47 +1658,6 @@ mod tests {
         assert!(Instant::now() >= after(60));
         let left = wait_for_each(&[7, 1, 8], Duration::from_millis(10), |window| window == 1);
         assert_eq!(left, [7, 8]);
-    }
-
-    #[test]
-    fn a_window_is_watched_after_coming_back_until_it_has_kept_still() {
-        let frame = |x| {
-            Some(Rect {
-                x,
-                y: 0,
-                width: 100,
-                height: 100,
-            })
-        };
-        let mut steady = Steady::default();
-        // Returns whether the windows were waited for. `drift` is how far the
-        // second window moves meanwhile.
-        let back = |steady: &mut Steady, ids: &[WindowId], drift: i32| {
-            let waited = Cell::new(false);
-            let frames = || {
-                let moved = if waited.get() { drift } else { 0 };
-                [frame(0), frame(100 + moved)][..ids.len()].to_vec()
-            };
-            steady.settle(ids, frames, || waited.set(true));
-            waited.get()
-        };
-
-        assert!(back(&mut steady, &[1, 2], 0), "never seen before");
-        assert!(!back(&mut steady, &[1, 2], 0), "both kept still");
-        steady.doubt(2);
-        assert!(back(&mut steady, &[1, 2], 8), "one had to be moved");
-        assert!(!back(&mut steady, &[1], 0), "the other still counts");
-        assert!(back(&mut steady, &[1, 2], 0), "it moved last time");
-        assert!(!back(&mut steady, &[1, 2], 0));
-    }
-
-    #[test]
-    fn a_window_whose_frame_cannot_be_read_is_watched_again() {
-        let mut steady = Steady::default();
-        steady.settle(&[1], || vec![None], || ());
-        let waited = Cell::new(false);
-        steady.settle(&[1], || vec![None], || waited.set(true));
-        assert!(waited.get());
     }
 
     #[test]
