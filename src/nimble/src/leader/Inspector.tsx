@@ -284,7 +284,7 @@ interface ItemProps {
 }
 
 const KIND_GROUPS: { group: string; kinds: Kind[] }[] = [
-  { group: "Open", kinds: ["app", "folder", "url", "cmd"] },
+  { group: "Open", kinds: ["app", "folder", "url", "cmd", "snippets"] },
   { group: "Bench", kinds: ["launch", "switch", "back", "reapply", "rearrange"] },
   { group: "Menu", kinds: ["menu"] },
 ];
@@ -446,6 +446,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
             : "Restores the current Bench's declared window placements."}
         </p>
       )}
+      {item.type === "snippets" && <p className="msg">Lists the snippets for the app in front, then pastes the one you choose. Add them on the Snippets page.</p>}
       {item.type === "submenu" && (
         <>
           <p className="faint small">Holds {held} item{held === 1 ? "" : "s"}.</p>

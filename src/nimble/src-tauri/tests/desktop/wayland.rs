@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use crate::cases::active_workspace;
 use crate::scrolling::{self, Lift, Stage};
 use crate::session::{
-    BENCH, Frame, HIGHLIGHT_WIDTH, Image, LAUNCHED_WINDOW, Nimble, OTHER_WINDOW, title, wait_until,
-    wait_within,
+    BENCH, Frame, HIGHLIGHT_WIDTH, Image, LAUNCHED_WINDOW, Nimble, OTHER_WINDOW, SNIPPET,
+    TestWindows, add_snippet, title, wait_until, wait_within,
 };
 
 pub const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.theme]\nid = \"monolith\"\n";
@@ -772,6 +772,80 @@ pub fn leader(shell: &dyn Shell) -> Result<(), String> {
         return Err("Nimble launched a second copy of the app.".into());
     }
     Ok(())
+}
+
+fn snippet_window(
+    shell: &dyn Shell,
+    vars: &[(&str, &str)],
+) -> Result<(Nimble, TestWindows), String> {
+    let nimble = Nimble::start_with_vars(vars)?;
+    let windows = nimble.open_shell_windows(shell, 1)?;
+    add_snippet(nimble.home())?;
+    let app = title(1);
+    shell.focus(&app)?;
+    wait_until("the test window has focus", || Ok(shell.focused()? == app))?;
+    windows.tell("focus-field 1")?;
+    Ok((nimble, windows))
+}
+
+pub fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {
+    snippet_paste_with(shell, &[])
+}
+
+pub fn snippet_paste_with(shell: &dyn Shell, vars: &[(&str, &str)]) -> Result<(), String> {
+    const BEFORE: &str = "copied-before";
+    let (mut nimble, mut windows) = snippet_window(shell, vars)?;
+    wait_until("the test window copies its own text first", || {
+        windows.tell(&format!("copy {BEFORE}"))?;
+        holds(&mut windows, BEFORE)
+    })
+    .map_err(|error| explain(shell, &error))?;
+    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
+    for expected in ["abcd", "ababcdcd"] {
+        nimble.leader(paste.clone())?;
+        wait_until(&format!("the text field contains {expected}"), || {
+            let field = windows.field(1)?;
+            if field["text"] == expected {
+                Ok(true)
+            } else {
+                Err(format!("The text field reports {field}."))
+            }
+        })
+        .map_err(|error| explain(shell, &error))?;
+        wait_until("the clipboard holds what it did before", || {
+            holds(&mut windows, BEFORE)
+        })
+        .map_err(|error| explain(shell, &error))?;
+    }
+    Ok(())
+}
+
+fn holds(windows: &mut TestWindows, text: &str) -> Result<bool, String> {
+    let now = windows.clipboard()?;
+    if now == text {
+        Ok(true)
+    } else {
+        Err(format!("The clipboard holds {now}."))
+    }
+}
+
+pub fn snippet_copy(shell: &dyn Shell) -> Result<(), String> {
+    let (mut nimble, mut windows) = snippet_window(shell, &[])?;
+    nimble.leader(json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 }))?;
+    wait_until("the snippet is copied without its marker", || {
+        shell.focus(&title(1))?;
+        holds(&mut windows, "abcd")
+    })
+    .map_err(|error| explain(shell, &error))
+}
+
+pub fn snippet_needs_an_update(shell: &dyn Shell) -> Result<(), String> {
+    let (mut nimble, _windows) = snippet_window(shell, &[])?;
+    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
+    match nimble.leader(paste) {
+        Err(error) if error.contains("Update Nimble's GNOME extension") => Ok(()),
+        answer => Err(format!("Nimble answered {answer:?}.")),
+    }
 }
 
 fn settle_at(shell: &dyn Shell, title: &str, frame: Frame) -> Result<(), String> {

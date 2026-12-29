@@ -33,6 +33,8 @@ pub struct SharedSettings {
     pub workspaces_only_when_connected: Option<Vec<String>>,
     pub known_displays: Option<std::collections::BTreeMap<String, String>>,
     pub identical_displays: Option<Vec<String>>,
+    #[schemars(skip)]
+    pub snippets: Option<crate::snippets::Library>,
 }
 
 const KEYS: [&str; 12] = [

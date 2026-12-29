@@ -10,7 +10,7 @@ import { leaderName } from "../leader/types";
 import { progressPercent } from "./updates";
 import { channelName, type Updates } from "./useUpdates";
 
-export type View = "live-workspaces" | "workspaces" | "leaders";
+export type View = "live-workspaces" | "workspaces" | "leaders" | "snippets";
 
 interface Props {
   view: View;
@@ -61,6 +61,7 @@ export default function Toolbar({ view, onView, onLeader, onSettings, updates, o
           { value: "live-workspaces", label: "Workspaces" },
           { value: "workspaces", label: "Benches" },
           { value: "leaders", label: "Leader Cuts" },
+          { value: "snippets", label: "Snippets" },
         ]}
       />
       <div className="tb-right">

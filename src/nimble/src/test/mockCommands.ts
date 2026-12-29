@@ -20,6 +20,7 @@ import type { LeaderRequest, LeaderResults } from "../leader/api";
 import type { ZoneOverlayInput, ZoneOverlayResult, ZoneOverlayState } from "../live-workspaces/zones/api";
 import type { LiveWorkspaceRequest, LiveWorkspaceResults } from "../live-workspaces/api";
 import type { RuntimeRequest, RuntimeResults } from "../runtime/api";
+import type { SnippetRequest, SnippetResults } from "../snippets/api";
 import type { StatisticsRoute, StatisticsStatus } from "../statistics/api";
 import type { WorkspaceRequest, WorkspaceResults } from "../workspace/api";
 
@@ -109,6 +110,7 @@ type Commands = {
   live_workspace_request: RequestCommand<LiveWorkspaceRequest, LiveWorkspaceResults>;
   runtime_request: RequestCommand<RuntimeRequest, RuntimeResults>;
   leader_request: RequestCommand<LeaderRequest, LeaderResults>;
+  snippets_request: RequestCommand<SnippetRequest, SnippetResults>;
   workspace_request: RequestCommand<WorkspaceRequest, WorkspaceResults>;
   highlight_request: RequestCommand<HighlightRequest, HighlightResults>;
   zone_overlay_open: (args: { input: ZoneOverlayInput; onFinish: Channel<ZoneOverlayResult> }) => null;

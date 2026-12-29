@@ -72,6 +72,7 @@ tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 notify-debouncer-mini = "0.8"
 smol_str = { version = "0.3", default-features = false }
+unicode-segmentation = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
@@ -79,7 +80,7 @@ foreign-types = "0.5"
 core-foundation = "0.10"
 objc2 = "0.6"
 block2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["block2", "NSAccessibility", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGraphics", "NSImage", "NSImageRep", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace", "libc", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["block2", "NSAccessibility", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSGraphics", "NSImage", "NSImageRep", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace", "libc", "objc2-core-foundation"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSOperation", "NSBundle", "NSString", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSGeometry", "NSLocale", "NSNotification", "NSObject", "NSURL", "NSValue"] }
 objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 
@@ -128,6 +129,8 @@ windows = { version = "0.62", features = [
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
   "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_IO",
   "Win32_System_Ole",
@@ -149,6 +152,10 @@ ashpd = { version = "0.13", default-features = false, features = ["tokio", "glob
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 tokio = { version = "1", default-features = false, features = ["net", "rt-multi-thread", "time"] }
 futures-util = "0.3"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 gio = "0.22"
 gtk = "0.19"

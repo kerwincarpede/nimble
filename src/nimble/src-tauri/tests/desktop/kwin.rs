@@ -92,6 +92,10 @@ pub const CASES: &[(&str, Case)] = &[
 
 pub const DRAWN_CASES: &[(&str, Case)] = &[
     (
+        "KDE Plasma: a snippet is copied when Nimble can't press keys",
+        || on_kwin(wayland::snippet_copy),
+    ),
+    (
         "KDE Plasma: the highlight follows the focused window",
         || on_kwin(|shell| wayland::highlight(shell, capture)),
     ),

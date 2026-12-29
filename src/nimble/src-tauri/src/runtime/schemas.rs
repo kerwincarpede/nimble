@@ -164,6 +164,17 @@ fn leaders() -> Value {
                                             "autoLabel": { "type": "boolean" }
                                         }
                                     },
+                                    {
+                                        "type": "object",
+                                        "description": "Opens your snippets, to choose one and paste it.",
+                                        "required": ["snippets"],
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "snippets": { "const": true },
+                                            "label": text,
+                                            "autoLabel": { "type": "boolean" }
+                                        }
+                                    },
                                     short("url", "Opens a link on every system."),
                                     short("run", "Runs a shell script on every system."),
                                     short("app", "Opens an app: a bundle ID on macOS, an executable on Windows, a desktop entry on Linux."),
@@ -192,6 +203,8 @@ fn alias(schema: &mut Value, canonical: &str, legacy: &str) {
 
 fn configuration() -> Value {
     let section = |name: &str| json!({ "$ref": schema_name(name) });
+    let mut builder = Builder { defs: Map::new() };
+    let snippets = builder.part(schemars::schema_for!(crate::snippets::Library));
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Nimble configuration",
@@ -212,8 +225,10 @@ fn configuration() -> Value {
             "settings": section("settings"),
             "tiling": section("tiling"),
             "benches": section("benches"),
-            "leaders": { "$ref": "leaders.schema.json#/properties/leaders" }
-        }
+            "leaders": { "$ref": "leaders.schema.json#/properties/leaders" },
+            "snippets": snippets
+        },
+        "$defs": builder.defs
     })
 }
 

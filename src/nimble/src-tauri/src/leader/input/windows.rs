@@ -49,7 +49,7 @@ use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind, NativeInput,
 };
 
-pub(in crate::leader) const REPLAY_TAG: usize = 0x4749_4d42;
+pub(crate) const REPLAY_TAG: usize = 0x4749_4d42;
 const ALTGR_CONTROL_SCAN: u32 = 0x021d;
 
 struct Hook {

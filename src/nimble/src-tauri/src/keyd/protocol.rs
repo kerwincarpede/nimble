@@ -1,6 +1,7 @@
 //! Messages between Nimble and the helper: one JSON object per line over the
 //! helper's Unix socket. Nimble sends which keys to match; the helper answers
-//! only with which leader was used, never with the keys that were typed.
+//! only with which leader was used and whether keys Nimble asked for were
+//! pressed, never with the keys that were typed.
 
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +94,20 @@ impl Config {
     }
 }
 
+pub const MOST_LEFT: u32 = 5_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "key",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Keys {
+    Paste,
+    Left { count: u32 },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -100,6 +115,10 @@ impl Config {
     rename_all_fields = "camelCase"
 )]
 pub enum Request {
+    Press {
+        id: u64,
+        keys: Keys,
+    },
     Hello {
         version: String,
     },
@@ -119,6 +138,10 @@ pub enum Request {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    Pressed {
+        id: u64,
+        done: bool,
+    },
     Ready {
         version: String,
     },
@@ -230,6 +253,24 @@ mod tests {
         }
         .allowed();
         assert!(caps.hyper.is_some());
+    }
+
+    #[test]
+    fn nimble_can_press_only_shift_insert_and_left() {
+        for line in [
+            r#"{"kind":"press","id":1,"keys":{"key":"enter"}}"#,
+            r#"{"kind":"press","id":1,"keys":{"key":"left"}}"#,
+            r#"{"kind":"press","id":1,"keys":30}"#,
+        ] {
+            assert_eq!(decode::<Request>(line.as_bytes()), None, "{line}");
+        }
+        for keys in [Keys::Paste, Keys::Left { count: 3 }] {
+            let request = Request::Press { id: 1, keys };
+            assert_eq!(
+                decode::<Request>(encode(&request).trim_ascii_end()),
+                Some(request)
+            );
+        }
     }
 
     #[test]

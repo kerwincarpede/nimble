@@ -1,0 +1,174 @@
+use std::os::fd::{AsFd, AsRawFd};
+use std::sync::mpsc::TryRecvError;
+use std::time::Duration;
+
+use super::{Outcome, System, run};
+use crate::keyd::protocol::Keys as Press;
+use crate::snippets::text::Placed;
+use crate::wayland::Session;
+
+pub(super) const HINT: &str = "x-kde-passwordManagerHint";
+pub(super) const TEXT_TYPES: [&str; 4] =
+    ["text/plain;charset=utf-8", "text/plain", "STRING", "TEXT"];
+const ANSWER_EVERY: Duration = Duration::from_millis(10);
+const NOTICED: Duration = Duration::from_millis(100);
+const SERVE_EVERY: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Keys {
+    X11,
+    Gnome,
+    Helper,
+    Virtual,
+}
+
+impl Keys {
+    fn here() -> Self {
+        if !crate::wayland::wayland_session() {
+            return Self::X11;
+        }
+        match crate::wayland::session() {
+            Some(Session::Gnome) => Self::Gnome,
+            Some(Session::Kde) => Self::Helper,
+            Some(Session::Sway | Session::Hyprland) | None => Self::Virtual,
+        }
+    }
+
+    fn press_now(self, keys: Press) -> Result<(), String> {
+        match (self, keys) {
+            (Self::Gnome, Press::Paste) => crate::gnome::client::Shell::shared()?.paste_keys(),
+            (Self::Gnome, Press::Left { count }) => {
+                crate::gnome::client::Shell::shared()?.left_keys(count)
+            }
+            (Self::Helper, keys) => crate::leader::input::helper_keys(keys),
+            (Self::X11 | Self::Virtual, _) => Err(NO_KEYS.into()),
+        }
+    }
+
+    pub(super) fn press(self, system: &mut impl System, keys: Press) -> Result<(), String> {
+        let (send, pressed) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(self.press_now(keys));
+        });
+        loop {
+            match pressed.try_recv() {
+                Ok(outcome) => return outcome,
+                Err(TryRecvError::Empty) => system.pump(ANSWER_EVERY),
+                Err(TryRecvError::Disconnected) => return Err(NO_KEYS.into()),
+            }
+        }
+    }
+
+    pub(super) fn paste(self, system: &mut impl System) -> Result<(), String> {
+        self.press(system, Press::Paste)
+    }
+
+    pub(super) fn left(self, system: &mut impl System, count: usize) -> Result<(), String> {
+        let count = u32::try_from(count).map_err(|error| error.to_string())?;
+        self.press(system, Press::Left { count })
+    }
+
+    pub(super) fn get_ready(self, system: &mut impl System) -> Result<(), String> {
+        self.press(system, Press::Left { count: 0 })?;
+        system.pump(NOTICED);
+        Ok(())
+    }
+}
+
+const NO_KEYS: &str = "This desktop doesn't let Nimble press keys.";
+
+pub(super) trait Content: System {
+    fn serving(&self) -> bool;
+}
+
+pub(super) fn readable(source: &impl AsFd, limit: Duration) -> bool {
+    let mut poll = libc::pollfd {
+        fd: source.as_fd().as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let limit = i32::try_from(limit.as_millis()).unwrap_or(i32::MAX).max(1);
+    unsafe { libc::poll(&raw mut poll, 1, limit) > 0 }
+}
+
+type Reply = std::sync::mpsc::Sender<Result<Outcome, String>>;
+
+fn serve(work: impl FnOnce(&Reply) + Send + 'static) -> Result<Outcome, String> {
+    let (reply, outcome) = std::sync::mpsc::channel();
+    std::thread::spawn(move || work(&reply));
+    outcome
+        .recv()
+        .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
+}
+
+fn work(mut clipboard: impl Content, placed: &Placed, held: bool, reply: &Reply) {
+    let outcome = run(&mut clipboard, placed, false, held);
+    let done = outcome.is_err();
+    let _ = reply.send(outcome);
+    while !done && clipboard.serving() {
+        clipboard.pump(SERVE_EVERY);
+    }
+}
+
+const UPDATE_EXTENSION: &str = "Update Nimble's GNOME extension in Settings → Permissions, then sign out and in again to use snippets.";
+
+fn copy_only(keys: Keys, text: &str) -> Result<Outcome, String> {
+    if keys != Keys::Gnome {
+        return Err("This desktop doesn't let Nimble copy the snippet.".into());
+    }
+    let shell = crate::gnome::client::Shell::shared()?;
+    copied(shell.copy_text(text), || shell.version())
+}
+
+fn copied(
+    by_shell: Result<(), String>,
+    running: impl FnOnce() -> Result<(u32, u32), String>,
+) -> Result<Outcome, String> {
+    by_shell
+        .map(|()| Outcome::Copied)
+        .map_err(|error| match running() {
+            Ok((_, version)) if version < crate::gnome::SNIPPETS_VERSION => UPDATE_EXTENSION.into(),
+            Ok(_) => error,
+            Err(_) => crate::gnome::EXTENSION_OFF.into(),
+        })
+}
+
+pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
+    let keys = Keys::here();
+    serve(move |reply| {
+        if keys != Keys::X11
+            && let Some(clipboard) = super::wayland::Clipboard::connect(keys)
+        {
+            return work(clipboard, &placed, held, reply);
+        }
+        match super::x11::Clipboard::connect(keys) {
+            Ok(clipboard) => work(clipboard, &placed, held, reply),
+            Err(_) if keys != Keys::X11 => {
+                let _ = reply.send(copy_only(keys, &placed.text));
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_snippet_is_called_copied_only_when_the_extension_copied_it() {
+        let failed = || Err("no answer".to_owned());
+        assert_eq!(copied(Ok(()), || Ok((1, 6))), Ok(Outcome::Copied));
+        assert_eq!(
+            copied(failed(), || Ok((1, 5))),
+            Err(UPDATE_EXTENSION.into())
+        );
+        assert_eq!(copied(failed(), || Ok((1, 6))), Err("no answer".into()));
+        assert_eq!(
+            copied(failed(), || Err("off".into())),
+            Err(crate::gnome::EXTENSION_OFF.into())
+        );
+    }
+}

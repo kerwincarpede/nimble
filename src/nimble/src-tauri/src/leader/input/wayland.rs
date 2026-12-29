@@ -16,9 +16,74 @@ use super::super::hyper::{HyperKey, QuickPress as HyperQuickPress};
 use super::super::model::TriggerMode;
 use super::{Driver, lock};
 use crate::keyd::protocol::{
-    Config, Event, Hyper, LeaderKey, Mode, QuickPress, Request, SOCKET, VERSION, decode, encode,
+    Config, Event, Hyper, Keys, LeaderKey, Mode, QuickPress, Request, SOCKET, VERSION, decode,
+    encode,
 };
 use crate::keyd::setup::{self, HelperState};
+
+type Answer = std::sync::mpsc::Sender<bool>;
+
+static PRESSES: std::sync::Mutex<Option<std::sync::mpsc::Sender<(Keys, Answer)>>> =
+    std::sync::Mutex::new(None);
+
+struct Pressing {
+    asked: std::sync::mpsc::Receiver<(Keys, Answer)>,
+    waiting: std::collections::HashMap<u64, Answer>,
+    last: u64,
+}
+
+impl Pressing {
+    fn start() -> Self {
+        let (send, asked) = std::sync::mpsc::channel();
+        *lock(&PRESSES) = Some(send);
+        Self {
+            asked,
+            waiting: std::collections::HashMap::new(),
+            last: 0,
+        }
+    }
+
+    fn next(&mut self) -> Option<Request> {
+        let (keys, answer) = self.asked.try_recv().ok()?;
+        self.last += 1;
+        self.waiting.insert(self.last, answer);
+        Some(Request::Press {
+            id: self.last,
+            keys,
+        })
+    }
+
+    fn answered(&mut self, id: u64, done: bool) {
+        if let Some(answer) = self.waiting.remove(&id) {
+            let _ = answer.send(done);
+        }
+    }
+}
+
+impl Drop for Pressing {
+    fn drop(&mut self) {
+        *lock(&PRESSES) = None;
+    }
+}
+
+pub(crate) fn helper_keys(keys: Keys) -> Result<(), String> {
+    let limit = PRESS_LIMIT
+        + match keys {
+            Keys::Paste => Duration::ZERO,
+            Keys::Left { count } => Duration::from_millis(2) * count,
+        };
+    let (answer, pressed) = std::sync::mpsc::channel();
+    lock(&PRESSES)
+        .as_ref()
+        .and_then(|presses| presses.send((keys, answer)).ok())
+        .ok_or("Turn on the keyboard helper to paste snippets.")?;
+    match pressed.recv_timeout(limit) {
+        Ok(true) => Ok(()),
+        _ => Err("The keyboard helper didn't press the keys.".into()),
+    }
+}
+
+const PRESS_LIMIT: Duration = Duration::from_secs(2);
 
 const PING_EVERY: Duration = Duration::from_millis(100);
 const RETRY_EVERY: Duration = Duration::from_secs(2);
@@ -214,7 +279,15 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
     let mut pinged = Instant::now();
     let mut ready = false;
     let mut line = Vec::new();
+    let mut pressing: Option<Pressing> = None;
     loop {
+        if let Some(pressing) = &mut pressing {
+            while let Some(request) = pressing.next() {
+                if !send(&request) {
+                    return unavailable_reason();
+                }
+            }
+        }
         let (mut bindings, hyper, paused, open) = {
             let rules = lock(&driver.input.rules);
             (
@@ -264,7 +337,13 @@ fn run(driver: &Driver, heartbeat: &Heartbeat, stream: UnixStream) -> String {
         match event {
             Some(Event::Ready { .. }) => {
                 ready = true;
+                pressing = Some(Pressing::start());
                 driver.capability(true, None);
+            }
+            Some(Event::Pressed { id, done }) => {
+                if let Some(pressing) = &mut pressing {
+                    pressing.answered(id, done);
+                }
             }
             Some(Event::Restarting { .. }) => return "The keyboard helper is restarting.".into(),
             Some(Event::Leader { id }) => {
@@ -465,6 +544,35 @@ mod tests {
         drop(helper);
         let reason = running.join().unwrap();
         assert!(!reason.is_empty());
+    }
+
+    #[test]
+    fn a_late_answer_never_reaches_a_later_paste() {
+        let (send, asked) = std::sync::mpsc::channel();
+        let mut pressing = Pressing {
+            asked,
+            waiting: std::collections::HashMap::new(),
+            last: 0,
+        };
+        let mut ask = |keys| {
+            let (answer, pressed) = std::sync::mpsc::channel();
+            send.send((keys, answer)).unwrap();
+            let Some(Request::Press { id, .. }) = pressing.next() else {
+                panic!("expected a press");
+            };
+            (id, pressed)
+        };
+        let (late, given_up) = ask(Keys::Paste);
+        drop(given_up);
+        let (first, paste) = ask(Keys::Paste);
+        let (second, left) = ask(Keys::Left { count: 1 });
+        pressing.answered(late, true);
+        assert!(paste.try_recv().is_err() && left.try_recv().is_err());
+        pressing.answered(second, false);
+        assert!(paste.try_recv().is_err());
+        assert_eq!(left.try_recv(), Ok(false));
+        pressing.answered(first, true);
+        assert_eq!(paste.try_recv(), Ok(true));
     }
 
     #[test]

@@ -589,8 +589,17 @@ impl TestWindows {
         tell(self.pid, command)
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn clipboard(&mut self) -> Result<Value, String> {
+        self.answer("clipboard", "clipboard ")
+    }
+
     pub fn field(&mut self, number: usize) -> Result<Value, String> {
-        self.tell(&format!("field {number}"))?;
+        self.answer(&format!("field {number}"), "field ")
+    }
+
+    fn answer(&mut self, command: &str, start: &str) -> Result<Value, String> {
+        self.tell(command)?;
         let deadline = Instant::now() + STEP_WAIT;
         loop {
             let wait = deadline.saturating_duration_since(Instant::now());
@@ -602,7 +611,7 @@ impl TestWindows {
                     return Err(too_slow("The test app", "did not report its field"));
                 }
                 Ok(line) => {
-                    if let Some(field) = line.strip_prefix("field ") {
+                    if let Some(field) = line.strip_prefix(start) {
                         return serde_json::from_str(field).map_err(|error| error.to_string());
                     }
                 }
@@ -925,6 +934,25 @@ impl Drop for Terminal {
     }
 }
 
+pub const SNIPPET: &str = "Test reply";
+
+pub fn add_snippet(home: &Path) -> Result<(), String> {
+    let path = home.join(".config").join("nimble").join("settings.toml");
+    wait_until("Nimble upgrades its settings", || {
+        fs::read_to_string(&path)
+            .map(|text| text.contains("version = 2"))
+            .map_err(|error| error.to_string())
+    })?;
+    let snippet = format!(
+        "\n[snippets]\n\"{SNIPPET}\" = \"ab{{cursor}}cd\"\n\n[leaders.text]\nname = \"Text menu\"\nhelpMode = \"always\"\ntrigger = {{ key = \"F2\", mode = \"tap\" }}\n\n[leaders.text.keys]\ns = {{ snippets = true }}\n"
+    );
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(snippet.as_bytes()))
+        .map_err(|error| format!("Could not write the snippet. {error}"))
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn add_settings(home: &Path, extra: &str) -> Result<(), String> {
     fs::OpenOptions::new()
@@ -1003,6 +1031,11 @@ impl Nimble {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start() -> Result<Self, String> {
         Self::start_home(new_home()?, &[])
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_with_vars(vars: &[(&str, &str)]) -> Result<Self, String> {
+        Self::start_home(new_home()?, vars)
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]

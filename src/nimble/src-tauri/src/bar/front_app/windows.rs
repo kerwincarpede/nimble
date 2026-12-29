@@ -166,6 +166,21 @@ pub(in crate::bar) fn current_front_app() -> Option<FrontApp> {
     Some(app)
 }
 
+pub(super) fn front_names() -> Vec<String> {
+    let Some(app) = current_front_app() else {
+        return Vec::new();
+    };
+    let file = u32::try_from(app.pid)
+        .ok()
+        .and_then(executable)
+        .map(|path| name_of(&path));
+    let program = file.as_ref().map(|name| format!("{name}.exe"));
+    [Some(app.name), file, program]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 /// The app last read, so polling the same app costs no icon read.
 static LAST: std::sync::Mutex<Option<(isize, FrontApp)>> = std::sync::Mutex::new(None);
 

@@ -76,7 +76,9 @@ impl Snapshot {
     fn opening(&self, path: &[String]) -> Option<Activation> {
         let (id, rest) = path.split_first()?;
         let leader = self.config.leader(id)?;
-        model::menu_at(&leader.items, rest)?;
+        if !model::opens(&leader.items, rest) {
+            return None;
+        }
         Some(Activation {
             leader: leader.clone(),
             revision: self.revision.clone(),
@@ -92,7 +94,9 @@ impl Snapshot {
         {
             return None;
         }
-        self.find_item(id, keys, None).ok()
+        self.find_item(id, keys, None)
+            .ok()
+            .filter(|item| !matches!(item, MenuItem::Snippets { .. }))
     }
 
     fn chords(&self, triggers: &[LeaderTrigger]) -> input::ChordMenus {
@@ -456,7 +460,9 @@ fn choose_native(app: &AppHandle, mut path: Vec<String>, key: String, generation
     let Some((leader_id, keys)) = path.split_first() else {
         return;
     };
-    if let Ok(item) = live.find_item(leader_id, keys, None) {
+    if let Ok(item) = live.find_item(leader_id, keys, None)
+        && !matches!(item, MenuItem::Snippets { .. })
+    {
         let menu = if state.native.menu_is_open() {
             CutMenu::Focused
         } else {
@@ -742,7 +748,7 @@ async fn run_menu_item(
             profile_id, mode, ..
         } => return run_workspace(app, &profile_id, mode, menu, exit).await,
         MenuItem::Bench(item) => return run_bench(app, item.run, menu, exit).await,
-        MenuItem::Submenu { .. } => {
+        MenuItem::Snippets { .. } | MenuItem::Submenu { .. } => {
             return Err("That key does not lead to an action.".into());
         }
     };
@@ -762,14 +768,7 @@ async fn run_menu_item(
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = foreground;
     if let Close::BeforeAction { settle } = close_order(menu, input::session()) {
-        let (handle, exit) = (app.clone(), exit.clone());
-        runtime::blocking(move || {
-            if matches!(menu, CutMenu::Focused) && !exit.released() {
-                dismiss(&handle);
-            }
-            wait_for_close(&handle, &exit, settle);
-        })
-        .await?;
+        close_first(app, menu, exit, settle).await?;
     }
     #[cfg(target_os = "windows")]
     if matches!(menu, CutMenu::Captured(_)) {
@@ -904,6 +903,99 @@ async fn run_menu_item(
     }
 }
 
+async fn close_first(
+    app: &AppHandle,
+    menu: CutMenu,
+    exit: &Exit,
+    settle: Duration,
+) -> Result<(), String> {
+    let (handle, exit) = (app.clone(), exit.clone());
+    runtime::blocking(move || {
+        if matches!(menu, CutMenu::Focused) && !exit.released() {
+            dismiss(&handle);
+        }
+        wait_for_close(&handle, &exit, settle);
+    })
+    .await
+}
+
+async fn run_snippet(
+    app: &AppHandle,
+    name: String,
+    menu: CutMenu,
+    exit: &Exit,
+) -> Result<Value, String> {
+    #[cfg(target_os = "linux")]
+    let held = input::session() == input::Session::Wayland && !wait_for_free_modifiers(app).await;
+    #[cfg(not(target_os = "linux"))]
+    let held = false;
+    let (menu, _) = menu.claim(app, exit).await?;
+    if exit.released() {
+        exit.hide_now(app).await;
+    }
+    if let Close::BeforeAction { settle } = close_order(menu, input::session()) {
+        close_first(app, menu, exit, settle).await?;
+    }
+    let handle = app.clone();
+    let outcome = runtime::blocking(move || {
+        let state = handle.state::<LeaderState>();
+        let own_key = cfg!(target_os = "linux")
+            && input::session() == input::Session::X11
+            && state
+                .native
+                .triggers()
+                .iter()
+                .any(|trigger| trigger.key == "Insert");
+        if own_key {
+            state.native.pause(true);
+            std::thread::sleep(CLOSE_SETTLE);
+        }
+        let outcome = crate::snippets::paste_named(&handle, &name, held);
+        if own_key {
+            state.native.pause(false);
+        }
+        outcome
+    })
+    .await??;
+    crate::statistics::count(crate::statistics::Feature::LeaderCut);
+    if outcome == crate::snippets::Outcome::Copied {
+        show_error(app, crate::snippets::how_to_paste());
+    }
+    Ok(Value::Null)
+}
+
+#[cfg(target_os = "linux")]
+async fn wait_for_free_modifiers(app: &AppHandle) -> bool {
+    use gtk::gdk::{Display, Keymap, ModifierType};
+
+    const LIMIT: Duration = Duration::from_secs(3);
+    let held = ModifierType::SHIFT_MASK
+        | ModifierType::CONTROL_MASK
+        | ModifierType::MOD1_MASK
+        | ModifierType::MOD4_MASK
+        | ModifierType::MOD5_MASK
+        | ModifierType::SUPER_MASK;
+    let app = app.clone();
+    runtime::blocking(move || {
+        wait_for(
+            || {
+                let (reply, free) = std::sync::mpsc::channel();
+                let asked = app.run_on_main_thread(move || {
+                    let state = Display::default()
+                        .and_then(|display| Keymap::for_display(&display))
+                        .map(|keymap| ModifierType::from_bits_truncate(keymap.modifier_state()));
+                    let _ = reply.send(state.is_none_or(|state| !state.intersects(held)));
+                });
+                asked.is_err() || free.recv_timeout(LIMIT).unwrap_or(false)
+            },
+            LIMIT,
+            Duration::from_millis(10),
+        )
+    })
+    .await
+    .unwrap_or(false)
+}
+
 async fn switch_for_opens_on(
     app: &AppHandle,
     opens_on: String,
@@ -1023,6 +1115,10 @@ fn show_menu<R: Runtime>(overlay: &WebviewWindow<R>, activation: Activation) {
         return;
     }
     let non_activating = activation.capture.is_some();
+    #[cfg(target_os = "linux")]
+    if model::has_snippets(&activation.leader.items) {
+        crate::bar::note_front_app();
+    }
     crate::highlight::report_leader(app, true);
     *lock(&state.opened) = Some(Opened {
         activation: activation.clone(),
@@ -1759,6 +1855,13 @@ pub enum LeaderRequest {
         revision: Option<String>,
         at: f64,
     },
+    Snippets,
+    PasteSnippet {
+        name: String,
+        capture: Option<u64>,
+        #[serde(default)]
+        leave_ms: u64,
+    },
     Dismiss {
         capture: Option<u64>,
         #[serde(default)]
@@ -1864,7 +1967,7 @@ fn pressed_bench(item: &MenuItem) -> Option<crate::workspace::Pressed> {
             profile_id, mode, ..
         } => Some(crate::workspace::Pressed::Saved(profile_id.clone(), *mode)),
         MenuItem::Bench(item) => Some(crate::workspace::Pressed::Action(bench_action(item.run))),
-        MenuItem::Action { .. } | MenuItem::Submenu { .. } => None,
+        MenuItem::Action { .. } | MenuItem::Snippets { .. } | MenuItem::Submenu { .. } => None,
     }
 }
 
@@ -1992,6 +2095,27 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             }
             result
         }
+        LeaderRequest::Snippets => {
+            let handle = app.clone();
+            let selector = runtime::blocking(move || crate::snippets::select(&handle)).await??;
+            serde_json::to_value(selector).map_err(|error| error.to_string())
+        }
+        LeaderRequest::PasteSnippet {
+            name,
+            capture,
+            leave_ms,
+        } => {
+            let exit = Exit::starting(&app, leave_ms);
+            let menu = capture.map_or(CutMenu::Focused, CutMenu::Captured);
+            let result = run_snippet(&app, name, menu, &exit).await;
+            if let Err(error) = &result {
+                if exit.replaced(&app).await || !matches!(menu, CutMenu::Focused) {
+                    show_error(&app, error);
+                }
+                exit.left(&app).await;
+            }
+            result
+        }
         LeaderRequest::HandOff {
             leader_id,
             keys,
@@ -2064,6 +2188,22 @@ mod tests {
         let second = opened.record(3, &"s", true);
         assert_eq!(second, json!({ "capture": 3, "seq": 2, "input": "s" }));
         assert_eq!(opened.keys, [first, second]);
+    }
+
+    #[test]
+    fn a_snippets_cut_opens_its_selector_instead_of_running() {
+        let cut: MenuItem =
+            serde_json::from_value(json!({ "type": "snippets", "key": "s", "label": "Snippets" }))
+                .unwrap();
+        let live = Snapshot {
+            config: LeaderConfig {
+                leaders: vec![leader("a", "", model::TriggerMode::Hyper, vec![cut])],
+            },
+            revision: "rev-1".into(),
+        };
+        let path = ["a".to_owned(), "s".to_owned()];
+        assert!(live.shortcut_item(&path).is_none());
+        assert_eq!(live.opening(&path).unwrap().path, ["s"]);
     }
 
     #[test]

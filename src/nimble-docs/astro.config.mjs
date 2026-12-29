@@ -28,7 +28,7 @@ export default defineConfig({
 			},
 			sidebar: [
 				{ label: 'Start here', items: ['get-started', 'install', 'setup', 'platforms', 'compositors', 'gnome', 'aerospace-yabai', 'glazewm-komorebi', 'fancyzones', 'hyprland-niri', 'settings', 'updates'] },
-				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key', 'wayland-keyboard-helper'] },
+				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key', 'snippets', 'wayland-keyboard-helper'] },
 				{ label: 'Benches', items: [{ label: 'Overview', slug: 'benches' }, 'place-windows'] },
 				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'snap-windows', 'workspace-rules', 'mouse-and-trackpad', { label: 'Workspace bar', items: [{ label: 'Overview', slug: 'workspace-bar' }, { label: 'Widgets', slug: 'widgets' }, { label: 'Readings', slug: 'bar-readings' }, { label: 'GitHub', slug: 'bar-github' }, { label: 'AI usage', slug: 'bar-ai-usage' }] }] },
 				{ label: 'Themes', items: [{ label: 'Overview', slug: 'themes' }, 'focus-highlight'] },

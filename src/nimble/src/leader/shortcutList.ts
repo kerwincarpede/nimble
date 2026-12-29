@@ -81,6 +81,7 @@ export function sameCut(a: Cut | null, b: Cut | null): boolean {
 
 export function idOf(item: MenuItem, platform: Platform): string {
   if (item.type === "submenu") return `menu:${item.key}`;
+  if (item.type === "snippets") return "snippets";
   if (item.type === "bench") return `run:${item.run}`;
   if (item.type === "workspace") return `bench:${item.mode}:${item.profileId}`;
   const target = item.action.targets[platform];
@@ -90,6 +91,7 @@ export function idOf(item: MenuItem, platform: Platform): string {
 
 function detailOf(item: MenuItem, kind: Kind, platform: Platform): string {
   const does = KINDS.find((each) => each.kind === kind)?.name ?? "";
+  if (item.type === "snippets") return "Finds and pastes text";
   if (item.type !== "action") return "Bench";
   const target = item.action.targets[platform];
   if (target.type === "unavailable") return "Not set up here";

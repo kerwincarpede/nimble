@@ -46,6 +46,13 @@ impl TextFields {
         self.0.insert(window.id(), field);
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn focus(&self, window: &Window) {
+        if let Some(field) = self.0.get(&window.id()) {
+            field.grab_focus();
+        }
+    }
+
     pub fn report(&self, window: &Window) {
         if let Some(field) = self.0.get(&window.id()) {
             let (text, focused) = read_field(field);
@@ -55,6 +62,18 @@ impl TextFields {
             );
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+pub fn copy(text: &str) {
+    gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(text);
+}
+
+#[cfg(target_os = "linux")]
+pub fn report_clipboard() {
+    gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_text(|_, text| {
+        println!("clipboard {}", serde_json::json!(text));
+    });
 }
 
 #[cfg(target_os = "linux")]

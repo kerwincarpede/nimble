@@ -10,6 +10,7 @@ export type MenuItem = { autoLabel?: boolean } & (
   | { type: "action"; key: string; action: Action; /** The ID of the Workspace an Open app item opens its app on. Absent is the focused Workspace. */ opensOn?: string }
   | { type: "workspace"; key: string; label: string; profileId: string; mode: WorkspaceMode }
   | { type: "bench"; key: string; label: string; run: BenchRun }
+  | { type: "snippets"; key: string; label: string }
   | { type: "submenu"; key: string; label: string; items: MenuItem[] });
 
 export type TriggerMode = "shortcut" | "tap" | "hold" | "hyper";

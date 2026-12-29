@@ -80,6 +80,7 @@
 .ty-app { --tc: var(--ty-app); }
 .ty-folder { --tc: var(--ty-folder); }
 .ty-url { --tc: var(--ty-url); }
+.ty-snippets { --tc: var(--ty-workspace); }
 .ty-cmd { --tc: var(--ty-cmd); }
 .ty-launch, .ty-switch, .ty-back { --tc: var(--ty-launch); }
 .ty-rearrange, .ty-reapply { --tc: var(--ty-rearrange); }

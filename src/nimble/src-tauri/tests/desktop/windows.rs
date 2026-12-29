@@ -719,6 +719,7 @@ impl System {
             "F9" => 0x78,
             "F10" => 0x79,
             "Escape" => 0x1b,
+            "Enter" => 0x0d,
             "Backspace" => 0x08,
             "Tab" => 0x09,
             "Alt" => 0xa4,

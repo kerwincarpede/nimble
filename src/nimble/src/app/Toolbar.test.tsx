@@ -71,7 +71,7 @@ describe("Toolbar", () => {
   it("has no Focus or Bar tab; both live on the Workspaces page", () => {
     toolbar({ platform: "macos", view: "live-workspaces" });
     const nav = screen.getByRole("navigation", { name: "Sections" });
-    expect(within(nav).getAllByRole("button").map((button) => button.textContent)).toEqual(["Workspaces", "Benches", "Leader Cuts"]);
+    expect(within(nav).getAllByRole("button").map((button) => button.textContent)).toEqual(["Workspaces", "Benches", "Leader Cuts", "Snippets"]);
   });
 
   it("shows no leader keys before any leader is saved", () => {

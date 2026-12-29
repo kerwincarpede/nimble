@@ -295,6 +295,10 @@ pub fn moves_pointer(running: (u32, u32)) -> bool {
     protocol == PROTOCOL && version >= POINTER_VERSION
 }
 
+/// The first extension `metadata.json` version that can copy and paste snippets.
+#[cfg(target_os = "linux")]
+pub(crate) const SNIPPETS_VERSION: u32 = 6;
+
 /// Reads the session and the disk, then says what Settings should show.
 #[cfg(target_os = "linux")]
 pub fn current_state() -> ExtensionState {

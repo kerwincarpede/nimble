@@ -30,3 +30,12 @@ pub(in crate::bar) fn current_front_app() -> Option<FrontApp> {
         })
     })
 }
+
+pub(super) fn front_names() -> Vec<String> {
+    current_front_app().map_or_else(Vec::new, |app| {
+        [Some(app.name), app.bundle_id]
+            .into_iter()
+            .flatten()
+            .collect()
+    })
+}

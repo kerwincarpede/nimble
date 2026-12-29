@@ -30,6 +30,7 @@ export function duplicateItem(item: MenuItem): MenuItem {
       return { ...item, action: { ...item.action, id: newActionId() } };
     case "workspace":
     case "bench":
+    case "snippets":
       return { ...item };
     case "submenu":
       return { ...item, items: item.items.map(duplicateItem) };

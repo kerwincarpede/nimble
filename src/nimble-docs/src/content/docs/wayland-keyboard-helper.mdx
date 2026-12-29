@@ -17,6 +17,12 @@ The helper reads **every key you type on every keyboard** connected to the compu
 - It has no network access.
 - It answers only `/usr/bin/nimble`, run by the person using the screen.
 
+## What it can press
+
+Nimble can ask the helper to press only `Shift+Insert`, to paste a [snippet](/nimble/snippets/), and `←`, to move the cursor back to where you marked it. It refuses every other key, and presses nothing while you hold a modifier key. KDE Plasma needs this to paste snippets. Without the helper, the snippet is copied for you to paste.
+
+## When it has the keyboard
+
 It takes the keyboard only while Nimble is connected and has a Tap or Hold leader or a Hyper key, and waits until no key is down. It gives the keyboard back within a second when Nimble quits or stops responding, when someone else's session becomes active, when the screen locks, while you record a key in Nimble, or when the helper itself stops.
 
 ## Turn it on

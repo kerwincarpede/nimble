@@ -76,6 +76,93 @@ fn read(window: &Window) -> FrontApp {
     app
 }
 
+const NOTE_TRIES: usize = 30;
+
+enum Noted {
+    Never,
+    Reading,
+    Read(Option<Window>),
+}
+
+static BEFORE_MENU: Mutex<Noted> = Mutex::new(Noted::Never);
+
+fn before_menu() -> std::sync::MutexGuard<'static, Noted> {
+    BEFORE_MENU
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+fn front_window() -> Option<Window> {
+    if crate::x11_client::local_display().is_some() {
+        return x11_window();
+    }
+    crate::wayland::compositor()?.focused_window().ok()?
+}
+
+fn x11_window() -> Option<Window> {
+    use x11rb::protocol::xproto::AtomEnum;
+
+    use crate::x11_client::{Atoms, bytes, connect, local_display, values};
+
+    let (conn, root) = connect(local_display().as_deref()).ok()?;
+    let atoms = Atoms::new(&conn).ok()?.reply().ok()?;
+    let window = *values(&conn, root, atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
+        .ok()?
+        .first()?;
+    let class = bytes(
+        &conn,
+        window,
+        AtomEnum::WM_CLASS.into(),
+        AtomEnum::STRING.into(),
+    );
+    let mut parts = class
+        .split(|byte| *byte == 0)
+        .map(|part| String::from_utf8_lossy(part).into_owned());
+    let instance = parts.next().unwrap_or_default();
+    Some(Window {
+        wm_class: parts.next().unwrap_or_default(),
+        app_id: instance,
+        ..Window::default()
+    })
+}
+
+pub(crate) fn note() {
+    *before_menu() = Noted::Reading;
+    std::thread::spawn(|| {
+        let window = front_window().filter(|window| !window.nimble);
+        *before_menu() = Noted::Read(window);
+    });
+}
+
+pub(super) fn front_names() -> Vec<String> {
+    for _ in 0..NOTE_TRIES {
+        match &*before_menu() {
+            Noted::Never => return names_of(front_window()),
+            Noted::Read(window) => return names_of(window.clone()),
+            Noted::Reading => {}
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Vec::new()
+}
+
+fn names_of(window: Option<Window>) -> Vec<String> {
+    let Some(window) = window else {
+        return Vec::new();
+    };
+    let entry = crate::wayland::apps::entry_id(&window);
+    [
+        entry.as_deref().and_then(installed_name),
+        Some(window.app_name()),
+        Some(window.app_id.clone()),
+        window.desktop_id(),
+        entry,
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 pub(crate) fn wanted(app: &AppHandle) -> bool {
     !app.state::<State>()
         .registry
@@ -106,5 +193,22 @@ pub(crate) fn report(app: &AppHandle, window: Option<&Window>) {
     };
     for (label, snapshot) in snapshots {
         let _ = app.emit_to(label, crate::bar::registry::STATE_CHANGED, snapshot);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_without_a_desktop_entry_goes_by_its_own_names() {
+        let names = names_of(Some(Window {
+            wm_class: "Nimble-Test-Notes".into(),
+            app_id: "org.example.nimble-test-notes".into(),
+            ..Window::default()
+        }));
+        assert_eq!(names[0], "Nimble-Test-Notes");
+        assert!(names.contains(&"org.example.nimble-test-notes".to_owned()));
+        assert!(names_of(None).is_empty());
     }
 }

@@ -10,6 +10,9 @@ use crate::{
 type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
+    ("Hyprland: a snippet is pasted at the cursor", || {
+        on_hyprland(wayland::snippet_paste)
+    }),
     ("Hyprland: Workspace layouts", || {
         on_hyprland(wayland::layouts)
     }),

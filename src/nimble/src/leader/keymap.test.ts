@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { unavailableTargets, type PlatformTargets } from "../runtime/types";
 import {
   KINDS,
+  suggestedKeyFor,
   KIND_ICONS,
   RESERVED_ITEM_KEYS,
   convertItem,
@@ -359,5 +360,15 @@ describe("pasting", () => {
     expect(copy.key).toBe("x");
     expect(copy.type === "action" && copy.action.id).not.toBe("claude");
     expect(labelOf(copy)).toBe("Claude");
+  });
+});
+
+describe("a Snippets cut", () => {
+  it("suggests S, or the next free key when S is taken", () => {
+    const cut = newItem("snippets", suggestedKeyFor([], "snippets"), "macos");
+    expect(cut).toEqual({ type: "snippets", key: "s", autoLabel: true, label: "Snippets" });
+    expect(kindOf(cut, "macos")).toBe("snippets");
+    expect(suggestedKeyFor([cut], "snippets")).toBe("a");
+    expect(suggestedKeyFor([], "app")).toBe("a");
   });
 });

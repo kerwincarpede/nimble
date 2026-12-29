@@ -13,6 +13,12 @@ use crate::{
 type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
+    ("GNOME: a snippet is pasted at the cursor", || {
+        on_gnome(snippet_paste)
+    }),
+    ("GNOME: without XWayland a snippet is copied", || {
+        on_gnome(wayland::snippet_copy)
+    }),
     ("GNOME: Workspace layouts", || on_gnome(wayland::layouts)),
     (
         "GNOME: the pointer follows a window focused by a key",
@@ -99,7 +105,19 @@ pub const OLDER_EXTENSION_CASES: &[(&str, Case)] = &[
         "GNOME with an older extension: Nimble says it can't move the pointer",
         || on_gnome(pointer_needs_an_update),
     ),
+    (
+        "GNOME with an older extension: a snippet that wasn't copied asks for an update",
+        || on_gnome(wayland::snippet_needs_an_update),
+    ),
 ];
+
+fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {
+    let xwayland = run("return [GLib.getenv('DISPLAY'), GLib.getenv('XAUTHORITY')];")?;
+    let (Some(display), Some(authority)) = (xwayland[0].as_str(), xwayland[1].as_str()) else {
+        return Err(format!("GNOME Shell has no XWayland: {xwayland}."));
+    };
+    wayland::snippet_paste_with(shell, &[("DISPLAY", display), ("XAUTHORITY", authority)])
+}
 
 fn pointer_needs_an_update(_shell: &dyn Shell) -> Result<(), String> {
     let nimble = Nimble::start_managed()?;

@@ -8,9 +8,11 @@
 //! `serde_json`; Nimble includes it for the protocol and the setup commands.
 //!
 //! The helper never sends keystrokes to Nimble, keeps none of them and writes
-//! no files besides its socket.
+//! no files besides its socket. The only keys Nimble can ask it to press are
+//! Shift+Insert and Left, to paste a snippet and place the cursor.
 
 pub mod access;
+pub mod press;
 pub mod protocol;
 pub mod router;
 pub mod server;
