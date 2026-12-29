@@ -251,6 +251,29 @@ fn windows_nimble_hides_are_told_apart_from_ones_you_minimised() {
 }
 
 #[test]
+fn a_workspace_hides_and_shows_its_windows_in_one_command() {
+    let (fake, client) = client(vec![window(1, "One"), window(2, "Two")]);
+    client.windows().unwrap();
+    let commands = || std::mem::take(&mut *fake.unloads.lock().unwrap()).len();
+    commands();
+    for minimised in [true, false] {
+        client.set_all_minimised(&[1, 2], minimised).unwrap();
+        assert_eq!(commands(), 1);
+        for window in client.windows().unwrap() {
+            assert_eq!(
+                (window.minimised, window.hidden_by_nimble),
+                (minimised, minimised)
+            );
+        }
+    }
+    assert_eq!(
+        client.set_all_minimised(&[1, 9], true),
+        Err("The window closed.".into())
+    );
+    assert_eq!(client.inbox.lock().hidden, [1].into());
+}
+
+#[test]
 fn a_window_that_refuses_its_frame_is_waited_for_once() {
     let (fake, client) = client(vec![window(1, "One"), window(2, "Two")]);
     fake.stubborn.lock().unwrap().insert(2);

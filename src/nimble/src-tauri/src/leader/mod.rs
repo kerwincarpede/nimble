@@ -1383,16 +1383,20 @@ pub fn start(app: &AppHandle) {
     app.listen(runtime::CONFIG_CHANGED_EVENT, move |_| {
         refresh_saved(&handle)
     });
-    let handle = app.clone();
-    app.listen(TRIGGER_STATUS_EVENT, move |_| {
-        let app = handle.clone();
-        tauri::async_runtime::spawn_blocking(move || hyper::sync(&app));
-    });
+    follow_status(app);
     input::start(app);
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || hyper::start(&handle));
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || menu::start(&handle));
+}
+
+fn follow_status<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    app.listen(TRIGGER_STATUS_EVENT, move |_| {
+        let app = handle.clone();
+        tauri::async_runtime::spawn_blocking(move || hyper::sync(&app));
+    });
 }
 
 fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
@@ -1437,7 +1441,9 @@ fn refresh_saved<R: Runtime>(app: &AppHandle<R>) {
             }
             Err(error) => {
                 let _ = set_shortcuts(&app, &[]);
+                let include_shift = hyper::status(&app).include_shift;
                 let mut bindings = lock(&state.bindings);
+                bindings.hyper_shift = include_shift;
                 state.native.drop_waiting_menu();
                 bindings.live = None;
                 bindings.targets.clear();
@@ -3294,6 +3300,46 @@ mod tests {
         assert!(keys.holds(free) && keys.holds(wanted) && keys.holds(working));
         assert!(status(app).refused.is_empty());
         assert_eq!(status(app).error, None);
+    }
+
+    #[test]
+    fn leaders_that_cannot_be_read_are_tried_once_not_over_and_over() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = |name: &str| home.path().join(name);
+        std::fs::create_dir_all(folder("nimble")).unwrap();
+        std::fs::write(folder("nimble").join("settings.toml"), "version = 1\n").unwrap();
+        std::fs::write(
+            folder("nimble").join("leaders.toml"),
+            "version = 1\n[leaders.apps]\nname = 3\n",
+        )
+        .unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .manage(RuntimeState::open_in(
+                folder("config"),
+                folder("data"),
+                folder("workspaces"),
+                &folder("nimble"),
+            ))
+            .manage(shortcut::FakeKeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let (announced, announcements) = std::sync::mpsc::channel();
+        app.listen(TRIGGER_STATUS_EVENT, move |_| {
+            let _ = announced.send(());
+        });
+        follow_status(app);
+
+        refresh_saved(app);
+
+        announcements.recv_timeout(Duration::from_secs(10)).unwrap();
+        let quiet = Duration::from_millis(500);
+        let repeats = std::iter::from_fn(|| announcements.recv_timeout(quiet).ok())
+            .take(20)
+            .count();
+        assert!(status(app).error.is_some());
+        assert!(repeats < 4, "announced {repeats} more times");
     }
 
     #[test]

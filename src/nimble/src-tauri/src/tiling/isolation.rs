@@ -600,11 +600,28 @@ fn place_batch(
     placement
 }
 
+struct OneRead<'a>(&'a mut dyn Desktop);
+
+impl<'a> OneRead<'a> {
+    fn of(desktop: &'a mut dyn Desktop) -> Self {
+        desktop.hold_reads(true);
+        Self(desktop)
+    }
+}
+
+impl Drop for OneRead<'_> {
+    fn drop(&mut self) {
+        self.0.hold_reads(false);
+    }
+}
+
 fn set_all_minimised(
     desktop: &mut dyn Desktop,
     ids: &[WindowId],
     minimise: bool,
 ) -> Result<(), String> {
+    let reading = OneRead::of(desktop);
+    let desktop = &mut *reading.0;
     let mut left = Vec::with_capacity(ids.len());
     for &id in ids {
         if desktop.minimised(id)? != minimise {
@@ -667,6 +684,8 @@ fn change_all(
             .collect();
         set_all_minimised(desktop, &ids, visibility == Visibility::Minimise)?;
     }
+    let reading = OneRead::of(desktop);
+    let desktop = &mut *reading.0;
     let mut moves = Vec::new();
     for change in changes.iter() {
         if change.visibility == Visibility::Minimise {
@@ -1372,6 +1391,7 @@ impl Isolation {
         let mut reveals = Vec::new();
         let mut held_back = BTreeSet::new();
         let stale = desktop.stale();
+        let reading = OneRead::of(&mut *desktop);
         for (&id, entry) in &self.parked {
             let Some(desk) = view.members.get(&id) else {
                 continue;
@@ -1386,7 +1406,7 @@ impl Isolation {
                 held_back.insert(id);
                 continue;
             }
-            let resolved = match desktop.resolve_isolation(&entry.identity) {
+            let resolved = match reading.0.resolve_isolation(&entry.identity) {
                 Err(IdentityError::Window { .. } | IdentityError::Unanswered) => {
                     held_back.insert(id);
                     continue;
@@ -1457,7 +1477,7 @@ impl Isolation {
             let read = if stale.contains(&window.id) {
                 Err(IdentityError::Unanswered)
             } else {
-                preflight_window(desktop, window.id)
+                preflight_window(&mut *reading.0, window.id)
             };
             let (identity, before) = match read {
                 Ok(pair) => pair,
@@ -1555,6 +1575,7 @@ impl Isolation {
                 hides.push(transition);
             }
         }
+        drop(reading);
         let (mut changes, rest) = if parks {
             (reveals, hides)
         } else {
@@ -1593,8 +1614,10 @@ impl Isolation {
         let verify_frames = |desktop: &mut dyn Desktop,
                              changes: &[Transition],
                              target: fn(&Transition) -> Rect| {
+            let reading = OneRead::of(desktop);
             for change in changes {
-                let frame = desktop
+                let frame = reading
+                    .0
                     .resolve_isolation(&change.identity)?
                     .map(|(_, frame)| frame);
                 let hides = change.visibility == Visibility::Minimise && frame.is_some();
@@ -1620,16 +1643,19 @@ impl Isolation {
             } else {
                 for range in [0..first_batch, first_batch..changes.len()] {
                     let batch = &mut changes[range.clone()];
+                    let reading = OneRead::of(&mut *desktop);
                     let ids = batch
                         .iter()
                         .map(|change| {
-                            desktop
+                            reading
+                                .0
                                 .resolve_isolation(&change.identity)?
                                 .filter(|&(_, frame)| frame == change.before)
                                 .map(|(id, _)| id)
                                 .ok_or_else(|| MOVED_BEFORE_CHANGE.to_owned())
                         })
                         .collect::<Result<Vec<_>, String>>()?;
+                    drop(reading);
                     attempted = range.end;
                     change_all(desktop, batch, &topology, &ids)?;
                 }

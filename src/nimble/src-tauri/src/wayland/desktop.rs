@@ -93,6 +93,13 @@ pub(crate) struct WaylandDesktop {
     /// change neither drops a dialog a rule brought in nor brings one in late.
     /// Held in memory only.
     dialog_titles: Mutex<BTreeMap<WindowId, (Instant, String)>>,
+    reads: Mutex<Reads>,
+}
+
+#[derive(Default)]
+struct Reads {
+    held: bool,
+    windows: Option<Vec<Window>>,
 }
 
 impl Default for WaylandDesktop {
@@ -108,6 +115,7 @@ impl Default for WaylandDesktop {
             moves_pointer: Mutex::default(),
             dialog_rules: Default::default(),
             dialog_titles: Mutex::default(),
+            reads: Mutex::default(),
         }
     }
 }
@@ -144,7 +152,28 @@ impl WaylandDesktop {
         }
     }
 
+    fn changing(&self) -> Result<&Arc<dyn Compositor>, String> {
+        self.reads().windows = None;
+        self.compositor()
+    }
+
+    fn reads(&self) -> std::sync::MutexGuard<'_, Reads> {
+        self.reads.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     fn read(&self) -> Result<Vec<Window>, String> {
+        let mut reads = self.reads();
+        if let Some(windows) = &reads.windows {
+            return Ok(windows.clone());
+        }
+        let windows = self.read_now()?;
+        if reads.held {
+            reads.windows = Some(windows.clone());
+        }
+        Ok(windows)
+    }
+
+    fn read_now(&self) -> Result<Vec<Window>, String> {
         let mut windows = self.compositor()?.windows()?;
         let mut asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
         let now = Instant::now();
@@ -213,7 +242,7 @@ impl WaylandDesktop {
         }
         if !again.is_empty() {
             let _ = self
-                .compositor()
+                .changing()
                 .and_then(|compositor| compositor.move_windows(&again));
         }
     }
@@ -230,7 +259,7 @@ impl WaylandDesktop {
     }
 
     fn frames(&self, of: impl Fn(&Window) -> bool) -> Result<BTreeMap<WindowId, Rect>, String> {
-        let windows = self.read()?.into_iter().filter(of);
+        let windows = self.read_now()?.into_iter().filter(of);
         Ok(windows
             .filter(|window| !window.minimised && window.on_current_workspace())
             .map(|window| (window.id, window.frame.into()))
@@ -274,6 +303,13 @@ impl Desktop for WaylandDesktop {
         SUPPORT
     }
 
+    fn hold_reads(&mut self, hold: bool) {
+        *self.reads.get_mut().unwrap_or_else(|p| p.into_inner()) = Reads {
+            held: hold,
+            windows: None,
+        };
+    }
+
     fn hiding(&self) -> Hiding {
         Hiding::Minimise
     }
@@ -287,7 +323,20 @@ impl Desktop for WaylandDesktop {
             return Ok(());
         }
         self.released = false;
-        self.compositor()?.set_minimised(id, minimised)
+        self.changing()?.set_minimised(id, minimised)
+    }
+
+    fn set_all_minimised(&mut self, ids: &[WindowId], minimise: bool) -> Result<(), String> {
+        let ids: Vec<WindowId> = ids
+            .iter()
+            .copied()
+            .filter(|&id| !(minimise && self.elsewhere(id)))
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.released = false;
+        self.changing()?.set_all_minimised(&ids, minimise)
     }
 
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
@@ -407,15 +456,15 @@ impl Desktop for WaylandDesktop {
     }
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
-        self.compositor()?.focus(id)
+        self.changing()?.focus(id)
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
-        self.compositor()?.raise(id)
+        self.changing()?.raise(id)
     }
 
     fn close(&self, id: WindowId) -> Result<(), String> {
-        self.compositor()?.close(id)
+        self.changing()?.close(id)
     }
 
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
@@ -507,10 +556,7 @@ impl Desktop for WaylandDesktop {
         if new.is_empty() {
             return;
         }
-        match self
-            .compositor()
-            .and_then(|compositor| compositor.keep(&new))
-        {
+        match self.changing().and_then(|compositor| compositor.keep(&new)) {
             Ok(()) => self.kept.extend(new),
             Err(error) => eprintln!("Nimble could not take over a window. {error}"),
         }
@@ -522,7 +568,7 @@ impl Desktop for WaylandDesktop {
             None => {
                 self.kept.clear();
                 let result = self
-                    .compositor()
+                    .changing()
                     .and_then(|compositor| compositor.release(None));
                 self.released = result.is_ok();
                 result
@@ -536,7 +582,7 @@ impl Desktop for WaylandDesktop {
                 if kept.is_empty() {
                     return;
                 }
-                self.compositor()
+                self.changing()
                     .and_then(|compositor| compositor.release(Some(&kept)))
             }
         };
@@ -595,7 +641,7 @@ impl Desktop for WaylandDesktop {
             }));
         self.kept.extend(moves.iter().map(|change| change.id));
         if let Err(error) = self
-            .compositor()
+            .changing()
             .and_then(|compositor| compositor.move_windows(&moves))
         {
             eprintln!("Nimble could not move a window. {error}");
@@ -1197,5 +1243,85 @@ mod tests {
         };
         assert_eq!(fresh.resolve_isolation(&other_class).unwrap(), None);
         assert!(fresh.isolation_identity(99).is_err());
+    }
+
+    #[test]
+    fn a_held_read_lasts_until_nimble_changes_a_window_or_lets_go() {
+        let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), window(2, 41, "terminal")]);
+        let reads = || *fake.reads.lock().unwrap();
+        desktop.hold_reads(true);
+        assert!(!desktop.minimised(1).unwrap());
+        assert!(!desktop.minimised(2).unwrap());
+        assert_eq!(reads(), 1);
+        desktop.set_minimised(1, true).unwrap();
+        assert!(desktop.minimised(1).unwrap());
+        assert!(!desktop.minimised(2).unwrap());
+        assert_eq!(reads(), 2);
+        desktop.hold_reads(false);
+        fake.windows.lock().unwrap()[1].minimised = true;
+        assert!(desktop.minimised(2).unwrap());
+        assert!(desktop.minimised(1).unwrap());
+        assert_eq!(reads(), 4);
+    }
+
+    #[test]
+    fn a_workspace_switch_reads_the_windows_no_more_often_when_there_are_more() {
+        use crate::tiling::{DeskView, Screen, isolation};
+        let reads_for = |count: WindowId| {
+            let (fake, mut desktop) =
+                desktop((1..=count * 2).map(|id| window(id, 40, "editor")).collect());
+            let folder = tempfile::tempdir().unwrap();
+            let mut isolation = isolation::Isolation::open(Ok(folder.path().join("recovery.json")));
+            let windows = desktop.windows().unwrap();
+            let screens = [Screen {
+                id: "A".into(),
+                name: "A".into(),
+                work_area: frame(0, 0, 1000, 800).into(),
+                primary: true,
+                built_in: false,
+                app_kit_screen_index: None,
+                former_name: None,
+                dpi: None,
+                bounds: None,
+            }];
+            let mut view = DeskView {
+                members: (1..=count * 2)
+                    .map(|id| (id, if id <= count { "1" } else { "2" }.to_owned()))
+                    .collect(),
+                displays: [("1", "A"), ("2", "A")]
+                    .map(|(desk, display)| (desk.to_owned(), display.to_owned()))
+                    .into(),
+                ..DeskView::default()
+            };
+            let topology = desktop.isolation_topology().unwrap();
+            let mut reads = 0;
+            for desk in ["1", "2", "1"] {
+                view.selected.insert("A".into(), desk.into());
+                let before = *fake.reads.lock().unwrap();
+                isolation
+                    .switch(
+                        &mut desktop,
+                        isolation::Switch {
+                            topology: topology.clone(),
+                            screens: &screens,
+                            view: &view,
+                            windows: &windows,
+                            display: "A",
+                            selection_only: true,
+                            unparked_transfers: &[],
+                            transfers: &[],
+                        },
+                    )
+                    .unwrap();
+                reads = *fake.reads.lock().unwrap() - before;
+                for window in fake.windows.lock().unwrap().iter() {
+                    assert_eq!(window.minimised, view.members[&window.id] != desk);
+                }
+            }
+            reads
+        };
+        let few = reads_for(1);
+        assert_eq!(reads_for(6), few);
+        assert!(few <= 9, "{few} reads");
     }
 }

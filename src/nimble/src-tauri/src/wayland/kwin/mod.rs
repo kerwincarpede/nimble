@@ -71,7 +71,7 @@ struct State {
     snapshot: Option<Snapshot>,
     answer: Option<(String, Answer)>,
     hidden: BTreeSet<WindowId>,
-    hiding: Option<WindowId>,
+    hiding: BTreeSet<WindowId>,
     refused: BTreeMap<WindowId, Frame>,
     listener: Option<Sender<Event>>,
     used: Option<Instant>,
@@ -226,9 +226,9 @@ impl State {
                 .iter()
                 .any(|window| window.id == *id && window.minimised)
         };
-        let hiding = self.hiding;
+        let hiding = &self.hiding;
         self.hidden
-            .retain(|id| hiding == Some(*id) || minimised(id));
+            .retain(|id| hiding.contains(id) || minimised(id));
         let open = |id: &WindowId| snapshot.windows.iter().any(|window| window.id == *id);
         self.refused.retain(|id, _| open(id));
         let event = change(self.snapshot.as_ref(), &snapshot);
@@ -531,18 +531,37 @@ impl Compositor for Client {
     }
 
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
+        self.set_all_minimised(&[id], minimised)
+    }
+
+    fn set_all_minimised(&self, ids: &[WindowId], minimised: bool) -> Result<(), String> {
         if minimised {
             let mut state = self.inbox.lock();
-            state.hidden.insert(id);
-            state.hiding = Some(id);
+            state.hidden.extend(ids);
+            state.hiding.extend(ids);
         }
-        let result = self.one(json!({ "id": id, "minimised": minimised }));
+        let steps: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({ "id": id, "minimised": minimised }))
+            .collect();
+        let answer = self.command(&steps);
         let mut state = self.inbox.lock();
-        state.hiding = None;
-        if !minimised || result.is_err() {
-            state.hidden.remove(&id);
+        state.hiding.clear();
+        let missing = answer.map(|answer| answer.missing);
+        let shown = |id: &WindowId| {
+            !minimised
+                || missing
+                    .as_ref()
+                    .map_or(true, |missing| missing.contains(id))
+        };
+        for id in ids.iter().filter(|id| shown(id)) {
+            state.hidden.remove(id);
         }
-        result
+        if missing?.is_empty() {
+            Ok(())
+        } else {
+            Err("The window closed.".into())
+        }
     }
 
     fn hide_for_user(&self, id: WindowId) -> Result<(), String> {

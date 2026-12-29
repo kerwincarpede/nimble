@@ -96,6 +96,10 @@ pub(crate) trait Compositor: Send + Sync {
     fn focus(&self, id: WindowId) -> Result<(), String>;
     fn raise(&self, id: WindowId) -> Result<(), String>;
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
+    fn set_all_minimised(&self, ids: &[WindowId], minimised: bool) -> Result<(), String> {
+        ids.iter()
+            .try_for_each(|&id| self.set_minimised(id, minimised))
+    }
     fn hide_for_user(&self, id: WindowId) -> Result<(), String>;
     fn close(&self, id: WindowId) -> Result<(), String>;
 

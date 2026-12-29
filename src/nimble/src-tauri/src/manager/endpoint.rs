@@ -156,8 +156,9 @@ struct Request {
 }
 
 fn write_json(output: &mut impl Write, value: &Value) -> io::Result<()> {
-    serde_json::to_writer(&mut *output, value)?;
-    output.write_all(b"\n")?;
+    let mut line = serde_json::to_vec(value)?;
+    line.push(b'\n');
+    output.write_all(&line)?;
     output.flush()
 }
 
@@ -445,6 +446,24 @@ mod tests {
             displays: json!([]),
         }))
     }
+    #[test]
+    fn a_reply_is_written_in_one_go() {
+        #[derive(Default)]
+        struct Counted(Vec<Vec<u8>>);
+        impl Write for Counted {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.push(bytes.to_vec());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut output = Counted::default();
+        write_json(&mut output, &json!({"version":1,"desks":["1","2"]})).unwrap();
+        assert_eq!(output.0, [b"{\"desks\":[\"1\",\"2\"],\"version\":1}\n"]);
+    }
+
     #[test]
     fn a_cli_command_that_works_counts_once() {
         let manager = manager();

@@ -128,6 +128,7 @@ pub(crate) struct X11Desktop {
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
+    homes: BTreeMap<WindowId, Rect>,
     /// The frame Nimble last asked each window to take.
     requested_frames: BTreeMap<WindowId, Rect>,
     /// Listed windows that were fullscreen at the last scan.
@@ -151,6 +152,7 @@ const MINIMISE_LIMIT: Duration = Duration::from_secs(2);
 const STEP: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(15);
 const SETTLE_HOLD: Duration = Duration::from_millis(60);
+const HOME_HOLD: Duration = Duration::from_millis(12);
 
 /// Whether this session is X11 with a local display, and not Wayland even
 /// with XWayland running.
@@ -665,16 +667,18 @@ impl Connected {
         self.first(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL)
     }
 
-    /// Waits for the window manager's minimise or restore animation to
-    /// finish, so the frame read next is where the window rests.
     fn wait_still(&self, windows: &[u32]) {
+        self.wait_home(windows, None);
+    }
+
+    fn wait_home(&self, windows: &[u32], homes: Option<Vec<Option<Rect>>>) {
         let rest = Rest {
             hold: SETTLE_HOLD,
             limit: SETTLE,
             poll: POLL,
         };
         let frames = || -> Result<Vec<_>, std::convert::Infallible> { Ok(self.frames(windows)) };
-        let Ok(()) = backoff::wait_still(&SystemClock, &rest, frames);
+        let Ok(()) = backoff::wait_home(&SystemClock, &rest, homes.as_ref(), HOME_HOLD, frames);
     }
 
     fn wait_minimised(&self, windows: &[u32], minimised: bool, limit: Duration) -> Vec<u32> {
@@ -846,6 +850,7 @@ impl X11Desktop {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
             requested: BTreeMap::new(),
+            homes: BTreeMap::new(),
             requested_frames: BTreeMap::new(),
             covering: BTreeSet::new(),
             glides: Glides::new(X11Glider::default()),
@@ -1031,6 +1036,7 @@ impl Desktop for X11Desktop {
             // ICCCM asks the window manager to iconify the windows, which it
             // does in its own time.
             let active = x.active();
+            let frames = x.frames(&windows);
             for (&id, &window) in ids.iter().zip(&windows) {
                 self.hidden.insert(id);
                 self.requested.insert(id, Instant::now());
@@ -1042,15 +1048,23 @@ impl Desktop for X11Desktop {
                 x.show_after_late_minimise(&late, active)?;
                 return Err("The X11 window manager did not minimise the window.".into());
             }
-            x.wait_still(&windows);
-            for id in ids {
+            for (id, frame) in ids.iter().zip(frames) {
                 self.requested.remove(id);
+                match frame {
+                    Some(frame) => self.homes.insert(*id, frame),
+                    None => self.homes.remove(id),
+                };
             }
             return Ok(());
         }
-        let _bar_hold = crate::bar::x11_hold_for_restore();
+        let bar_hold = crate::bar::x11_hold_for_restore();
+        let homes: Option<Vec<_>> = ids
+            .iter()
+            .map(|id| self.homes.get(id).copied().map(Some))
+            .collect();
         let left = x.restore(&windows)?;
-        x.wait_still(&windows);
+        x.wait_home(&windows, homes.filter(|_| !bar_hold.bar_has_keyboard()));
+        drop(bar_hold);
         for (id, window) in ids.iter().zip(&windows) {
             if !left.contains(window) {
                 self.hidden.remove(id);
@@ -1107,6 +1121,7 @@ impl Desktop for X11Desktop {
         let (windows, live) = self.scan();
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
+        self.homes.retain(|id, _| live.contains(id));
         self.requested.retain(|id, _| live.contains(id));
         self.requested_frames.retain(|id, _| live.contains(id));
         let x = self.x()?;

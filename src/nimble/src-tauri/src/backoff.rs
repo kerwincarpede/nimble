@@ -76,6 +76,28 @@ pub(crate) fn wait_placed<T: PartialEq, E>(
     wait_rest(clock, rest, Some(before), reached, read)
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn wait_home<T: PartialEq, E>(
+    clock: &dyn Clock,
+    rest: &Rest,
+    home: Option<&T>,
+    hold: Duration,
+    read: impl FnMut() -> Result<T, E>,
+) -> Result<(), E> {
+    let since = std::cell::Cell::new(None);
+    let home_for_long = |now: &T| {
+        if Some(now) != home {
+            since.set(None);
+            return false;
+        }
+        let at = clock.now();
+        let back = since.get().unwrap_or(at);
+        since.set(Some(back));
+        at - back >= hold
+    };
+    wait_rest(clock, rest, None, home_for_long, read)
+}
+
 fn wait_rest<T: PartialEq, E>(
     clock: &dyn Clock,
     rest: &Rest,
@@ -340,6 +362,38 @@ mod tests {
             Err("gone")
         );
         assert_eq!(clock.sleeps(), [2, 4]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_that_is_home_is_waited_for_only_briefly() {
+        let hold = ms(12);
+        let waited = |home: Option<u32>, values: &[u32], then| {
+            let clock = FakeClock::new();
+            let result = wait_home(&clock, &REST, home.as_ref(), hold, reads(values, then));
+            assert_eq!(result, Ok(()));
+            clock.elapsed()
+        };
+        assert_eq!(waited(Some(9), &[], Ok(9)), ms(14), "already home");
+        assert_eq!(
+            waited(Some(9), &[1, 2, 3, 4, 5], Ok(9)),
+            ms(2 + 4 + 8 + 15 + 15 + 15),
+            "slides home"
+        );
+        assert_eq!(
+            waited(Some(9), &[9, 9, 1, 2], Ok(9)),
+            ms(2 + 4 + 8 + 15 + 15),
+            "slides home from a late start"
+        );
+        assert!(
+            waited(Some(9), &[1, 2], Ok(3)) >= REST.hold,
+            "rests elsewhere"
+        );
+        assert_eq!(waited(None, &[1, 2], Ok(9)), {
+            let clock = FakeClock::new();
+            wait_still(&clock, &REST, reads(&[1, 2], Ok(9))).unwrap();
+            clock.elapsed()
+        });
     }
 
     #[cfg(target_os = "linux")]

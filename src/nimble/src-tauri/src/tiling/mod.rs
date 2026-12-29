@@ -3536,6 +3536,7 @@ pub trait Desktop: Send {
     fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
         self.windows()
     }
+    fn hold_reads(&mut self, _hold: bool) {}
     fn isolation_topology(&self) -> Result<isolation::Topology, String> {
         Err("Hiding Workspaces is unavailable on this system.".into())
     }
