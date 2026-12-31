@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
-use super::readers::{Readers, Watched};
+use super::readers::{Readers, Watched, last_read_of_the_clipboard_given_back};
 use super::{Front, MODIFIERS_LIMIT, Outcome, Start, System, filled, run};
 use crate::keyd::protocol::Keys as Press;
 use crate::snippets::text::Prepared;
@@ -141,6 +141,7 @@ pub(super) fn let_others_read(clipboard: &mut impl Watched) {
 
 pub(super) trait Content: Watched {
     fn serving(&self) -> bool;
+    fn learn(&mut self) {}
 }
 
 pub(super) fn readable(source: &impl AsFd, limit: Duration) -> bool {
@@ -169,13 +170,19 @@ fn work(mut clipboard: impl Content, snippet: &Prepared, start: Start, reply: &R
     let turn = TURN.fetch_add(1, SeqCst) + 1;
     let outcome = run(&mut clipboard, snippet, false, start);
     let done = outcome.is_err();
+    let nobody_pasted = outcome == Ok(Outcome::Copied);
     let given_back = outcome == Ok(Outcome::Pasted) && clipboard.serving();
     let _ = reply.send(outcome);
-    if given_back
-        && let Some(readers) = Readers::of_the_clipboard_given_back(&mut clipboard)
-        && TURN.load(SeqCst) == turn
-    {
-        readers.remember();
+    if given_back {
+        let seen = last_read_of_the_clipboard_given_back(&mut clipboard);
+        if TURN.load(SeqCst) == turn {
+            if let Some(seen) = seen {
+                Readers::here().or_later(seen).remember();
+            }
+            clipboard.learn();
+        }
+    } else if nobody_pasted {
+        clipboard.learn();
     }
     while !done && clipboard.serving() {
         clipboard.pump(SERVE_EVERY);
@@ -230,7 +237,9 @@ pub(super) fn paste(snippet: Prepared, mut start: Start) -> Result<Outcome, Stri
         }
         match super::x11::Clipboard::connect(keys) {
             Ok(clipboard) => work(
-                clipboard.away_from_hyper(start.left_shift_is_hyper),
+                clipboard
+                    .away_from_hyper(start.left_shift_is_hyper)
+                    .for_app(start.front),
                 &snippet,
                 start,
                 reply,

@@ -42,48 +42,109 @@ impl Readers {
         *HERE.lock().unwrap_or_else(PoisonError::into_inner) = self;
     }
 
-    fn limit(self) -> Duration {
+    fn limits(self) -> (Duration, Duration) {
         match self {
-            Self::NotKnown => NOT_KNOWN,
-            Self::Nobody => AT_ONCE,
-            Self::After(usual) => (usual + NOT_KNOWN).min(LONGEST),
+            Self::NotKnown => (NOT_KNOWN, NOT_KNOWN),
+            Self::Nobody => (AT_ONCE, AT_ONCE),
+            Self::After(usual) => (usual + QUIET, usual + NOT_KNOWN),
         }
     }
 
     pub(super) fn let_read(self, system: &mut impl Watched) -> Self {
-        let limit = self.limit();
+        let (at_least, limit) = self.limits();
         let mut asked = system.asked();
-        let mut first = (asked.times > 0).then_some(asked.since_offer);
-        let mut last = first;
+        let mut last = (asked.times > 0).then_some(asked.since_offer);
         loop {
-            let done = match last {
+            let quiet = match last {
                 Some(last) => asked.since_offer.saturating_sub(last) >= QUIET,
                 None => asked.since_offer >= limit,
             };
-            if done || asked.since_offer >= LONGEST {
+            if quiet && asked.since_offer >= at_least || asked.since_offer >= LONGEST {
                 break;
             }
             system.pump(STEP);
             let now = system.asked();
             if now.times > asked.times {
-                first.get_or_insert(now.since_offer);
                 last = Some(now.since_offer);
             }
             asked = now;
         }
-        first.map_or(Self::Nobody, Self::After)
+        last.map_or(Self::Nobody, Self::After)
     }
 
-    pub(super) fn of_the_clipboard_given_back(system: &mut impl Watched) -> Option<Self> {
-        loop {
-            let asked = system.asked();
-            if asked.times > 0 {
-                return Some(Self::After(asked.since_offer));
-            }
-            if asked.since_offer >= WATCHED {
-                return None;
-            }
-            system.pump(STEP);
+    pub(super) fn or_later(self, seen: Duration) -> Self {
+        match self {
+            Self::After(usual) => Self::After(usual.max(seen)),
+            Self::NotKnown | Self::Nobody => Self::After(seen),
         }
+    }
+}
+
+pub(super) fn last_read_of_the_clipboard_given_back(system: &mut impl Watched) -> Option<Duration> {
+    let mut asked = system.asked();
+    let mut last = (asked.times > 0).then_some(asked.since_offer);
+    while asked.since_offer < WATCHED {
+        system.pump(STEP);
+        let now = system.asked();
+        if now.times > asked.times {
+            last = Some(now.since_offer);
+        }
+        asked = now;
+    }
+    last
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Reads {
+    app: Option<(u32, u32)>,
+    known: bool,
+    pub times: usize,
+    pub pasted: usize,
+    by_app: usize,
+    by_app_before_keys: usize,
+    pasted_by_app: usize,
+}
+
+impl Reads {
+    pub(super) fn of(app: Option<(u32, u32)>, known: bool) -> Self {
+        Self {
+            app,
+            known: known && app.is_some(),
+            ..Self::default()
+        }
+    }
+
+    fn is_app(&self, window: u32) -> bool {
+        self.app
+            .is_some_and(|(app, client)| app & client == window & client)
+    }
+
+    pub(super) fn known(&self) -> bool {
+        self.known
+    }
+
+    pub(super) fn offered(&mut self) {
+        self.times = 0;
+        self.by_app = 0;
+    }
+
+    pub(super) fn asked(&mut self, by: u32) {
+        self.times += 1;
+        self.by_app += usize::from(self.is_app(by));
+    }
+
+    pub(super) fn got_the_text(&mut self, by: u32) {
+        let app = self.is_app(by);
+        self.pasted += usize::from(app || !self.known);
+        self.pasted_by_app += usize::from(app);
+    }
+
+    pub(super) fn keys_pressed(&mut self) {
+        self.by_app_before_keys = self.by_app;
+        self.pasted_by_app = 0;
+    }
+
+    pub(super) fn only_pastes(&self) -> bool {
+        self.pasted_by_app > 0 && self.by_app_before_keys == 0 && self.by_app == 0
     }
 }

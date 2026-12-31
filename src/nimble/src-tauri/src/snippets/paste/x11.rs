@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use x11rb::connection::{Connection, RequestConnection};
@@ -11,7 +13,7 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, let_others_read, wayland_front};
-use super::readers::{Asked, Watched};
+use super::readers::{Asked, Reads, Watched};
 use super::{Front, System};
 use crate::x11_client::values;
 use crate::x11_keys::Mapping;
@@ -75,15 +77,21 @@ pub(super) struct Clipboard {
     selections: [Selection; 2],
     snippet: Option<Vec<u8>>,
     taken_at: u32,
-    reads: usize,
+    app: Option<Window>,
+    reads: Reads,
     asked: bool,
-    times_asked: usize,
     offered: Instant,
     keys: Keys,
     shift: u32,
 }
 
 struct Unanswered;
+
+static ONLY_PASTE: Mutex<BTreeSet<Window>> = Mutex::new(BTreeSet::new());
+
+fn only_paste() -> MutexGuard<'static, BTreeSet<Window>> {
+    ONLY_PASTE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn failed(error: impl std::fmt::Display) -> String {
     format!("Nimble couldn't reach the clipboard. {error}")
@@ -140,9 +148,9 @@ impl Clipboard {
             hint,
             snippet: None,
             taken_at: 0,
-            reads: 0,
+            app: None,
+            reads: Reads::default(),
             asked: false,
-            times_asked: 0,
             offered: Instant::now(),
             keys,
             shift: LEFT_SHIFT,
@@ -160,9 +168,22 @@ impl Clipboard {
         }
     }
 
+    pub(super) fn for_app(mut self, front: Front) -> Self {
+        self.app = match front {
+            Front::App(window) if self.keys == Keys::X11 => Window::try_from(window).ok(),
+            _ => None,
+        };
+        let client = !self.conn.setup().resource_id_mask;
+        self.reads = Reads::of(
+            self.app.map(|app| (app, client)),
+            self.app.is_some_and(|app| only_paste().contains(&app)),
+        );
+        self
+    }
+
     fn offered_now(&mut self) {
         self.offered = Instant::now();
-        self.times_asked = 0;
+        self.reads.offered();
     }
 
     fn next_event(&mut self, until: Instant) -> Option<Event> {
@@ -396,7 +417,7 @@ impl Clipboard {
                 .collect();
             return self.put(request, atom_kind, 32, &bytes);
         }
-        self.times_asked += 1;
+        self.reads.asked(request.requestor);
         let Some(snippet) = &self.snippet else {
             return self.selections[index]
                 .saved
@@ -427,7 +448,9 @@ impl Clipboard {
             (request.target, snippet.clone())
         };
         let sent = self.put(request, kind, 8, &bytes);
-        self.reads += usize::from(sent);
+        if sent {
+            self.reads.got_the_text(request.requestor);
+        }
         sent
     }
 
@@ -514,7 +537,7 @@ impl Watched for Clipboard {
     fn asked(&self) -> Asked {
         Asked {
             since_offer: self.offered.elapsed(),
-            times: self.times_asked,
+            times: self.reads.times,
         }
     }
 }
@@ -522,6 +545,17 @@ impl Watched for Clipboard {
 impl Content for Clipboard {
     fn serving(&self) -> bool {
         self.selections.iter().any(|selection| selection.owned)
+    }
+
+    fn learn(&mut self) {
+        let Some(app) = self.app else {
+            return;
+        };
+        if self.reads.only_pastes() && self.serving() {
+            only_paste().insert(app);
+        } else {
+            only_paste().remove(&app);
+        }
     }
 }
 
@@ -620,7 +654,9 @@ impl System for Clipboard {
 
     fn prepare(&mut self) -> Result<(), String> {
         if self.keys == Keys::X11 {
-            let_others_read(self);
+            if !self.reads.known() {
+                let_others_read(self);
+            }
             return Ok(());
         }
         let until = Instant::now() + TAKEN_LIMIT;
@@ -640,6 +676,7 @@ impl System for Clipboard {
             return self.keys.paste(self);
         }
         let [shift, insert] = self.keycodes([self.shift, INSERT])?;
+        self.reads.keys_pressed();
         self.press(shift, true)?;
         let pressed = self
             .press(insert, true)
@@ -649,7 +686,7 @@ impl System for Clipboard {
     }
 
     fn reads(&self) -> usize {
-        self.reads
+        self.reads.pasted
     }
 
     fn send_left(&mut self, count: usize) -> Result<(), String> {
