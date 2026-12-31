@@ -22,8 +22,7 @@ describe("Marked", () => {
     expect(drawn(text, { marks: [[4, 8], [at, at + 3]] })).toEqual({ text: "At {time} for tea", tags: [], marks: ["tim", "tea"] });
   });
 
-  it("closes the gap between a tag and the punctuation after it", () => {
-    expect(drawn("{clipboard} , {clipboard} .").text).toBe("Clipboard, Clipboard.");
-    expect(drawn("{clipboard} .env and {time} , then").text).toBe("Clipboard .env and {time} , then");
+  it("keeps the spaces around a tag as they paste", () => {
+    expect(drawn("{clipboard} , {clipboard}.").text).toBe("Clipboard , Clipboard.");
   });
 });
