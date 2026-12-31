@@ -1018,6 +1018,7 @@ async fn paste_after_the_menu(
     let handle = app.clone();
     runtime::blocking(move || {
         let state = handle.state::<LeaderState>();
+        let front = crate::snippets::front(&handle);
         let _turn = lock(&state.pasting);
         #[cfg(target_os = "linux")]
         let held = held
@@ -1031,6 +1032,7 @@ async fn paste_after_the_menu(
                 .any(|trigger| trigger.key == "Insert"))
         .then(|| state.native.paused_on_x11());
         let start = crate::snippets::Start {
+            front,
             held,
             menu_was_open: !matches!(menu, CutMenu::Closed),
         };

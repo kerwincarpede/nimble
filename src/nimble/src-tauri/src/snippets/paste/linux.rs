@@ -2,7 +2,7 @@ use std::os::fd::{AsFd, AsRawFd};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
-use super::{MODIFIERS_LIMIT, Outcome, System, filled, run};
+use super::{Front, MODIFIERS_LIMIT, Outcome, Start, System, filled, run};
 use crate::keyd::protocol::Keys as Press;
 use crate::snippets::text::Prepared;
 use crate::wayland::Session;
@@ -89,9 +89,24 @@ pub(super) fn waits_for_the_app() -> bool {
     Keys::here() == Keys::Virtual
 }
 
-pub(super) fn wayland_front() -> Option<u64> {
-    let window = crate::wayland::compositor()?.focused_window().ok()??;
-    (!window.nimble).then_some(window.id)
+pub(super) fn wayland_front() -> Front {
+    let window = crate::wayland::compositor()
+        .and_then(|compositor| compositor.focused_window().ok())
+        .flatten();
+    match window {
+        Some(window) if window.nimble => Front::Nimble,
+        Some(window) => Front::App(window.id),
+        None => Front::Unknown,
+    }
+}
+
+pub(super) fn front() -> Front {
+    if Keys::here() == Keys::X11 {
+        super::x11::Clipboard::connect(Keys::X11)
+            .map_or(Front::Unknown, |mut clipboard| clipboard.front())
+    } else {
+        wayland_front()
+    }
 }
 
 const NO_KEYS: &str = "This desktop doesn't let Nimble press keys.";
@@ -120,8 +135,8 @@ fn serve(work: impl FnOnce(&Reply) + Send + 'static) -> Result<Outcome, String> 
         .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
 }
 
-fn work(mut clipboard: impl Content, snippet: &Prepared, held: bool, reply: &Reply) {
-    let outcome = run(&mut clipboard, snippet, false, held);
+fn work(mut clipboard: impl Content, snippet: &Prepared, start: Start, reply: &Reply) {
+    let outcome = run(&mut clipboard, snippet, false, start);
     let done = outcome.is_err();
     let _ = reply.send(outcome);
     while !done && clipboard.serving() {
@@ -155,16 +170,16 @@ fn copied(
         })
 }
 
-pub(super) fn paste(snippet: Prepared, held: bool) -> Result<Outcome, String> {
+pub(super) fn paste(snippet: Prepared, start: Start) -> Result<Outcome, String> {
     let keys = Keys::here();
     serve(move |reply| {
         if keys != Keys::X11
             && let Some(clipboard) = super::wayland::Clipboard::connect(keys)
         {
-            return work(clipboard, &snippet, held, reply);
+            return work(clipboard, &snippet, start, reply);
         }
         match super::x11::Clipboard::connect(keys) {
-            Ok(clipboard) => work(clipboard, &snippet, held, reply),
+            Ok(clipboard) => work(clipboard, &snippet, start, reply),
             Err(_) if keys != Keys::X11 => {
                 let _ = reply.send(copy_only(keys, &snippet));
             }

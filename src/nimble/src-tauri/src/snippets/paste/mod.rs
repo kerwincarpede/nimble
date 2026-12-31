@@ -16,6 +16,7 @@ use super::text::{Placed, Prepared};
 pub(crate) const MOST_LEFT: usize = 5_000;
 const STEP: Duration = Duration::from_millis(10);
 const MODIFIERS_LIMIT: Duration = Duration::from_secs(3);
+const FRONT_LIMIT: Duration = Duration::from_millis(500);
 const READ_LIMIT: Duration = Duration::from_secs(1);
 const SETTLE: Duration = Duration::from_millis(150);
 const SETTLE_UNSURE: Duration = Duration::from_millis(400);
@@ -27,15 +28,23 @@ pub(crate) enum Outcome {
     Copied,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Front {
+    App(u64),
+    Nimble,
+    Unknown,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Start {
+    pub front: Front,
     pub held: bool,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu_was_open: bool,
 }
 
 trait System {
-    fn front(&mut self) -> Option<u64>;
+    fn front(&mut self) -> Front;
     fn clipboard_text(&mut self) -> Result<String, String>;
     fn offer(&mut self, text: &str) -> Result<(), String>;
     fn pump(&mut self, time: Duration);
@@ -62,11 +71,18 @@ fn wait<S: System>(system: &mut S, limit: Duration, done: impl Fn(&mut S) -> boo
     done(system)
 }
 
-fn still_in_front(system: &mut impl System, wanted: Option<u64>) -> bool {
+fn still_in_front(system: &mut impl System, wanted: Front) -> bool {
     match (wanted, system.front()) {
-        (Some(wanted), Some(now)) => wanted == now,
-        _ => true,
+        (Front::Unknown, now) => now != Front::Nimble,
+        (_, Front::Unknown) => true,
+        (wanted, now) => wanted == now,
     }
+}
+
+fn comes_to_front(system: &mut impl System, wanted: Front) -> bool {
+    wait(system, FRONT_LIMIT, |system| {
+        wanted == Front::Nimble || system.front() != Front::Nimble
+    }) && still_in_front(system, wanted)
 }
 
 fn filled(
@@ -87,15 +103,14 @@ fn run(
     system: &mut impl System,
     snippet: &Prepared,
     reads_once: bool,
-    held: bool,
+    Start { front, held, .. }: Start,
 ) -> Result<Outcome, String> {
-    let front = system.front();
     let placed = filled(snippet, || system.clipboard_text())?;
     system.offer(&placed.text)?;
     let ready = !held
         && wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down())
         && system.prepare().is_ok()
-        && still_in_front(system, front);
+        && comes_to_front(system, front);
     let before = system.reads();
     let pressed = ready && system.send_paste().is_ok();
     if cfg!(feature = "desktop-tests") {
@@ -153,22 +168,38 @@ pub(crate) fn waits_for_the_app() -> bool {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn front(app: &tauri::AppHandle) -> Front {
+    #[cfg(target_os = "linux")]
+    let front = linux::front();
+    #[cfg(target_os = "macos")]
+    let front = macos::front(app);
+    #[cfg(target_os = "windows")]
+    let front = windows::front();
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    let front = Front::Unknown;
+    if front == Front::Nimble && !crate::main_window::focused(app) {
+        return Front::Unknown;
+    }
+    front
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn paste(
     app: &tauri::AppHandle,
     snippet: Prepared,
     start: Start,
 ) -> Result<Outcome, String> {
     #[cfg(target_os = "linux")]
-    return linux::paste(snippet, start.held);
+    return linux::paste(snippet, start);
     #[cfg(target_os = "macos")]
     return run(
         &mut macos::Mac::new(app, start.menu_was_open),
         &snippet,
         true,
-        start.held,
+        start,
     );
     #[cfg(target_os = "windows")]
-    return windows::paste(snippet, start.held);
+    return windows::paste(snippet, start);
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     Err("Snippets can't be pasted on this system.".into())
 }
@@ -187,17 +218,22 @@ mod tests {
         unprepared: bool,
         read_while_preparing: bool,
         replaced: bool,
-        front: Option<u64>,
-        next_app_after: Option<&'static str>,
+        front: Option<Front>,
+        next: Option<(&'static str, Front)>,
+        menu_leaves_after: usize,
         log: Vec<String>,
     }
 
     impl System for Fake {
-        fn front(&mut self) -> Option<u64> {
-            let left = self
-                .next_app_after
-                .is_some_and(|step| self.log.iter().any(|done| done == step));
-            self.front.map(|app| app + u64::from(left))
+        fn front(&mut self) -> Front {
+            if self.menu_leaves_after > 0 {
+                return Front::Nimble;
+            }
+            self.next
+                .filter(|(step, _)| self.log.iter().any(|done| done == step))
+                .map(|(_, front)| front)
+                .or(self.front)
+                .unwrap_or(Front::Unknown)
         }
         fn clipboard_text(&mut self) -> Result<String, String> {
             self.log.push("read".into());
@@ -210,6 +246,7 @@ mod tests {
         }
         fn pump(&mut self, _: Duration) {
             self.held_for = self.held_for.saturating_sub(1);
+            self.menu_leaves_after = self.menu_leaves_after.saturating_sub(1);
         }
         fn modifiers_down(&mut self) -> bool {
             self.held_for > 0
@@ -249,6 +286,17 @@ mod tests {
         }
     }
 
+    const APP: Front = Front::App(7);
+    const AT_APP: Start = from(APP);
+
+    const fn from(front: Front) -> Start {
+        Start {
+            front,
+            held: false,
+            menu_was_open: false,
+        }
+    }
+
     fn snippet(text: &str) -> Prepared {
         crate::snippets::text::prepared(text, None)
     }
@@ -266,7 +314,12 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &snippet("A{clipboard}{cursor}!"), false, false),
+            run(
+                &mut system,
+                &snippet("A{clipboard}{cursor}!"),
+                false,
+                AT_APP
+            ),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.clipboard, "A{cursor} B!");
@@ -277,7 +330,7 @@ mod tests {
     fn a_snippet_of_only_an_empty_clipboard_says_so_and_takes_nothing() {
         let mut system = Fake::default();
         assert_eq!(
-            run(&mut system, &snippet("{clipboard}"), false, false),
+            run(&mut system, &snippet("{clipboard}"), false, AT_APP),
             Err(NO_TEXT.into())
         );
         assert_eq!(system.log, ["read"]);
@@ -291,7 +344,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(3), false, false),
+            run(&mut system, &hello(3), false, AT_APP),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.clipboard, "Hello");
@@ -305,7 +358,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(3), false, false),
+            run(&mut system, &hello(3), false, AT_APP),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "paste", "keep"]);
@@ -318,7 +371,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(0), true, false),
+            run(&mut system, &hello(0), true, AT_APP),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste", "restore"]);
@@ -341,7 +394,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                run(&mut system, &hello(3), false, false),
+                run(&mut system, &hello(3), false, AT_APP),
                 Ok(Outcome::Copied)
             );
             assert_eq!(system.log, ["offer", "keep"]);
@@ -352,7 +405,15 @@ mod tests {
     fn a_modifier_held_while_the_menu_was_open_leaves_it_copied() {
         let mut system = Fake::default();
         assert_eq!(
-            run(&mut system, &hello(3), false, true),
+            run(
+                &mut system,
+                &hello(3),
+                false,
+                Start {
+                    held: true,
+                    ..AT_APP
+                }
+            ),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "keep"]);
@@ -362,12 +423,12 @@ mod tests {
     fn a_snippet_is_never_typed_into_an_app_that_came_to_the_front_meanwhile() {
         let mut system = Fake {
             reads_after_keys: true,
-            front: Some(7),
-            next_app_after: Some("offer"),
+            front: Some(APP),
+            next: Some(("offer", Front::App(8))),
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(3), false, false),
+            run(&mut system, &hello(3), false, AT_APP),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "keep"]);
@@ -377,12 +438,12 @@ mod tests {
     fn the_cursor_is_not_moved_in_an_app_that_came_to_the_front_after_the_paste() {
         let mut system = Fake {
             reads_after_keys: true,
-            front: Some(7),
-            next_app_after: Some("paste"),
+            front: Some(APP),
+            next: Some(("paste", Front::App(8))),
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(3), false, false),
+            run(&mut system, &hello(3), false, AT_APP),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste", "restore"]);
@@ -392,11 +453,11 @@ mod tests {
     fn an_app_that_stays_in_front_gets_the_snippet_and_the_cursor() {
         let mut system = Fake {
             reads_after_keys: true,
-            front: Some(7),
+            front: Some(APP),
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(3), false, false),
+            run(&mut system, &hello(3), false, AT_APP),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste", "left 3", "restore"]);
@@ -409,7 +470,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(3), false, false),
+            run(&mut system, &hello(3), false, AT_APP),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "paste", "keep"]);
@@ -423,9 +484,47 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &hello(0), false, false),
+            run(&mut system, &hello(0), false, AT_APP),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste"]);
+    }
+
+    #[test]
+    fn a_snippet_goes_into_nimble_only_when_it_was_asked_for_there() {
+        for (asked_in, now, outcome) in [
+            (APP, Front::Nimble, Outcome::Copied),
+            (Front::Unknown, Front::Nimble, Outcome::Copied),
+            (Front::Nimble, APP, Outcome::Copied),
+            (Front::Nimble, Front::Nimble, Outcome::Pasted),
+            (Front::Unknown, APP, Outcome::Pasted),
+            (APP, Front::Unknown, Outcome::Pasted),
+        ] {
+            let mut system = Fake {
+                reads_after_keys: true,
+                front: Some(now),
+                ..Fake::default()
+            };
+            assert_eq!(
+                run(&mut system, &hello(3), false, from(asked_in)),
+                Ok(outcome),
+                "{asked_in:?} then {now:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_snippet_waits_for_a_menu_that_is_slow_to_leave() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            front: Some(APP),
+            menu_leaves_after: 20,
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &hello(0), false, AT_APP),
+            Ok(Outcome::Pasted)
+        );
+        assert_eq!(system.menu_leaves_after, 0);
     }
 }

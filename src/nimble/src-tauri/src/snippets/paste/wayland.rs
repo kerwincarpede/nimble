@@ -17,8 +17,8 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
 };
 use wayland_protocols_wlr::data_control::v1::client as wlr;
 
-use super::System;
 use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, readable, wayland_front};
+use super::{Front, System};
 
 const KEYMAP: &str = r#"xkb_keymap {
 xkb_keycodes { include "evdev+aliases(qwerty)" };
@@ -458,7 +458,7 @@ impl Content for Clipboard {
 }
 
 impl System for Clipboard {
-    fn front(&mut self) -> Option<u64> {
+    fn front(&mut self) -> Front {
         wayland_front()
     }
 

@@ -14,7 +14,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString};
 use tauri::{AppHandle, Manager};
 
-use super::System;
+use super::{Front, System};
 use crate::leader::OVERLAY;
 use crate::leader::input::REPLAY_TAG;
 
@@ -172,26 +172,40 @@ impl Mac {
     }
 
     fn on_main<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-        let (send, receive) = std::sync::mpsc::channel();
-        self.app
-            .run_on_main_thread(move || {
-                let _ = send.send(work());
-            })
-            .ok()?;
-        receive.recv().ok()
+        on_main(&self.app, work)
+    }
+}
+
+fn on_main<T: Send + 'static>(
+    app: &AppHandle,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (send, receive) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = send.send(work());
+    })
+    .ok()?;
+    receive.recv().ok()
+}
+
+pub(super) fn front(app: &AppHandle) -> Front {
+    let process = on_main(app, || {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|app| app.processIdentifier())
+    })
+    .flatten()
+    .and_then(|process| u32::try_from(process).ok());
+    match process {
+        Some(process) if process == std::process::id() => Front::Nimble,
+        Some(process) => Front::App(process.into()),
+        None => Front::Unknown,
     }
 }
 
 impl System for Mac {
-    fn front(&mut self) -> Option<u64> {
-        let pid = self.on_main(|| {
-            NSWorkspace::sharedWorkspace()
-                .frontmostApplication()
-                .map(|app| app.processIdentifier())
-        })??;
-        u64::try_from(pid)
-            .ok()
-            .filter(|pid| *pid != u64::from(std::process::id()))
+    fn front(&mut self) -> Front {
+        front(&self.app)
     }
 
     fn clipboard_text(&mut self) -> Result<String, String> {

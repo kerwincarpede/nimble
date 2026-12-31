@@ -10,8 +10,8 @@ use x11rb::protocol::xproto::{
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
-use super::System;
 use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, wayland_front};
+use super::{Front, System};
 use crate::x11_client::values;
 use crate::x11_keys::Mapping;
 
@@ -492,7 +492,7 @@ impl Content for Clipboard {
 }
 
 impl System for Clipboard {
-    fn front(&mut self) -> Option<u64> {
+    fn front(&mut self) -> Front {
         if self.keys != Keys::X11 {
             return wayland_front();
         }
@@ -502,10 +502,17 @@ impl System for Clipboard {
                 .first()
                 .copied()
         };
-        let window = one(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
-            .filter(|window| *window != x11rb::NONE)?;
+        let active = one(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
+            .filter(|window| *window != x11rb::NONE);
+        let Some(window) = active else {
+            return Front::Unknown;
+        };
         let process = one(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL);
-        (process != Some(std::process::id())).then_some(window.into())
+        if process == Some(std::process::id()) {
+            Front::Nimble
+        } else {
+            Front::App(window.into())
+        }
     }
 
     fn clipboard_text(&mut self) -> Result<String, String> {

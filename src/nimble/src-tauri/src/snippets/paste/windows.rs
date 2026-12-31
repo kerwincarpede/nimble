@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use super::{Outcome, System, run};
+use super::{Front, Outcome, Start, System, run};
 use crate::leader::input::REPLAY_TAG;
 use crate::snippets::text::Prepared;
 
@@ -279,6 +279,20 @@ fn send(inputs: &[INPUT]) -> Result<(), String> {
     }
 }
 
+pub(super) fn front() -> Front {
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_invalid() {
+        return Front::Unknown;
+    }
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    if process == std::process::id() {
+        Front::Nimble
+    } else {
+        Front::App(window.0 as u64)
+    }
+}
+
 struct Clipboard {
     window: HWND,
     saved: Vec<Saved>,
@@ -329,14 +343,8 @@ impl Drop for Clipboard {
 }
 
 impl System for Clipboard {
-    fn front(&mut self) -> Option<u64> {
-        let window = unsafe { GetForegroundWindow() };
-        if window.is_invalid() {
-            return None;
-        }
-        let mut process = 0;
-        unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
-        (process != std::process::id()).then_some(window.0 as u64)
+    fn front(&mut self) -> Front {
+        front()
     }
 
     fn clipboard_text(&mut self) -> Result<String, String> {
@@ -475,12 +483,12 @@ impl System for Clipboard {
     }
 }
 
-pub(super) fn paste(snippet: Prepared, held: bool) -> Result<Outcome, String> {
+pub(super) fn paste(snippet: Prepared, start: Start) -> Result<Outcome, String> {
     std::thread::spawn(move || {
         READS.set(0);
         OWNED.set(false);
         OFFERING.set(false);
-        run(&mut Clipboard::new()?, &snippet, true, held)
+        run(&mut Clipboard::new()?, &snippet, true, start)
     })
     .join()
     .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
