@@ -46,6 +46,8 @@ pub(crate) struct Start {
     pub held: bool,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu_was_open: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub menu_seen_with_keys: bool,
     #[cfg(target_os = "linux")]
     pub left_shift_is_hyper: bool,
 }
@@ -174,6 +176,13 @@ pub(crate) fn waits_for_the_app() -> bool {
     }
 }
 
+pub(crate) fn menu_seen_with_keys() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::menu_seen_with_keys();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn front(app: &tauri::AppHandle) -> Front {
     #[cfg(target_os = "linux")]
@@ -199,12 +208,7 @@ pub(crate) fn paste(
     #[cfg(target_os = "linux")]
     return linux::paste(snippet, start);
     #[cfg(target_os = "macos")]
-    return run(
-        &mut macos::Mac::new(app, start.menu_was_open),
-        &snippet,
-        true,
-        start,
-    );
+    return run(&mut macos::Mac::new(app, start), &snippet, true, start);
     #[cfg(target_os = "windows")]
     return windows::paste(snippet, start);
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
@@ -301,6 +305,7 @@ mod tests {
             front,
             held: false,
             menu_was_open: false,
+            menu_seen_with_keys: false,
             #[cfg(target_os = "linux")]
             left_shift_is_hyper: false,
         }

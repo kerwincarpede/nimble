@@ -980,9 +980,11 @@ async fn run_snippet(
         && !wait_for_free_modifiers(app).await;
     #[cfg(not(target_os = "linux"))]
     let held = false;
+    let menu_seen_with_keys = matches!(menu, CutMenu::Focused)
+        && runtime::blocking(crate::snippets::menu_seen_with_keys).await?;
     let exit = exit.before_a_paste(menu, input::session(), panel::fades_without_keys());
     let (menu, _) = menu.claim(app, &exit).await?;
-    let pasted = paste_after_the_menu(app, snippet, menu, &exit, held).await;
+    let pasted = paste_after_the_menu(app, snippet, menu, &exit, held, menu_seen_with_keys).await;
     match pasted {
         Ok(outcome) => {
             crate::snippets::note_use(app, name);
@@ -1006,6 +1008,7 @@ async fn paste_after_the_menu(
     menu: CutMenu,
     exit: &Exit,
     held: bool,
+    menu_seen_with_keys: bool,
 ) -> Result<crate::snippets::Outcome, String> {
     if exit.released() {
         exit.hide_now(app).await;
@@ -1037,6 +1040,7 @@ async fn paste_after_the_menu(
             front,
             held,
             menu_was_open: !matches!(menu, CutMenu::Closed),
+            menu_seen_with_keys,
             #[cfg(target_os = "linux")]
             left_shift_is_hyper: state.native.left_shift_is_hyper(),
         };

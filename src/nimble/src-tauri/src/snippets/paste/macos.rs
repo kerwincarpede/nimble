@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use core_foundation::string::CFString;
 use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation, EventField, KeyCode};
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use objc2::rc::Retained;
@@ -14,7 +15,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString};
 use tauri::{AppHandle, Manager};
 
-use super::{Front, System};
+use super::{Front, Start, System};
 use crate::leader::OVERLAY;
 use crate::leader::input::REPLAY_TAG;
 
@@ -26,7 +27,8 @@ const TYPING_KEYS: std::ops::Range<u16> = 0..51;
 const LEFT_AT_ONCE: usize = 16;
 const LEFT_PAUSE: Duration = Duration::from_millis(8);
 const MENU_LIMIT: Duration = Duration::from_secs(1);
-const MENU_EVERY: Duration = Duration::from_millis(10);
+const MENU_EVERY: Duration = Duration::from_millis(5);
+const KEYS_ANSWER: f32 = 0.05;
 const MENU_GONE_FOR: Duration = Duration::from_millis(100);
 const UNAVAILABLE: &str = "Nimble couldn't use the clipboard. Try again.";
 
@@ -68,7 +70,7 @@ type Item = Vec<(String, Vec<u8>)>;
 
 pub(super) struct Mac {
     app: AppHandle,
-    menu_was_open: bool,
+    start: Start,
     menu_gone_since: Option<Instant>,
     reads: Arc<AtomicUsize>,
     saved: Option<Vec<Item>>,
@@ -146,10 +148,10 @@ const fn command_and(key: u16) -> [(u16, bool, CGEventFlags); 4] {
 }
 
 impl Mac {
-    pub(super) fn new(app: &AppHandle, menu_was_open: bool) -> Self {
+    pub(super) fn new(app: &AppHandle, start: Start) -> Self {
         Self {
             app: app.clone(),
-            menu_was_open,
+            start,
             menu_gone_since: None,
             reads: Arc::default(),
             saved: None,
@@ -186,6 +188,29 @@ fn on_main<T: Send + 'static>(
     })
     .ok()?;
     receive.recv().ok()
+}
+
+fn app_with_the_keys() -> Option<u32> {
+    let system = crate::macos_ax::system_wide_element()?;
+    crate::macos_ax::set_messaging_timeout(&system, KEYS_ANSWER);
+    let name = CFString::from_static_string("AXFocusedApplication");
+    let (_, app) = crate::macos_ax::copy_attribute(&system, &name);
+    let process = crate::macos_ax::element_pid(&app?).ok()?;
+    u32::try_from(process).ok()
+}
+
+pub(super) fn menu_seen_with_keys() -> bool {
+    app_with_the_keys() == Some(std::process::id())
+}
+
+fn app_has_its_keys_back(
+    start: Start,
+    menu_gone_for: Duration,
+    with_the_keys: impl FnOnce() -> Option<u32>,
+) -> bool {
+    menu_gone_for >= MENU_GONE_FOR
+        || start.menu_seen_with_keys
+            && matches!((start.front, with_the_keys()), (Front::App(app), Some(now)) if app == u64::from(now))
 }
 
 pub(super) fn front(app: &AppHandle) -> Front {
@@ -259,21 +284,29 @@ impl System for Mac {
     }
 
     fn prepare(&mut self) -> Result<(), String> {
-        if !self.menu_has_keys() && !self.menu_was_open {
+        if !self.menu_has_keys() && !self.start.menu_was_open {
             return Ok(());
         }
         let until = Instant::now() + MENU_LIMIT;
-        while self.menu_has_keys()
-            || self
-                .menu_gone_since
-                .is_none_or(|since| since.elapsed() < MENU_GONE_FOR)
-        {
+        loop {
+            self.menu_has_keys();
+            if let Some(gone_for) = self.menu_gone_since.map(|since| since.elapsed())
+                && app_has_its_keys_back(self.start, gone_for, app_with_the_keys)
+            {
+                if cfg!(feature = "desktop-tests") {
+                    eprintln!(
+                        "Snippet paste: the app has the keys {} ms after the menu, seen with them: {}",
+                        gone_for.as_millis(),
+                        self.start.menu_seen_with_keys
+                    );
+                }
+                return Ok(());
+            }
             if Instant::now() >= until {
                 return Err("The leader menu kept the keyboard.".into());
             }
             std::thread::sleep(MENU_EVERY);
         }
-        Ok(())
     }
 
     fn send_paste(&mut self) -> Result<(), String> {
@@ -356,6 +389,33 @@ impl System for Mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paste_goes_early_only_to_an_app_seen_to_get_the_keys_back_from_the_menu() {
+        let start = Start {
+            front: Front::App(7),
+            held: false,
+            menu_was_open: true,
+            menu_seen_with_keys: true,
+        };
+        let early = Duration::from_millis(5);
+        assert!(app_has_its_keys_back(start, early, || Some(7)));
+        assert!(!app_has_its_keys_back(start, early, || Some(8)));
+        assert!(!app_has_its_keys_back(start, early, || None));
+        for unsure in [
+            Start {
+                menu_seen_with_keys: false,
+                ..start
+            },
+            Start {
+                front: Front::Unknown,
+                ..start
+            },
+        ] {
+            assert!(!app_has_its_keys_back(unsure, early, || Some(7)));
+            assert!(app_has_its_keys_back(unsure, MENU_GONE_FOR, || None));
+        }
+    }
 
     #[test]
     fn pasting_lets_go_of_command_last() {
