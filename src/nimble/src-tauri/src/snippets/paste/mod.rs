@@ -82,7 +82,10 @@ fn run(
     let before = system.reads();
     let pressed = ready && system.send_paste().is_ok();
     if cfg!(feature = "desktop-tests") {
-        eprintln!("Snippet paste: ready {ready}, keys pressed {pressed}, reads before {before}");
+        eprintln!(
+            "Snippet paste: ready {ready}, keys pressed {pressed}, reads before {before}, at {} ms",
+            clock()
+        );
     }
     if !pressed {
         system.keep();
@@ -93,6 +96,9 @@ fn run(
         system.keep();
         return Ok(Outcome::Copied);
     }
+    if cfg!(feature = "desktop-tests") && !unsure {
+        eprintln!("Snippet paste: read by the app at {} ms", clock());
+    }
     system.pump(if unsure { SETTLE_UNSURE } else { SETTLE });
     if (1..=MOST_LEFT).contains(&placed.left) && still_in_front(system, front) {
         let _ = system.send_left(placed.left);
@@ -102,6 +108,12 @@ fn run(
         system.restore();
     }
     Ok(Outcome::Pasted)
+}
+
+pub(crate) fn clock() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |now| now.as_millis())
 }
 
 pub(crate) fn how_to_paste() -> &'static str {

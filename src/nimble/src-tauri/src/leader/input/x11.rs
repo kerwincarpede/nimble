@@ -384,7 +384,8 @@ fn named_menu_key(symbol: u32) -> Option<String> {
         match symbol {
             0xffbe..=0xffd5 => return Some(format!("F{}", symbol - 0xffbd)),
             0xff08 => "Backspace",
-            0xff09 | 0xfe20 => "Tab",
+            0xff09 => "Tab",
+            0xfe20 => "Shift+Tab",
             0xff0d => "Enter",
             0xff1b => "Escape",
             0x20 => "Space",
@@ -2111,6 +2112,12 @@ pub(crate) fn enable_detectable_repeat(conn: &RustConnection) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_says_when_shift_is_held() {
+        assert_eq!(named_menu_key(0xff09).as_deref(), Some("Tab"));
+        assert_eq!(named_menu_key(0xfe20).as_deref(), Some("Shift+Tab"));
+    }
 
     #[test]
     fn a_menu_waits_for_a_held_shortcut_but_not_for_a_window_that_cannot_be_grabbed() {

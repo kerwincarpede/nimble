@@ -967,6 +967,9 @@ async fn run_snippet(
     menu: CutMenu,
     exit: &Exit,
 ) -> Result<Value, String> {
+    if cfg!(feature = "desktop-tests") {
+        eprintln!("Snippet paste: asked at {} ms", crate::snippets::clock());
+    }
     let (handle, wanted) = (app.clone(), name.clone());
     let placed = runtime::blocking(move || crate::snippets::find(&handle, &wanted))
         .await??
