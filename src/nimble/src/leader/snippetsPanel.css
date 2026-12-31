@@ -16,7 +16,7 @@
 }
 .ov-seek { flex: none; }
 .ov-foot { display: flex; flex: 0 1000 auto; flex-direction: column; box-sizing: border-box; }
-.ov-foot:has(.ov-peek) { min-height: calc(var(--peek) + var(--hints)); }
+.ov-snippets:not(.making) .ov-foot:has(.ov-peek) { min-height: calc(var(--peek) + var(--hints)); }
 
 .ov-seek { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--rule); color: var(--quiet); }
 .ov-seek > svg { width: 17px; height: 17px; }
@@ -63,6 +63,8 @@
 
 .ov-snippets .snippet-tag { padding: 1px 5px; border-radius: 4px; background: var(--match); color: var(--ink); font-size: .9em; line-height: 1.35; }
 
+.ov-about { box-sizing: border-box; margin: 34px 0 0; padding: 4px 8px 0 calc(var(--text) - var(--inset)); color: var(--quiet); font-size: 13px; font-weight: 420; line-height: 18px; text-wrap: balance; }
+
 .ov-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ov-none { display: flex; flex: 0 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; padding: 24px 28px; color: var(--quiet); font-size: 13px; line-height: 18px; text-align: center; text-wrap: balance; }
 .ov-none:empty { display: none; }
@@ -77,7 +79,7 @@
 
 .ov-peek { flex: 0 1 auto; box-sizing: border-box; height: calc(var(--peek) + var(--room) - var(--listed)); min-height: 0; padding: 9px 16px 0 var(--text); overflow: hidden; border-top: 1px solid var(--rule); }
 .ov-peek p { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 4); font-size: 13px; font-weight: 420; line-height: 18px; color: rgb(from var(--ink) r g b / .88); tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ov-peek.about p { color: var(--quiet); }
+.ov-snippets[data-short] .ov-peek { display: none; }
 .ov-hints { display: flex; align-items: center; justify-content: flex-end; gap: 14px; box-sizing: border-box; flex: none; height: var(--hints); padding: 0 16px 2px; color: var(--quiet); font-size: 12px; }
 .ov-hints span { display: flex; align-items: center; gap: 6px; }
 .ov-hints i { font: 500 13px/1 system-ui, sans-serif; translate: 0 -1px; }
@@ -106,7 +108,7 @@
 .sk-orchid .ov-seek { height: 42px; border: 0; }
 .sk-orchid .ov-body { overflow: hidden; }
 .sk-orchid .ov-peek { border: 0; }
-.sk-orchid .ov-peek + .ov-hints { padding-bottom: 6px; }
+.sk-orchid .ov-snippets:not([data-short]) .ov-peek + .ov-hints { padding-bottom: 6px; }
 
 .sk-folio .ov-snippets { --rule: var(--folio-line); --chosen: linear-gradient(90deg, var(--accent) 2px, var(--segment) 2px); }
 .sk-folio .ov-entry { font: 450 17px/22px "Folio Serif", Georgia, serif; }

@@ -298,7 +298,12 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     const canvas = root.current;
     const surface = panel.current;
     if (!canvas || !surface) return;
-    const settle = () => placePanel(canvas, surface, place, anchor);
+    const settle = () => {
+      const short = surface.hasAttribute("data-short");
+      surface.removeAttribute("data-short");
+      placePanel(canvas, surface, place, anchor);
+      surface.toggleAttribute("data-short", short);
+    };
     // A resize in progress already ends in the right place, and its size is not the panel's own.
     midway.current = null;
     if (before.current?.depth !== path.length || before.current.loaded !== loaded) {

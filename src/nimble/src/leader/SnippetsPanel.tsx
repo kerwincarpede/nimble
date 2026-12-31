@@ -1,5 +1,6 @@
 import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from "react";
 import type { Platform } from "../runtime/types";
+import { inPlainWords } from "../snippets/placeholders";
 import Marked from "./Marked";
 import { keyCap } from "./menuKeys";
 import { appsLabel, excerpt, matchOf, preview, type SnippetChoice } from "./snippetFilter";
@@ -24,7 +25,9 @@ const SHORTEST_THUMB = 0.1;
 const REDRAW_EVERY = 2 * ROW;
 const LINE = 18;
 const PEEK_LINES = 4;
-const SLOW_MS = 400;
+const SLOW_MS = 200;
+const ABOUT_LINE = 26;
+const ABOUT_LINES = 44;
 
 const drawn = (path: string) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -56,6 +59,7 @@ const Row = memo(function Row({ id, snippet, filter, place, count, top, end, on,
   const { name, text, apps } = snippet;
   const { name: marks, app, line, marks: lineMarks } = matchOf(snippet, filter);
   const shown = line ?? preview(text);
+  const said = inPlainWords(shown);
   const tag = app ?? (elsewhere ? appsLabel(apps) : "");
   return (
     <button
@@ -64,7 +68,7 @@ const Row = memo(function Row({ id, snippet, filter, place, count, top, end, on,
       role="option"
       tabIndex={-1}
       aria-label={name}
-      aria-description={app || elsewhere ? `${apps.join(", ")}: ${shown}` : shown}
+      aria-description={app || elsewhere ? `${apps.join(", ")}: ${said}` : said}
       aria-selected={on}
       aria-posinset={place + 1}
       aria-setsize={count}
@@ -80,9 +84,9 @@ const Row = memo(function Row({ id, snippet, filter, place, count, top, end, on,
   );
 });
 
-function NewRow({ id, name }: { id: string; name: string }) {
+function NewRow({ id, name, about }: { id: string; name: string; about: string }) {
   return (
-    <button id={id} type="button" role="option" tabIndex={-1} aria-label={name ? `New snippet "${name}"` : "New snippet"} aria-selected="true" data-new data-end="first last" className="ov-snippet on">
+    <button id={id} type="button" role="option" tabIndex={-1} aria-label={name ? `New snippet "${name}"` : "New snippet"} aria-description={about} aria-selected="true" data-new data-end="first last" className="ov-snippet on">
       {PLUS}<b>New snippet</b>{name && <small>"{name}"</small>}
     </button>
   );
@@ -122,8 +126,11 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
   const total = selector?.total ?? 0;
   const searching = any && filter.trim() !== "";
   const far = useMemo(() => new Set(selector?.elsewhere), [selector]);
-  const listed = any ? height : ONE_ROW;
-  const room = Math.max(listed, roomFor(selector?.groups ?? [], selector?.elsewhere.length ?? 0));
+  const about = total ? "Opens Nimble so you can write it." : "A snippet is text you paste from here, like an address or a reply.";
+  const listed = any ? height : ONE_ROW + (total ? ABOUT_LINE : ABOUT_LINES);
+  const resting = roomFor(selector?.groups ?? [], selector?.elsewhere.length ?? 0);
+  const room = any ? Math.max(listed, resting) : resting;
+  const short = making !== null && total > 0;
 
   useEffect(() => {
     if (!captured) input.current?.focus();
@@ -176,7 +183,8 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
   return (
     <div
       ref={panel}
-      className="ov-panel ov-snippets"
+      className={`ov-panel ov-snippets${short ? " making" : ""}`}
+      data-short={short || undefined}
       style={{ "--room": `${room}px`, "--listed": `${listed}px` } as CSSProperties}
       onMouseDown={(event) => { if (event.target !== input.current) event.preventDefault(); }}
       onPointerMove={point}
@@ -237,7 +245,8 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
               {making !== null && (
                 <div role="group" aria-label={nothing} className="ov-group">
                   <div className="ov-title" aria-hidden="true">{nothing}</div>
-                  <NewRow id={`${ids}-new`} name={making} />
+                  <NewRow id={`${ids}-new`} name={making} about={about} />
+                  <p className="ov-about" aria-hidden="true">{about}</p>
                 </div>
               )}
               {places.map(({ title, first, top, height: tall }, group) => {
@@ -279,7 +288,7 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
       {(selector || error) && (
         <div className="ov-foot">
           {any && <div ref={peek} className="ov-peek"><p>{chosen && <Marked text={excerpt(chosen.text)} tags />}</p></div>}
-          {making !== null && <div className="ov-peek about"><p>{total ? "Opens Nimble so you can write it." : "A snippet is text you paste from here, like an address or a reply."}</p></div>}
+          {short && <div className="ov-peek" />}
           <div className="ov-hints" aria-hidden="true">
             {count > 1 && <Hint keys="↑↓">Choose</Hint>}
             {any && <Hint keys={keyCap("Enter", platform)}>Paste</Hint>}

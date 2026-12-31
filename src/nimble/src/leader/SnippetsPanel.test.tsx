@@ -141,6 +141,37 @@ describe("the Snippets selector", () => {
     expect(sent("pasteSnippet")).toEqual([]);
   });
 
+  it.each([["there are none", nothing, "", /^A snippet is text you paste from here/], ["nothing matches", saved, "zzz", /^Opens Nimble so you can write it\.$/]])("explains the new snippet under its row when %s", async (_, selector, filter, about) => {
+    open({ path: ["s"], selector });
+    await screen.findAllByRole("option");
+    if (filter) await userEvent.keyboard(filter);
+    expect(chosen()).toHaveAccessibleDescription(about);
+    expect(within(screen.getByRole("listbox")).getByText(about)).toBeVisible();
+  });
+
+  it("collapses the preview when nothing matches without moving the filter", async () => {
+    const user = userEvent.setup();
+    const canvas = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-short") ? 170 : 400;
+    });
+    try {
+      open({ path: ["s"] });
+      await screen.findAllByRole("option");
+      const panel = document.querySelector<HTMLElement>(".ov-panel")!;
+      expect(panel.style.top).toBe("40px");
+      await user.keyboard("zzz");
+      expect(panel).toHaveAttribute("data-short");
+      expect(panel.style.top).toBe("40px");
+      await user.click(screen.getByRole("button", { name: "Clear" }));
+      expect(panel).not.toHaveAttribute("data-short");
+      expect(panel.style.top).toBe("40px");
+    } finally {
+      canvas.mockRestore();
+      height.mockRestore();
+    }
+  });
+
   it("names the new snippet after a filter that matches nothing", async () => {
     const user = userEvent.setup();
     const { sent } = open({ path: ["s"] });
@@ -167,9 +198,9 @@ describe("the Snippets selector", () => {
     try {
       let load: (selector: SnippetSelector) => void = () => {};
       open({ path: ["s"], selector: new Promise((done) => { load = done; }) });
-      await act(async () => vi.advanceTimersByTime(200));
+      await act(async () => vi.advanceTimersByTime(150));
       expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
-      await act(async () => vi.advanceTimersByTime(300));
+      await act(async () => vi.advanceTimersByTime(100));
       expect(screen.getByText("Loading…")).toBeVisible();
       await act(async () => load(saved));
       expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
@@ -250,6 +281,14 @@ describe("the Snippets selector", () => {
     const option = await screen.findByRole("option");
     expect(within(option).getByText("Clipboard")).toHaveClass("snippet-tag");
     expect(document.querySelector(".ov-peek")).toHaveTextContent("Re Clipboard: yes");
+  });
+
+  it("shows and says a placeholder's own words without the mark that keeps them", async () => {
+    open({ path: ["s"], selector: { ...nothing, total: 1, groups: [{ title: "Everywhere", snippets: [everywhere("Help", "Type {!time} or ${time}")] }] } });
+    const option = await screen.findByRole("option");
+    expect(option).toHaveAccessibleDescription("Type {time} or ${time}");
+    expect(within(option).getByText("Type {time} or ${time}")).toBeVisible();
+    expect(document.querySelector(".ov-peek")).toHaveTextContent("Type {time} or ${time}");
   });
 
   it("shows the chosen snippet's text on its own lines", async () => {
