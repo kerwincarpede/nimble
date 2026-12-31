@@ -90,6 +90,10 @@ export function followsTarget(item: MenuItem): boolean {
   return !label.trim() || (item.autoLabel ?? GENERIC_LABELS.has(label));
 }
 
+export function capLabel(item: MenuItem): string {
+  return item.type === "snippet" && !item.snippet && followsTarget(item) ? "New" : labelOf(item);
+}
+
 export function namedItem(item: MenuItem, label: string, autoLabel: boolean): MenuItem {
   return item.type === "action" ? { ...item, autoLabel, action: { ...item.action, label } } : { ...item, autoLabel, label };
 }

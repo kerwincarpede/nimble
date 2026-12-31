@@ -21,18 +21,15 @@ export default function SnippetField({ value, autoFocus = false, onChange }: { v
   const choosing = open && !!saved?.length;
   useChoosing(!value && open && !left);
 
-  const scrolled = useRef<{ pane: Element; top: number } | null>(null);
   useLayoutEffect(() => {
     if (!asked) return;
     if (choosing) {
       const pane = chooser.current?.closest(".lc-insp");
-      if (pane) scrolled.current = { pane, top: pane.scrollTop };
+      const top = pane?.scrollTop ?? 0;
       chooser.current?.scrollIntoView?.({ block: "nearest" });
-      return;
+      return () => { if (pane) pane.scrollTop = top; };
     }
-    if (!button.current) return;
-    button.current.focus({ preventScroll: true });
-    if (scrolled.current) scrolled.current.pane.scrollTop = scrolled.current.top;
+    button.current?.focus({ preventScroll: true });
   }, [asked, choosing]);
 
   const close = () => {
@@ -78,4 +75,4 @@ export default function SnippetField({ value, autoFocus = false, onChange }: { v
   );
 }
 
-const shown = (text: string) => dated(unmarked(text.replace(/[ \t]*\{cursor\}(?=[,.;:!?)\]])/g, ""))).trim();
+const shown = (text: string) => dated(unmarked(text.replace(/[ \t]*\{cursor\}(?=[,.;:!?)\]])/g, ""))).trim().replace(/\n\s*\n/g, "\n");

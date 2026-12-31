@@ -19,7 +19,7 @@ import { hyperAttentionReason, hyperConfigFromStatus, hyperKeyCap, hyperKeySlotC
 import KeyboardMap from "./KeyboardMap";
 import LeaderDialog from "./LeaderDialog";
 import { useKeyClipboard } from "./clipboard";
-import { suggestedKeyFor, insertAt, itemAt, labelOf, moveTo, newItem, pasteKey, pasted, rekey, removeAt, updateAt, type Kind } from "./keymap";
+import { freeKeyFor, suggestedKeyFor, insertAt, itemAt, labelOf, moveTo, newItem, pasteKey, pasted, rekey, removeAt, updateAt, type Kind } from "./keymap";
 import { keyText } from "./menuKeys";
 import MenuTree, { type Drop } from "./MenuTree";
 import { followPath, itemsAt, openMenu } from "./navigation";
@@ -43,6 +43,8 @@ export interface LeaderFocus {
 }
 
 const answered = new WeakSet<LeaderFocus>();
+
+const pathId = (leader: Leader, path: string[]) => [leader.id, ...path].join(" ");
 const NO_FREE_KEY = "This menu has no free key. Change a key or add a menu.";
 
 const ADD_KINDS: { kind: Kind; title: string; text: string; icon: IconName }[] = [
@@ -85,6 +87,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [wantedCut, setWantedCut] = useState(() => (focus?.add && !answered.has(focus) ? focus.add : null));
   const [placed, setPlaced] = useState<PlacedCut | null>();
   const [arrival, setArrival] = useState<{ at: string; on: "key" | "snippet" } | null>(null);
+  const [suggested, setSuggested] = useState<string | null>(null);
   const [clipboard, setClipboard] = useKeyClipboard();
   const centre = useRef<HTMLElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
@@ -256,11 +259,18 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     setSelected([...menu, free]);
     setAdding(null);
     setArrival(kind === "snippet" ? { at: [...menu, free].join(" "), on: "snippet" } : null);
+    setSuggested(kind === "snippet" && !key ? pathId(leader, [...menu, free]) : null);
+  };
+  const keyedByName = (item: MenuItem, next: MenuItem, at: string[]): MenuItem => {
+    if (!leader || item.type !== "snippet" || item.snippet || next.type !== "snippet" || !next.snippet || suggested !== pathId(leader, at)) return next;
+    const others = (itemsAt(leader.items, at.slice(0, -1)) ?? []).filter((other) => other !== item);
+    return { ...next, key: freeKeyFor(others, next.snippet) || next.key };
   };
   const move = (from: string[], drop: Drop) => {
     if (!leader) return;
     const moved = moveTo(leader.items, from, drop.menu, drop.index);
     if (!moved) return;
+    setSuggested(null);
     setItems(moved.items);
     if (selected !== "root" && selected.join(" ") === from.join(" ")) return select(moved.path);
     setLevel(followPath(level, from, moved.path));
@@ -289,6 +299,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   };
   const pasteKeyAt = (key: string | null) => {
     if (!leader || !clipboard) return;
+    setSuggested(null);
     const siblings = itemsAt(leader.items, level) ?? [];
     const replaced = key ? siblings.find((item) => item.key === key) : undefined;
     if (key && replaced) {
@@ -312,6 +323,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     if (!leader) return;
     const moved = rekey(leader.items, level, from, to);
     if (!moved) return;
+    setSuggested(null);
     const item = itemAt(leader.items, [...level, from]);
     setItems(moved.items);
     setSelected([...level, to]);
@@ -549,10 +561,13 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 profiles={profiles}
                 autoFocus={arrival?.at === selected.join(" ") ? arrival.on : undefined}
                 workspaces={managesWorkspaces ? workspaces.snapshot?.workspaces : undefined}
-                onChange={(next) => {
+                onKeySet={() => setSuggested(null)}
+                onChange={(wanted) => {
+                  const next = keyedByName(selectedItem, wanted, selected);
                   setItems(updateAt(leader.items, selected, next));
                   if (next.key === selectedItem.key) return;
                   const renamed = [...selected.slice(0, -1), next.key];
+                  if (next !== wanted) setArrival({ at: renamed.join(" "), on: "snippet" });
                   setLevel(followPath(level, selected, renamed));
                   setSelected(renamed);
                 }}

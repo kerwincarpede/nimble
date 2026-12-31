@@ -283,6 +283,7 @@ interface ItemProps {
   /** The Workspaces an Open app item can open on. Left out where Nimble can't manage windows. */
   workspaces?: { id?: string; name: string }[];
   autoFocus?: "key" | "snippet";
+  onKeySet?: () => void;
 }
 
 const KIND_GROUPS: { group: string; kinds: Kind[] }[] = [
@@ -315,7 +316,7 @@ function OpensOn({ id, value, workspaces, onChange }: { id: string; value: strin
   );
 }
 
-export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, onDoes, workspaces, autoFocus }: ItemProps) {
+export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, onDoes, workspaces, autoFocus, onKeySet }: ItemProps) {
   const host = useHost();
   const { platform } = host;
   const ids = useId();
@@ -376,6 +377,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
     setMessage(null);
     setListening(false);
     const inspector = event.currentTarget.closest("aside");
+    onKeySet?.();
     onChange({ ...item, key });
     requestAnimationFrame(() => {
       if (document.activeElement === document.body) inspector?.querySelector<HTMLElement>(".insp-key button")?.focus();

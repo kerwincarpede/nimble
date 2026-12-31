@@ -135,6 +135,11 @@ describe("choosing the snippet a key pastes", () => {
     expect(pane.scrollTop).toBe(12);
   });
 
+  it("leaves blank lines out of the chosen preview, so its last line always says something", async () => {
+    show(cutOf("Email address"), { saved: [{ ...email, text: "Thanks for this!\n\n \n{cursor}\n\nHappy to approve." }] });
+    expect((await screen.findByText(/Thanks for this!/)).textContent).toBe("Thanks for this!\nHappy to approve.");
+  });
+
   it("reaches a snippet far down a long list with the keyboard", async () => {
     const user = userEvent.setup();
     const { latest } = show(fresh, { saved: Array.from({ length: 200 }, (_, at) => ({ name: `Note ${at + 1}`, text: "", apps: [] })) });

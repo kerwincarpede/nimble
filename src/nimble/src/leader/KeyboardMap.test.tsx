@@ -714,6 +714,13 @@ describe("KeyboardMap's keyboard picker", () => {
   });
 });
 
+it("marks a key that has no snippet yet as new", () => {
+  const cut: MenuItem = { type: "snippet", key: "e", autoLabel: true, label: "Paste a snippet", snippet: "" };
+  show({ leader: { ...main, items: [cut, { ...cut, key: "f", autoLabel: false, label: "Mail me" }] } });
+  expect(screen.getByRole("button", { name: "E, Snippet, Paste a snippet" })).toHaveTextContent(/^ENew$/);
+  expect(screen.getByRole("button", { name: /^F, .*Mail me/ })).toHaveTextContent(/^FMail me$/);
+});
+
 it("shows both kinds of snippet key under the Snippets tag", async () => {
   const user = userEvent.setup();
   show({ leader: { ...main, items: [slack, { type: "snippets", key: "s", label: "Snippets" }, { type: "snippet", key: "e", label: "Email address", snippet: "Email address" }] } });
