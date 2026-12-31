@@ -43,7 +43,7 @@
 .ov-found::-webkit-scrollbar { display: none; }
 .ov-shelf { --from: 0px; --to: 0px; }
 .ov-shelf[data-more-above] { --from: calc(var(--held) + 14px * var(--fade)); }
-.ov-shelf[data-more-below] { --to: 26px; }
+.ov-shelf[data-more-below] { --to: 16px; }
 .ov-shelf:is([data-more-above], [data-more-below]) .ov-found { -webkit-mask-image: linear-gradient(transparent var(--held), #000 var(--from), #000 calc(100% - var(--to)), transparent); mask-image: linear-gradient(transparent var(--held), #000 var(--from), #000 calc(100% - var(--to)), transparent); }
 .ov-shelf:not([data-more-above])[data-more-below] .ov-found { -webkit-mask-image: linear-gradient(#000 calc(100% - var(--to)), transparent); mask-image: linear-gradient(#000 calc(100% - var(--to)), transparent); }
 .ov-shelf[data-more-above]:not([data-more-below]) .ov-found { -webkit-mask-image: linear-gradient(transparent var(--held), #000 var(--from)); mask-image: linear-gradient(transparent var(--held), #000 var(--from)); }
