@@ -66,6 +66,10 @@ impl Drop for Pressing {
     }
 }
 
+pub(crate) fn helper_connected() -> bool {
+    lock(&PRESSES).is_some()
+}
+
 pub(crate) fn helper_keys(keys: Keys) -> Result<(), String> {
     let limit = PRESS_LIMIT
         + match keys {

@@ -25,7 +25,7 @@ use super::super::model::RIGHT_MODIFIERS;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind,
-    NativeInput, X11Status, lock,
+    NativeInput, X11MenuKeys, X11Status, lock,
 };
 use crate::x11_keys::PLACES;
 
@@ -1440,6 +1440,7 @@ struct MenuGrab {
     preheld: BTreeSet<u8>,
     locks: XkbLockState,
     activity: Instant,
+    _taken: TakenKeys,
 }
 
 enum MenuKeyResult {
@@ -1450,6 +1451,21 @@ enum MenuKeyResult {
 
 fn held_elsewhere(status: GrabStatus) -> bool {
     [GrabStatus::ALREADY_GRABBED, GrabStatus::FROZEN].contains(&status)
+}
+
+struct TakenKeys(std::sync::Arc<X11MenuKeys>);
+
+impl TakenKeys {
+    fn new(keys: &std::sync::Arc<X11MenuKeys>) -> Self {
+        keys.set(true);
+        Self(keys.clone())
+    }
+}
+
+impl Drop for TakenKeys {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 impl MenuGrab {
@@ -1476,6 +1492,7 @@ impl MenuGrab {
         let keys = conn.query_keymap()?.reply()?.keys;
         let preheld = (0..=255_u8).filter(|&key| is_down(&keys, key)).collect();
         let state = conn.xkb_get_state(u16::from(ID::USE_CORE_KBD))?.reply()?;
+        let taken = TakenKeys::new(&driver.input.x11_menu_keys);
         if !driver.input.desktop_menu.activate(menu.id, foreground) {
             conn.ungrab_keyboard(CURRENT_TIME)?.check()?;
             watch_pointer(keyboard, false)?;
@@ -1491,6 +1508,7 @@ impl MenuGrab {
                 group: u8::from(state.locked_group),
             },
             activity: Instant::now(),
+            _taken: taken,
         }))
     }
 

@@ -13,7 +13,7 @@ pub(crate) use windows::REPLAY_TAG;
 #[cfg(target_os = "linux")]
 mod x11;
 #[cfg(target_os = "linux")]
-pub(crate) use wayland::helper_keys;
+pub(crate) use wayland::{helper_connected, helper_keys};
 #[cfg(target_os = "linux")]
 pub(crate) use x11::{enable_detectable_repeat, watch_keymap};
 
@@ -102,6 +102,8 @@ pub struct NativeInput {
     #[cfg(target_os = "linux")]
     x11_waker: Arc<x11::Waker>,
     #[cfg(target_os = "linux")]
+    x11_menu_keys: Arc<X11MenuKeys>,
+    #[cfg(target_os = "linux")]
     screen_locked: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(target_os = "windows")]
     windows_applied: Arc<WindowsApplied>,
@@ -120,6 +122,41 @@ struct X11Status {
     version: u64,
     refused: Vec<Code>,
     hyper_error: Option<String>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct X11MenuKeys {
+    taken: Mutex<bool>,
+    changed: std::sync::Condvar,
+}
+
+#[cfg(target_os = "linux")]
+impl X11MenuKeys {
+    fn set(&self, taken: bool) {
+        *lock(&self.taken) = taken;
+        self.changed.notify_all();
+    }
+
+    fn given_back(&self, limit: Duration) -> bool {
+        let (taken, _) = self
+            .changed
+            .wait_timeout_while(lock(&self.taken), limit, |taken| *taken)
+            .unwrap_or_else(|p| p.into_inner());
+        !*taken
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) struct Paused<'a>(Option<&'a NativeInput>);
+
+#[cfg(target_os = "linux")]
+impl Drop for Paused<'_> {
+    fn drop(&mut self) {
+        if let Some(input) = self.0 {
+            input.pause(false);
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -264,6 +301,22 @@ impl NativeInput {
         if changed {
             self.wake_native();
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn paused_on_x11(&self) -> Paused<'_> {
+        if lock(&self.rules).paused {
+            return Paused(None);
+        }
+        self.pause(true);
+        let version = lock(&self.rules).version;
+        let _ = self.wait_for_x11(version);
+        Paused(Some(self))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn menu_keys_given_back(&self, limit: Duration) -> bool {
+        self.x11_menu_keys.given_back(limit)
     }
 
     pub(super) fn set_hyper(&self, config: Option<HyperRuntime>) -> u64 {
