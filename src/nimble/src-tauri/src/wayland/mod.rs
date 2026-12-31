@@ -119,6 +119,10 @@ pub(crate) trait Compositor: Send + Sync {
         Ok(false)
     }
 
+    fn mixes_in_held_modifiers(&self) -> bool {
+        false
+    }
+
     fn focused_window(&self) -> Result<Option<Window>, String> {
         let id = self.focused()?;
         if id == 0 {

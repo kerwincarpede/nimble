@@ -523,6 +523,17 @@ impl Compositor for Hyprland {
         Ok(active.id())
     }
 
+    fn mixes_in_held_modifiers(&self) -> bool {
+        #[derive(Deserialize)]
+        struct Shared {
+            int: i64,
+        }
+        self.ipc
+            .request("j/getoption input:virtualkeyboard:share_states")
+            .and_then(|reply| read::<Shared>(&reply))
+            .map_or(true, |shared| shared.int != 0)
+    }
+
     fn focused_window(&self) -> Result<Option<Window>, String> {
         let active: Client = read(&self.ipc.request("j/activewindow")?)?;
         if active.id() == 0 {

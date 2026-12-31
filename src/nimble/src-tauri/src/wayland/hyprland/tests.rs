@@ -14,11 +14,13 @@ struct Fake {
     sent: Mutex<Vec<String>>,
     version: &'static str,
     eval: &'static str,
+    shares: &'static str,
 }
 
 impl Ipc for Fake {
     fn request(&self, request: &str) -> Result<String, String> {
         Ok(match request {
+            "j/getoption input:virtualkeyboard:share_states" => self.shares.into(),
             "j/monitors" => self.monitors.lock().unwrap().to_string(),
             "j/clients" => json!(*self.clients.lock().unwrap()).to_string(),
             "j/activewindow" => match *self.active.lock().unwrap() {
@@ -86,6 +88,7 @@ fn fake(clients: Vec<Value>) -> Fake {
         sent: Mutex::default(),
         version: "0.57.2",
         eval: "ok",
+        shares: "",
     }
 }
 
@@ -558,4 +561,30 @@ fn a_workspace_switch_takes_its_windows_away_and_back_together() {
 
     show_on_edp(1);
     assert_eq!(read(&mut desktop), before);
+}
+
+#[test]
+fn held_modifiers_reach_a_paste_unless_hyprland_keeps_keyboards_apart() {
+    for (shares, mixes) in [
+        (
+            r#"{"option": "input:virtualkeyboard:share_states", "int": 2, "set": false }"#,
+            true,
+        ),
+        (
+            r#"{"option": "input:virtualkeyboard:share_states", "int": 1, "set": true }"#,
+            true,
+        ),
+        (
+            r#"{"option": "input:virtualkeyboard:share_states", "int": 0, "set": true }"#,
+            false,
+        ),
+        ("no such option", true),
+    ] {
+        let fake = Arc::new(Fake {
+            shares,
+            ..fake(vec![])
+        });
+        let hyprland = Hyprland::new(fake, PathBuf::from("/nowhere"), 77);
+        assert_eq!(hyprland.mixes_in_held_modifiers(), mixes, "{shares}");
+    }
 }

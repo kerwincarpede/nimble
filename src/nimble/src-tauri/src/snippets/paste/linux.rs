@@ -25,6 +25,12 @@ pub(super) enum Keys {
     Virtual,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Safe {
+    With(Keys),
+    CopyOnly,
+}
+
 impl Keys {
     fn here() -> Self {
         if !crate::wayland::wayland_session() {
@@ -34,6 +40,16 @@ impl Keys {
             Some(Session::Gnome) => Self::Gnome,
             Some(Session::Kde) => Self::Helper,
             Some(Session::Sway | Session::Hyprland) | None => Self::Virtual,
+        }
+    }
+
+    fn after(self, menu_was_open: bool, helper: bool, mixes: impl FnOnce() -> bool) -> Safe {
+        if self != Self::Virtual || menu_was_open || !mixes() {
+            Safe::With(self)
+        } else if helper {
+            Safe::With(Self::Helper)
+        } else {
+            Safe::CopyOnly
         }
     }
 
@@ -170,8 +186,18 @@ fn copied(
         })
 }
 
-pub(super) fn paste(snippet: Prepared, start: Start) -> Result<Outcome, String> {
-    let keys = Keys::here();
+pub(super) fn paste(snippet: Prepared, mut start: Start) -> Result<Outcome, String> {
+    let here = Keys::here();
+    let helper = crate::leader::input::helper_connected();
+    let keys = match here.after(start.menu_was_open, helper, || {
+        crate::wayland::compositor().is_some_and(|compositor| compositor.mixes_in_held_modifiers())
+    }) {
+        Safe::With(keys) => keys,
+        Safe::CopyOnly => {
+            start.held = true;
+            here
+        }
+    };
     serve(move |reply| {
         if keys != Keys::X11
             && let Some(clipboard) = super::wayland::Clipboard::connect(keys)
@@ -198,6 +224,18 @@ pub(super) fn paste(snippet: Prepared, start: Start) -> Result<Outcome, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_s_own_modifiers_never_reach_the_paste() {
+        let keys = Keys::Virtual;
+        assert_eq!(keys.after(true, false, || true), Safe::With(keys));
+        assert_eq!(keys.after(false, false, || false), Safe::With(keys));
+        assert_eq!(keys.after(false, true, || true), Safe::With(Keys::Helper));
+        assert_eq!(keys.after(false, false, || true), Safe::CopyOnly);
+        for waits in [Keys::X11, Keys::Gnome, Keys::Helper] {
+            assert_eq!(waits.after(false, false, || true), Safe::With(waits));
+        }
+    }
 
     #[test]
     fn a_snippet_is_called_copied_only_when_the_extension_copied_it() {
