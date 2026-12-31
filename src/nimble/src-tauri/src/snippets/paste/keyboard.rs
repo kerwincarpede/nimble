@@ -200,13 +200,17 @@ impl Keyboard {
     }
 
     pub(super) fn shift(&self, down: bool) -> Result<(), String> {
-        let (held, locked) = if down {
-            (SHIFT_MASK, 0)
-        } else {
-            (0, self.locks.locked)
-        };
         self.key(SHIFT_KEY, down)?;
-        self.keyboard.modifiers(held, 0, locked, self.locks.layout);
+        if !down {
+            return self.give_back_locks();
+        }
+        self.keyboard.modifiers(SHIFT_MASK, 0, 0, self.locks.layout);
+        self.conn.flush().map_err(lost)
+    }
+
+    pub(super) fn give_back_locks(&self) -> Result<(), String> {
+        self.keyboard
+            .modifiers(0, 0, self.locks.locked, self.locks.layout);
         self.conn.flush().map_err(lost)
     }
 

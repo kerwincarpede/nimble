@@ -220,7 +220,9 @@ pub(super) fn paste(snippet: Prepared, mut start: Start) -> Result<Outcome, Stri
             here
         }
     };
-    serve(move |reply| {
+    let locks_to_give_back =
+        here == Keys::Virtual && keys == Keys::Helper && super::keyboard::get_ready().is_ok();
+    let outcome = serve(move |reply| {
         if keys != Keys::X11
             && let Some(clipboard) = super::wayland::Clipboard::connect(keys)
         {
@@ -240,7 +242,11 @@ pub(super) fn paste(snippet: Prepared, mut start: Start) -> Result<Outcome, Stri
                 let _ = reply.send(Err(error));
             }
         }
-    })
+    });
+    if locks_to_give_back {
+        let _ = super::keyboard::press(super::keyboard::Keyboard::give_back_locks);
+    }
+    outcome
 }
 
 #[cfg(test)]
