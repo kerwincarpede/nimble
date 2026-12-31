@@ -2,9 +2,9 @@ use std::os::fd::{AsFd, AsRawFd};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
-use super::{MODIFIERS_LIMIT, Outcome, System, run};
+use super::{MODIFIERS_LIMIT, Outcome, System, filled, run};
 use crate::keyd::protocol::Keys as Press;
-use crate::snippets::text::Placed;
+use crate::snippets::text::Prepared;
 use crate::wayland::Session;
 
 pub(super) const HINT: &str = "x-kde-passwordManagerHint";
@@ -120,8 +120,8 @@ fn serve(work: impl FnOnce(&Reply) + Send + 'static) -> Result<Outcome, String> 
         .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
 }
 
-fn work(mut clipboard: impl Content, placed: &Placed, held: bool, reply: &Reply) {
-    let outcome = run(&mut clipboard, placed, false, held);
+fn work(mut clipboard: impl Content, snippet: &Prepared, held: bool, reply: &Reply) {
+    let outcome = run(&mut clipboard, snippet, false, held);
     let done = outcome.is_err();
     let _ = reply.send(outcome);
     while !done && clipboard.serving() {
@@ -129,14 +129,17 @@ fn work(mut clipboard: impl Content, placed: &Placed, held: bool, reply: &Reply)
     }
 }
 
+const NO_READING: &str = "This desktop doesn't let Nimble read the clipboard.";
 const UPDATE_EXTENSION: &str = "Update Nimble's GNOME extension in Settings → Permissions, then sign out and in again to use snippets.";
 
-fn copy_only(keys: Keys, text: &str) -> Result<Outcome, String> {
+fn copy_only(keys: Keys, snippet: &Prepared) -> Result<Outcome, String> {
     if keys != Keys::Gnome {
         return Err("This desktop doesn't let Nimble copy the snippet.".into());
     }
     let shell = crate::gnome::client::Shell::shared()?;
-    copied(shell.copy_text(text), || shell.version())
+    let by_shell =
+        filled(snippet, || Err(NO_READING.into())).and_then(|placed| shell.copy_text(&placed.text));
+    copied(by_shell, || shell.version())
 }
 
 fn copied(
@@ -152,18 +155,18 @@ fn copied(
         })
 }
 
-pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
+pub(super) fn paste(snippet: Prepared, held: bool) -> Result<Outcome, String> {
     let keys = Keys::here();
     serve(move |reply| {
         if keys != Keys::X11
             && let Some(clipboard) = super::wayland::Clipboard::connect(keys)
         {
-            return work(clipboard, &placed, held, reply);
+            return work(clipboard, &snippet, held, reply);
         }
         match super::x11::Clipboard::connect(keys) {
-            Ok(clipboard) => work(clipboard, &placed, held, reply),
+            Ok(clipboard) => work(clipboard, &snippet, held, reply),
             Err(_) if keys != Keys::X11 => {
-                let _ = reply.send(copy_only(keys, &placed.text));
+                let _ = reply.send(copy_only(keys, &snippet));
             }
             Err(error) => {
                 let _ = reply.send(Err(error));

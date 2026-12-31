@@ -11,7 +11,7 @@ mod x11;
 
 use std::time::Duration;
 
-use super::text::Placed;
+use super::text::{Placed, Prepared};
 
 pub(crate) const MOST_LEFT: usize = 5_000;
 const STEP: Duration = Duration::from_millis(10);
@@ -19,6 +19,7 @@ const MODIFIERS_LIMIT: Duration = Duration::from_secs(3);
 const READ_LIMIT: Duration = Duration::from_secs(1);
 const SETTLE: Duration = Duration::from_millis(150);
 const SETTLE_UNSURE: Duration = Duration::from_millis(400);
+const NO_TEXT: &str = "There is no text on the clipboard to paste.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
@@ -35,6 +36,7 @@ pub(crate) struct Start {
 
 trait System {
     fn front(&mut self) -> Option<u64>;
+    fn clipboard_text(&mut self) -> Result<String, String>;
     fn offer(&mut self, text: &str) -> Result<(), String>;
     fn pump(&mut self, time: Duration);
     fn modifiers_down(&mut self) -> bool;
@@ -67,13 +69,28 @@ fn still_in_front(system: &mut impl System, wanted: Option<u64>) -> bool {
     }
 }
 
+fn filled(
+    snippet: &Prepared,
+    clipboard: impl FnOnce() -> Result<String, String>,
+) -> Result<Placed, String> {
+    if !snippet.uses_clipboard() {
+        return Ok(snippet.placed(""));
+    }
+    let placed = snippet.placed(&clipboard()?);
+    if placed.text.is_empty() {
+        return Err(NO_TEXT.into());
+    }
+    Ok(placed)
+}
+
 fn run(
     system: &mut impl System,
-    placed: &Placed,
+    snippet: &Prepared,
     reads_once: bool,
     held: bool,
 ) -> Result<Outcome, String> {
     let front = system.front();
+    let placed = filled(snippet, || system.clipboard_text())?;
     system.offer(&placed.text)?;
     let ready = !held
         && wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down())
@@ -138,20 +155,20 @@ pub(crate) fn waits_for_the_app() -> bool {
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn paste(
     app: &tauri::AppHandle,
-    placed: Placed,
+    snippet: Prepared,
     start: Start,
 ) -> Result<Outcome, String> {
     #[cfg(target_os = "linux")]
-    return linux::paste(placed, start.held);
+    return linux::paste(snippet, start.held);
     #[cfg(target_os = "macos")]
     return run(
         &mut macos::Mac::new(app, start.menu_was_open),
-        &placed,
+        &snippet,
         true,
         start.held,
     );
     #[cfg(target_os = "windows")]
-    return windows::paste(placed, start.held);
+    return windows::paste(snippet, start.held);
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     Err("Snippets can't be pasted on this system.".into())
 }
@@ -181,6 +198,10 @@ mod tests {
                 .next_app_after
                 .is_some_and(|step| self.log.iter().any(|done| done == step));
             self.front.map(|app| app + u64::from(left))
+        }
+        fn clipboard_text(&mut self) -> Result<String, String> {
+            self.log.push("read".into());
+            Ok(self.clipboard.clone())
         }
         fn offer(&mut self, text: &str) -> Result<(), String> {
             self.clipboard = text.into();
@@ -228,11 +249,38 @@ mod tests {
         }
     }
 
-    fn placed(left: usize) -> Placed {
-        Placed {
-            text: "Hello".into(),
-            left,
-        }
+    fn snippet(text: &str) -> Prepared {
+        crate::snippets::text::prepared(text, None)
+    }
+
+    fn hello(left: usize) -> Prepared {
+        let (before, after) = "Hello".split_at(5 - left);
+        snippet(&format!("{before}{{cursor}}{after}"))
+    }
+
+    #[test]
+    fn the_clipboard_is_read_only_for_a_snippet_that_uses_it_and_before_it_is_taken() {
+        let mut system = Fake {
+            clipboard: "{cursor} B".into(),
+            reads_after_keys: true,
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &snippet("A{clipboard}{cursor}!"), false, false),
+            Ok(Outcome::Pasted)
+        );
+        assert_eq!(system.clipboard, "A{cursor} B!");
+        assert_eq!(system.log, ["read", "offer", "paste", "left 1", "restore"]);
+    }
+
+    #[test]
+    fn a_snippet_of_only_an_empty_clipboard_says_so_and_takes_nothing() {
+        let mut system = Fake::default();
+        assert_eq!(
+            run(&mut system, &snippet("{clipboard}"), false, false),
+            Err(NO_TEXT.into())
+        );
+        assert_eq!(system.log, ["read"]);
     }
 
     #[test]
@@ -243,7 +291,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(3), false, false),
+            run(&mut system, &hello(3), false, false),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.clipboard, "Hello");
@@ -257,7 +305,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(3), false, false),
+            run(&mut system, &hello(3), false, false),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "paste", "keep"]);
@@ -270,7 +318,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(0), true, false),
+            run(&mut system, &hello(0), true, false),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste", "restore"]);
@@ -293,7 +341,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                run(&mut system, &placed(3), false, false),
+                run(&mut system, &hello(3), false, false),
                 Ok(Outcome::Copied)
             );
             assert_eq!(system.log, ["offer", "keep"]);
@@ -304,7 +352,7 @@ mod tests {
     fn a_modifier_held_while_the_menu_was_open_leaves_it_copied() {
         let mut system = Fake::default();
         assert_eq!(
-            run(&mut system, &placed(3), false, true),
+            run(&mut system, &hello(3), false, true),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "keep"]);
@@ -319,7 +367,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(3), false, false),
+            run(&mut system, &hello(3), false, false),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "keep"]);
@@ -334,7 +382,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(3), false, false),
+            run(&mut system, &hello(3), false, false),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste", "restore"]);
@@ -348,7 +396,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(3), false, false),
+            run(&mut system, &hello(3), false, false),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste", "left 3", "restore"]);
@@ -361,7 +409,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(3), false, false),
+            run(&mut system, &hello(3), false, false),
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "paste", "keep"]);
@@ -375,7 +423,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            run(&mut system, &placed(0), false, false),
+            run(&mut system, &hello(0), false, false),
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.log, ["offer", "paste"]);

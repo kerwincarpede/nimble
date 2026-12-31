@@ -3,6 +3,7 @@ use std::cmp::Reverse;
 use serde::Serialize;
 
 use super::library::{Library, Snippet};
+use super::moment::Moment;
 use super::recent::Used;
 use super::text::shown;
 
@@ -27,19 +28,19 @@ pub struct Selector {
     pub problem: Option<String>,
 }
 
-fn listed(mut snippets: Vec<&Snippet>, used: &Used, today: &str) -> Vec<Choice> {
+fn listed(mut snippets: Vec<&Snippet>, used: &Used, now: Option<Moment>) -> Vec<Choice> {
     snippets.sort_by_key(|snippet| Reverse(used.get(&snippet.name).copied().unwrap_or(0)));
     snippets
         .into_iter()
         .map(|snippet| Choice {
             name: snippet.name.clone(),
-            text: shown(&snippet.text, today),
+            text: shown(&snippet.text, now),
             apps: snippet.apps.clone(),
         })
         .collect()
 }
 
-pub fn list(library: &Library, front: &[String], used: &Used, today: &str) -> Selector {
+pub fn list(library: &Library, front: &[String], used: &Used, now: Option<Moment>) -> Selector {
     let (everywhere, others): (Vec<_>, Vec<_>) = library
         .0
         .iter()
@@ -49,18 +50,18 @@ pub fn list(library: &Library, front: &[String], used: &Used, today: &str) -> Se
         .partition(|snippet| snippet.works_in(front));
     let here = Group {
         title: front.first().cloned().unwrap_or_default(),
-        snippets: listed(here, used, today),
+        snippets: listed(here, used, now),
     };
     let everywhere = Group {
         title: "Everywhere".into(),
-        snippets: listed(everywhere, used, today),
+        snippets: listed(everywhere, used, now),
     };
     Selector {
         groups: [here, everywhere]
             .into_iter()
             .filter(|group| !group.snippets.is_empty())
             .collect(),
-        elsewhere: listed(elsewhere, used, today),
+        elsewhere: listed(elsewhere, used, now),
         total: library.0.len(),
         problem: None,
     }
@@ -87,7 +88,14 @@ mod tests {
 
     fn list(front: &[&str], used: &Used) -> Selector {
         let front: Vec<String> = front.iter().map(|name| (*name).into()).collect();
-        super::list(&library(), &front, used, "2026-12-31")
+        let now = Moment {
+            year: 2026,
+            month: 12,
+            day: 31,
+            hour: 14,
+            minute: 5,
+        };
+        super::list(&library(), &front, used, Some(now))
     }
 
     fn elsewhere(selector: &Selector) -> Vec<&str> {

@@ -194,6 +194,15 @@ impl System for Mac {
             .filter(|pid| *pid != u64::from(std::process::id()))
     }
 
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        self.on_main(|| {
+            NSPasteboard::generalPasteboard()
+                .stringForType(unsafe { NSPasteboardTypeString })
+                .map_or_else(String::new, |text| text.to_string())
+        })
+        .ok_or_else(|| UNAVAILABLE.into())
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         self.menu_has_keys();
         self.text = text.to_owned();

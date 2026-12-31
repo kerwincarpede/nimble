@@ -972,7 +972,7 @@ fn line_column(text: &str, offset: usize) -> (usize, usize) {
     (line, column)
 }
 
-fn check_value(namespace: &str, value: &Value) -> Result<(), String> {
+pub(crate) fn check_value(namespace: &str, value: &Value) -> Result<(), String> {
     match namespace {
         "leader" => crate::leader::read_config(Some(value))?.validate(),
         "workspace" => crate::workspace::check_namespace(value),

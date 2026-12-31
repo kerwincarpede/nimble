@@ -5,7 +5,7 @@ use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRES
 use windows::Win32::Graphics::Gdi::{CopyEnhMetaFileW, DeleteEnhMetaFile, HENHMETAFILE};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner,
-    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{
@@ -31,7 +31,7 @@ use windows::core::{PCWSTR, w};
 
 use super::{Outcome, System, run};
 use crate::leader::input::REPLAY_TAG;
-use crate::snippets::text::Placed;
+use crate::snippets::text::Prepared;
 
 const CLASS: PCWSTR = w!("NimbleSnippetClipboard");
 const TEXT: u32 = CF_UNICODETEXT.0 as u32;
@@ -154,6 +154,29 @@ fn is_memory(format: u32) -> bool {
     !others.iter().any(|other| u32::from(other.0) == format) && !gdi.contains(&format)
 }
 
+fn bytes_of(memory: HGLOBAL) -> Option<Vec<u8>> {
+    unsafe {
+        let from = GlobalLock(memory);
+        if from.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(from.cast::<u8>(), GlobalSize(memory)).to_vec();
+        let _ = GlobalUnlock(memory);
+        Some(bytes)
+    }
+}
+
+fn text_of(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|unit| u16::from_ne_bytes(*unit))
+        .take_while(|unit| *unit != 0)
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
 fn saved() -> Vec<Saved> {
     let mut saved = Vec::new();
     let mut format = 0;
@@ -181,16 +204,9 @@ fn saved() -> Vec<Saved> {
             }
             continue;
         }
-        let memory = HGLOBAL(data.0);
-        unsafe {
-            let from = GlobalLock(memory);
-            if from.is_null() {
-                gave_up(|| format!("format {format} couldn't be read: {}", last_error()));
-            } else {
-                let bytes = std::slice::from_raw_parts(from.cast::<u8>(), GlobalSize(memory));
-                saved.push(Saved::Bytes(format, bytes.to_vec()));
-                let _ = GlobalUnlock(memory);
-            }
+        match bytes_of(HGLOBAL(data.0)) {
+            Some(bytes) => saved.push(Saved::Bytes(format, bytes)),
+            None => gave_up(|| format!("format {format} couldn't be read: {}", last_error())),
         }
     }
 }
@@ -323,6 +339,18 @@ impl System for Clipboard {
         (process != std::process::id()).then_some(window.0 as u64)
     }
 
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        let _opened = Opened::by(self.window).ok_or(BUSY)?;
+        if unsafe { IsClipboardFormatAvailable(TEXT) }.is_err() {
+            return Ok(String::new());
+        }
+        unsafe { GetClipboardData(TEXT) }
+            .ok()
+            .and_then(|data| bytes_of(HGLOBAL(data.0)))
+            .map(|bytes| text_of(&bytes))
+            .ok_or_else(|| BUSY.into())
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         OFFERED.set(text.replace('\n', "\r\n").encode_utf16().collect());
         let _opened = Opened::by(self.window).ok_or(BUSY)?;
@@ -447,13 +475,28 @@ impl System for Clipboard {
     }
 }
 
-pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
+pub(super) fn paste(snippet: Prepared, held: bool) -> Result<Outcome, String> {
     std::thread::spawn(move || {
         READS.set(0);
         OWNED.set(false);
         OFFERING.set(false);
-        run(&mut Clipboard::new()?, &placed, true, held)
+        run(&mut Clipboard::new()?, &snippet, true, held)
     })
     .join()
     .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_text_ends_at_its_first_nul() {
+        let bytes: Vec<u8> = "Zoë 👋\0rest"
+            .encode_utf16()
+            .flat_map(u16::to_ne_bytes)
+            .collect();
+        assert_eq!(text_of(&bytes), "Zoë 👋");
+        assert_eq!(text_of(&[0, 0, 7]), "");
+    }
 }

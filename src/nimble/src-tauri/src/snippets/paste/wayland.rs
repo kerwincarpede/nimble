@@ -283,6 +283,18 @@ fn memory(bytes: &[u8]) -> std::io::Result<OwnedFd> {
     Ok(file.into())
 }
 
+fn text_type(offered: &[String]) -> Option<&'static str> {
+    [
+        "text/plain;charset=utf-8",
+        "UTF8_STRING",
+        "text/plain",
+        "TEXT",
+        "STRING",
+    ]
+    .into_iter()
+    .find(|wanted| offered.iter().any(|mime| mime == wanted))
+}
+
 fn read_all(from: OwnedFd) -> Option<Vec<u8>> {
     let mut file = std::fs::File::from(from);
     let mut bytes = Vec::new();
@@ -338,6 +350,13 @@ impl Clipboard {
         })
     }
 
+    fn receive(&self, offer: &Offer, mime: &str) -> Option<Vec<u8>> {
+        let (from, into) = std::io::pipe().ok()?;
+        offer.receive(mime, &into.into());
+        self.conn.flush().ok()?;
+        read_all(from.into())
+    }
+
     fn save(&self, which: usize) -> Option<Vec<Format>> {
         let Some(offer) = &self.state.offers[which] else {
             return Some(Vec::new());
@@ -349,14 +368,7 @@ impl Clipboard {
             if Instant::now() >= until {
                 break;
             }
-            let Ok((from, into)) = std::io::pipe() else {
-                break;
-            };
-            offer.receive(mime, &into.into());
-            if self.conn.flush().is_err() {
-                break;
-            }
-            if let Some(bytes) = read_all(from.into()) {
+            if let Some(bytes) = self.receive(offer, mime) {
                 saved.push((mime.clone(), Arc::new(bytes)));
             }
         }
@@ -448,6 +460,19 @@ impl Content for Clipboard {
 impl System for Clipboard {
     fn front(&mut self) -> Option<u64> {
         wayland_front()
+    }
+
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        let Some(offer) = &self.state.offers[0] else {
+            return Ok(String::new());
+        };
+        let mimes = self.state.mimes.get(&offer.id());
+        let Some(mime) = mimes.and_then(|mimes| text_type(mimes)) else {
+            return Ok(String::new());
+        };
+        self.receive(offer, mime)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .ok_or_else(|| UNANSWERED.into())
     }
 
     fn offer(&mut self, text: &str) -> Result<(), String> {
@@ -563,5 +588,28 @@ impl System for Clipboard {
     fn keep(&mut self) {
         self.keyboard = None;
         let _ = self.conn.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_text_is_read_in_the_best_type_offered() {
+        let best = |offered: &[&str]| {
+            text_type(
+                &offered
+                    .iter()
+                    .map(|mime| (*mime).into())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            best(&["STRING", "text/plain", "UTF8_STRING"]),
+            Some("UTF8_STRING")
+        );
+        assert_eq!(best(&["text/html", "text/plain"]), Some("text/plain"));
+        assert_eq!(best(&["image/png"]), None);
     }
 }

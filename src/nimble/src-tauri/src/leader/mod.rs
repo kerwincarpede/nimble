@@ -971,7 +971,7 @@ async fn run_snippet(
         eprintln!("Snippet paste: asked at {} ms", crate::snippets::clock());
     }
     let (handle, wanted) = (app.clone(), name.clone());
-    let placed = runtime::blocking(move || crate::snippets::find(&handle, &wanted))
+    let snippet = runtime::blocking(move || crate::snippets::find(&handle, &wanted))
         .await??
         .ok_or(removed)?;
     #[cfg(target_os = "linux")]
@@ -982,7 +982,7 @@ async fn run_snippet(
     let held = false;
     let exit = exit.before_a_paste(menu, input::session(), panel::fades_without_keys());
     let (menu, _) = menu.claim(app, &exit).await?;
-    let pasted = paste_after_the_menu(app, placed, menu, &exit, held).await;
+    let pasted = paste_after_the_menu(app, snippet, menu, &exit, held).await;
     match pasted {
         Ok(outcome) => {
             crate::snippets::note_use(app, name);
@@ -1002,7 +1002,7 @@ async fn run_snippet(
 
 async fn paste_after_the_menu(
     app: &AppHandle,
-    placed: crate::snippets::Placed,
+    snippet: crate::snippets::Prepared,
     menu: CutMenu,
     exit: &Exit,
     held: bool,
@@ -1034,7 +1034,7 @@ async fn paste_after_the_menu(
             held,
             menu_was_open: !matches!(menu, CutMenu::Closed),
         };
-        crate::snippets::paste(&handle, placed, start)
+        crate::snippets::paste(&handle, snippet, start)
     })
     .await?
 }
@@ -1950,6 +1950,10 @@ pub enum LeaderRequest {
         #[serde(default)]
         leave_ms: u64,
     },
+    NewSnippet {
+        name: String,
+        capture: Option<u64>,
+    },
     Dismiss {
         capture: Option<u64>,
         #[serde(default)]
@@ -2201,6 +2205,17 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
                 Err(error) => report_failure(&app, &exit, error).await,
             }
             result
+        }
+        LeaderRequest::NewSnippet { name, capture } => {
+            match capture {
+                Some(id) => {
+                    let exit = Exit::starting(&app, 0);
+                    dismiss_capture(&app, id, exit).await?;
+                }
+                None => dismiss(&app),
+            }
+            runtime::blocking(move || crate::main_window::new_snippet(&app, &name)).await??;
+            Ok(Value::Null)
         }
         LeaderRequest::HandOff {
             leader_id,

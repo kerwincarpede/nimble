@@ -508,6 +508,25 @@ impl System for Clipboard {
         (process != Some(std::process::id())).then_some(window.into())
     }
 
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
+        let clipboard = self.atoms.CLIPBOARD;
+        let latin = AtomEnum::STRING.into();
+        for target in [self.atoms.UTF8_STRING, latin] {
+            let given = self
+                .convert(clipboard, target, SAVE_LIMIT)
+                .map_err(|Unanswered| UNANSWERED.to_owned())?;
+            if let Some(given) = given {
+                return Ok(if given.kind == latin {
+                    given.bytes.into_iter().map(char::from).collect()
+                } else {
+                    String::from_utf8_lossy(&given.bytes).into_owned()
+                });
+            }
+        }
+        Ok(String::new())
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
         let [clipboard, primary] = [0, 1].map(|index| self.selections[index].atom);

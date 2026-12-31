@@ -1,10 +1,10 @@
 mod cuts;
 mod library;
+mod moment;
 mod paste;
 mod recent;
 mod selector;
 mod text;
-mod today;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ pub(crate) use library::Library;
 use library::Snippet;
 pub(crate) use paste::{Outcome, Start, clock, how_to_paste, paste, waits_for_the_app};
 use selector::Selector;
-pub(crate) use text::Placed;
+pub use text::Prepared;
 
 pub(crate) const SETTING: &str = "snippets";
 const LAST_GOOD: &str =
@@ -40,12 +40,25 @@ pub enum SnippetRequest {
     Delete {
         name: String,
     },
+    Restore {
+        undo: Undo,
+    },
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Deserialize, Serialize)]
+pub struct Undo {
+    name: String,
+    snippet: Value,
+    cuts: Vec<cuts::Removed>,
+    used: Option<u64>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedSnippets {
     snippets: Vec<Snippet>,
+    recent: Vec<String>,
+    undo: Option<Undo>,
     recovered_from: Option<String>,
 }
 
@@ -68,9 +81,11 @@ fn read(store: &runtime::config::ConfigStore) -> Result<(Library, Option<String>
     Ok((Library::read(saved)?, recovered_from))
 }
 
-fn saved(store: &runtime::config::ConfigStore) -> Result<SavedSnippets, String> {
+fn saved(store: &runtime::config::ConfigStore, used: &Path) -> Result<SavedSnippets, String> {
     let (library, recovered_from) = read(store)?;
     Ok(SavedSnippets {
+        recent: recent::newest_first(&recent::read(used), |name| library.find(name).is_some()),
+        undo: None,
         snippets: library.0,
         recovered_from,
     })
@@ -120,11 +135,42 @@ fn save(
     })
 }
 
-fn delete(store: &runtime::config::ConfigStore, name: &str) -> Result<String, String> {
-    change(store, |saved, _| {
-        saved.remove(name);
+fn delete(
+    store: &runtime::config::ConfigStore,
+    used: &Path,
+    name: &str,
+) -> Result<(String, Option<Undo>), String> {
+    let mut undo = None;
+    let revision = change(store, |saved, namespaces| {
+        undo = saved.remove(name).map(|snippet| Undo {
+            name: name.to_owned(),
+            snippet,
+            cuts: cuts::remove(namespaces, name),
+            used: None,
+        });
         Ok(())
-    })
+    })?;
+    if let Some(undo) = &mut undo {
+        undo.used = recent::forget(used, name);
+    }
+    Ok((revision, undo))
+}
+
+fn restore(
+    store: &runtime::config::ConfigStore,
+    used: &Path,
+    undo: Undo,
+) -> Result<String, String> {
+    let snippet = Snippet::read(undo.name, undo.snippet)?;
+    let revision = change(store, |saved, namespaces| {
+        library::put(saved, None, &snippet)?;
+        cuts::restore(namespaces, undo.cuts);
+        Ok(())
+    })?;
+    if let Some(at) = undo.used {
+        recent::remember(used, &snippet.name, at);
+    }
+    Ok(revision)
 }
 
 #[tauri::command]
@@ -135,26 +181,32 @@ pub async fn snippets_request(
     runtime::blocking(move || {
         let state = app.state::<RuntimeState>();
         let store = state.store();
+        let used = used_file(&app)?;
+        let mut undone = None;
         let revision = match request {
             SnippetRequest::Load => None,
             SnippetRequest::Save { previous, snippet } => {
                 let snippet = snippet.tidy();
                 let revision = save(&store, previous.as_deref(), &snippet)?;
                 if let Some(previous) = previous.filter(|previous| *previous != snippet.name) {
-                    recent::rename(&used_file(&app)?, &previous, Some(&snippet.name));
+                    recent::rename(&used, &previous, &snippet.name);
                 }
                 Some(revision)
             }
             SnippetRequest::Delete { name } => {
-                let revision = delete(&store, &name)?;
-                recent::rename(&used_file(&app)?, &name, None);
+                let (revision, undo) = delete(&store, &used, &name)?;
+                undone = undo;
                 Some(revision)
             }
+            SnippetRequest::Restore { undo } => Some(restore(&store, &used, undo)?),
         };
         if let Some(revision) = revision {
             runtime::announce_change(&app, &revision);
         }
-        saved(&store)
+        Ok(SavedSnippets {
+            undo: undone,
+            ..saved(&store, &used)?
+        })
     })
     .await?
 }
@@ -167,18 +219,18 @@ pub fn choices(
     let (library, recovered_from) = read(store)?;
     Ok(Selector {
         problem: recovered_from.map(|_| LAST_GOOD.into()),
-        ..selector::list(&library, front, &recent::read(used), &today::today())
+        ..selector::list(&library, front, &recent::read(used), moment::now())
     })
 }
 
 pub fn prepared(
     store: &runtime::config::ConfigStore,
     name: &str,
-) -> Result<Option<Placed>, String> {
+) -> Result<Option<Prepared>, String> {
     let (library, _) = read(store)?;
     Ok(library
         .find(name)
-        .map(|snippet| text::placed(&snippet.text, &today::today())))
+        .map(|snippet| text::prepared(&snippet.text, moment::now())))
 }
 
 pub(crate) fn select(app: &AppHandle) -> Result<Selector, String> {
@@ -189,7 +241,7 @@ pub(crate) fn select(app: &AppHandle) -> Result<Selector, String> {
     )
 }
 
-pub(crate) fn find(app: &AppHandle, name: &str) -> Result<Option<Placed>, String> {
+pub(crate) fn find(app: &AppHandle, name: &str) -> Result<Option<Prepared>, String> {
     prepared(&app.state::<RuntimeState>().store(), name)
 }
 
@@ -232,12 +284,12 @@ mod tests {
         const GOOD: &str = "version = 2\n[snippets]\nEmail = \"me@example.com\"\n";
         let (folder, store) = store(GOOD);
         let used = folder.path().join(recent::FILE);
-        let good = saved(&store).unwrap();
+        let good = saved(&store, &used).unwrap();
         assert_eq!(good.recovered_from, None);
         assert_eq!(choices(&store, &[], &used).unwrap().problem, None);
 
         std::fs::write(store.file("settings"), format!("{GOOD}\"Sign off\" = 3\n")).unwrap();
-        let recovered = saved(&store).unwrap();
+        let recovered = saved(&store, &used).unwrap();
         assert_eq!(recovered.snippets, good.snippets);
         assert_eq!(
             recovered.recovered_from,
@@ -248,7 +300,7 @@ mod tests {
         assert_eq!(selector.problem.as_deref(), Some(LAST_GOOD));
         assert_eq!(selector.total, 1);
         assert_eq!(
-            prepared(&store, "Email").unwrap().unwrap().text,
+            prepared(&store, "Email").unwrap().unwrap().placed("").text,
             "me@example.com"
         );
     }
@@ -256,9 +308,10 @@ mod tests {
     #[test]
     fn a_mistake_with_no_last_good_copy_is_an_error_and_not_an_empty_list() {
         let (folder, store) = store("version = 2\n[snippets]\nEmail = 3\n");
+        let used = folder.path().join(recent::FILE);
         for error in [
-            saved(&store).unwrap_err(),
-            choices(&store, &[], &folder.path().join(recent::FILE)).unwrap_err(),
+            saved(&store, &used).unwrap_err(),
+            choices(&store, &[], &used).unwrap_err(),
             prepared(&store, "Email").unwrap_err(),
         ] {
             assert!(error.contains("The snippet \"Email\" must be"), "{error}");
@@ -266,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snippet_given_a_new_name_keeps_its_cuts_and_a_deleted_one_leaves_them() {
+    fn a_snippet_given_a_new_name_keeps_its_cuts() {
         let (_folder, store) = store(
             "version = 2\n\n[snippets]\nEmail = \"me@example.com\"\n\n[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# mine\ne = { snippet = \"Email\" }\n\"t e\" = { snippet = \"Email\", label = \"Work\" }\ns = { snippets = true }\n",
         );
@@ -285,10 +338,56 @@ mod tests {
         ] {
             assert!(text.contains(kept), "{text}");
         }
-        delete(&store, "Address").unwrap();
+    }
+
+    #[test]
+    fn a_deleted_snippet_takes_its_cuts_and_undo_puts_everything_back() {
+        let (folder, store) = store(
+            "version = 2\n\n[snippets]\nEmail = \"me@example.com\"\nLink = \"https://example.com\"\nBye = \"Bye\"\n\n[leaders.main]\nname = \"Main\"\n\n[leaders.main.menus]\nt = \"Text\"\n\n[leaders.main.keys]\ne = { snippet = \"Link\" }\n\"t e\" = { snippet = \"Link\", label = \"Work\" }\ns = { snippets = true }\n",
+        );
+        let tiling = json!({ "shortcuts": { "workspaceLayer": { "items": [
+            { "type": "snippet", "key": "e", "label": "Link", "snippet": "Link" }
+        ] } } });
+        store
+            .save_tiling_with_leader_revision(tiling, &store.current_revision().unwrap())
+            .unwrap();
+        let used = folder.path().join(recent::FILE);
+        recent::note(&used, "Link");
+        recent::note(&used, "Email");
+        let before = store.load().unwrap().document.namespaces;
+        let all = saved(&store, &used).unwrap();
+        assert_eq!(all.recent, ["Email", "Link"]);
+        assert_eq!(all.undo, None);
+
+        let (_, undo) = delete(&store, &used, "Link").unwrap();
         let text = std::fs::read_to_string(store.file("settings")).unwrap();
-        assert!(text.contains("e = { snippet = \"Address\" }"), "{text}");
-        assert_eq!(prepared(&store, "Address"), Ok(None));
+        assert!(
+            !text.contains("Link") && !text.contains("example.com\"\nLink"),
+            "{text}"
+        );
+        assert!(text.contains("s = { snippets = true }"), "{text}");
+        assert_eq!(saved(&store, &used).unwrap().recent, ["Email"]);
+        assert_eq!(prepared(&store, "Link"), Ok(None));
+
+        let undo = serde_json::to_value(undo.unwrap()).unwrap();
+        let undo: Undo = serde_json::from_value(undo).unwrap();
+        restore(&store, &used, undo).unwrap();
+        assert_eq!(store.load().unwrap().document.namespaces, before);
+        let back = saved(&store, &used).unwrap();
+        assert_eq!(back.recent, all.recent);
+        assert_eq!(back.snippets.len(), 3);
+        assert_eq!(delete(&store, &used, "Gone").unwrap().1, None);
+    }
+
+    #[test]
+    fn undo_never_replaces_a_snippet_made_since_with_the_same_name() {
+        let (folder, store) = store("version = 2\n\n[snippets]\nEmail = \"old\"\n");
+        let used = folder.path().join(recent::FILE);
+        let (_, undo) = delete(&store, &used, "Email").unwrap();
+        save(&store, None, &snippet("Email", "new", &[])).unwrap();
+        let refused = restore(&store, &used, undo.unwrap()).unwrap_err();
+        assert!(refused.contains("already have"), "{refused}");
+        assert_eq!(library(&store).find("Email").unwrap().text, "new");
     }
 
     #[test]
@@ -329,7 +428,7 @@ mod tests {
 
     #[test]
     fn snippets_are_saved_in_settings_with_the_rest_of_the_file_kept() {
-        let (_folder, store) = store(
+        let (folder, store) = store(
             "version = 2\n\n[settings]\ntextScale = 110\n\n[snippets]\n# mine\n\"Email\" = \"me@example.com\"\n",
         );
         let file = store.file("settings");
@@ -352,8 +451,9 @@ mod tests {
         assert!(taken.unwrap_err().contains("already have"));
         assert_eq!(library(&store).0.len(), 2);
 
-        delete(&store, "Email").unwrap();
-        delete(&store, "PR review").unwrap();
+        let used = folder.path().join(recent::FILE);
+        delete(&store, &used, "Email").unwrap();
+        delete(&store, &used, "PR review").unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(
             !text.contains("Email") && text.contains("textScale"),
@@ -396,6 +496,6 @@ mod tests {
         let schema = runtime::schemas::schema("configuration");
         assert!(schema["properties"]["snippets"].is_object());
         let schema = schema.to_string();
-        assert!(schema.contains("{cursor} marks where") && schema.contains("{today} becomes"));
+        assert!(schema.contains("{cursor} marks where") && schema.contains("{clipboard} the text"));
     }
 }

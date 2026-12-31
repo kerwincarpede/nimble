@@ -37,15 +37,34 @@ pub fn note(file: &Path, name: &str) {
     save(file, &used);
 }
 
-pub fn rename(file: &Path, from: &str, to: Option<&str>) {
+pub fn newest_first(used: &Used, saved: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut names: Vec<_> = used.iter().filter(|(name, _)| saved(name)).collect();
+    names.sort_by_key(|(_, at)| std::cmp::Reverse(**at));
+    names.into_iter().map(|(name, _)| name.clone()).collect()
+}
+
+pub fn forget(file: &Path, name: &str) -> Option<u64> {
+    let _changing = changing();
+    let mut used = read(file);
+    let at = used.remove(name)?;
+    save(file, &used);
+    Some(at)
+}
+
+pub fn remember(file: &Path, name: &str, at: u64) {
+    let _changing = changing();
+    let mut used = read(file);
+    used.entry(name.to_owned()).or_insert(at);
+    save(file, &used);
+}
+
+pub fn rename(file: &Path, from: &str, to: &str) {
     let _changing = changing();
     let mut used = read(file);
     let Some(at) = used.remove(from) else {
         return;
     };
-    if let Some(to) = to {
-        used.insert(to.to_owned(), at);
-    }
+    used.insert(to.to_owned(), at);
     save(file, &used);
 }
 
@@ -62,10 +81,16 @@ mod tests {
         note(&file, "Two");
         let used = read(&file);
         assert!(used["Two"] > used["One"]);
-        rename(&file, "Two", Some("Second"));
+        rename(&file, "Two", "Second");
         assert_eq!(read(&file)["Second"], used["Two"]);
-        rename(&file, "One", None);
+        assert_eq!(newest_first(&read(&file), |_| true), ["Second", "One"]);
+        assert_eq!(newest_first(&read(&file), |name| name == "One"), ["One"]);
+        let at = forget(&file, "One");
+        assert_eq!(at, Some(used["One"]));
+        assert_eq!(forget(&file, "One"), None);
         assert_eq!(read(&file).len(), 1);
+        remember(&file, "One", used["One"]);
+        assert_eq!(newest_first(&read(&file), |_| true), ["Second", "One"]);
         std::fs::write(&file, "broken").unwrap();
         assert!(read(&file).is_empty());
     }
