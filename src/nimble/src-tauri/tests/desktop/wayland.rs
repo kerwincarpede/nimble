@@ -10,7 +10,7 @@ use crate::cases::active_workspace;
 use crate::scrolling::{self, Lift, Stage};
 use crate::session::{
     BENCH, Frame, HIGHLIGHT_WIDTH, Image, LAUNCHED_WINDOW, Nimble, OTHER_WINDOW, SNIPPET,
-    TestWindows, add_snippet, title, wait_until, wait_within,
+    TestWindows, add_snippet, offers_the_front_app_s_snippets, title, wait_until, wait_within,
 };
 
 pub const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.theme]\nid = \"monolith\"\n";
@@ -800,9 +800,18 @@ pub fn snippet_paste_with(shell: &dyn Shell, vars: &[(&str, &str)]) -> Result<()
         holds(&mut windows, BEFORE)
     })
     .map_err(|error| explain(shell, &error))?;
+    wait_until("the snippets for the app in front are offered", || {
+        offers_the_front_app_s_snippets(&mut nimble)
+    })
+    .map_err(|error| explain(shell, &error))?;
     let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
-    for expected in ["abcd", "ababcdcd"] {
-        nimble.leader(paste.clone())?;
+    let cut = json!({ "kind": "run", "leaderId": "text", "keys": ["e"] });
+    for (request, expected) in [
+        (&paste, "abcd"),
+        (&paste, "ababcdcd"),
+        (&cut, "abababcdcdcd"),
+    ] {
+        nimble.leader(request.clone())?;
         wait_until(&format!("the text field contains {expected}"), || {
             let field = windows.field(1)?;
             if field["text"] == expected {

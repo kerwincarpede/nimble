@@ -18,8 +18,8 @@ use crate::{
     scrolling::{self, Strip},
     session::{
         BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, LOGIN_ARG,
-        Nimble, OTHER_WINDOW, SavedBench, TestWindows, add_snippet, settled, title, wait_until,
-        wait_within,
+        Nimble, OTHER_WINDOW, SavedBench, TestWindows, add_snippet,
+        offers_the_front_app_s_snippets, settled, title, wait_until, wait_within,
     },
     system::System,
 };
@@ -56,6 +56,10 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "a snippet is pasted at the cursor and the clipboard restored",
         snippet_paste,
+    ),
+    (
+        "one key pastes its snippet and the front app's snippets are offered",
+        snippet_key,
     ),
     (
         "leader clicks keep focus and click-away reaches the text field",
@@ -3940,38 +3944,67 @@ fn leader_keys_keep_focus() -> Result<(), String> {
     expect_field(&mut windows, 2, "ab")
 }
 
-fn snippet_paste() -> Result<(), String> {
-    const BEFORE: &str = "copied-before";
-    let system = System::open()?;
+const COPIED_BEFORE: &str = "copied-before";
+
+fn snippet_field(system: &System) -> Result<(Nimble, TestWindows), String> {
     let mut nimble = Nimble::start()?;
-    let mut windows = nimble.open_windows(&system, 2)?;
+    let mut windows = nimble.open_windows(system, 2)?;
     add_snippet(nimble.home())?;
     wait_until("Nimble reads the snippet's leader", || {
         let loaded = nimble.leader(json!({ "kind": "load" }))?;
         Ok(loaded.to_string().contains("Text menu"))
     })?;
     leaders_ready(&mut nimble)?;
-    copy(&windows, BEFORE)?;
-    wait_until("the clipboard holds the text copied first", || {
-        let now = copied(&mut windows)?;
-        if now == BEFORE {
+    copy(&windows, COPIED_BEFORE)?;
+    expect_copied(&mut windows, "the clipboard holds the text copied first")?;
+    focus_field(system, &mut windows, 2)?;
+    system.tap("X")?;
+    expect_field(&mut windows, 2, "x")?;
+    Ok((nimble, windows))
+}
+
+fn expect_copied(windows: &mut TestWindows, what: &str) -> Result<(), String> {
+    wait_until(what, || {
+        let now = copied(windows)?;
+        if now == COPIED_BEFORE {
             Ok(true)
         } else {
             Err(format!("It holds {now:?}."))
         }
-    })?;
-    focus_field(&system, &mut windows, 2)?;
-    system.tap("X")?;
-    expect_field(&mut windows, 2, "x")?;
+    })
+}
+
+fn open_text_menu(system: &System) -> Result<(), String> {
     wait_until("the leader menu opens", || {
         system.tap("F2")?;
         std::thread::sleep(Duration::from_millis(500));
         system.shown(LEADER_MENU)
+    })
+}
+
+fn snippet_key() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    open_text_menu(&system)?;
+    wait_until("the snippets for the app in front are offered", || {
+        offers_the_front_app_s_snippets(&mut nimble)
     })?;
+    system.tap("E")?;
+    closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabcd")?;
+    expect_copied(&mut windows, "the clipboard holds what it did before")?;
+    system.tap("Z")?;
+    expect_field(&mut windows, 2, "xabzcd")
+}
+
+fn snippet_paste() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    open_text_menu(&system)?;
     system.tap("S")?;
     wait_until("the snippet is listed", || {
         let view = menu_view(&mut nimble)?;
-        let listed = view["buttons"].as_array().map_or(0, Vec::len) == 2;
+        let listed = view["buttons"].as_array().map_or(0, Vec::len) == 3;
         if view["path"] == json!(["Text menu", "Snippets"]) && listed {
             Ok(true)
         } else {
@@ -3983,14 +4016,7 @@ fn snippet_paste() -> Result<(), String> {
     system.tap("Enter")?;
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabcd")?;
-    wait_until("the clipboard holds what it did before", || {
-        let now = copied(&mut windows)?;
-        if now == BEFORE {
-            Ok(true)
-        } else {
-            Err(format!("It holds {now:?}."))
-        }
-    })?;
+    expect_copied(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")
 }

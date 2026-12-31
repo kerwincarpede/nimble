@@ -12,8 +12,8 @@ use crate::{
     resize_limits, scrolling,
     session::{
         Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, LOGIN_ARG, Nimble, SNIPPET, TEST_BUNDLE_A,
-        TEST_BUNDLE_B, WAIT, add_snippet, allocate_home, nimble_cli, report_folder, title,
-        wait_until, wait_within,
+        TEST_BUNDLE_B, WAIT, add_snippet, allocate_home, nimble_cli,
+        offers_the_front_app_s_snippets, report_folder, title, wait_until, wait_within,
     },
     system::{System, announce_menu_bar_change},
 };
@@ -1546,6 +1546,9 @@ fn snippet_paste() -> Result<(), String> {
         }
     })?;
     system.focus(&title(1))?;
+    wait_until("the snippets for the app in front are offered", || {
+        offers_the_front_app_s_snippets(&mut nimble)
+    })?;
     open_tap_leader(&system)?;
     let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
     nimble.request(&json!({ "probe": "leaderRequest", "request": paste }))?;
@@ -1563,17 +1566,27 @@ fn snippet_paste() -> Result<(), String> {
             }
         })
     };
+    let clipboard_is_back = || {
+        wait_until("the clipboard holds what it did before", || {
+            let now = pasteboard("pbpaste", "")?;
+            if now == BEFORE {
+                Ok(true)
+            } else {
+                Err(format!("It holds {now:?}."))
+            }
+        })
+    };
     expect("abcd")?;
-    wait_until("the clipboard holds what it did before", || {
-        let now = pasteboard("pbpaste", "")?;
-        if now == BEFORE {
-            Ok(true)
-        } else {
-            Err(format!("It holds {now:?}."))
-        }
-    })?;
+    clipboard_is_back()?;
     system.tap("s")?;
-    expect("abscd")
+    expect("abscd")?;
+    open_tap_leader(&system)?;
+    let cut = json!({ "kind": "run", "leaderId": "text", "keys": ["e"], "leaveMs": 0 });
+    nimble.request(&json!({ "probe": "leaderRequest", "request": cut }))?;
+    expect("absabcdcd")?;
+    clipboard_is_back()?;
+    system.tap("t")?;
+    expect("absabtcdcd")
 }
 
 fn leaders_and_hide_front() -> Result<(), String> {

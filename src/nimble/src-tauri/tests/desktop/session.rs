@@ -935,6 +935,33 @@ impl Drop for Terminal {
 }
 
 pub const SNIPPET: &str = "Test reply";
+const SNIPPET_HERE: &str = "Local";
+const SNIPPET_ELSEWHERE: &str = "Distant";
+
+pub fn offers_the_front_app_s_snippets(nimble: &mut Nimble) -> Result<bool, String> {
+    let offered =
+        nimble.request(&json!({ "probe": "leaderRequest", "request": { "kind": "snippets" } }))?;
+    let names = |choices: &Value| -> Vec<String> {
+        choices
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|choice| choice["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let groups: Vec<_> = offered["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|group| names(&group["snippets"]))
+        .collect();
+    if groups == [[SNIPPET_HERE], [SNIPPET]] && names(&offered["elsewhere"]) == [SNIPPET_ELSEWHERE]
+    {
+        Ok(true)
+    } else {
+        Err(format!("The selector offers {offered}."))
+    }
+}
 
 pub fn add_snippet(home: &Path) -> Result<(), String> {
     let path = home.join(".config").join("nimble").join("settings.toml");
@@ -944,7 +971,7 @@ pub fn add_snippet(home: &Path) -> Result<(), String> {
             .map_err(|error| error.to_string())
     })?;
     let snippet = format!(
-        "\n[snippets]\n\"{SNIPPET}\" = \"ab{{cursor}}cd\"\n\n[leaders.text]\nname = \"Text menu\"\nhelpMode = \"always\"\ntrigger = {{ key = \"F2\", mode = \"tap\" }}\n\n[leaders.text.keys]\ns = {{ snippets = true }}\n"
+        "\n[snippets]\n\"{SNIPPET}\" = \"ab{{cursor}}cd\"\n\n[leaders.text]\nname = \"Text menu\"\nhelpMode = \"always\"\ntrigger = {{ key = \"F2\", mode = \"tap\" }}\n\n[leaders.text.keys]\ns = {{ snippets = true }}\ne = {{ snippet = \"{SNIPPET}\" }}\n\n[snippets.\"{SNIPPET_HERE}\"]\ntext = \"mno\"\napps = [\"TEST-WINDOWS\", \"com.kerwincarpede.nimble.test-windows\"]\n\n[snippets.\"{SNIPPET_ELSEWHERE}\"]\ntext = \"xyz\"\napps = [\"Not this app\"]\n"
     );
     fs::OpenOptions::new()
         .append(true)
