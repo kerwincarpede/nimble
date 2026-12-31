@@ -1,172 +1,316 @@
-import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ConfirmBlock, InlineConfirm, NameField } from "../app/forms";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import FileText from "../app/FileText";
 import { Icon } from "../app/icons";
+import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
-import { matching, preview } from "../leader/snippetFilter";
-import { CONFIG_CHANGED_EVENT } from "../runtime/api";
-import { snippets as request, type Snippet, type SnippetRequest } from "./api";
-import { changed, draftOf, MARKER, snippetOf, unmarked, withMarker, type SnippetDraft } from "./draft";
+import { useNarrowerThan } from "../app/useNarrowerThan";
+import type { LeaderFocus } from "../leader/LeaderPage";
+import { matching } from "../leader/snippetFilter";
+import { useLeaders } from "../leader/useLeaders";
+import { useConfigReload, useLatestReply } from "../runtime/usePageEvent";
+import { snippets as request, type SavedSnippets, type Snippet } from "./api";
+import { blank, copyName, draftOf, edited, markers, nameProblem, newDraft, reconciled, sameSnippet, snippetOf, textProblem, type SnippetDraft } from "./draft";
+import { GiveKeyButton, PasteRouteButton, RouteCaps } from "./PasteKeys";
+import { routeToSnippet, routeToSnippets, type PasteRoute } from "./routes";
+import { rowOf } from "./rowOf";
+import { SnippetEditor } from "./SnippetEditor";
+import { SnippetList } from "./SnippetList";
+import type { TextFieldHandle } from "./TextField";
+import { Welcome } from "./Welcome";
 import "./snippets.css";
+
+const NARROW = 721;
 
 export type SnippetDraftState = [SnippetDraft | null, (draft: SnippetDraft | null) => void];
 
-export default function SnippetsPage({ draftState }: { draftState: SnippetDraftState }) {
+interface Props {
+  draftState: SnippetDraftState;
+  onShowLeader: (focus: LeaderFocus) => void;
+}
+
+export default function SnippetsPage({ draftState, onShowLeader }: Props) {
   const [draft, setDraft] = draftState;
   const [saved, setSaved] = useState<Snippet[] | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [recoveredFrom, setRecoveredFrom] = useState<string | null>(null);
+  const [saveProblem, setSaveProblem] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
-  const [next, setNext] = useState<SnippetDraft | null>(null);
-  const textField = useRef<HTMLTextAreaElement>(null);
-  const wasRemoved = useRef(false);
-  const caret = useRef<number | null>(null);
+  const [next, setNext] = useState<{ draft: SnippetDraft | null } | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
+  const editor = useRef<HTMLElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const textField = useRef<TextFieldHandle>(null);
+  const afterRender = useRef<(() => void) | null>(null);
+  const latest = useRef({ draft, saved, busy, search });
+  const mounted = useRef(true);
+  const replies = useLatestReply();
   const toast = useToast();
-  const ids = useId();
+  const narrow = useNarrowerThan(NARROW);
+  const { platform } = useHost();
+  const { saved: leaders, status } = useLeaders();
+  const id = useId();
 
-  const load = useCallback(() => {
-    request({ kind: "load" }).then(({ snippets }) => {
-      setSaved(snippets);
-      setLoaded(true);
-      setProblem(null);
-    }, (error: unknown) => {
-      setSaved((current) => current ?? []);
-      setProblem(String(error));
-    });
+  useEffect(() => {
+    latest.current = { draft, saved, busy, search };
+    const run = afterRender.current;
+    afterRender.current = null;
+    run?.();
+  });
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
 
-  useEffect(() => {
-    load();
-    const stop = listen(CONFIG_CHANGED_EVENT, load);
-    return () => void stop.then((unlisten) => unlisten()).catch(() => {});
-  }, [load]);
+  const receive = useCallback((answer: SavedSnippets) => {
+    setSaved(answer.snippets);
+    setRecoveredFrom(answer.recoveredFrom ?? null);
+    setFailure(null);
+  }, []);
 
-  useEffect(() => {
-    if (caret.current === null) return;
-    textField.current?.focus();
-    textField.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = null;
-  });
+  const load = useCallback(() => {
+    const current = replies.ask();
+    request({ kind: "load" }).then((answer) => {
+      if (!current()) return;
+      receive(answer);
+      const open = latest.current.draft;
+      const kept = open && reconciled(open, answer.snippets);
+      if (kept !== open) setDraft(kept);
+    }, (error: unknown) => { if (current()) setFailure(String(error)); });
+  }, [receive, replies, setDraft]);
+  useEffect(load, [load]);
+  useConfigReload(load);
 
-  const edited = !!draft && changed(draft, saved ?? []);
-  const removed = loaded && !busy && !!draft && draft.previous !== null && !saved?.some(({ name }) => name === draft.previous);
-  useLayoutEffect(() => {
-    if (removed && !wasRemoved.current && !edited) setDraft(null);
-    wasRemoved.current = removed;
-  }, [removed, edited, setDraft]);
-
-  if (!saved) return <p className="snip-loading" role="status">Loading snippets…</p>;
-
-  const dirty = edited || removed;
-  const edit = (change: Partial<SnippetDraft>) => {
-    if (draft) setDraft({ ...draft, ...change });
-  };
-  const open = (wanted: SnippetDraft) => {
-    if (dirty) return setNext(wanted);
-    setProblem(null);
+  const show = useCallback((wanted: SnippetDraft | null, focus: () => void) => {
     setDraft(wanted);
-  };
-  const send = async (change: SnippetRequest, after: (saved: Snippet[]) => SnippetDraft | null, done: string) => {
-    if (busy) return;
+    setNext(null);
+    setTried(false);
+    setSaveProblem(null);
+    afterRender.current = focus;
+  }, [setDraft]);
+
+  const settle = useCallback((wanted: SnippetDraft | null, from: string | null) => {
+    if (!wanted) {
+      const row = (from !== null && rowOf(list.current, from)) || searchField.current || newButton.current;
+      row?.focus({ preventScroll: true });
+    } else if (wanted.previous === null) {
+      const copied = latest.current.saved?.some(({ text }) => text === wanted.text);
+      if (!wanted.name || copied) {
+        nameField.current?.focus();
+        nameField.current?.select();
+      }
+      else if (markers(wanted.text)) textField.current?.focus();
+      else textField.current?.selectAll();
+    } else {
+      const row = rowOf(list.current, wanted.previous);
+      if (row) row.focus({ preventScroll: true });
+      else editor.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const go = useCallback((wanted: SnippetDraft | null) => {
+    const { draft: open, busy: waiting, saved: known } = latest.current;
+    if (waiting) return;
+    const unsaved = !!open && (edited(open) || (open.previous !== null && !known?.some(({ name }) => name === open.previous)));
+    if (unsaved) return setNext({ draft: wanted });
+    show(wanted, () => settle(wanted, open?.previous ?? null));
+  }, [settle, show]);
+
+  const openRow = useCallback((snippet: Snippet) => {
+    if (latest.current.draft?.previous !== snippet.name) go(draftOf(snippet));
+  }, [go]);
+  const toSearch = useCallback(() => searchField.current?.focus(), []);
+  const found = useMemo(() => matching(saved ?? [], search), [saved, search]);
+
+  const theirs = draft?.previous == null ? undefined : saved?.find(({ name }) => name === draft.previous);
+  const removed = !!saved && !busy && !!draft && draft.previous !== null && !theirs;
+  const dirty = !!draft && (removed || (theirs ? !sameSnippet(snippetOf(draft), snippetOf(draftOf(theirs))) : edited(draft)));
+  const changedInFile = dirty && !busy && !!theirs && !!draft?.opened && !sameSnippet(theirs, draft.opened);
+  const savable = !!draft && (draft.previous === null ? !blank(draft) : dirty);
+
+  const save = async () => {
+    if (!draft || !saved || busy || !savable) return;
+    const name = nameProblem(draft, removed ? [] : saved);
+    const text = textProblem(draft);
+    setTried(true);
+    if (name || text || markers(draft.text) > 1) {
+      if (name) nameField.current?.focus();
+      else textField.current?.focus();
+      return;
+    }
+    const snippet = snippetOf(draft);
     setBusy(true);
+    setSaveProblem(null);
     try {
-      const { snippets } = await request(change);
-      setSaved(snippets);
-      setDraft(after(snippets));
+      const answer = await request({ kind: "save", previous: removed ? null : draft.previous, snippet });
+      replies.settle();
+      receive(answer);
+      const kept = answer.snippets.find((other) => other.name === snippet.name) ?? snippet;
+      const open = latest.current.draft;
+      if (open?.id === draft.id) {
+        setDraft(sameSnippet(snippetOf(open), snippet) ? { ...draftOf(kept), id: open.id } : { ...open, previous: kept.name, opened: kept });
+        setTried(false);
+      }
+      if (!matching([kept], latest.current.search).length) setSearch("");
       setNext(null);
-      setProblem(null);
-      toast(done);
+      toast("Snippet saved");
     } catch (error) {
-      setProblem(String(error));
+      setSaveProblem(String(error));
     } finally {
       setBusy(false);
     }
   };
-  const save = () => {
-    if (!draft || !dirty) return;
-    const snippet = snippetOf(draft);
-    if (!snippet.name) return setProblem("Give the snippet a name.");
-    if (!unmarked(snippet.text).trim()) return setProblem("Give the snippet some text.");
-    void send({ kind: "save", previous: removed ? null : draft.previous, snippet }, (now) => draftOf(now.find(({ name }) => name === snippet.name) ?? snippet), "Snippet saved");
+
+  const restore = async (snippet: Snippet) => {
+    try {
+      const answer = await request({ kind: "save", previous: null, snippet });
+      replies.settle();
+      if (!mounted.current) return;
+      receive(answer);
+      if (!latest.current.draft) show(draftOf(snippet), () => settle(draftOf(snippet), null));
+    } catch (error) {
+      toast(`Couldn't bring the snippet back: ${String(error)}`, "warn");
+    }
   };
-  const insertCursor = () => {
-    const field = textField.current;
-    if (!field || !draft) return;
-    const placed = withMarker(draft.text, field.selectionStart, field.selectionEnd);
-    caret.current = placed.caret;
-    edit({ text: placed.text });
+
+  const remove = async () => {
+    if (!theirs || !draft || busy) return;
+    const at = found.findIndex(({ name }) => name === theirs.name);
+    const beside = found[at + 1] ?? found[at - 1];
+    setBusy(true);
+    try {
+      const answer = await request({ kind: "delete", name: theirs.name });
+      replies.settle();
+      receive(answer);
+      show(null, () => settle(null, beside?.name ?? null));
+      toast("Snippet deleted", "ok", { label: "Undo", run: () => void restore(theirs) });
+    } catch (error) {
+      setSaveProblem(String(error));
+    } finally {
+      setBusy(false);
+    }
   };
-  const found = matching(saved, search);
+
+  const reset = () => {
+    if (busy) return;
+    if (theirs) show({ ...draftOf(theirs) }, () => settle(draftOf(theirs), null));
+    else show(null, () => settle(null, null));
+  };
+
+  const saveNow = useRef(save);
+  useEffect(() => { saveNow.current = save; });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const modifier = platform === "macos" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (event.defaultPrevented || !modifier || event.altKey || event.shiftKey || (event.key.toLowerCase() !== "s" && event.key !== "Enter")) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      if (!event.repeat) void saveNow.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [platform]);
+
+  if (!saved && !failure) return <p className="snip-loading" role="status">Loading snippets…</p>;
+
+  const openRoute = (route: PasteRoute) => onShowLeader({ leaderId: route.leader.id, keys: route.keys });
+  const route = leaders && routeToSnippets(leaders.leaders, status);
+  const own = leaders && draft?.previous != null ? routeToSnippet(leaders.leaders, status, draft.previous) : null;
+  const notice = recoveredFrom ? <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Opened the last good copy of your configuration. <FileText text={recoveredFrom} /></span></p>
+    : saved && failure ? <p className="notice warn file-notice" role="status"><Icon name="warn" /><span>Couldn't read your snippets again. <FileText text={failure} /></span></p>
+      : null;
+  const secrets = <p className="snip-secrets"><Icon name="shield" /><span>Plain text. Don't store passwords here.</span></p>;
+  const count = saved?.length ?? 0;
+  const showList = !narrow || !draft;
+  const stacked = narrow && !draft && !count;
+
+  const onSearchKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown" && found.length) {
+      event.preventDefault();
+      rowOf(list.current, found[0].name)?.focus();
+    } else if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && found.length) {
+      event.preventDefault();
+      if (draft?.previous === found[0].name) rowOf(list.current, found[0].name)?.focus();
+      else go(draftOf(found[0]));
+    } else if (event.key === "Escape" && search) {
+      event.preventDefault();
+      setSearch("");
+    }
+  };
 
   return (
-    <div className="snip-page">
-      <aside className="list-pane snip-list" aria-label="Snippets">
-        <div className="lp-head">
-          <h1>Snippets</h1>
-          <button type="button" className="btn ink sm" title="New snippet" onClick={() => open(draftOf())}><Icon name="plus" />New</button>
-        </div>
-        <p className="lp-sub">Saved text to paste into any app</p>
-        {saved.length > 0 && <input type="search" className="snip-search" aria-label="Search snippets" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />}
-        <ul className="wsl" aria-label="Snippet list">
-          {found.map((snippet) => {
-            const current = draft?.previous === snippet.name;
-            return (
-              <li key={snippet.name}>
-                <button type="button" className={`wsr snip-row${current ? " sel" : ""}`} aria-current={current} aria-label={snippet.name} aria-description={snippet.apps.join(", ") || "Everywhere"} onClick={() => { if (!current) open(draftOf(snippet)); }}>
-                  <span className="wsr-txt">
-                    <b>{snippet.name}</b>
-                    <small>{preview(unmarked(snippet.text))}</small>
-                  </span>
-                  {snippet.apps.length > 0 && <span className="snip-apps">{snippet.apps.join(", ")}</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {saved.length > 0 && !found.length && <p className="lp-sub" role="status">No snippet matches.</p>}
-        <div className="lp-foot"><p>Don't store passwords or other secrets here. Snippets are saved as plain text in <code>settings.toml</code>.</p></div>
-      </aside>
-      <section className="snip-edit" aria-label={draft ? (draft.previous ? `Edit ${draft.previous}` : "New snippet") : "Snippet"}>
-        {draft ? (
-          <form onSubmit={(event) => { event.preventDefault(); save(); }}>
-            <h2>{draft.previous ?? "New snippet"}</h2>
-            {next && (
-              <ConfirmBlock confirmLabel="Discard changes" onConfirm={() => { setDraft(next); setNext(null); setProblem(null); }} onKeep={() => setNext(null)}>
-                This snippet has changes you haven't saved.
-              </ConfirmBlock>
-            )}
-            {removed && <p className="msg warn" role="status"><Icon name="warn" />This snippet was removed from the configuration file. Save to add it again.</p>}
-            <NameField key={draft.previous ?? ""} id={`${ids}-name`} label="Name" problem={null} value={draft.name} autoFocus={draft.previous === null} onChange={(event) => edit({ name: event.target.value })} />
-            <div className="field">
-              <div className="snip-text-head">
-                <label className="label" htmlFor={`${ids}-text`}>Text</label>
-                <button type="button" className="btn sm" onClick={insertCursor}>Insert cursor</button>
-              </div>
-              <textarea ref={textField} id={`${ids}-text`} rows={10} spellCheck={false} value={draft.text} aria-describedby={`${ids}-text-help`} onChange={(event) => edit({ text: event.target.value })} />
-              <small id={`${ids}-text-help`}><code>{MARKER}</code> marks where the cursor goes after pasting.</small>
-            </div>
-            <div className="field">
-              <label htmlFor={`${ids}-apps`}>Works in</label>
-              <input id={`${ids}-apps`} type="text" autoComplete="off" placeholder="Everywhere" value={draft.apps} aria-describedby={`${ids}-apps-help`} onChange={(event) => edit({ apps: event.target.value })} />
-              <small id={`${ids}-apps-help`}>App names, separated by commas. Leave it empty to use the snippet everywhere.</small>
-            </div>
-            {problem && <p className="msg bad" role="alert"><Icon name="warn" />{problem}</p>}
-            <div className="snip-foot">
-              <button type="submit" className="btn ink" disabled={!dirty || busy}>Save</button>
-              {(dirty || !draft.previous) && <button type="button" className="btn" onClick={() => { setProblem(null); setDraft(draft.previous && !removed ? draftOf(saved.find(({ name }) => name === draft.previous)) : null); }}>{draft.previous ? "Discard" : "Cancel"}</button>}
-              {draft.previous && !removed && <InlineConfirm key={draft.previous} action="Delete…" confirmLabel="Delete" onConfirm={() => { if (draft.previous) void send({ kind: "delete", name: draft.previous }, () => null, "Snippet deleted"); }} />}
-            </div>
-          </form>
-        ) : (
-          <div className="insp-ph">
-            <Icon name="paste" />
-            <b>{saved.length ? "Choose a snippet to edit" : "No snippets yet"}</b>
-            <span>Save text you type often. Add Snippets to a leader menu to find and paste it.</span>
-            {problem && <p className="msg bad" role="alert"><Icon name="warn" />{problem}</p>}
+    <div ref={page} className={`snip-page${narrow ? " narrow" : ""}`}>
+      {showList && (
+        <aside className="list-pane snip-list" aria-label="Snippets">
+          <div className="lp-head">
+            <h1>Snippets</h1>
+            <button ref={newButton} type="button" className="btn ink sm" title="New snippet" disabled={!saved} onClick={() => go(draftOf())}><Icon name="plus" />New</button>
           </div>
-        )}
-      </section>
+          {route ? <div className="snip-how"><PasteRouteButton route={route} onOpen={() => openRoute(route)} /></div> : <p className="lp-sub">Saved text to paste into any app</p>}
+          {leaders && !route && saved && (
+            <div className="snip-link">
+              <p>No key opens your snippets yet.</p>
+              <button type="button" className="btn sm" onClick={() => onShowLeader({ add: { kind: "snippets" } })}><Icon name="key" />Add to leader menu</button>
+            </div>
+          )}
+          {notice}
+          {count > 0 && (
+            <div className="snip-search">
+              <Icon name="search" />
+              <input ref={searchField} type="search" aria-label="Search snippets" placeholder="Search" autoComplete="off" spellCheck={false} value={search} onKeyDown={onSearchKey} onChange={(event) => setSearch(event.target.value)} />
+              <small role="status">{search.trim() && found.length > 0 ? `${found.length} of ${count}` : ""}</small>
+            </div>
+          )}
+          <SnippetList ref={list} snippets={found} current={draft?.previous ?? null} onOpen={openRow} onLeaveUp={toSearch} />
+          {count > 0 && !found.length && <p className="snip-none" role="status">No snippet matches.</p>}
+          {!stacked && secrets}
+        </aside>
+      )}
+      {(!narrow || draft || stacked) && (
+        <section ref={editor} tabIndex={-1} className="snip-edit" aria-label={draft ? (draft.previous !== null ? `Edit ${draft.previous}` : "New snippet") : "Snippet"}>
+          {draft && saved ? (
+            <SnippetEditor id={id} draft={draft} narrow={narrow} notice={notice} secrets={secrets}
+              keys={theirs && leaders && (own ? <PasteRouteButton route={own} onOpen={() => openRoute(own)} /> : <GiveKeyButton onGive={() => onShowLeader({ add: { kind: "snippet", snippet: theirs.name } })} />)}
+              standing={removed ? "removed" : changedInFile ? "changed" : "saved"} savable={savable} dirty={dirty} busy={busy} asking={!!next}
+              problems={{ name: tried ? nameProblem(draft, removed ? [] : saved) : null, text: tried ? textProblem(draft) : null, save: saveProblem }}
+              saveHint={`Save (${platform === "macos" ? "⌘ S" : "Ctrl+S"})`} nameRef={nameField} textRef={textField}
+              onEdit={(change) => {
+                if (latest.current.draft?.id === draft.id) setDraft({ ...draft, ...change });
+                setSaveProblem(null);
+              }}
+              onSave={() => void save()} onBack={() => go(null)} onReset={reset}
+              onDiscard={() => { if (next && !busy) show(next.draft, () => settle(next.draft, draft.previous)); }}
+              onKeep={() => {
+                setNext(null);
+                afterRender.current = () => { if (document.activeElement === document.body) textField.current?.focus(); };
+              }}
+              onTakeFile={() => { if (theirs) show(draftOf(theirs), () => textField.current?.focus()); }}
+              onDuplicate={() => { if (theirs) go(newDraft({ ...theirs, name: copyName(theirs.name, saved) })); }}
+              onDelete={() => void remove()} />
+          ) : failure && !saved ? (
+            <div className="snip-rest" role="alert">
+              <span className="snip-rest-icon warn"><Icon name="warn" /></span>
+              <b>Nimble can't read your snippets</b>
+              <p><FileText text={failure} /></p>
+              <button type="button" className="btn" onClick={load}>Try again</button>
+            </div>
+          ) : count ? (
+            <div className="snip-rest">
+              <span className="snip-rest-icon"><Icon name="paste" /></span>
+              <b>Choose a snippet to edit</b>
+              {route && <p>To paste one, press <RouteCaps route={route} /> and type part of its name.</p>}
+            </div>
+          ) : (
+            <Welcome onStart={(snippet) => go(newDraft(snippet))} />
+          )}
+        </section>
+      )}
+      {stacked && secrets}
     </div>
   );
 }

@@ -55,7 +55,35 @@ describe("ConfirmBlock", () => {
   });
 });
 
+describe("ConfirmBlock focus", () => {
+  it("gives the focus back to what asked when you keep", async () => {
+    const user = userEvent.setup();
+    function Asked() {
+      const [asking, setAsking] = useState(false);
+      return <>
+        <button type="button" onClick={() => setAsking(true)}>Leave</button>
+        {asking && <ConfirmBlock confirmLabel="Discard" onConfirm={() => {}} onKeep={() => setAsking(false)}>Discard it?</ConfirmBlock>}
+      </>;
+    }
+    render(<Asked />);
+    await user.click(screen.getByRole("button", { name: "Leave" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Leave" })).toHaveFocus();
+  });
+});
+
 describe("InlineConfirm", () => {
+  it("keeps on Escape where nothing around it needs the key", async () => {
+    const user = userEvent.setup();
+    const onOuterKey = vi.fn();
+    render(<div onKeyDown={(event) => onOuterKey(event.key)}><InlineConfirm action="Delete…" confirmLabel="Delete" escapeKeeps onConfirm={() => {}} /></div>);
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Delete…" })).toHaveFocus();
+    expect(onOuterKey).not.toHaveBeenCalled();
+  });
+
   it("asks from its action button, starting on Keep, and confirms from the danger button", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
