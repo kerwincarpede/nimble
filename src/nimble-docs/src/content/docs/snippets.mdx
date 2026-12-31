@@ -7,19 +7,28 @@ description: Save text you type often, find it from the leader menu and paste it
 
 ## Add Snippets to a leader
 
-1. Open **Leader Cuts** and choose **Add**, then **Snippets**. Nimble suggests `S`, and you can pick another key.
+1. Open **Snippets** in Nimble's window and choose **Add to leader menu**. Nimble suggests `S`, and you can pick another key.
 2. Open your leader menu and press that key.
+
+From then on, the page shows the keys under its heading. You can also add it from **Leader Cuts**: choose **Add**, then **Snippets**.
 
 In a file, the cut is `s = { snippets = true }` under a leader's `keys`. See [Leader Cuts](/nimble/config-reference/#leader-cuts).
 
+## Give one snippet its own key
+
+For a snippet you use all day, open it and choose **Give it a key**. That key in your leader menu then pastes it straight away. If you rename the snippet, the key follows it.
+
+In a file, it's `e = { snippet = "Email address" }`.
+
 ## Paste a snippet
 
-The snippets for the app in front come first, then the ones that work everywhere. In each group, the ones you used last are at the top. Snippets for other apps are left out.
+The snippets for the app in front come first, then the ones that work everywhere. In each group, the ones you used last are at the top. Type to search all of them: snippets for other apps show under **Other apps**. The text of the chosen snippet shows under the list.
 
 | Press | What it does |
 | --- | --- |
-| Any text | Finds snippets by name, then by their text. Capitals and accents don't matter. |
-| `↑` and `↓` | Choose another snippet |
+| Any text | Finds snippets by name, then by their text and apps. Put words in any order, or use a few letters of the name, such as `mtg` for "Meeting link". Capitals and accents don't matter. |
+| `↑` and `↓`, or `Tab` | Choose another snippet |
+| `Page Up`, `Page Down`, `Home` and `End` | Move further |
 | `Enter`, or a click | Pastes the snippet |
 | `Backspace` (`delete` on a Mac) | Deletes a letter, or goes back when there's nothing left to delete |
 | `Esc` | Closes the menu |
@@ -28,15 +37,20 @@ On Windows and X11, holding `Backspace` or an arrow counts as one press, and you
 
 ## Make and change snippets
 
-Open **Snippets** in Nimble's window and choose **New**.
+Open **Snippets** in Nimble's window and choose **New**. Save with `⌘ S` on a Mac, or `Ctrl S`.
 
 | Field | What it's for |
 | --- | --- |
 | **Name** | What you look for in the menu |
 | **Text** | What Nimble pastes, on as many lines as you like |
-| **Works in** | The apps it's for, such as `Slack, Teams`. Leave it empty to use it everywhere. |
+| **Works in** | The apps it's for. Nimble suggests your apps as you type, and you can add any other name. Leave it empty to use it everywhere. |
 
-**Insert cursor** puts `{cursor}` in the text. Nimble removes it when it pastes, then moves the cursor there. A snippet can have one.
+Two buttons under the text fill things in when you paste:
+
+- **Cursor** adds `{cursor}`. Nimble leaves it out and moves the cursor there. A snippet can have one, with at most 5,000 characters after it.
+- **Today's date** adds `{today}`, which pastes as a date such as `2026-05-14`. Use it as often as you like.
+
+If you delete a snippet by mistake, choose **Undo**.
 
 **Don't store passwords or other secrets in snippets.** They're saved as plain text in your configuration.
 
@@ -72,6 +86,7 @@ Write snippets for Nimble as TOML. Follow these rules:
 - text is required. Use """ for several lines.
 - apps is optional: a list of plain app names. Leave it out for every app.
 - {cursor} is optional: use it once at most, where I should carry on typing.
+- {today} is optional: it pastes as today's date, such as 2026-05-14.
 - Every name is different. Add no other keys, and no passwords or secrets.
 
 Example:

@@ -718,9 +718,10 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 | `{ type = "workspace", profileId = "…", mode = "activate" }` | Runs a Bench, by its ID. `mode` is `"activate"`, `"switch"` or `"restore"`. |
 | `{ type = "bench", run = "back" }` | **Previous Bench**, or `run = "reapply"` to rearrange the current one |
 | `{ snippets = true }` | Finds and pastes one of your [snippets](#snippets) |
+| `{ snippet = "…" }` | Pastes the snippet with that name |
 | `{ type = "submenu" }` | A menu with nothing in it yet |
 
-Each takes a `label`. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
+Each takes a `label`. Without one, the menu shows the key, or the name of a snippet. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
 
 ## Benches
 
@@ -767,7 +768,7 @@ Each key under `[snippets]` is a snippet's name. Its value is the text, or a tab
 
 | Key | Values | Starts as |
 | --- | --- | --- |
-| `text` | The text to paste. Needed. `{cursor}`, once at most, marks where the cursor goes. | |
+| `text` | The text to paste. Needed. `{cursor}`, once at most, marks where the cursor goes, and `{today}` pastes as today's date. | |
 | `apps` | The apps it's for, as a list of names such as `["Slack"]`. Capitals don't matter. | Every app |
 
 Don't put passwords or other secrets here. [Snippets](/nimble/snippets/) has an example to give an LLM.
