@@ -1043,18 +1043,18 @@ impl ConfigStore {
         &self,
         namespace: &str,
         trust_unchanged: bool,
-    ) -> Result<Option<Value>, ConfigError> {
+    ) -> Result<super::Recovered, ConfigError> {
         let (graph, result) = self.included_shared();
         match &*result {
             Ok(parts) => {
                 self.refresh_last_good(graph, trust_unchanged)?;
-                Ok(parts.get(namespace).cloned())
+                Ok((parts.get(namespace).cloned(), None))
             }
-            Err(_) => Ok(self
-                .include_snapshot(true)?
-                .document
-                .namespaces
-                .remove(namespace)),
+            Err(_) => {
+                let mut snapshot = self.include_snapshot(true)?;
+                let value = snapshot.document.namespaces.remove(namespace);
+                Ok((value, snapshot.recovered_from))
+            }
         }
     }
 

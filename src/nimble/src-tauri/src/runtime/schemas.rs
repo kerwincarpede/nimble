@@ -175,6 +175,17 @@ fn leaders() -> Value {
                                             "autoLabel": { "type": "boolean" }
                                         }
                                     },
+                                    {
+                                        "type": "object",
+                                        "description": "Pastes one snippet, named as it is under [snippets].",
+                                        "required": ["snippet"],
+                                        "additionalProperties": false,
+                                        "properties": {
+                                            "snippet": { "type": "string", "minLength": 1 },
+                                            "label": text,
+                                            "autoLabel": { "type": "boolean" }
+                                        }
+                                    },
                                     short("url", "Opens a link on every system."),
                                     short("run", "Runs a shell script on every system."),
                                     short("app", "Opens an app: a bundle ID on macOS, an executable on Windows, a desktop entry on Linux."),
@@ -531,6 +542,7 @@ mod tests {
         assert!(leaders.contains("\"targets\""));
         assert!(leaders.contains("bundleId"));
         assert!(leaders.contains("\"bench\""));
+        assert!(leaders.contains("Pastes one snippet"));
         assert!(leaders.contains("\"switch\""));
         assert!(leaders.contains("\"back\""));
         assert!(leaders.contains("\"reapply\""));

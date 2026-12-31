@@ -9,6 +9,7 @@ import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { unavailableTargets } from "../runtime/types";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
+import type { Snippet } from "../snippets/api";
 import { choose } from "../test/choose";
 import { mockCommands } from "../test/mockCommands";
 import type { Profile } from "../workspace/api";
@@ -55,11 +56,13 @@ interface Options {
   unsaved?: boolean;
   error?: string | null;
   live?: WorkspaceSnapshot;
+  snippets?: Snippet[];
 }
 
-function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live, error = null }: Options = {}) {
+function show({ config = { leaders: [main, code] }, focus = null, profiles = [deskProfile], host = { platform: "linux", wayland: false }, leaderStatus = status, outside, recoveredFrom = null, unsaved = false, live, error = null, snippets = [] }: Options = {}) {
   const calls = mockCommands({
     leader_request: () => null,
+    snippets_request: () => ({ snippets, recoveredFrom: null }),
     ...(live && { live_workspace_request: ({ request }) => request.kind === "status" ? live.status : live }),
     runtime_request: ({ request }) => {
       if (request.kind === "permissions") return { accessibility: "allowed", inputMonitoring: "allowed" };
@@ -112,9 +115,9 @@ function show({ config = { leaders: [main, code] }, focus = null, profiles = [de
     );
   }
 
-  render(<Harness />);
+  const view = render(<Harness />);
   const latest = () => edits.mock.lastCall?.[0].leaders ?? [];
-  return { calls, edits, latest, reload };
+  return { ...view, Harness, calls, edits, latest, reload };
 }
 
 it("says why the leaders could not be opened and tries again", async () => {
@@ -1220,5 +1223,136 @@ describe("recording a new key for an item", () => {
     expect(within(inspector()).getByRole("alert")).toHaveTextContent("already uses");
     await user.keyboard("{Escape}");
     expect(within(inspector()).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("snippet cuts", () => {
+  const saved: Snippet[] = [{ name: "Email address", text: "me@example.com", apps: [] }, { name: "Home address", text: "14 Long Street", apps: [] }];
+  const inspector = () => screen.getByRole("complementary", { name: "Inspector" });
+
+  it("adds a key that pastes the snippet you choose", async () => {
+    const user = userEvent.setup();
+    const { latest } = show({ snippets: saved });
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    expect(await within(inspector()).findByRole("combobox", { name: "Find a snippet" })).toHaveFocus();
+    await user.keyboard("home{Enter}");
+    expect(latest()[0].items[3]).toEqual({ type: "snippet", key: "h", autoLabel: true, label: "Home address", snippet: "Home address" });
+    expect(latest()[0].items.slice(0, 3)).toEqual(main.items);
+    expect(within(inspector()).getByRole("button", { name: "Change snippet" })).toHaveFocus();
+    expect(within(inspector()).getByRole("button", { name: /^Key h\./ })).toBeInTheDocument();
+    await user.keyboard("{Enter}email{Enter}");
+    expect(latest()[0].items[3]).toMatchObject({ key: "h", snippet: "Email address" });
+  });
+
+  it("takes the next letter of the name when the first is in use, inside a submenu too", async () => {
+    const user = userEvent.setup();
+    const taken: MenuItem = { type: "snippet", key: "h", label: "Mine", snippet: "Email address" };
+    const { latest } = show({ snippets: saved, config: { leaders: [{ ...main, items: [{ type: "submenu", key: "t", label: "Text", items: [taken] }] }] } });
+    await user.click(within(tree()).getByRole("button", { name: "Text" }));
+    await user.click(screen.getByRole("button", { name: /^Add to Text/ }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    await within(inspector()).findByRole("combobox", { name: "Find a snippet" });
+    await user.keyboard("home{Enter}");
+    expect(latest()[0].items).toEqual([{ type: "submenu", key: "t", label: "Text", items: [taken, { type: "snippet", key: "o", autoLabel: true, label: "Home address", snippet: "Home address" }] }]);
+  });
+
+  it.each([["another key", "q"], ["the same key", "b"]])("keeps a key set by hand to %s", async (_, key) => {
+    const user = userEvent.setup();
+    const { latest } = show({ snippets: saved });
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    await user.click(within(inspector()).getByRole("button", { name: /^Key b\./ }));
+    await user.keyboard(key);
+    await user.click(await within(inspector()).findByRole("combobox", { name: "Find a snippet" }));
+    await user.keyboard("home{Enter}");
+    expect(latest()[0].items[3]).toMatchObject({ key, snippet: "Home address" });
+  });
+
+  it("keeps the key a snippet was added on from the map", async () => {
+    const user = userEvent.setup();
+    const { latest } = show({ snippets: saved });
+    await user.click(screen.getByRole("button", { name: "X, free" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    await within(inspector()).findByRole("combobox", { name: "Find a snippet" });
+    await user.keyboard("home{Enter}");
+    expect(latest()[0].items[3]).toMatchObject({ key: "x", snippet: "Home address" });
+  });
+
+  it("holds the warning for a new cut until its chooser closes without a choice", async () => {
+    const user = userEvent.setup();
+    show({ snippets: saved });
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    const find = await within(inspector()).findByRole("combobox", { name: "Find a snippet" });
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    await user.keyboard("zz{Escape}");
+    expect(find).toHaveValue("");
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox", { name: "Find a snippet" })).toBeNull();
+    expect(screen.getByText("Not saved. Choose a snippet for this key.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a snippet" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("combobox", { name: "Find a snippet" })).toHaveFocus();
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(within(inspector()).getByRole("textbox", { name: "Label" })).toHaveValue("Email address");
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+  });
+
+  it("warns about a new cut once the user moves on without choosing", async () => {
+    const user = userEvent.setup();
+    show({ snippets: saved });
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    await within(inspector()).findByRole("combobox", { name: "Find a snippet" });
+    await user.click(within(inspector()).getByRole("textbox", { name: "Label" }));
+    expect(screen.getByText("Not saved. Choose a snippet for this key.")).toBeInTheDocument();
+    expect(screen.getByRole("listbox", { name: "Saved snippets" })).toBeInTheDocument();
+  });
+
+  it("opens the chooser without a warning when a key is changed to paste a snippet", async () => {
+    const user = userEvent.setup();
+    show({ snippets: saved, config: { leaders: [{ ...main, items: [{ type: "snippets", key: "s", label: "Snippets" }] }] } });
+    await user.click(within(tree()).getByRole("button", { name: "Snippets" }));
+    await choose(user, within(inspector()).getByRole("combobox", { name: "Does" }), "Paste a snippet");
+    expect(await screen.findByRole("combobox", { name: "Find a snippet" })).toHaveFocus();
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+  });
+
+  it("arrives with the wanted cut added, selected and ready for another key", async () => {
+    const user = userEvent.setup();
+    const { latest, edits } = show({ snippets: saved, focus: { add: { kind: "snippet", snippet: "Email address" } } });
+    expect(edits).toHaveBeenCalledOnce();
+    expect(latest().map(({ items }) => items.length)).toEqual([4, 0]);
+    const cap = within(inspector()).getByRole("button", { name: /^Key [a-z]\./ });
+    expect(cap).toHaveFocus();
+    await user.click(cap);
+    await user.keyboard("q");
+    expect(latest()[0].items[3]).toEqual({ type: "snippet", key: "q", autoLabel: true, label: "Email address", snippet: "Email address" });
+  });
+
+  it("selects the cut that is already there instead of adding another", () => {
+    const own: MenuItem = { type: "snippets", key: "x", label: "My text" };
+    const { edits } = show({ config: { leaders: [main, { ...code, items: [{ type: "submenu", key: "t", label: "Text", items: [own] }] }] }, focus: { add: { kind: "snippets" } } });
+    expect(edits).not.toHaveBeenCalled();
+    expect(within(inspector()).getByRole("textbox", { name: "Label" })).toHaveValue("My text");
+  });
+
+  it("adds a wanted cut only once, even after leaving and coming back", async () => {
+    const user = userEvent.setup();
+    const { edits, unmount, Harness } = show({ focus: { add: { kind: "snippets" } } });
+    expect(edits).toHaveBeenCalledOnce();
+    await user.click(within(inspector()).getByRole("button", { name: "Delete…" }));
+    unmount();
+    render(<Harness />);
+    expect(edits).toHaveBeenCalledOnce();
+    expect(screen.getByText("Pick a key")).toBeInTheDocument();
+  });
+
+  it("makes a leader for the wanted cut when there is none", () => {
+    const { latest } = show({ config: { leaders: [] }, focus: { add: { kind: "snippets" } } });
+    expect(latest()).toMatchObject([{ name: "Main", items: [{ type: "snippets", key: "s" }] }]);
   });
 });

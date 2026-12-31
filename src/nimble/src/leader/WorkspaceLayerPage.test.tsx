@@ -17,12 +17,13 @@ import { resetSettings } from "../runtime/settingStore";
 import { useKeyClipboard } from "./clipboard";
 import { useWorkspaceLayerEditor, type WorkspaceLayerDraft } from "./useWorkspaceLayerEditor";
 import { itemsAt } from "./navigation";
+import type { Snippet } from "../snippets/api";
 import type { MenuItem } from "./types";
 import { SHIFT_HOLD_MS } from "./useHeldShift";
 import WorkspaceKeyDialog from "./WorkspaceKeyDialog";
 import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLayerPage";
 
-function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"], recordFails = false, changes: Partial<WorkspaceSnapshot> = {}) {
+function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"], recordFails = false, changes: Partial<WorkspaceSnapshot> = {}, snippets: Snippet[] = []) {
   const snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
     workspaces: [{ name: "Mail", color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] }], overlay: "",
@@ -32,6 +33,7 @@ function backend(saveError?: string, capabilities?: ManagementStatus["capabiliti
   const saves: TilingSettings[] = [];
   const recording: string[] = [];
   const calls = mockCommands({
+    snippets_request: () => ({ snippets, recoveredFrom: null }),
     live_workspace_request: ({ request }) => {
       if (request.kind === "recordKeys") {
         recording.push(`workspace:${request.recording}`);
@@ -300,6 +302,24 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(inspector().getByLabelText("Command")).not.toHaveAccessibleDescription();
     await save(user);
     await waitFor(() => expect(saves[0]?.shortcuts?.direct).toMatchObject({ "Alt+J": "workspace-switch Mail", "Alt+Shift+K": { run: "date" } }));
+  });
+
+  it("holds the warning while the snippet for a changed shortcut is being chosen", async () => {
+    resetSettings({ autosave: true });
+    const user = userEvent.setup();
+    backend(undefined, undefined, false, {}, [{ name: "Email address", text: "me@example.com", apps: [] }]);
+    await open();
+    await user.click(key(/^4, Switch to Mail/));
+    await does(user, "Open or run", "Paste a snippet");
+    expect(await screen.findByRole("combobox", { name: "Find a snippet" })).toHaveFocus();
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("Not saved. Choose a snippet for this key.")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("option", { name: "Email address" }));
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    expect(inspector().getByRole("textbox", { name: "Label" })).toHaveValue("Email address");
+    expect(key(/^4, .*Email address/)).toBeVisible();
   });
 
   it("copies, pastes, cuts and deletes Workspace keys from the map", async () => {

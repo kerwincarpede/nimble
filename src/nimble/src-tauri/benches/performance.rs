@@ -762,6 +762,47 @@ fn tiling_config_read(criterion: &mut Criterion) {
     criterion.bench_function("tiling-config-read", |b| b.iter(|| black_box(read())));
 }
 
+fn snippets(criterion: &mut Criterion) {
+    const APPS: [&str; 4] = ["Slack", "Mail", "Safari", "Notes"];
+    let folder = tempfile::tempdir().expect("a folder for the snippets");
+    let store = ConfigStore::new(folder.path());
+    let mut text = String::from("version = 2\n\n[snippets]\n");
+    for index in 0..500 {
+        text.push_str(&format!(
+            "\"Reply {index}\" = \"Thanks for number {index}, sent {{today}}.\"\n"
+        ));
+    }
+    for index in 500..1000 {
+        text.push_str(&format!(
+            "\n[snippets.\"Reply {index}\"]\ntext = \"\"\"\nHi,\n{{cursor}}\nNumber {index}, sent {{today}}.\"\"\"\napps = [\"{}\"]\n",
+            APPS[index % APPS.len()]
+        ));
+    }
+    fs::write(store.file("settings"), text).expect("write the snippets");
+    let used = folder.path().join("used.json");
+    let uses: BTreeMap<_, _> = (0..1000)
+        .step_by(3)
+        .map(|index| (format!("Reply {index}"), index))
+        .collect();
+    fs::write(
+        &used,
+        serde_json::to_vec(&uses).expect("describe the last uses"),
+    )
+    .expect("write the last uses");
+    let front = [APPS[0].to_owned()];
+    let open = || nimble_lib::snippets::choices(&store, &front, &used).expect("list the snippets");
+    let opened = serde_json::to_value(open()).expect("describe the selector");
+    assert_eq!(opened["total"], 1000);
+    assert_eq!(opened["groups"][1]["snippets"][0]["name"], "Reply 498");
+    criterion.bench_function("snippets-open/1000", |b| b.iter(|| black_box(open())));
+    let prepare = || {
+        nimble_lib::snippets::prepared(&store, black_box("Reply 999"))
+            .expect("read the snippets")
+            .expect("a saved snippet")
+    };
+    criterion.bench_function("snippets-prepare/1000", |b| b.iter(|| black_box(prepare())));
+}
+
 fn highlight_rasterize(criterion: &mut Criterion) {
     let settings = HighlightSettings {
         enabled: true,
@@ -855,6 +896,7 @@ criterion_group!(
     swipe_frame,
     config_load,
     tiling_config_read,
+    snippets,
     highlight_rasterize,
     shortcut_press
 );

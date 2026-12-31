@@ -17,6 +17,7 @@ import { barStatus, ownerSetup } from "./test/mockBarSettings";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
 import type { LiveWorkspaceRequest, WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
+import { NEW_SNIPPET_EVENT, type Snippet } from "./snippets/api";
 import type { WorkspaceSnapshot } from "./workspace/api";
 
 const MAIN: Leader = {
@@ -34,6 +35,7 @@ const WORKSPACES: WorkspaceSnapshot = { folder: "/home/me/.config/nimble", revis
 
 interface Backend {
   statisticsConfirmed?: boolean;
+  snippets?: Snippet[];
   platform?: Platform;
   firstRun?: boolean;
   update?: string | null;
@@ -60,7 +62,7 @@ const NOT_MANAGING: LiveSnapshot = {
 
 const DEFAULT_LEADERS = { leaders: [MAIN, DEV] };
 
-function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, savedScale, textScaleFails = false, saveFails = false, excluded = false, bar, liveWorkspaces, host, statisticsConfirmed = true }: Backend = {}): CommandCall[] {
+function backend({ platform = "linux", firstRun = false, update = null, leaders = DEFAULT_LEADERS, benches: initialBenches = WORKSPACES, textScale = 110, savedScale, textScaleFails = false, saveFails = false, excluded = false, bar, liveWorkspaces, host, statisticsConfirmed = true, snippets = [] }: Backend = {}): CommandCall[] {
   localStorage.setItem("nimble.view", "workspaces");
   if (!firstRun) localStorage.setItem("nimble.setupDismissed", "1");
   if (firstRun && leaders === DEFAULT_LEADERS) leaders = { leaders: [] };
@@ -86,6 +88,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
       return (scale = step === "reset" ? 110 : Math.max(85, Math.min(130, scale + (step === "bigger" ? 5 : -5))));
     },
     fake_update: () => null,
+    snippets_request: () => ({ snippets, recoveredFrom: null }),
     check_update: () => (update ? offer(update) : null),
     update_channel: () => "stable",
     set_update_channel: () => null,
@@ -194,6 +197,49 @@ it("opens Workspaces when the bar's overflow button reopens Nimble", async () =>
 
   await act(() => emit(BAR_OPEN_WORKSPACES_EVENT));
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
+});
+
+it("gives a snippet a key in Leader Cuts and keeps the draft you left", async () => {
+  const user = userEvent.setup();
+  backend({ snippets: [{ name: "Address", text: "1 Main Road", apps: [] }] });
+  render(<App />);
+  await user.click(within(sections()).getByRole("button", { name: "Snippets" }));
+  await user.click(await screen.findByRole("button", { name: "Address" }));
+  await user.type(screen.getByLabelText("Text"), "!");
+  await user.click(await screen.findByRole("button", { name: "Give it a key" }));
+  expect(await screen.findByRole("heading", { name: "Leader Cuts" })).toBeInTheDocument();
+  expect(within(screen.getByRole("complementary", { name: "Inspector" })).getByText("Address")).toBeInTheDocument();
+  await user.click(within(sections()).getByRole("button", { name: "Snippets" }));
+  expect(await screen.findByLabelText("Text")).toHaveValue("1 Main Road!");
+});
+
+it("goes from a cut with nothing to paste to the Snippets page", async () => {
+  const user = userEvent.setup();
+  backend();
+  render(<App />);
+  await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+  await user.click(await screen.findByRole("button", { name: "Add" }));
+  await user.click(await screen.findByRole("menuitem", { name: /Paste a snippet/ }));
+  await user.click(await screen.findByRole("button", { name: "Open Snippets" }));
+  expect(await screen.findByRole("button", { name: "Start with Email address" })).toBeInTheDocument();
+  expect(within(sections()).getByRole("button", { name: "Snippets" })).toHaveAttribute("aria-current", "page");
+});
+
+it("opens a new snippet of the name you looked for in the menu", async () => {
+  const user = userEvent.setup();
+  backend({ snippets: [{ name: "Address", text: "1 Main Road", apps: [] }] });
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "Settings" }));
+  await act(() => emit(NEW_SNIPPET_EVENT, { name: "Sign-off" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(await screen.findByLabelText("Name")).toHaveValue("Sign-off");
+  await user.type(screen.getByLabelText("Text"), "Cheers");
+  await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+  await act(() => emit(NEW_SNIPPET_EVENT, { name: "Greeting" }));
+  expect(await screen.findByText("You haven't saved this snippet.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Text")).toHaveValue("Cheers");
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(screen.getByLabelText("Name")).toHaveValue("Greeting");
 });
 
 it("selects the requested Bench on bar-open-benches and clears the handoff when leaving the page", async () => {

@@ -486,10 +486,14 @@ fn latin_letter(vk: u32) -> Option<char> {
     char::from_u32(vk).filter(char::is_ascii_uppercase)
 }
 
-fn menu_key(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<String> {
+fn menu_key(
+    event: KBDLLHOOKSTRUCT,
+    mut is_down: impl FnMut(VIRTUAL_KEY) -> bool,
+) -> Option<String> {
     let extended = event.flags.contains(LLKHF_EXTENDED);
     let key = match event.vkCode {
         0x08 => "Backspace",
+        0x09 if is_down(VK_SHIFT) => "Shift+Tab",
         0x09 => "Tab",
         0x0d if extended => "NumpadEnter",
         0x0d => "Enter",
@@ -1636,6 +1640,16 @@ mod tests {
         }
         assert_eq!(state[usize::from(VK_CAPITAL.0)], 0);
         assert_eq!(state[usize::from(VK_NUMLOCK.0)], 1);
+    }
+
+    #[test]
+    fn tab_says_when_shift_is_held() {
+        let tab = key_press(VIRTUAL_KEY(0x09), 0x0f);
+        assert_eq!(menu_key(tab, |_| false).as_deref(), Some("Tab"));
+        assert_eq!(
+            menu_key(tab, |key| key == VK_SHIFT).as_deref(),
+            Some("Shift+Tab")
+        );
     }
 
     #[test]

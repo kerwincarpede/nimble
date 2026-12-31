@@ -11,6 +11,7 @@ pub const MANAGE_SETTING: &str = "manageNimble";
 /// Tells the page that the main window is coming back after it was hidden.
 pub const SHOWN_EVENT: &str = "main-window://shown";
 const SHOW_KEYS_EVENT: &str = "main-window://show-keys";
+const NEW_SNIPPET_EVENT: &str = "snippets://new";
 const RULE_FROM_WINDOW_EVENT: &str = "main-window://rule-from-window";
 
 static MANAGED: AtomicBool = AtomicBool::new(false);
@@ -614,6 +615,16 @@ pub(crate) fn rule_from_window<R: Runtime>(
     show(app);
     app.emit_to(crate::background::MAIN, RULE_FROM_WINDOW_EVENT, source)
         .map_err(|error| error.to_string())
+}
+
+pub(crate) fn new_snippet<R: Runtime>(app: &AppHandle<R>, name: &str) -> Result<(), String> {
+    come_forward(app)?;
+    app.emit_to(
+        crate::background::MAIN,
+        NEW_SNIPPET_EVENT,
+        serde_json::json!({ "name": name }),
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {

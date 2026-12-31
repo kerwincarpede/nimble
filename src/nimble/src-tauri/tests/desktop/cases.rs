@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use x11rb::protocol::xproto::ModMask;
 
 #[cfg(target_os = "linux")]
+use crate::watcher::ClipboardManager;
+#[cfg(target_os = "linux")]
 use crate::{
     login_start::MAIN_WINDOW,
     session::TEAMS_WINDOW,
@@ -18,8 +20,8 @@ use crate::{
     scrolling::{self, Strip},
     session::{
         BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, LOGIN_ARG,
-        Nimble, OTHER_WINDOW, SavedBench, TestWindows, add_snippet, settled, title, wait_until,
-        wait_within,
+        Nimble, OTHER_WINDOW, SNIPPET, SNIPPET_HERE, SavedBench, TestWindows, add_snippet,
+        offers_the_front_app_s_snippets, settled, title, wait_until, wait_within,
     },
     system::System,
 };
@@ -56,6 +58,24 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "a snippet is pasted at the cursor and the clipboard restored",
         snippet_paste,
+    ),
+    (
+        "one key pastes its snippet and the front app's snippets are offered",
+        snippet_key,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a snippet from a Hyper chord waits until the Hyper key is let go",
+        snippet_hyper,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a clipboard manager's read of a snippet is not taken for the paste",
+        snippet_beside_a_clipboard_manager,
+    ),
+    (
+        "a snippet that is not there yet opens Nimble's closed window to write it",
+        snippet_new,
     ),
     (
         "leader clicks keep focus and click-away reaches the text field",
@@ -3940,59 +3960,221 @@ fn leader_keys_keep_focus() -> Result<(), String> {
     expect_field(&mut windows, 2, "ab")
 }
 
-fn snippet_paste() -> Result<(), String> {
-    const BEFORE: &str = "copied-before";
-    let system = System::open()?;
+const COPIED_BEFORE: &str = "copied-before";
+
+fn snippet_field(system: &System) -> Result<(Nimble, TestWindows), String> {
     let mut nimble = Nimble::start()?;
-    let mut windows = nimble.open_windows(&system, 2)?;
+    let mut windows = nimble.open_windows(system, 2)?;
     add_snippet(nimble.home())?;
     wait_until("Nimble reads the snippet's leader", || {
         let loaded = nimble.leader(json!({ "kind": "load" }))?;
         Ok(loaded.to_string().contains("Text menu"))
     })?;
     leaders_ready(&mut nimble)?;
-    copy(&windows, BEFORE)?;
-    wait_until("the clipboard holds the text copied first", || {
-        let now = copied(&mut windows)?;
-        if now == BEFORE {
+    copy(&windows, COPIED_BEFORE)?;
+    expect_copied(&mut windows, "the clipboard holds the text copied first")?;
+    focus_field(system, &mut windows, 2)?;
+    system.tap("X")?;
+    expect_field(&mut windows, 2, "x")?;
+    Ok((nimble, windows))
+}
+
+fn expect_copied(windows: &mut TestWindows, what: &str) -> Result<(), String> {
+    wait_until(what, || {
+        let now = copied(windows)?;
+        if now == COPIED_BEFORE {
             Ok(true)
         } else {
             Err(format!("It holds {now:?}."))
         }
-    })?;
-    focus_field(&system, &mut windows, 2)?;
-    system.tap("X")?;
-    expect_field(&mut windows, 2, "x")?;
+    })
+}
+
+fn expect_given_back(windows: &mut TestWindows, what: &str) -> Result<(), String> {
+    const AS_SOON_AS_A_PERSON_LOOKS: Duration = Duration::from_millis(700);
+    std::thread::sleep(AS_SOON_AS_A_PERSON_LOOKS);
+    expect_copied(windows, what)
+}
+
+fn open_text_menu(system: &System) -> Result<(), String> {
     wait_until("the leader menu opens", || {
         system.tap("F2")?;
         std::thread::sleep(Duration::from_millis(500));
         system.shown(LEADER_MENU)
+    })
+}
+
+fn snippet_key() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    open_text_menu(&system)?;
+    wait_until("the snippets for the app in front are offered", || {
+        offers_the_front_app_s_snippets(&mut nimble)
     })?;
-    system.tap("S")?;
-    wait_until("the snippet is listed", || {
-        let view = menu_view(&mut nimble)?;
-        let listed = view["buttons"].as_array().map_or(0, Vec::len) == 2;
-        if view["path"] == json!(["Text menu", "Snippets"]) && listed {
+    system.tap("E")?;
+    closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabcd")?;
+    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
+    system.tap("Z")?;
+    expect_field(&mut windows, 2, "xabzcd")?;
+    open_text_menu(&system)?;
+    system.tap("C")?;
+    closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabz<copied-before>cd")?;
+    expect_given_back(&mut windows, "the clipboard still holds the text it gave")
+}
+
+fn expect_snippets(
+    nimble: &mut Nimble,
+    filter: &str,
+    choices: &[&str],
+    chosen: &str,
+) -> Result<(), String> {
+    wait_until(&format!("{filter:?} finds {choices:?}"), || {
+        let view = menu_view(nimble)?;
+        let found = view["list"] == "Snippets"
+            && view["filter"] == filter
+            && view["choices"] == json!(choices)
+            && view["chosen"] == chosen;
+        if found {
             Ok(true)
         } else {
             Err(format!("The menu shows {view}."))
         }
-    })?;
+    })
+}
+
+fn clock() -> u128 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |now| now.as_millis())
+}
+
+fn snippet_paste() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    open_text_menu(&system)?;
+    system.tap("S")?;
+    expect_snippets(&mut nimble, "", &[SNIPPET_HERE, SNIPPET], SNIPPET_HERE)?;
     system.tap("R")?;
     system.tap("E")?;
+    expect_snippets(&mut nimble, "re", &[SNIPPET], SNIPPET)?;
     system.tap("Enter")?;
+    eprintln!("Snippet paste: Enter at {} ms", clock());
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabcd")?;
-    wait_until("the clipboard holds what it did before", || {
-        let now = copied(&mut windows)?;
-        if now == BEFORE {
-            Ok(true)
-        } else {
-            Err(format!("It holds {now:?}."))
-        }
+    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
+    system.tap("Z")?;
+    expect_field(&mut windows, 2, "xabzcd")?;
+    open_text_menu(&system)?;
+    system.tap("S")?;
+    expect_snippets(&mut nimble, "", &[SNIPPET_HERE, SNIPPET], SNIPPET_HERE)?;
+    for key in ["R", "E", "Enter"] {
+        system.tap(key)?;
+    }
+    eprintln!("Snippet paste: typed, then Enter at {} ms", clock());
+    closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabzabcdcd")?;
+    expect_given_back(&mut windows, "the clipboard holds what it did before")
+}
+
+#[cfg(target_os = "linux")]
+fn snippet_hyper() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    let chord = format!(
+        "\n[leaders.quick]\nname = \"Quick keys\"\nhelpMode = \"never\"\ntrigger = {{ key = \"\", mode = \"hyper\" }}\n\n[leaders.quick.keys]\nj = {{ snippet = \"{SNIPPET}\" }}\n"
+    );
+    let settings = nimble.home().join(".config/nimble/settings.toml");
+    let saved = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    std::fs::write(&settings, saved + &chord).map_err(|error| error.to_string())?;
+    wait_until("Nimble reads the Hyper leader", || {
+        let loaded = nimble.leader(json!({ "kind": "load" }))?;
+        Ok(loaded.to_string().contains("Quick keys"))
     })?;
+    nimble.leader(json!({ "kind": "setHyper", "enabled": true, "key": "capsLock" }))?;
+    leaders_ready(&mut nimble)?;
+    focus_field(&system, &mut windows, 2)?;
+    system.key("CapsLock", true)?;
+    let held = system.tap("J").and_then(|()| {
+        std::thread::sleep(Duration::from_millis(700));
+        let text = windows.field(2)?["text"].clone();
+        if text == "x" {
+            Ok(())
+        } else {
+            Err(format!(
+                "The field holds {text} while the Hyper key is down."
+            ))
+        }
+    });
+    system.key("CapsLock", false)?;
+    held?;
+    expect_field(&mut windows, 2, "xabcd")?;
+    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")
+}
+
+#[cfg(target_os = "linux")]
+fn snippet_beside_a_clipboard_manager() -> Result<(), String> {
+    const NO_ANSWER_EXPECTED: Duration = Duration::from_secs(2);
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    let manager = ClipboardManager::start_on_x11(Duration::from_millis(40))?;
+    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
+    for expected in ["xabcd", "xababcdcd", "xabababcdcdcd"] {
+        nimble.leader(paste.clone())?;
+        expect_field(&mut windows, 2, expected)?;
+        expect_given_back(&mut windows, "the clipboard holds what it did before")?;
+    }
+    system.focus(&title(1))?;
+    nimble.leader(paste)?;
+    std::thread::sleep(NO_ANSWER_EXPECTED);
+    nimble.leader(json!({ "kind": "dismiss" }))?;
+    wait_until("the snippet nobody pasted is still copied", || {
+        let now = copied(&mut windows)?;
+        if now == "abcd" {
+            Ok(true)
+        } else {
+            Err(format!("The clipboard holds {now:?}."))
+        }
+    })?;
+    if manager.times_kept("abcd") != 4 {
+        return Err("The clipboard manager didn't read every snippet.".into());
+    }
+    let field = windows.field(1)?;
+    if field["text"] != "" {
+        return Err(format!("The text field nobody chose reports {field}."));
+    }
+    Ok(())
+}
+
+fn snippet_new() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, _windows) = snippet_field(&system)?;
+    if main_window(&mut nimble, "mainWindowShown")? {
+        return Err("Nimble's window was already open.".into());
+    }
+    open_text_menu(&system)?;
+    system.tap("S")?;
+    expect_snippets(&mut nimble, "", &[SNIPPET_HERE, SNIPPET], SNIPPET_HERE)?;
+    system.tap("Q")?;
+    system.tap("J")?;
+    let new = "New snippet \"qj\"";
+    expect_snippets(&mut nimble, "qj", &[new], new)?;
+    system.tap("Enter")?;
+    closed_or_state(&system, &mut nimble)?;
+    wait_until("Nimble's window opens", || {
+        main_window(&mut nimble, "mainWindowShown")
+    })?;
+    wait_until("the page starts a snippet with the name typed", || {
+        let page = nimble.request(&json!({ "probe": "mainPage" }))?;
+        if page["name"] == "qj" {
+            Ok(true)
+        } else {
+            Err(format!("Nimble shows {page}."))
+        }
+    })
 }
 
 #[cfg(target_os = "linux")]

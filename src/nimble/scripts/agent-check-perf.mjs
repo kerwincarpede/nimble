@@ -23,6 +23,7 @@ const AREAS = [
   { title: 'Workspace bar', match: /^frontend\/bar\// },
   { title: 'Desktop map', match: /^frontend\/desktop-map\// },
   { title: 'Workspaces page', match: /^frontend\/workspaces-page\// },
+  { title: 'Snippets', match: /^(?:frontend\/snippets\/|rust\/snippets-)/ },
   { title: 'Configuration', match: /^rust\/(?:config-load|tiling-config-read)/ },
   { title: 'Other', match: /./ },
 ];
@@ -49,6 +50,11 @@ const LABELS = [
   [/^frontend\/bar\/island-ghost-frame$/, () => 'Draw a frame of the Halo island over fading details'],
   [/^frontend\/desktop-map\/(\d+)$/, (n) => `Draw the map, ${n} windows`],
   [/^frontend\/desktop-map\/first-(\d+)$/, (n) => `Draw the map for the first time, ${n} windows`],
+  [/^rust\/snippets-open\/(\d+)$/, (n) => `Read the list for the menu, ${n} snippets`],
+  [/^rust\/snippets-prepare\/(\d+)$/, (n) => `Get one ready to paste, ${n} snippets`],
+  [/^frontend\/snippets\/open-(\d+)$/, (n) => `Open the menu, ${n} snippets`],
+  [/^frontend\/snippets\/filter-(\d+)$/, (n) => `Search, ${n} snippets`],
+  [/^frontend\/snippets\/choose-(\d+)$/, (n) => `Move the choice, ${n} snippets`],
   [/^frontend\/workspaces-page\/status-check-(\d+)$/, (n) => `Check for changes with none, ${n} windows`],
 ];
 

@@ -140,3 +140,16 @@ describe("suggesting and reading keys", () => {
     expect(idOf(opens("a", FIREFOX), "macos")).not.toBe(idOf(opens("a", FILES), "macos"));
   });
 });
+
+it("lists snippet cuts under Snippets, one row for each snippet", () => {
+  const things = list([leader("main", [
+    { type: "snippets", key: "s", label: "Snippets" },
+    { type: "snippet", key: "e", label: "Email address", snippet: "Email address" },
+    menu("m", [{ type: "snippet", key: "h", label: "Where I live", snippet: "Home address" }, { type: "snippet", key: "x", label: "Mail me", snippet: "Email address" }]),
+  ])], []);
+  expect(things.map(({ name, detail, cuts }) => [name, detail, cuts.length])).toEqual([
+    ["Email address", "Pastes a snippet", 2], ["Snippets", "Finds and pastes text", 1], ["Where I live", "Pastes Home address", 1],
+  ]);
+  expect(sectionsOf(things, "type").map(({ title, things: rows }) => [title, rows.length])).toEqual([["Snippets", 3]]);
+  expect(searchThings(things, "home", null).map(({ name }) => name)).toEqual(["Where I live"]);
+});

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,32 +11,28 @@ use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop, event_created_child,
 };
 use wayland_protocols::ext::data_control::v1::client as ext;
-use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
-    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
-    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
-};
 use wayland_protocols_wlr::data_control::v1::client as wlr;
 
-use super::System;
-use super::linux::{Content, HINT, Keys, TEXT_TYPES, readable};
-
-const KEYMAP: &str = r#"xkb_keymap {
-xkb_keycodes { include "evdev+aliases(qwerty)" };
-xkb_types { include "complete" };
-xkb_compat { include "complete" };
-xkb_symbols { include "pc+us+inet(evdev)" };
+use super::linux::{
+    Content, HINT, Keys, TEXT_TYPES, UNANSWERED, let_others_read, readable, wayland_front,
 };
-"#;
-const XKB_V1: u32 = 1;
-const SHIFT_KEY: u32 = 42;
-const LEFT_KEY: u32 = 105;
-const INSERT_KEY: u32 = 110;
-const SHIFT_MASK: u32 = 1;
+use super::readers::{Asked, Watched};
+use super::{Front, System, keyboard};
+
 const READ_LIMIT: Duration = Duration::from_millis(500);
 const SAVE_LIMIT: Duration = Duration::from_secs(2);
-const NOTICED: Duration = Duration::from_millis(300);
 const KEY_PAUSE: Duration = Duration::from_millis(8);
 const LEFT_AT_ONCE: usize = 16;
+
+const ONLY_FOR_X11: [&str; 7] = [
+    "TARGETS",
+    "TIMESTAMP",
+    "MULTIPLE",
+    "SAVE_TARGETS",
+    "DELETE",
+    "INSERT_SELECTION",
+    "INSERT_PROPERTY",
+];
 
 type Format = (String, Arc<Vec<u8>>);
 
@@ -91,6 +87,7 @@ struct State {
     offers: [Option<Offer>; 2],
     sources: [Option<Source>; 2],
     reads: usize,
+    asked: usize,
     finished: bool,
 }
 
@@ -119,6 +116,7 @@ impl State {
         let Some((_, bytes)) = source.formats.iter().find(|(name, _)| name == mime) else {
             return;
         };
+        self.asked += 1;
         if source.snippet && mime != HINT {
             self.reads += 1;
         }
@@ -150,8 +148,6 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
 }
 
 delegate_noop!(State: ignore WlSeat);
-delegate_noop!(State: ignore ZwpVirtualKeyboardManagerV1);
-delegate_noop!(State: ignore ZwpVirtualKeyboardV1);
 
 macro_rules! data_control {
     ($protocol:ident, $variant:ident, $manager_mod:ident::$manager:ident, $device_mod:ident::$device:ident, $offer_mod:ident::$offer:ident, $source_mod:ident::$source:ident) => {
@@ -235,52 +231,32 @@ data_control!(
     zwlr_data_control_source_v1::ZwlrDataControlSourceV1
 );
 
-struct Keyboard {
-    keyboard: ZwpVirtualKeyboardV1,
-    started: Instant,
-}
-
-impl Keyboard {
-    fn key(&self, key: u32, down: bool) {
-        let time = u32::try_from(self.started.elapsed().as_millis()).unwrap_or(u32::MAX);
-        self.keyboard.key(time, key, u32::from(down));
-    }
-
-    fn shift(&self, down: bool) {
-        self.key(SHIFT_KEY, down);
-        self.keyboard
-            .modifiers(if down { SHIFT_MASK } else { 0 }, 0, 0, 0);
-    }
-}
-
-impl Drop for Keyboard {
-    fn drop(&mut self) {
-        self.keyboard.destroy();
-    }
-}
-
 pub(super) struct Clipboard {
     conn: Connection,
     queue: EventQueue<State>,
     state: State,
     manager: Manager,
     device: Device,
-    seat: WlSeat,
     primary: bool,
-    keyboards: Option<ZwpVirtualKeyboardManagerV1>,
-    keyboard: Option<Keyboard>,
     saved: [Vec<Format>; 2],
+    offered: Instant,
     keys: Keys,
 }
 
-fn memory(bytes: &[u8]) -> std::io::Result<OwnedFd> {
-    let fd = unsafe { libc::memfd_create(c"nimble-keymap".as_ptr(), libc::MFD_CLOEXEC) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
-    file.write_all(bytes)?;
-    Ok(file.into())
+fn holds_content(mime: &str) -> bool {
+    !ONLY_FOR_X11.contains(&mime)
+}
+
+fn text_type(offered: &[String]) -> Option<&'static str> {
+    [
+        "text/plain;charset=utf-8",
+        "UTF8_STRING",
+        "text/plain",
+        "TEXT",
+        "STRING",
+    ]
+    .into_iter()
+    .find(|wanted| offered.iter().any(|mime| mime == wanted))
 }
 
 fn read_all(from: OwnedFd) -> Option<Vec<u8>> {
@@ -317,9 +293,6 @@ impl Clipboard {
             Manager::Ext(manager) => Device::Ext(manager.get_data_device(&seat, &handle, ())),
             Manager::Wlr(manager) => Device::Wlr(manager.get_data_device(&seat, &handle, ())),
         };
-        let keyboards = (keys == Keys::Virtual)
-            .then(|| globals.bind(&handle, 1..=1, ()).ok())
-            .flatten();
         let mut state = State::default();
         queue.roundtrip(&mut state).ok()?;
         queue.roundtrip(&mut state).ok()?;
@@ -329,37 +302,36 @@ impl Clipboard {
             state,
             manager,
             device,
-            seat,
             primary,
-            keyboards,
-            keyboard: None,
             saved: [Vec::new(), Vec::new()],
+            offered: Instant::now(),
             keys,
         })
     }
 
-    fn save(&self, which: usize) -> Vec<Format> {
+    fn receive(&self, offer: &Offer, mime: &str) -> Option<Vec<u8>> {
+        let (from, into) = std::io::pipe().ok()?;
+        offer.receive(mime, &into.into());
+        self.conn.flush().ok()?;
+        read_all(from.into())
+    }
+
+    fn save(&self, which: usize) -> Option<Vec<Format>> {
         let Some(offer) = &self.state.offers[which] else {
-            return Vec::new();
+            return Some(Vec::new());
         };
         let until = Instant::now() + SAVE_LIMIT;
         let mut saved = Vec::new();
-        for mime in self.state.mimes.get(&offer.id()).into_iter().flatten() {
+        let mimes = self.state.mimes.get(&offer.id());
+        for mime in mimes.into_iter().flatten().filter(|m| holds_content(m)) {
             if Instant::now() >= until {
                 break;
             }
-            let Ok((from, into)) = std::io::pipe() else {
-                break;
-            };
-            offer.receive(mime, &into.into());
-            if self.conn.flush().is_err() {
-                break;
-            }
-            if let Some(bytes) = read_all(from.into()) {
+            if let Some(bytes) = self.receive(offer, mime) {
                 saved.push((mime.clone(), Arc::new(bytes)));
             }
         }
-        saved
+        (!saved.is_empty() || mimes.is_none_or(Vec::is_empty)).then_some(saved)
     }
 
     fn set(&mut self, which: usize, formats: Vec<Format>, snippet: bool) {
@@ -404,35 +376,25 @@ impl Clipboard {
         });
     }
 
+    fn offered_now(&mut self) {
+        self.offered = Instant::now();
+        self.state.asked = 0;
+    }
+
     fn round(&mut self) -> Result<(), String> {
         self.queue
             .roundtrip(&mut self.state)
             .map(|_| ())
             .map_err(|error| format!("Nimble couldn't reach the desktop. {error}"))
     }
+}
 
-    fn keyboard(&mut self) -> Result<&Keyboard, String> {
-        if self.keyboard.is_none() {
-            let manager = self
-                .keyboards
-                .as_ref()
-                .ok_or("This desktop doesn't let Nimble press keys.")?;
-            let handle = self.queue.handle();
-            let keyboard = Keyboard {
-                keyboard: manager.create_virtual_keyboard(&self.seat, &handle, ()),
-                started: Instant::now(),
-            };
-            let keymap = [KEYMAP.as_bytes(), &[0]].concat();
-            let file = memory(&keymap).map_err(|error| error.to_string())?;
-            keyboard
-                .keyboard
-                .keymap(XKB_V1, file.as_fd(), keymap.len() as u32);
-            self.keyboard = Some(keyboard);
-            self.round()?;
+impl Watched for Clipboard {
+    fn asked(&self) -> Asked {
+        Asked {
+            since_offer: self.offered.elapsed(),
+            times: self.state.asked,
         }
-        self.keyboard
-            .as_ref()
-            .ok_or_else(|| "The keyboard was lost.".into())
     }
 }
 
@@ -445,11 +407,31 @@ impl Content for Clipboard {
 }
 
 impl System for Clipboard {
+    fn front(&mut self) -> Front {
+        wayland_front()
+    }
+
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        let Some(offer) = &self.state.offers[0] else {
+            return Ok(String::new());
+        };
+        let mimes = self.state.mimes.get(&offer.id());
+        let Some(mime) = mimes.and_then(|mimes| text_type(mimes)) else {
+            return Ok(String::new());
+        };
+        self.receive(offer, mime)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .ok_or_else(|| UNANSWERED.into())
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         if self.keys == Keys::Virtual {
-            let _ = self.keyboard();
+            let _ = keyboard::get_ready();
         }
-        self.saved = [self.save(0), self.save(1)];
+        self.saved = [
+            self.save(0).ok_or(UNANSWERED)?,
+            self.save(1).unwrap_or_default(),
+        ];
         let bytes = Arc::new(text.as_bytes().to_vec());
         let formats: Vec<Format> = TEXT_TYPES
             .iter()
@@ -457,6 +439,7 @@ impl System for Clipboard {
             .map(|mime| ((*mime).to_owned(), bytes.clone()))
             .chain([(HINT.to_owned(), Arc::new(b"secret".to_vec()))])
             .collect();
+        self.offered_now();
         self.set(0, formats.clone(), true);
         if self.primary {
             self.set(1, formats, true);
@@ -497,11 +480,13 @@ impl System for Clipboard {
     }
 
     fn prepare(&mut self) -> Result<(), String> {
-        if self.keys != Keys::Virtual {
-            return self.keys.get_ready(self);
+        if self.keys == Keys::Virtual {
+            let not_noticed_for = keyboard::get_ready()?;
+            self.pump(not_noticed_for);
+        } else {
+            self.keys.get_ready(self)?;
         }
-        let made = self.keyboard()?.started;
-        self.pump(NOTICED.saturating_sub(made.elapsed()));
+        let_others_read(self);
         Ok(())
     }
 
@@ -509,13 +494,14 @@ impl System for Clipboard {
         if self.keys != Keys::Virtual {
             return self.keys.paste(self);
         }
-        self.keyboard()?.shift(true);
-        self.pump(KEY_PAUSE);
-        self.keyboard()?.key(INSERT_KEY, true);
-        self.pump(KEY_PAUSE);
-        self.keyboard()?.key(INSERT_KEY, false);
-        self.keyboard()?.shift(false);
-        self.round()
+        keyboard::press(|keys| {
+            keys.shift(true)?;
+            self.pump(KEY_PAUSE);
+            keys.insert(true)?;
+            self.pump(KEY_PAUSE);
+            keys.insert(false)?;
+            keys.shift(false)
+        })
     }
 
     fn reads(&self) -> usize {
@@ -526,15 +512,15 @@ impl System for Clipboard {
         if self.keys != Keys::Virtual {
             return self.keys.left(self, count);
         }
-        for sent in 1..=count {
-            let keyboard = self.keyboard()?;
-            keyboard.key(LEFT_KEY, true);
-            keyboard.key(LEFT_KEY, false);
-            if sent % LEFT_AT_ONCE == 0 {
-                self.pump(KEY_PAUSE);
+        keyboard::press(|keys| {
+            for sent in 1..=count {
+                keys.left()?;
+                if sent % LEFT_AT_ONCE == 0 {
+                    self.pump(KEY_PAUSE);
+                }
             }
-        }
-        self.round()
+            Ok(())
+        })
     }
 
     fn owns(&mut self) -> bool {
@@ -542,18 +528,47 @@ impl System for Clipboard {
     }
 
     fn restore(&mut self) {
+        self.offered_now();
         for which in 0..self.saved.len() {
             if self.state.sources[which].is_some() {
                 let formats = std::mem::take(&mut self.saved[which]);
                 self.set(which, formats, false);
             }
         }
-        self.keyboard = None;
         let _ = self.round();
     }
 
     fn keep(&mut self) {
-        self.keyboard = None;
         let _ = self.conn.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_text_is_read_in_the_best_type_offered() {
+        let best = |offered: &[&str]| {
+            text_type(
+                &offered
+                    .iter()
+                    .map(|mime| (*mime).into())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            best(&["STRING", "text/plain", "UTF8_STRING"]),
+            Some("UTF8_STRING")
+        );
+        assert_eq!(best(&["text/html", "text/plain"]), Some("text/plain"));
+        assert_eq!(best(&["image/png"]), None);
+    }
+
+    #[test]
+    fn a_format_that_apps_never_answer_is_not_waited_for() {
+        let gtk = ["text/plain", "UTF8_STRING", "STRING", "SAVE_TARGETS"];
+        let kept: Vec<_> = gtk.into_iter().filter(|mime| holds_content(mime)).collect();
+        assert_eq!(kept, ["text/plain", "UTF8_STRING", "STRING"]);
     }
 }

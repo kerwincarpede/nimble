@@ -3,7 +3,7 @@ import { cutPlace, HYPER_PARTS, keyLabel, recordedName } from "../app/keys";
 import { seconds } from "../app/format";
 import type { Platform } from "../runtime/types";
 import type { Profile } from "../workspace/api";
-import { menuProblem } from "./navigation";
+import { menuProblem, wantsSnippet } from "./navigation";
 import { capsLockTapAvailable, hyperAttentionReason, hyperConfigFromStatus, hyperTakesKey } from "./hyperOptions";
 import { hyperShortcutKey } from "./hyperShortcuts";
 import { DEFAULT_HOLD_MS, type HyperStatus, type Leader, type LeaderStatus, type MenuItem, type Trigger, type TriggerMode } from "./types";
@@ -256,7 +256,7 @@ export function leadersProblem(leaders: Leader[], platform: Platform, profiles?:
       return `${leader.name}: use a letter, number, unshifted punctuation or a named key for a Hyper shortcut.`;
     }
     const menu = menuProblem(leader.items, profiles, savedItems);
-    if (menu) return `${leader.name}: ${menu}`;
+    if (menu) return wantsSnippet(menu) ? menu : `${leader.name}: ${menu}`;
   }
   const clash = leaders.find((leader) => conflicts(leaders).has(leader.id));
   if (clash?.trigger.mode === "hyper") return "A Hyper shortcut uses a key already assigned to another shortcut. Change one of them.";
@@ -270,16 +270,23 @@ export interface WorkspacePath {
   mode: "activate" | "switch" | "restore";
 }
 
+export interface ItemPath {
+  leader: Leader;
+  keys: string[];
+  item: MenuItem;
+}
+
+export function itemPaths(leaders: Leader[], wanted: (item: MenuItem) => boolean): ItemPath[] {
+  const within = (leader: Leader, items: MenuItem[], above: string[]): ItemPath[] => items.flatMap((item) => {
+    const keys = [...above, item.key];
+    return [...(wanted(item) ? [{ leader, keys, item }] : []), ...(item.type === "submenu" ? within(leader, item.items, keys) : [])];
+  });
+  return leaders.flatMap((leader) => within(leader, leader.items, []));
+}
+
 export function workspacePaths(leaders: Leader[], profileId: string): WorkspacePath[] {
-  const found: WorkspacePath[] = [];
-  const walk = (leader: Leader, items: MenuItem[], keys: string[]) => {
-    for (const item of items) {
-      if (item.type === "workspace" && item.profileId === profileId) found.push({ leader, keys: [...keys, item.key], mode: item.mode });
-      if (item.type === "submenu") walk(leader, item.items, [...keys, item.key]);
-    }
-  };
-  for (const leader of leaders) walk(leader, leader.items, []);
-  return found;
+  return itemPaths(leaders, () => true).flatMap(({ leader, keys, item }) =>
+    item.type === "workspace" && item.profileId === profileId ? [{ leader, keys, mode: item.mode }] : []);
 }
 
 export function menusOf(items: MenuItem[], path: string[] = [], label = "Top of the menu"): { path: string[]; label: string }[] {

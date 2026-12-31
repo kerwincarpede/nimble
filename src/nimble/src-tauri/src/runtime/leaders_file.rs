@@ -6,6 +6,7 @@ use toml_edit::{DocumentMut, Item, Key};
 
 const SNIPPETS: &str = "snippets";
 const SNIPPETS_LABEL: &str = "Snippets";
+const SNIPPET: &str = "snippet";
 
 pub fn to_file(namespace: &Json, existing: Option<&Table>) -> Table {
     let Some(leaders) = namespace.get("leaders").and_then(Json::as_array) else {
@@ -131,7 +132,7 @@ impl Flat<'_> {
                 rest.remove("key");
                 let value = self
                     .kept(&path, &rest)
-                    .or_else(|| super::config::to_toml(&Json::Object(short_snippets(rest))));
+                    .or_else(|| super::config::to_toml(&Json::Object(short(rest))));
                 if let Some(value) = value {
                     self.keys.insert(path, value);
                 }
@@ -144,16 +145,23 @@ pub fn generated_id(leader: &str, chord: &str) -> String {
     format!("{leader}:{}", chord.replace(' ', "+"))
 }
 
-fn short_snippets(mut fields: Map<String, Json>) -> Map<String, Json> {
-    if fields.get("type").and_then(Json::as_str) != Some(SNIPPETS) {
-        return fields;
-    }
+fn short(mut fields: Map<String, Json>) -> Map<String, Json> {
+    let typed = fields.get("autoLabel") == Some(&Json::Bool(false));
+    let (kind, value, label) = match fields.get("type").and_then(Json::as_str) {
+        Some(SNIPPETS) => (SNIPPETS, Json::Bool(true), json!(SNIPPETS_LABEL)),
+        Some(SNIPPET) => {
+            let name = fields.get(SNIPPET).cloned().unwrap_or_default();
+            (SNIPPET, name.clone(), name)
+        }
+        _ => return fields,
+    };
     fields.remove("type");
-    if fields.get("label").and_then(Json::as_str) == Some(SNIPPETS_LABEL) {
+    fields.remove(SNIPPET);
+    if fields.get("label") == Some(&label) && !(typed && kind == SNIPPET) {
         fields.remove("label");
     }
     let mut short = Map::new();
-    short.insert(SNIPPETS.into(), Json::Bool(true));
+    short.insert(kind.into(), value);
     short.extend(fields);
     short
 }
@@ -170,6 +178,9 @@ pub fn expand(leader: &str, chord: &str, mut entry: Map<String, Json>) -> Map<St
             .entry("label")
             .or_insert_with(|| json!(SNIPPETS_LABEL));
         return entry;
+    }
+    if !entry.contains_key("type") && !entry.contains_key("action") && entry.contains_key(SNIPPET) {
+        entry.insert("type".into(), json!(SNIPPET));
     }
     if !entry.contains_key("type") && !entry.contains_key("action") {
         let short = ["url", "run", "app", "folder"]
@@ -220,6 +231,9 @@ pub fn expand(leader: &str, chord: &str, mut entry: Map<String, Json>) -> Map<St
     let kind = entry.get("type").and_then(Json::as_str);
     if matches!(kind, Some("workspace" | "bench")) {
         entry.entry("label").or_insert_with(key);
+    } else if kind == Some(SNIPPET) {
+        let name = entry.get(SNIPPET).cloned().unwrap_or_else(key);
+        entry.entry("label").or_insert(name);
     } else if kind == Some("action")
         && let Some(Json::Object(action)) = entry.get_mut("action")
     {
@@ -545,6 +559,51 @@ mod tests {
             to_file(&read, None)["leaders"]["main"]["keys"],
             root["leaders"]["main"]["keys"]
         );
+    }
+
+    #[test]
+    fn a_cut_that_pastes_one_snippet_is_written_the_short_way_and_goes_by_its_name() {
+        let root: Table = toml::from_str(
+            "[leaders.main]\nname = \"Main\"\n[leaders.main.keys]\ne = { snippet = \"Email address\" }\n\"t e\" = { snippet = \"Email address\", label = \"Work\" }\nl = { type = \"snippet\", snippet = \"Link\" }\n",
+        )
+        .unwrap();
+        let read = from_file(root.clone());
+        let items = &read["leaders"][0]["items"];
+        assert_eq!(
+            items[0],
+            json!({ "type": "snippet", "key": "e", "label": "Email address", "snippet": "Email address" })
+        );
+        assert_eq!(items[1]["items"][0]["label"], "Work");
+        assert_eq!(items[2]["label"], "Link");
+        let written = to_file(&read, None);
+        let keys = &written["leaders"]["main"]["keys"];
+        for key in ["e", "t e"] {
+            assert_eq!(keys[key], root["leaders"]["main"]["keys"][key]);
+        }
+        assert_eq!(from_file(written), read);
+        assert_eq!(
+            to_file(&read, Some(&root))["leaders"]["main"]["keys"],
+            root["leaders"]["main"]["keys"]
+        );
+        assert!(
+            crate::leader::read_config(Some(&read))
+                .unwrap()
+                .validate()
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_label_the_user_typed_stays_with_its_snippet_cut() {
+        let namespace = json!({ "leaders": [{ "id": "main", "name": "Main", "items": [
+            { "type": "snippet", "key": "e", "autoLabel": false, "label": "Email", "snippet": "Email" },
+            { "type": "snippet", "key": "f", "autoLabel": true, "label": "Email", "snippet": "Email" }
+        ] }] });
+        let written = to_file(&namespace, None);
+        let keys = &written["leaders"]["main"]["keys"];
+        assert_eq!(keys["e"]["label"].as_str(), Some("Email"));
+        assert!(keys["f"].get("label").is_none());
+        assert_eq!(from_file(written), namespace);
     }
 
     #[test]

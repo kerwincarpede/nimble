@@ -16,7 +16,7 @@ import PairsPanel from "./PairsPanel";
 import SnippetsPanel from "./SnippetsPanel";
 import { leaderName, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
 import { useHeldKeys } from "./useHeldKeys";
-import { useSnippetSelector } from "./useSnippetSelector";
+import { MOVES, useSnippetSelector } from "./useSnippetSelector";
 import { useMenuGlass } from "./useMenuGlass";
 import "../bar/themes/folio-font.css";
 import "../bar/themes/themed.css";
@@ -37,7 +37,7 @@ interface Props {
   nativeGlass?: boolean;
 }
 
-const SELECTOR_KEYS = new Set(["Escape", "Enter", "ArrowUp", "ArrowDown", "Backspace"]);
+const SELECTOR_KEYS = new Set(["Escape", "Enter", "Backspace", ...MOVES]);
 const MISS_MS = 1600;
 const FAILED_MS = 4200;
 
@@ -54,13 +54,14 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const [reporting, setReporting] = useState(initialError !== undefined);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const midway = useRef<Bounds | null>(null);
   const before = useRef<{ opened: number; depth: number; loaded: boolean; waiting: boolean; bounds: Bounds } | null>(null);
   const rootScroll = useRef(0);
   const leaveTimer = useRef<number | undefined>(undefined);
   const pressedChoice = useRef<{ button: HTMLButtonElement; path: string[] } | null>(null);
   const selecting = !reporting && itemAt(leader.items, path)?.type === "snippets";
   const snippets = useSnippetSelector(selecting ? `${opened} ${path.join(" ")}` : null);
-  const loaded = snippets.total !== null || snippets.error !== null;
+  const loaded = snippets.selector !== null || snippets.error !== null;
   const focus = useCallback(() => {
     if (capture === undefined) (root.current?.querySelector<HTMLElement>(".ov-find") ?? root.current)?.focus();
   }, [capture]);
@@ -156,6 +157,12 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     leave("fire", request({ kind: "pasteSnippet", name, ...(capture === undefined ? {} : { capture }), leaveMs: leaveMs(skin, motion, "fire") }));
   };
 
+  const create = (name: string) => {
+    if (leaving) return;
+    setFeedback(null);
+    leave("fire", request({ kind: "newSnippet", name, ...(capture === undefined ? {} : { capture }) }));
+  };
+
   const back = () => {
     if (leaving) return;
     if (!path.length) return dismiss();
@@ -168,10 +175,22 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (leaving) return true;
     const next = snippets.press(key);
     if (next.kind === "paste") paste(next.name);
+    else if (next.kind === "new") create(next.name);
     else if (next.kind === "back") back();
     else if (next.kind === "close") dismiss();
     return next.kind !== "ignored";
   };
+
+  const { due } = snippets;
+  const pasteDue = useEffectEvent(paste);
+  useEffect(() => {
+    if (due === null) return;
+    let wanted = true;
+    queueMicrotask(() => {
+      if (wanted) pasteDue(due);
+    });
+    return () => { wanted = false; };
+  }, [due]);
 
   const press = (key: string, latin?: string | null) => {
     if (leaving) return;
@@ -208,7 +227,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   };
 
   const applyNativeInput = useEffectEvent((input: NativeMenuInput) => {
-    if (input.kind === "key") press(input.key, latinKeyOf(input.key, input.latin));
+    if (input.kind === "key") press(input.key === "Shift+Tab" && !selecting ? "Tab" : input.key, latinKeyOf(input.key, input.latin));
     else {
       const hit = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight);
       const button = hit?.closest("button");
@@ -240,9 +259,10 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (selecting) {
       if (event.nativeEvent.isComposing) return;
       const typing = event.target instanceof HTMLInputElement;
-      if (!snippets.filter && stillHeld(event)) event.preventDefault();
+      const held = stillHeld(event);
+      if (!snippets.filter && held && !MOVES.has(event.key)) event.preventDefault();
       else if (SELECTOR_KEYS.has(event.key) ? event.key !== "Backspace" || !typing || !snippets.filter : !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (pressSnippets(event.key)) event.preventDefault();
+        if (pressSnippets(event.key === "Tab" && event.shiftKey ? "Shift+Tab" : event.key)) event.preventDefault();
       }
       return;
     }
@@ -278,9 +298,18 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     const canvas = root.current;
     const surface = panel.current;
     if (!canvas || !surface) return;
-    const settle = () => placePanel(canvas, surface, place, anchor);
+    const settle = () => {
+      const short = surface.hasAttribute("data-short");
+      surface.removeAttribute("data-short");
+      placePanel(canvas, surface, place, anchor);
+      surface.toggleAttribute("data-short", short);
+    };
     // A resize in progress already ends in the right place, and its size is not the panel's own.
-    if (before.current?.depth !== path.length || before.current.loaded !== loaded) stopResize(surface);
+    midway.current = null;
+    if (before.current?.depth !== path.length || before.current.loaded !== loaded) {
+      if (resizing(surface)) midway.current = boundsOf(surface);
+      stopResize(surface);
+    }
     if (!resizing(surface)) settle();
     const resettle = () => {
       stopResize(surface);
@@ -299,13 +328,15 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (!last || last.opened !== opened) {
       openMenu(surface, skin, motion, place, anchor?.[0], waiting, showing);
     } else if (last.depth !== path.length) {
-      changeMenu(surface, skin, motion, last.bounds, path.length > last.depth);
+      changeMenu(surface, skin, motion, midway.current ?? last.bounds, path.length > last.depth);
       const keys = surface.querySelector(".ov-keys");
       if (keys) keys.scrollTop = path.length ? 0 : rootScroll.current;
+    } else if (selecting && !last.loaded && loaded) {
+      changeMenu(surface, skin, motion, midway.current ?? last.bounds, true);
     } else if (last.waiting && !waiting) {
       revealHelp(surface, skin, motion);
     }
-  }, [opened, path, loaded, waiting, showing, leaving, skin, motion, place, anchor]);
+  }, [opened, path, selecting, loaded, waiting, showing, leaving, skin, motion, place, anchor]);
 
   useMenuGlass(root, nativeGlass && alpha < 1);
 
@@ -326,13 +357,14 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
       {selecting ? (
         <SnippetsPanel
           panel={panel}
-          crumbs={[leaderName(leader), ...breadcrumbs(leader.items, path)]}
           shown={snippets}
           captured={capture !== undefined}
           firing={firing}
           skin={skin}
+          platform={platform}
           onBack={back}
           onPaste={paste}
+          onNew={create}
         />
       ) : <PairsPanel
         panel={panel}

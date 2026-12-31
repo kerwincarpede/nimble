@@ -25,10 +25,12 @@ import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
 import LeaderPage, { type LeaderFocus } from "./leader/LeaderPage";
 import type { WorkspaceLayerDraft } from "./leader/useWorkspaceLayerEditor";
+import { OpenSnippetsContext } from "./leader/openSnippets";
 import SaveBar from "./leader/SaveBar";
 import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed, setupResumes } from "./onboarding/dismissed";
 import FirstRun, { type SetupStart } from "./onboarding/FirstRun";
+import { NEW_SNIPPET_EVENT } from "./snippets/api";
 import SnippetsPage from "./snippets/SnippetsPage";
 import type { SnippetDraft } from "./snippets/draft";
 import { statistics } from "./statistics/api";
@@ -68,6 +70,7 @@ function App() {
   const leaders = useLeaderStore();
   const workspaceLayerDraft = useState<WorkspaceLayerDraft | null>(null);
   const snippetDraft = useState<SnippetDraft | null>(null);
+  const [askedSnippet, setAskedSnippet] = useState<string | null>(null);
   const [view, setView] = useState<View>(() => ORDER.find((view) => view === remembered("nimble.view")) ?? "live-workspaces");
   const [page, setPage] = useState<Page>(DISPLAYS);
   const [pageRequest, setPageRequest] = useState(0);
@@ -236,6 +239,16 @@ function App() {
       void stopPage.then((unlisten) => unlisten()).catch(() => {});
     };
   }, [go, openPage, uncover, barShown, hideRun]);
+  useEffect(() => {
+    const stop = listen<{ name: string }>(NEW_SNIPPET_EVENT, ({ payload }) => {
+      uncover();
+      if (hasStartedWork()) return;
+      leaveOpenPage(".view");
+      setAskedSnippet(payload.name);
+      go("snippets");
+    }, { target: "main" });
+    return () => void stop.then((unlisten) => unlisten()).catch(() => {});
+  }, [go, uncover]);
   const shown: View = view;
 
   const openSettings = useCallback((section: SettingsSection = "general") => setSettings(section), []);
@@ -243,6 +256,9 @@ function App() {
   const openAppRules = useCallback(() => openPage({ kind: "rules" }), [openPage]);
 
   const showWorkspaces = useCallback(() => go("live-workspaces"), [go]);
+  const showSnippets = useCallback(() => go("snippets"), [go]);
+
+  const snippetTaken = useCallback(() => setAskedSnippet(null), []);
 
   const showLeader = useCallback((next: LeaderFocus) => {
     setFocus(next);
@@ -257,6 +273,7 @@ function App() {
           <OpenSettingsContext.Provider value={openSettings}>
           <OpenAppRulesContext.Provider value={openAppRules}>
           <OpenSetupContext.Provider value={openSetup}>
+          <OpenSnippetsContext.Provider value={showSnippets}>
           <div className={`app${leaders.dirty || workspaceLayerDraft[0] ? " dirty" : ""}`}>
             <ToastProvider>
               <TextSizeKeys macos={host.platform === "macos"} step={textSize.step} />
@@ -264,7 +281,7 @@ function App() {
               <Toolbar view={shown} onView={go} onLeader={(leaderId) => showLeader({ leaderId })} onSettings={() => openSettings()} updates={updates} onUpdates={() => openSettings("updates")} onKeys={() => setKeysOpen(true)} landed={landed} />
               <main className="content">
                 {opened && <div key={shown} className="view enter" style={{ "--from": `${from}px` } as CSSProperties}>
-                  {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : shown === "snippets" ? <SnippetsPage draftState={snippetDraft} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
+                  {shown === "live-workspaces" ? <WorkspacesPage start={page} request={pageRequest} onPage={setPage} /> : shown === "workspaces" ? <WorkspacePage onShowLeader={showLeader} focusBench={focusBench} /> : shown === "snippets" ? <SnippetsPage draftState={snippetDraft} onShowLeader={showLeader} asked={askedSnippet} onAsked={snippetTaken} /> : <LeaderPage key={focusCount} focus={focus} workspaceLayerDraft={workspaceLayerDraft} />}
                 </div>}
               </main>
               {setup && (
@@ -282,6 +299,7 @@ function App() {
               {keysOpen && <LiveKeySheet onClose={() => setKeysOpen(false)} />}
             </ToastProvider>
           </div>
+          </OpenSnippetsContext.Provider>
           </OpenSetupContext.Provider>
           </OpenAppRulesContext.Provider>
           </OpenSettingsContext.Provider>

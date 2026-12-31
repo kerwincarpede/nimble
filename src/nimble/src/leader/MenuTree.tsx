@@ -6,10 +6,11 @@ import HyperMark from "../app/HyperMark";
 import { keyLabel } from "../app/keys";
 import type { Profile } from "../workspace/api";
 import { targetSummary } from "../workspace/profile";
-import { KIND_ICONS, duplicateKeys, kindOf, labelOf } from "./keymap";
+import { KIND_ICONS, duplicateKeys, kindOf, labelOf, snippetDetail } from "./keymap";
 import { keyText } from "./menuKeys";
-import { countItems, triggerHelp } from "./triggers";
+import { countItems, itemPaths, triggerHelp } from "./triggers";
 import type { Leader, MenuItem } from "./types";
+import { useSavedSnippets } from "./useSavedSnippets";
 
 function nameOf(item: MenuItem): string {
   return labelOf(item).trim() || (item.type === "submenu" ? "Untitled menu" : "Untitled item");
@@ -36,6 +37,7 @@ interface Props {
 function meta(item: MenuItem, platform: Parameters<typeof kindOf>[1], profiles: Profile[]): string {
   if (item.type === "submenu") return `${countItems(item.items)} item${countItems(item.items) === 1 ? "" : "s"}`;
   if (item.type === "snippets") return "Finds and pastes text";
+  if (item.type === "snippet") return snippetDetail(item);
   if (item.type === "bench") return item.run === "back" ? "Previous Bench" : "Current Bench";
   if (item.type === "workspace") return profiles.find(({ id }) => id === item.profileId)?.name ?? "Missing Bench";
   const target = item.action.targets[platform];
@@ -49,6 +51,8 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
   const root = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ from: string[]; drop: Drop | null } | null>(null);
   const dragging = drag !== null;
+  const { saved } = useSavedSnippets(itemPaths([leader], ({ type }) => type === "snippet").length > 0);
+  const removed = (item: MenuItem) => item.type === "snippet" && !!item.snippet && !!saved && !saved.some(({ name }) => name === item.snippet);
 
   useEffect(() => {
     if (!dragging) return;
@@ -131,7 +135,7 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                 }}>
                   {nameOf(item)}
                 </button>
-                <span className="node-meta">{meta(item, platform, profiles)}</span>
+                {removed(item) ? <span className="node-meta warn"><Icon name="warn" />Snippet missing</span> : <span className="node-meta">{meta(item, platform, profiles)}</span>}
                 {item.type === "submenu" ? (
                   <button type="button" className={`icon-btn caret${open ? " open" : ""}`} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${nameOf(item)}`} onClick={(e) => {
                     e.stopPropagation();

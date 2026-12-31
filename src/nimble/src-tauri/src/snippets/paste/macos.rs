@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use core_foundation::string::CFString;
 use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation, EventField, KeyCode};
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use objc2::rc::Retained;
@@ -9,12 +10,12 @@ use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_app_kit::{
     NSPasteboard, NSPasteboardContentsOptions, NSPasteboardItem, NSPasteboardItemDataProvider,
-    NSPasteboardTypeString, NSPasteboardWriting,
+    NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString};
 use tauri::{AppHandle, Manager};
 
-use super::System;
+use super::{Front, Start, System};
 use crate::leader::OVERLAY;
 use crate::leader::input::REPLAY_TAG;
 
@@ -26,8 +27,9 @@ const TYPING_KEYS: std::ops::Range<u16> = 0..51;
 const LEFT_AT_ONCE: usize = 16;
 const LEFT_PAUSE: Duration = Duration::from_millis(8);
 const MENU_LIMIT: Duration = Duration::from_secs(1);
-const MENU_EVERY: Duration = Duration::from_millis(10);
-const MENU_GONE_FOR: usize = 10;
+const MENU_EVERY: Duration = Duration::from_millis(5);
+const KEYS_ANSWER: f32 = 0.05;
+const MENU_GONE_FOR: Duration = Duration::from_millis(100);
 const UNAVAILABLE: &str = "Nimble couldn't use the clipboard. Try again.";
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -68,6 +70,8 @@ type Item = Vec<(String, Vec<u8>)>;
 
 pub(super) struct Mac {
     app: AppHandle,
+    start: Start,
+    menu_gone_since: Option<Instant>,
     reads: Arc<AtomicUsize>,
     saved: Option<Vec<Item>>,
     text: String,
@@ -144,9 +148,11 @@ const fn command_and(key: u16) -> [(u16, bool, CGEventFlags); 4] {
 }
 
 impl Mac {
-    pub(super) fn new(app: &AppHandle) -> Self {
+    pub(super) fn new(app: &AppHandle, start: Start) -> Self {
         Self {
             app: app.clone(),
+            start,
+            menu_gone_since: None,
             reads: Arc::default(),
             saved: None,
             text: String::new(),
@@ -154,19 +160,90 @@ impl Mac {
         }
     }
 
+    fn menu_has_keys(&mut self) -> bool {
+        let has_keys = self
+            .app
+            .get_webview_window(OVERLAY)
+            .is_some_and(|menu| menu.is_focused().unwrap_or(false));
+        if has_keys {
+            self.menu_gone_since = None;
+        } else {
+            self.menu_gone_since.get_or_insert_with(Instant::now);
+        }
+        has_keys
+    }
+
     fn on_main<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-        let (send, receive) = std::sync::mpsc::channel();
-        self.app
-            .run_on_main_thread(move || {
-                let _ = send.send(work());
-            })
-            .ok()?;
-        receive.recv().ok()
+        on_main(&self.app, work)
+    }
+}
+
+fn on_main<T: Send + 'static>(
+    app: &AppHandle,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (send, receive) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = send.send(work());
+    })
+    .ok()?;
+    receive.recv().ok()
+}
+
+fn app_with_the_keys() -> Option<u32> {
+    let system = crate::macos_ax::system_wide_element()?;
+    crate::macos_ax::set_messaging_timeout(&system, KEYS_ANSWER);
+    let name = CFString::from_static_string("AXFocusedApplication");
+    let (_, app) = crate::macos_ax::copy_attribute(&system, &name);
+    let process = crate::macos_ax::element_pid(&app?).ok()?;
+    u32::try_from(process).ok()
+}
+
+pub(super) fn menu_seen_with_keys() -> bool {
+    app_with_the_keys() == Some(std::process::id())
+}
+
+fn app_has_its_keys_back(
+    start: Start,
+    menu_gone_for: Duration,
+    with_the_keys: impl FnOnce() -> Option<u32>,
+) -> bool {
+    menu_gone_for >= MENU_GONE_FOR
+        || start.menu_seen_with_keys
+            && matches!((start.front, with_the_keys()), (Front::App(app), Some(now)) if app == u64::from(now))
+}
+
+pub(super) fn front(app: &AppHandle) -> Front {
+    let process = on_main(app, || {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map(|app| app.processIdentifier())
+    })
+    .flatten()
+    .and_then(|process| u32::try_from(process).ok());
+    match process {
+        Some(process) if process == std::process::id() => Front::Nimble,
+        Some(process) => Front::App(process.into()),
+        None => Front::Unknown,
     }
 }
 
 impl System for Mac {
+    fn front(&mut self) -> Front {
+        front(&self.app)
+    }
+
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        self.on_main(|| {
+            NSPasteboard::generalPasteboard()
+                .stringForType(unsafe { NSPasteboardTypeString })
+                .map_or_else(String::new, |text| text.to_string())
+        })
+        .ok_or_else(|| UNAVAILABLE.into())
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
+        self.menu_has_keys();
         self.text = text.to_owned();
         let provided = Provided {
             text: text.to_owned(),
@@ -197,6 +274,7 @@ impl System for Mac {
     }
 
     fn modifiers_down(&mut self) -> bool {
+        self.menu_has_keys();
         let held = CGEventFlags::CGEventFlagShift
             | CGEventFlags::CGEventFlagControl
             | CGEventFlags::CGEventFlagAlternate
@@ -206,20 +284,29 @@ impl System for Mac {
     }
 
     fn prepare(&mut self) -> Result<(), String> {
-        let Some(menu) = self.app.get_webview_window(OVERLAY) else {
+        if !self.menu_has_keys() && !self.start.menu_was_open {
             return Ok(());
-        };
+        }
         let until = Instant::now() + MENU_LIMIT;
-        let mut gone_for = 0;
-        while gone_for < MENU_GONE_FOR {
+        loop {
+            self.menu_has_keys();
+            if let Some(gone_for) = self.menu_gone_since.map(|since| since.elapsed())
+                && app_has_its_keys_back(self.start, gone_for, app_with_the_keys)
+            {
+                if cfg!(feature = "desktop-tests") {
+                    eprintln!(
+                        "Snippet paste: the app has the keys {} ms after the menu, seen with them: {}",
+                        gone_for.as_millis(),
+                        self.start.menu_seen_with_keys
+                    );
+                }
+                return Ok(());
+            }
             if Instant::now() >= until {
                 return Err("The leader menu kept the keyboard.".into());
             }
-            let has_keys = menu.is_focused().unwrap_or(false);
-            gone_for = if has_keys { 0 } else { gone_for + 1 };
             std::thread::sleep(MENU_EVERY);
         }
-        Ok(())
     }
 
     fn send_paste(&mut self) -> Result<(), String> {
@@ -302,6 +389,33 @@ impl System for Mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paste_goes_early_only_to_an_app_seen_to_get_the_keys_back_from_the_menu() {
+        let start = Start {
+            front: Front::App(7),
+            held: false,
+            menu_was_open: true,
+            menu_seen_with_keys: true,
+        };
+        let early = Duration::from_millis(5);
+        assert!(app_has_its_keys_back(start, early, || Some(7)));
+        assert!(!app_has_its_keys_back(start, early, || Some(8)));
+        assert!(!app_has_its_keys_back(start, early, || None));
+        for unsure in [
+            Start {
+                menu_seen_with_keys: false,
+                ..start
+            },
+            Start {
+                front: Front::Unknown,
+                ..start
+            },
+        ] {
+            assert!(!app_has_its_keys_back(unsure, early, || Some(7)));
+            assert!(app_has_its_keys_back(unsure, MENU_GONE_FOR, || None));
+        }
+    }
 
     #[test]
     fn pasting_lets_go_of_command_last() {

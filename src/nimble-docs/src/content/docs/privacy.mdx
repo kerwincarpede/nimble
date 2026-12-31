@@ -90,7 +90,7 @@ The **Teams** widget asks your computer whether Microsoft Teams is running, whet
 
 [Snippets](/nimble/snippets/) stay on your computer. They're plain text in your configuration, so don't store passwords in them. If you sync that folder, they sync with it.
 
-To paste one, Nimble puts it on the clipboard for a moment, then puts back what was there. It reads your clipboard only then, and keeps the copy in memory until it's back. It asks clipboard history and sync to skip the snippet, but a clipboard manager can ignore that. When Nimble can't paste for you, the snippet stays on the clipboard.
+To paste one, Nimble puts it on the clipboard for a moment, then puts back what was there. It reads your clipboard only then, and keeps the copy in memory until it's back. A snippet with `{clipboard}` pastes the text it holds. It asks clipboard history and sync to skip the snippet, but a clipboard manager can ignore that. When Nimble can't paste for you, the snippet stays on the clipboard.
 
 Nimble remembers when you last used each snippet in a file on your computer, by name. It never logs a snippet's name or text, or puts them in the usage summary.
 

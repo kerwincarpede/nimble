@@ -1,9 +1,12 @@
 import type { Ref } from "react";
+import { Icon } from "../app/icons";
 import type { Platform } from "../runtime/types";
 import { labelOf } from "./keymap";
 import MenuPath from "./MenuPath";
 import { legendOf, pairColumns, ROWS_SHOWN } from "./pairs";
 import type { HelpMode, MenuItem } from "./types";
+import { useSnippetNames } from "./useSnippetNames";
+import "./pairsPanel.css";
 
 interface Props {
   panel: Ref<HTMLDivElement>;
@@ -27,6 +30,7 @@ function Cap({ name, platform }: { name: string; platform: Platform }) {
 }
 
 export default function Pairs({ panel, items, crumbs, feedback, waiting, helpMode, reporting, firing, skin, platform, press }: Props) {
+  const names = useSnippetNames(!reporting && items.some(({ type }) => type === "snippet"));
   const rim = skin === "halo" && <div className="ov-rim" aria-hidden="true" />;
   if (reporting) {
     return (
@@ -62,21 +66,27 @@ export default function Pairs({ panel, items, crumbs, feedback, waiting, helpMod
       <div className="ov-keys" role="list" aria-label="Options" inert={waiting || undefined} aria-hidden={waiting || undefined}>
         {columns.map((column, side) => (
           <div key={side} className="ov-column" role="presentation">
-            {column.map((item, row) => (
-              <div key={`${item.key}-${row}`} role="listitem">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  className={firing === item.key ? "ov-tile pressed" : "ov-tile"}
-                  aria-haspopup={opens(item) || undefined}
-                  onClick={() => press(item.key)}
-                >
-                  <Cap name={item.key} platform={platform} />
-                  <span>{labelOf(item)}</span>
-                  {opens(item) && <i aria-hidden="true">›</i>}
-                </button>
-              </div>
-            ))}
+            {column.map((item, row) => {
+              const pastes = item.type === "snippet";
+              const missing = pastes && !!names && !names.has(item.snippet);
+              return (
+                <div key={`${item.key}-${row}`} role="listitem">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className={`ov-tile${firing === item.key ? " pressed" : ""}${missing ? " missing" : ""}`}
+                    aria-description={missing ? "Its snippet is missing" : pastes ? "Pastes text" : undefined}
+                    aria-haspopup={opens(item) || undefined}
+                    onClick={() => press(item.key)}
+                  >
+                    <Cap name={item.key} platform={platform} />
+                    <span>{labelOf(item)}</span>
+                    {opens(item) && <i aria-hidden="true">›</i>}
+                    {pastes && <span className="ov-pastes"><Icon name="paste" /></span>}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>

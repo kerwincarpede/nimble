@@ -5,7 +5,7 @@ use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRES
 use windows::Win32::Graphics::Gdi::{CopyEnhMetaFileW, DeleteEnhMetaFile, HENHMETAFILE};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner,
-    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{
@@ -21,21 +21,22 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
+    GetWindowThreadProcessId, HWND_MESSAGE, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
+    PM_NOREMOVE, PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW, QS_ALLINPUT, QS_SENDMESSAGE,
     RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS,
     WM_RENDERFORMAT, WNDCLASSW,
 };
 use windows::core::{PCWSTR, w};
 
-use super::{Outcome, System, run};
+use super::{Front, Outcome, Start, System, run};
 use crate::leader::input::REPLAY_TAG;
-use crate::snippets::text::Placed;
+use crate::snippets::text::Prepared;
 
 const CLASS: PCWSTR = w!("NimbleSnippetClipboard");
 const TEXT: u32 = CF_UNICODETEXT.0 as u32;
 const METAFILE: u32 = CF_ENHMETAFILE.0 as u32;
-const OPEN_TRIES: usize = 30;
+const OPEN_LIMIT: Duration = Duration::from_millis(300);
 const OPEN_PAUSE: Duration = Duration::from_millis(10);
 const BUSY: &str = "Another app is using the clipboard. Try again.";
 
@@ -61,15 +62,34 @@ fn last_error() -> String {
     windows::core::Error::from_thread().to_string()
 }
 
+fn answer_apps_reading_the_clipboard(limit: Duration) {
+    let limit = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+    let mut message = MSG::default();
+    unsafe {
+        MsgWaitForMultipleObjectsEx(None, limit, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+        let _ = PeekMessageW(
+            &raw mut message,
+            None,
+            0,
+            0,
+            PM_NOREMOVE | PM_QS_SENDMESSAGE,
+        );
+    }
+}
+
 struct Opened;
 
 impl Opened {
     fn by(window: HWND) -> Option<Self> {
-        for _ in 0..OPEN_TRIES {
+        let until = Instant::now() + OPEN_LIMIT;
+        loop {
             if unsafe { OpenClipboard(Some(window)) }.is_ok() {
                 return Some(Self);
             }
-            std::thread::sleep(OPEN_PAUSE);
+            if Instant::now() >= until {
+                break;
+            }
+            answer_apps_reading_the_clipboard(OPEN_PAUSE);
         }
         gave_up(|| format!("it stayed open elsewhere: {}", last_error()));
         None
@@ -134,6 +154,29 @@ fn is_memory(format: u32) -> bool {
     !others.iter().any(|other| u32::from(other.0) == format) && !gdi.contains(&format)
 }
 
+fn bytes_of(memory: HGLOBAL) -> Option<Vec<u8>> {
+    unsafe {
+        let from = GlobalLock(memory);
+        if from.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(from.cast::<u8>(), GlobalSize(memory)).to_vec();
+        let _ = GlobalUnlock(memory);
+        Some(bytes)
+    }
+}
+
+fn text_of(bytes: &[u8]) -> String {
+    let units: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|unit| u16::from_ne_bytes(*unit))
+        .take_while(|unit| *unit != 0)
+        .collect();
+    String::from_utf16_lossy(&units)
+}
+
 fn saved() -> Vec<Saved> {
     let mut saved = Vec::new();
     let mut format = 0;
@@ -161,16 +204,9 @@ fn saved() -> Vec<Saved> {
             }
             continue;
         }
-        let memory = HGLOBAL(data.0);
-        unsafe {
-            let from = GlobalLock(memory);
-            if from.is_null() {
-                gave_up(|| format!("format {format} couldn't be read: {}", last_error()));
-            } else {
-                let bytes = std::slice::from_raw_parts(from.cast::<u8>(), GlobalSize(memory));
-                saved.push(Saved::Bytes(format, bytes.to_vec()));
-                let _ = GlobalUnlock(memory);
-            }
+        match bytes_of(HGLOBAL(data.0)) {
+            Some(bytes) => saved.push(Saved::Bytes(format, bytes)),
+            None => gave_up(|| format!("format {format} couldn't be read: {}", last_error())),
         }
     }
 }
@@ -243,6 +279,20 @@ fn send(inputs: &[INPUT]) -> Result<(), String> {
     }
 }
 
+pub(super) fn front() -> Front {
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_invalid() {
+        return Front::Unknown;
+    }
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    if process == std::process::id() {
+        Front::Nimble
+    } else {
+        Front::App(window.0 as u64)
+    }
+}
+
 struct Clipboard {
     window: HWND,
     saved: Vec<Saved>,
@@ -293,6 +343,22 @@ impl Drop for Clipboard {
 }
 
 impl System for Clipboard {
+    fn front(&mut self) -> Front {
+        front()
+    }
+
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        let _opened = Opened::by(self.window).ok_or(BUSY)?;
+        if unsafe { IsClipboardFormatAvailable(TEXT) }.is_err() {
+            return Ok(String::new());
+        }
+        unsafe { GetClipboardData(TEXT) }
+            .ok()
+            .and_then(|data| bytes_of(HGLOBAL(data.0)))
+            .map(|bytes| text_of(&bytes))
+            .ok_or_else(|| BUSY.into())
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         OFFERED.set(text.replace('\n', "\r\n").encode_utf16().collect());
         let _opened = Opened::by(self.window).ok_or(BUSY)?;
@@ -417,13 +483,28 @@ impl System for Clipboard {
     }
 }
 
-pub(super) fn paste(placed: Placed, held: bool) -> Result<Outcome, String> {
+pub(super) fn paste(snippet: Prepared, start: Start) -> Result<Outcome, String> {
     std::thread::spawn(move || {
         READS.set(0);
         OWNED.set(false);
         OFFERING.set(false);
-        run(&mut Clipboard::new()?, &placed, true, held)
+        run(&mut Clipboard::new()?, &snippet, true, start)
     })
     .join()
     .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_text_ends_at_its_first_nul() {
+        let bytes: Vec<u8> = "Zoë 👋\0rest"
+            .encode_utf16()
+            .flat_map(u16::to_ne_bytes)
+            .collect();
+        assert_eq!(text_of(&bytes), "Zoë 👋");
+        assert_eq!(text_of(&[0, 0, 7]), "");
+    }
 }

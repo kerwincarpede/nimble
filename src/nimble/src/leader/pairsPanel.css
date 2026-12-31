@@ -1,0 +1,11 @@
+.ov-panel .ov-tile .ov-pastes { display: grid; flex: none; margin: 0 -5px 0 -8px; color: var(--inkMuted); }
+.ov-panel .ov-tile .ov-pastes .i { width: 12px; height: 12px; }
+.ov-panel .ov-tile.missing > * { opacity: .45; }
+:is(.sk-transit, .sk-folio) .ov-panel .ov-tile > span:has(+ .ov-pastes) { flex: 1; }
+.sk-folio .ov-panel .ov-tile:is(.pressed, :active) .ov-pastes { color: inherit; }
+:is(.sk-ember, .sk-overdrive) .ov-panel:has(.ov-pastes) .ov-tile { gap: 7px; padding-inline: 7px; }
+:is(.sk-ember, .sk-overdrive) .ov-panel .ov-tile .ov-pastes { margin-inline: -5px; }
+@container (max-width: 390px) {
+  .ov-panel .ov-tile .ov-pastes { margin-left: -5px; }
+  :is(.sk-ember, .sk-overdrive) .ov-panel .ov-tile .ov-pastes { display: none; }
+}

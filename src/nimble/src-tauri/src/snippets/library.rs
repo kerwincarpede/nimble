@@ -6,7 +6,7 @@ use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::text::MARKER;
+use super::text::{CLIPBOARD, MARKER, TIME, TODAY, TODAY_LONG};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snippet {
@@ -46,7 +46,7 @@ impl schemars::JsonSchema for Library {
         schema.insert(
             "description".into(),
             json!(format!(
-                "Text to paste, by name. Each is the text itself, or a table with text and the apps it is for. {MARKER} marks where the cursor ends up."
+                "Text to paste, by name. Each is the text itself, or a table with text and the apps it is for. {MARKER} marks where the cursor ends up, {TODAY} and {TODAY_LONG} become today's date, {TIME} the time, and {CLIPBOARD} the text you last copied. {{!today}} pastes {TODAY} as plain words."
             )),
         );
         schema
@@ -251,6 +251,7 @@ apps = ["Slack", "Google Chrome"]
             ("{ text = \"a\", app = [] }", "unknown field, app"),
             ("\"\"", "has no text"),
             ("\"{cursor}\"", "has no text"),
+            ("\"{!cursor} {cursor}{cursor}\"", "more than one {cursor}"),
             ("\"{cursor} and {cursor}\"", "more than one {cursor}"),
             ("{ text = \"a\", apps = [\" \"] }", "without a name"),
         ] {

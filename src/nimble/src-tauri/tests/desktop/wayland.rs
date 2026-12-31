@@ -10,8 +10,9 @@ use crate::cases::active_workspace;
 use crate::scrolling::{self, Lift, Stage};
 use crate::session::{
     BENCH, Frame, HIGHLIGHT_WIDTH, Image, LAUNCHED_WINDOW, Nimble, OTHER_WINDOW, SNIPPET,
-    TestWindows, add_snippet, title, wait_until, wait_within,
+    TestWindows, add_snippet, offers_the_front_app_s_snippets, title, wait_until, wait_within,
 };
+use crate::watcher::ClipboardManager;
 
 pub const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.theme]\nid = \"monolith\"\n";
 /// The bar on as an Outer rail. Every kind of display starts with Nimble at
@@ -774,6 +775,10 @@ pub fn leader(shell: &dyn Shell) -> Result<(), String> {
     Ok(())
 }
 
+const BEFORE: &str = "copied-before";
+const NIMBLE_GETS_ITS_KEYBOARD: Duration = Duration::from_millis(400);
+const CLIPBOARD_IS_GIVEN_BACK: Duration = Duration::from_millis(700);
+
 fn snippet_window(
     shell: &dyn Shell,
     vars: &[(&str, &str)],
@@ -784,8 +789,49 @@ fn snippet_window(
     let app = title(1);
     shell.focus(&app)?;
     wait_until("the test window has focus", || Ok(shell.focused()? == app))?;
-    windows.tell("focus-field 1")?;
     Ok((nimble, windows))
+}
+
+fn copy_first(shell: &dyn Shell, windows: &mut TestWindows) -> Result<(), String> {
+    wait_until("the test window copies its own text first", || {
+        windows.tell(&format!("copy {BEFORE}"))?;
+        holds(windows, BEFORE)
+    })
+    .map_err(|error| explain(shell, &error))
+}
+
+pub fn snippet_paste_beside_a_clipboard_manager(shell: &dyn Shell) -> Result<(), String> {
+    let manager = ClipboardManager::start(Duration::from_millis(40))?;
+    snippet_paste(shell)?;
+    if manager.times_kept("abcd") == 0 {
+        return Err("The clipboard manager never read the snippet.".into());
+    }
+    Ok(())
+}
+
+pub fn snippet_read_only_by_clipboard_managers(shell: &dyn Shell) -> Result<(), String> {
+    const NO_ANSWER_EXPECTED: Duration = Duration::from_secs(2);
+    let faster = ClipboardManager::start(Duration::from_millis(10))?;
+    let manager = ClipboardManager::start(Duration::from_millis(70))?;
+    let (mut nimble, mut windows) = snippet_window(shell, &[])?;
+    for time in 1..=2 {
+        copy_first(shell, &mut windows)?;
+        nimble.leader(json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 }))?;
+        wait_until("both clipboard managers read the snippet", || {
+            Ok(manager.times_kept("abcd") >= time && faster.times_kept("abcd") >= time)
+        })?;
+        std::thread::sleep(NO_ANSWER_EXPECTED);
+        wait_until("the snippet is still copied", || {
+            nimble.leader(json!({ "kind": "dismiss" }))?;
+            holds(&mut windows, "abcd")
+        })
+        .map_err(|error| explain(shell, &error))?;
+        let field = windows.field(1)?;
+        if field["text"] != "" {
+            return Err(format!("The text field reports {field}."));
+        }
+    }
+    Ok(())
 }
 
 pub fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {
@@ -793,31 +839,76 @@ pub fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {
 }
 
 pub fn snippet_paste_with(shell: &dyn Shell, vars: &[(&str, &str)]) -> Result<(), String> {
-    const BEFORE: &str = "copied-before";
     let (mut nimble, mut windows) = snippet_window(shell, vars)?;
-    wait_until("the test window copies its own text first", || {
-        windows.tell(&format!("copy {BEFORE}"))?;
-        holds(&mut windows, BEFORE)
+    windows.tell("focus-field 1")?;
+    copy_first(shell, &mut windows)?;
+    wait_until("the snippets for the app in front are offered", || {
+        offers_the_front_app_s_snippets(&mut nimble)
     })
     .map_err(|error| explain(shell, &error))?;
     let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
-    for expected in ["abcd", "ababcdcd"] {
-        nimble.leader(paste.clone())?;
-        wait_until(&format!("the text field contains {expected}"), || {
-            let field = windows.field(1)?;
-            if field["text"] == expected {
-                Ok(true)
-            } else {
-                Err(format!("The text field reports {field}."))
-            }
-        })
-        .map_err(|error| explain(shell, &error))?;
+    let cut = json!({ "kind": "run", "leaderId": "text", "keys": ["e"] });
+    let filled = json!({ "kind": "run", "leaderId": "text", "keys": ["c"] });
+    std::thread::sleep(NIMBLE_GETS_ITS_KEYBOARD);
+    for (request, expected) in [
+        (&paste, "abcd"),
+        (&paste, "ababcdcd"),
+        (&cut, "abababcdcdcd"),
+        (&filled, "ababab<copied-before>cdcdcd"),
+    ] {
+        nimble.leader(request.clone())?;
+        contains(shell, &mut windows, expected)?;
+        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
         wait_until("the clipboard holds what it did before", || {
             holds(&mut windows, BEFORE)
         })
         .map_err(|error| explain(shell, &error))?;
     }
     Ok(())
+}
+
+pub fn snippet_from_the_menu(
+    shell: &dyn Shell,
+    press: impl Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let (mut nimble, mut windows) = snippet_window(shell, &[])?;
+    windows.tell("focus-field 1")?;
+    copy_first(shell, &mut windows)?;
+    wait_until("the snippets for the app in front are offered", || {
+        offers_the_front_app_s_snippets(&mut nimble)
+    })?;
+    std::thread::sleep(NIMBLE_GETS_ITS_KEYBOARD);
+    for expected in ["abcd", "ababcdcd", "abababcdcdcd"] {
+        nimble.leader(json!({ "kind": "open", "leaderId": "text" }))?;
+        wait_until("the menu opens", || {
+            let view = nimble.request(&json!({ "probe": "leaderMenuView" }))?;
+            if view["label"] == "Text menu leader menu" {
+                Ok(true)
+            } else {
+                Err(format!("The menu shows {view}."))
+            }
+        })?;
+        press("e")?;
+        contains(shell, &mut windows, expected)?;
+        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
+        wait_until("the clipboard holds what it did before", || {
+            holds(&mut windows, BEFORE)
+        })
+        .map_err(|error| explain(shell, &error))?;
+    }
+    Ok(())
+}
+
+fn contains(shell: &dyn Shell, windows: &mut TestWindows, expected: &str) -> Result<(), String> {
+    wait_until(&format!("the text field contains {expected}"), || {
+        let field = windows.field(1)?;
+        if field["text"] == expected {
+            Ok(true)
+        } else {
+            Err(format!("The text field reports {field}."))
+        }
+    })
+    .map_err(|error| explain(shell, &error))
 }
 
 fn holds(windows: &mut TestWindows, text: &str) -> Result<bool, String> {
@@ -831,6 +922,7 @@ fn holds(windows: &mut TestWindows, text: &str) -> Result<bool, String> {
 
 pub fn snippet_copy(shell: &dyn Shell) -> Result<(), String> {
     let (mut nimble, mut windows) = snippet_window(shell, &[])?;
+    windows.tell("focus-field 1")?;
     nimble.leader(json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 }))?;
     wait_until("the snippet is copied without its marker", || {
         shell.focus(&title(1))?;

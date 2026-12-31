@@ -277,6 +277,7 @@ fn key_code(key: &str) -> Result<CGKeyCode, String> {
         "K" | "k" => KeyCode::ANSI_K,
         "L" | "l" => KeyCode::ANSI_L,
         "S" | "s" => KeyCode::ANSI_S,
+        "T" | "t" => KeyCode::ANSI_T,
         _ => return Err(format!("The macOS desktop tests cannot press {key}.")),
     })
 }

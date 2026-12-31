@@ -67,6 +67,7 @@ export function itemLabel(item: MenuItem): string {
       return item.action.label;
     case "workspace":
     case "bench":
+    case "snippet":
       return item.label;
     case "submenu":
     case "snippets":
@@ -93,6 +94,16 @@ export function menuProblem(items: MenuItem[], profiles?: readonly Profile[], sa
   return itemsProblem(items, profiles, savedLinks(saved));
 }
 
+const CHOOSE_A_SNIPPET = "Choose a snippet for this key.";
+
+export function wantsSnippet(problem: string | null): boolean {
+  return problem === CHOOSE_A_SNIPPET;
+}
+
+export function notSaved(reason: string): string {
+  return `Not saved${wantsSnippet(reason) ? "." : ":"} ${reason}`;
+}
+
 function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefined, links: ReadonlySet<string>): string | null {
   const seen = new Set<string>();
   for (const item of items) {
@@ -106,6 +117,9 @@ function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefine
       if (nested) return nested;
     } else if (item.type === "bench" || item.type === "snippets") {
       if (!item.label.trim()) return "Give the action a label.";
+    } else if (item.type === "snippet") {
+      if (!item.label.trim()) return "Give the action a label.";
+      if (!item.snippet.trim()) return CHOOSE_A_SNIPPET;
     } else if (item.type === "workspace") {
       if (!item.label.trim()) return "Give the action a label.";
       if (!item.profileId.trim()) return `${item.label}: choose a Bench.`;

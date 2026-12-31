@@ -14,11 +14,15 @@ struct Fake {
     sent: Mutex<Vec<String>>,
     version: &'static str,
     eval: &'static str,
+    shares: &'static str,
+    devices: Value,
 }
 
 impl Ipc for Fake {
     fn request(&self, request: &str) -> Result<String, String> {
         Ok(match request {
+            "j/getoption input:virtualkeyboard:share_states" => self.shares.into(),
+            "j/devices" => self.devices.to_string(),
             "j/monitors" => self.monitors.lock().unwrap().to_string(),
             "j/clients" => json!(*self.clients.lock().unwrap()).to_string(),
             "j/activewindow" => match *self.active.lock().unwrap() {
@@ -86,6 +90,8 @@ fn fake(clients: Vec<Value>) -> Fake {
         sent: Mutex::default(),
         version: "0.57.2",
         eval: "ok",
+        shares: "",
+        devices: json!({}),
     }
 }
 
@@ -558,4 +564,66 @@ fn a_workspace_switch_takes_its_windows_away_and_back_together() {
 
     show_on_edp(1);
     assert_eq!(read(&mut desktop), before);
+}
+
+#[test]
+fn held_modifiers_reach_a_paste_unless_hyprland_keeps_keyboards_apart() {
+    for (shares, mixes) in [
+        (
+            r#"{"option": "input:virtualkeyboard:share_states", "int": 2, "set": false }"#,
+            true,
+        ),
+        (
+            r#"{"option": "input:virtualkeyboard:share_states", "int": 1, "set": true }"#,
+            true,
+        ),
+        (
+            r#"{"option": "input:virtualkeyboard:share_states", "int": 0, "set": true }"#,
+            false,
+        ),
+        ("no such option", true),
+    ] {
+        let fake = Arc::new(Fake {
+            shares,
+            ..fake(vec![])
+        });
+        let hyprland = Hyprland::new(fake, PathBuf::from("/nowhere"), 77);
+        assert_eq!(hyprland.mixes_in_held_modifiers(), mixes, "{shares}");
+    }
+}
+
+#[test]
+fn a_paste_gives_back_the_layout_and_locks_of_the_keyboard_last_typed_on() {
+    let keyboard = |name: &str, main: bool, caps: bool, num: bool, layout: u32| {
+        json!({
+            "address": "0x1", "name": name, "layout": "us,ru", "active_layout_index": layout,
+            "active_keymap": "Russian", "capsLock": caps, "numLock": num, "main": main,
+        })
+    };
+    let locks = |keyboards: Value| {
+        let fake = Arc::new(Fake {
+            devices: json!({ "mice": [], "keyboards": keyboards }),
+            ..fake(vec![])
+        });
+        Hyprland::new(fake, PathBuf::from("/nowhere"), 77).keyboard_locks()
+    };
+    assert_eq!(
+        locks(json!([
+            keyboard("video-bus", false, false, false, 0),
+            keyboard("at-keyboard", true, true, true, 1),
+            keyboard("hl-virtual-keyboard-nimble", false, false, false, 0),
+        ])),
+        Some(Locks {
+            locked: 0b1_0010,
+            layout: 1
+        })
+    );
+    assert_eq!(
+        locks(json!([
+            keyboard("at-keyboard", false, true, true, 1),
+            keyboard("hl-virtual-keyboard-nimble", true, false, false, 0),
+        ])),
+        None
+    );
+    assert_eq!(locks(json!("none")), None);
 }

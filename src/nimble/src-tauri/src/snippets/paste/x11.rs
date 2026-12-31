@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use x11rb::connection::{Connection, RequestConnection};
@@ -10,8 +12,10 @@ use x11rb::protocol::xproto::{
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
-use super::System;
-use super::linux::{Content, HINT, Keys, TEXT_TYPES};
+use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, let_others_read, wayland_front};
+use super::readers::{Asked, Reads, Watched};
+use super::{Front, System};
+use crate::x11_client::values;
 use crate::x11_keys::Mapping;
 
 x11rb::atom_manager! {
@@ -29,10 +33,13 @@ x11rb::atom_manager! {
         TEXT,
         ATOM_PAIR,
         NIMBLE_SNIPPET,
+        _NET_ACTIVE_WINDOW,
+        _NET_WM_PID,
     }
 }
 
-const SHIFT: u32 = 0xffe1;
+const LEFT_SHIFT: u32 = 0xffe1;
+const RIGHT_SHIFT: u32 = 0xffe2;
 const INSERT: u32 = 0xff63;
 const LEFT: u32 = 0xff51;
 const REPLY_LIMIT: Duration = Duration::from_millis(500);
@@ -70,9 +77,20 @@ pub(super) struct Clipboard {
     selections: [Selection; 2],
     snippet: Option<Vec<u8>>,
     taken_at: u32,
-    reads: usize,
+    app: Option<Window>,
+    reads: Reads,
     asked: bool,
+    offered: Instant,
     keys: Keys,
+    shift: u32,
+}
+
+struct Unanswered;
+
+static ONLY_PASTE: Mutex<BTreeSet<Window>> = Mutex::new(BTreeSet::new());
+
+fn only_paste() -> MutexGuard<'static, BTreeSet<Window>> {
+    ONLY_PASTE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn failed(error: impl std::fmt::Display) -> String {
@@ -130,10 +148,42 @@ impl Clipboard {
             hint,
             snippet: None,
             taken_at: 0,
-            reads: 0,
+            app: None,
+            reads: Reads::default(),
             asked: false,
+            offered: Instant::now(),
             keys,
+            shift: LEFT_SHIFT,
         })
+    }
+
+    pub(super) fn away_from_hyper(self, left_shift_is_hyper: bool) -> Self {
+        Self {
+            shift: if left_shift_is_hyper {
+                RIGHT_SHIFT
+            } else {
+                LEFT_SHIFT
+            },
+            ..self
+        }
+    }
+
+    pub(super) fn for_app(mut self, front: Front) -> Self {
+        self.app = match front {
+            Front::App(window) if self.keys == Keys::X11 => Window::try_from(window).ok(),
+            _ => None,
+        };
+        let client = !self.conn.setup().resource_id_mask;
+        self.reads = Reads::of(
+            self.app.map(|app| (app, client)),
+            self.app.is_some_and(|app| only_paste().contains(&app)),
+        );
+        self
+    }
+
+    fn offered_now(&mut self) {
+        self.offered = Instant::now();
+        self.reads.offered();
     }
 
     fn next_event(&mut self, until: Instant) -> Option<Event> {
@@ -150,7 +200,10 @@ impl Clipboard {
     }
 
     fn wait_for<T>(&mut self, pick: impl Fn(&Event) -> Option<T>) -> Option<T> {
-        let until = Instant::now() + REPLY_LIMIT;
+        self.wait_until(Instant::now() + REPLY_LIMIT, pick)
+    }
+
+    fn wait_until<T>(&mut self, until: Instant, pick: impl Fn(&Event) -> Option<T>) -> Option<T> {
         while let Some(event) = self.next_event(until) {
             if let Some(found) = pick(&event) {
                 return Some(found);
@@ -175,23 +228,39 @@ impl Clipboard {
             .ok()
     }
 
-    fn convert(&mut self, selection: Atom, target: Atom) -> Option<Format> {
+    fn convert(
+        &mut self,
+        selection: Atom,
+        target: Atom,
+        limit: Duration,
+    ) -> Result<Option<Format>, Unanswered> {
         let property = self.atoms.NIMBLE_SNIPPET;
-        self.conn.delete_property(self.window, property).ok()?;
-        self.conn
-            .convert_selection(self.window, selection, target, property, self.taken_at)
-            .ok()?;
-        let given = self.wait_for(|event| match event {
-            Event::SelectionNotify(event)
-                if event.selection == selection && event.target == target =>
-            {
-                Some(event.property)
-            }
-            _ => None,
-        })?;
-        if given == x11rb::NONE {
-            return None;
+        let asked = self.conn.delete_property(self.window, property).is_ok()
+            && self
+                .conn
+                .convert_selection(self.window, selection, target, property, self.taken_at)
+                .is_ok();
+        if !asked {
+            return Err(Unanswered);
         }
+        let given = self
+            .wait_until(Instant::now() + limit, |event| match event {
+                Event::SelectionNotify(event)
+                    if event.selection == selection && event.target == target =>
+                {
+                    Some(event.property)
+                }
+                _ => None,
+            })
+            .ok_or(Unanswered)?;
+        if given == x11rb::NONE {
+            return Ok(None);
+        }
+        self.receive(target).map(Some).ok_or(Unanswered)
+    }
+
+    fn receive(&mut self, target: Atom) -> Option<Format> {
+        let property = self.atoms.NIMBLE_SNIPPET;
         let reply = self.take_property()?;
         if reply.type_ != self.atoms.INCR {
             return Some(Format {
@@ -226,10 +295,10 @@ impl Clipboard {
         }
     }
 
-    fn save(&mut self, selection: Atom) -> Vec<Format> {
+    fn save(&mut self, selection: Atom) -> Result<Vec<Format>, Unanswered> {
         let until = Instant::now() + SAVE_LIMIT;
-        let Some(offered) = self.convert(selection, self.atoms.TARGETS) else {
-            return Vec::new();
+        let Some(offered) = self.convert(selection, self.atoms.TARGETS, SAVE_LIMIT)? else {
+            return Ok(Vec::new());
         };
         let skipped = [
             self.atoms.TARGETS,
@@ -249,13 +318,20 @@ impl Clipboard {
             .filter(|target| !skipped.contains(target))
             .collect();
         let mut saved = Vec::new();
+        let mut unanswered = false;
         for target in targets {
             if Instant::now() >= until {
                 break;
             }
-            saved.extend(self.convert(selection, target));
+            match self.convert(selection, target, REPLY_LIMIT) {
+                Ok(format) => saved.extend(format),
+                Err(Unanswered) => unanswered = true,
+            }
         }
-        saved
+        if saved.is_empty() && unanswered {
+            return Err(Unanswered);
+        }
+        Ok(saved)
     }
 
     fn server_time(&mut self) -> Option<u32> {
@@ -341,6 +417,7 @@ impl Clipboard {
                 .collect();
             return self.put(request, atom_kind, 32, &bytes);
         }
+        self.reads.asked(request.requestor);
         let Some(snippet) = &self.snippet else {
             return self.selections[index]
                 .saved
@@ -371,7 +448,9 @@ impl Clipboard {
             (request.target, snippet.clone())
         };
         let sent = self.put(request, kind, 8, &bytes);
-        self.reads += usize::from(sent);
+        if sent {
+            self.reads.got_the_text(request.requestor);
+        }
         sent
     }
 
@@ -454,21 +533,86 @@ fn property_of(request: &SelectionRequestEvent) -> Atom {
     }
 }
 
+impl Watched for Clipboard {
+    fn asked(&self) -> Asked {
+        Asked {
+            since_offer: self.offered.elapsed(),
+            times: self.reads.times,
+        }
+    }
+}
+
 impl Content for Clipboard {
     fn serving(&self) -> bool {
         self.selections.iter().any(|selection| selection.owned)
     }
+
+    fn learn(&mut self) {
+        let Some(app) = self.app else {
+            return;
+        };
+        if self.reads.only_pastes() && self.serving() {
+            only_paste().insert(app);
+        } else {
+            only_paste().remove(&app);
+        }
+    }
 }
 
 impl System for Clipboard {
+    fn front(&mut self) -> Front {
+        if self.keys != Keys::X11 {
+            return wayland_front();
+        }
+        let one = |window, property, kind| {
+            values(&self.conn, window, property, kind)
+                .ok()?
+                .first()
+                .copied()
+        };
+        let active = one(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
+            .filter(|window| *window != x11rb::NONE);
+        let Some(window) = active else {
+            return Front::Unknown;
+        };
+        let process = one(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL);
+        if process == Some(std::process::id()) {
+            Front::Nimble
+        } else {
+            Front::App(window.into())
+        }
+    }
+
+    fn clipboard_text(&mut self) -> Result<String, String> {
+        self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
+        let clipboard = self.atoms.CLIPBOARD;
+        let latin = AtomEnum::STRING.into();
+        for target in [self.atoms.UTF8_STRING, latin] {
+            let given = self
+                .convert(clipboard, target, SAVE_LIMIT)
+                .map_err(|Unanswered| UNANSWERED.to_owned())?;
+            if let Some(given) = given {
+                return Ok(if given.kind == latin {
+                    given.bytes.into_iter().map(char::from).collect()
+                } else {
+                    String::from_utf8_lossy(&given.bytes).into_owned()
+                });
+            }
+        }
+        Ok(String::new())
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
-        for index in 0..self.selections.len() {
-            self.selections[index].saved = self.save(self.selections[index].atom);
-        }
+        let [clipboard, primary] = [0, 1].map(|index| self.selections[index].atom);
+        self.selections[0].saved = self
+            .save(clipboard)
+            .map_err(|Unanswered| UNANSWERED.to_owned())?;
+        self.selections[1].saved = self.save(primary).unwrap_or_default();
         self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
         self.snippet = Some(text.as_bytes().to_vec());
         self.asked = false;
+        self.offered_now();
         for selection in &mut self.selections {
             self.conn
                 .set_selection_owner(self.window, selection.atom, self.taken_at)
@@ -510,6 +654,9 @@ impl System for Clipboard {
 
     fn prepare(&mut self) -> Result<(), String> {
         if self.keys == Keys::X11 {
+            if !self.reads.known() {
+                let_others_read(self);
+            }
             return Ok(());
         }
         let until = Instant::now() + TAKEN_LIMIT;
@@ -519,14 +666,17 @@ impl System for Clipboard {
             };
             self.handle(event);
         }
-        self.keys.get_ready(self)
+        self.keys.get_ready(self)?;
+        let_others_read(self);
+        Ok(())
     }
 
     fn send_paste(&mut self) -> Result<(), String> {
         if self.keys != Keys::X11 {
             return self.keys.paste(self);
         }
-        let [shift, insert] = self.keycodes([SHIFT, INSERT])?;
+        let [shift, insert] = self.keycodes([self.shift, INSERT])?;
+        self.reads.keys_pressed();
         self.press(shift, true)?;
         let pressed = self
             .press(insert, true)
@@ -536,7 +686,7 @@ impl System for Clipboard {
     }
 
     fn reads(&self) -> usize {
-        self.reads
+        self.reads.pasted
     }
 
     fn send_left(&mut self, count: usize) -> Result<(), String> {
@@ -557,6 +707,7 @@ impl System for Clipboard {
 
     fn restore(&mut self) {
         self.snippet = None;
+        self.offered_now();
         for selection in &mut self.selections {
             if selection.owned && selection.saved.is_empty() {
                 let _ = self
