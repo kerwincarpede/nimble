@@ -20,6 +20,7 @@ export type LeaderRequest =
   | { kind: "handOff"; leaderId: string; keys: string[]; revision?: string; at: number }
   | { kind: "snippets" }
   | { kind: "pasteSnippet"; name: string; capture?: number; leaveMs: number }
+  | { kind: "newSnippet"; name: string; capture?: number }
   | { kind: "open"; leaderId: string }
   | { kind: "dismiss"; capture?: number; leaveMs: number }
   | { kind: "reveal" }
@@ -39,6 +40,7 @@ export interface LeaderResults {
   handOff: null;
   snippets: SnippetSelector;
   pasteSnippet: null;
+  newSnippet: null;
   open: null;
   dismiss: null;
   reveal: null;
