@@ -4,9 +4,10 @@ export const ROW = 34;
 export const TITLE = 26;
 export const PAGE = 6;
 const END = 6;
+export const ONE_ROW = TITLE + ROW + END;
 const QUIET_ROOM = TITLE + 5 * ROW + END;
 const VIEW = 300;
-const PEEK = 20;
+const PEEK = 14;
 
 export interface GroupPlace {
   title: string;
@@ -55,8 +56,27 @@ export function drawnRows(places: GroupPlace[], count: number, at: number, scrol
 export function scrollFor(places: GroupPlace[], count: number, at: number, scrolled: number, view: number): number {
   const top = rowTop(places, at);
   const opensGroup = places.some(({ first }) => first === at);
-  const above = at === 0 ? 0 : top - (opensGroup ? TITLE : 0) - PEEK;
+  const above = at === 0 ? 0 : top - TITLE - (opensGroup ? 0 : PEEK);
   const below = at === count - 1 ? top + ROW + END : top + ROW + PEEK;
   if (above < scrolled) return Math.max(0, above);
   return below > scrolled + view ? below - view : scrolled;
+}
+
+export function heading(places: GroupPlace[], scrolled: number): { title: string; held: number; fade: number } {
+  const title = [...places].reverse().find(({ top }) => top <= scrolled)?.title ?? "";
+  const next = places.find(({ top }) => top > scrolled);
+  const gap = next ? next.top - scrolled : Infinity;
+  const held = Math.min(TITLE, gap);
+  return { title, held, fade: Math.min(1, (gap - held) / PEEK) };
+}
+
+export function rowInView(places: GroupPlace[], count: number, at: number, scrolled: number, view: number): number {
+  const middle = rowTop(places, at) + ROW / 2;
+  const top = scrolled + (scrolled > 1 ? TITLE : 0);
+  if (middle >= top && middle <= scrolled + view) return at;
+  const step = middle < top ? 1 : -1;
+  for (let row = at + step; row >= 0 && row < count; row += step) {
+    if (Math.abs(scrollFor(places, count, row, scrolled, view) - scrolled) <= 1) return row;
+  }
+  return at;
 }

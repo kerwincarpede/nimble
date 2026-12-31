@@ -1,4 +1,5 @@
 .ov-panel.ov-snippets {
+  --material: rgb(from var(--panel) r g b / max(var(--alpha), .45));
   --rule: var(--line);
   --chosen: rgb(from var(--ink) r g b / .11);
   --match: color-mix(in srgb, var(--accent) 26%, transparent);
@@ -6,12 +7,16 @@
   --inset: 8px;
   --track: 5px;
   --peek: 91px;
+  --hints: 34px;
+  --text: 16px;
   --quiet: color-mix(in srgb, var(--ink) calc(var(--contrast) * 80%), var(--inkMuted));
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - 48px);
 }
-.ov-snippets :is(.ov-seek, .ov-foot) { flex: none; }
+.ov-seek { flex: none; }
+.ov-foot { display: flex; flex: 0 1000 auto; flex-direction: column; box-sizing: border-box; }
+.ov-foot:has(.ov-peek) { min-height: calc(var(--peek) + var(--hints)); }
 
 .ov-seek { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--rule); color: var(--quiet); }
 .ov-seek > svg { width: 17px; height: 17px; }
@@ -26,44 +31,54 @@
 .ov .ov-seek button { display: grid; place-items: center; flex: none; width: 32px; height: 28px; border-radius: min(8px, var(--cap)); color: var(--quiet); }
 .ov .ov-seek button:hover { background: var(--fill); color: var(--ink); }
 
+.ov-snippets:not(:has(.ov-foot)) .ov-seek { border-color: transparent; }
+
 .ov-body { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
-.ov-problem { display: flex; flex: none; gap: 8px; margin: 0; padding: 8px 16px 0; color: var(--quiet); font-size: 12px; line-height: 16px; }
+.ov-problem { display: flex; flex: none; gap: 8px; margin: 0; padding: 9px 16px 1px var(--text); color: var(--quiet); font-size: 12px; line-height: 16px; }
 .ov .ov-problem svg { width: 14px; height: 14px; margin-top: 1px; color: var(--warn); }
 
-.ov-shelf { position: relative; flex: 0 1 auto; height: var(--room); min-height: 0; }
+.ov-shelf { position: relative; flex: 0 1 auto; height: var(--listed); min-height: 0; overflow: hidden; }
 .ov-shelf[hidden] { display: none; }
 .ov-found { height: 100%; padding: 0 var(--inset); box-sizing: border-box; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .ov-found::-webkit-scrollbar { display: none; }
 .ov-shelf { --from: 0px; --to: 0px; }
-.ov-shelf[data-more-above] { --from: 22px; }
+.ov-shelf[data-more-above] { --from: calc(var(--held) + 14px * var(--fade)); }
 .ov-shelf[data-more-below] { --to: 26px; }
-.ov-shelf:is([data-more-above], [data-more-below]) .ov-found { -webkit-mask-image: linear-gradient(transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); mask-image: linear-gradient(transparent, #000 var(--from), #000 calc(100% - var(--to)), transparent); }
+.ov-shelf:is([data-more-above], [data-more-below]) .ov-found { -webkit-mask-image: linear-gradient(transparent var(--held), #000 var(--from), #000 calc(100% - var(--to)), transparent); mask-image: linear-gradient(transparent var(--held), #000 var(--from), #000 calc(100% - var(--to)), transparent); }
 .ov-shelf:not([data-more-above])[data-more-below] .ov-found { -webkit-mask-image: linear-gradient(#000 calc(100% - var(--to)), transparent); mask-image: linear-gradient(#000 calc(100% - var(--to)), transparent); }
-.ov-shelf[data-more-above]:not([data-more-below]) .ov-found { -webkit-mask-image: linear-gradient(transparent, #000 var(--from)); mask-image: linear-gradient(transparent, #000 var(--from)); }
+.ov-shelf[data-more-above]:not([data-more-below]) .ov-found { -webkit-mask-image: linear-gradient(transparent var(--held), #000 var(--from)); mask-image: linear-gradient(transparent var(--held), #000 var(--from)); }
 .ov-shelf:is([data-more-above], [data-more-below])::after { position: absolute; top: calc(var(--track) + (100% - 2 * var(--track)) * var(--scroll, 0)); right: 3px; width: 2px; height: calc((100% - 2 * var(--track)) * var(--thumb, 1)); border-radius: 4px; background: var(--quiet); opacity: .45; pointer-events: none; content: ""; }
 
 .ov-group { position: relative; }
-.ov-title { box-sizing: border-box; height: 26px; padding: 9px 8px 0; overflow: hidden; color: var(--quiet); font-size: 12px; font-weight: 500; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.ov-panel .ov-snippet { position: absolute; right: 0; left: 0; display: flex; align-items: baseline; gap: 10px; height: 34px; padding: 0 8px; border-radius: var(--row-round); font-size: 13.5px; line-height: 34px; text-align: left; text-shadow: inherit; white-space: nowrap; }
+.ov-shelf[data-more-above]::before { position: absolute; z-index: 1; top: 0; right: var(--text); left: var(--inset); opacity: var(--fade); pointer-events: none; content: attr(data-title); }
+.ov-title, .ov-shelf[data-more-above]::before { box-sizing: border-box; height: 26px; padding: 9px 0 0 calc(var(--text) - var(--inset)); overflow: hidden; color: var(--quiet); font-size: 12px; font-weight: 500; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.ov-panel .ov-snippet { position: absolute; right: 0; left: 0; display: flex; align-items: baseline; gap: 10px; height: 34px; padding: 0 8px 0 calc(var(--text) - var(--inset)); border-radius: var(--row-round); font-size: 13.5px; line-height: 34px; text-align: left; text-shadow: inherit; white-space: nowrap; }
 .ov-snippet :is(b, small, em) { overflow: hidden; text-overflow: ellipsis; }
 .ov-snippet b { flex: none; max-width: 66%; font-weight: 550; }
 .ov-snippet small { flex: 1; min-width: 0; color: var(--quiet); font-size: 13px; font-weight: 420; }
 .ov-snippet em { flex: none; max-width: 34%; color: var(--quiet); font-size: 12px; }
+.ov .ov-snippet > svg { flex: none; align-self: center; width: 15px; height: 15px; }
 .ov-panel .ov-snippet:is(.on, .pressed) { --match: color-mix(in srgb, var(--accent) 28%, transparent); --quiet: color-mix(in srgb, var(--ink) 30%, var(--inkMuted)); background: var(--chosen); }
 .ov-snippets mark { border-radius: 3px; background: var(--match); color: inherit; }
 
-.ov-snippets .snippet-tag { display: inline-block; padding: 0 5px; border-radius: 4px; background: var(--match); color: var(--ink); font-size: .9em; line-height: 1.35; }
+.ov-snippets .snippet-tag { padding: 1px 5px; border-radius: 4px; background: var(--match); color: var(--ink); font-size: .9em; line-height: 1.35; }
 
 .ov-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ov-none { display: flex; flex: 0 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; padding: 24px 28px; color: var(--quiet); font-size: 13px; line-height: 18px; text-align: center; text-wrap: balance; }
 .ov-none:empty { display: none; }
 .ov-none.roomy { height: calc(var(--room) + var(--peek)); min-height: 0; }
 .ov-none b { color: var(--ink); font-size: 13.5px; font-weight: 550; overflow-wrap: anywhere; }
-.ov-none.bad svg { width: 22px; height: 22px; margin-bottom: 4px; color: var(--warn); }
+.ov-none.bad { flex-direction: row; align-items: flex-start; justify-content: flex-start; gap: 11px; padding: 16px 16px 10px var(--text); text-align: left; text-wrap: pretty; }
+.ov-none.bad svg { flex: none; width: 18px; height: 18px; color: var(--warn); }
+.ov-none.bad div { min-width: 0; overflow-wrap: anywhere; }
+.ov-none.bad :is(b, code) { display: block; }
+.ov-none.bad code { margin-top: 3px; font: inherit; }
+.ov-none.bad p { display: -webkit-box; margin: 8px 0 0; overflow: hidden; color: var(--ink); -webkit-box-orient: vertical; -webkit-line-clamp: 8; }
 
-.ov-peek { box-sizing: border-box; height: var(--peek); padding: 9px 16px 0; border-top: 1px solid var(--rule); }
-.ov-peek p { display: -webkit-box; max-height: 72px; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font-size: 13px; font-weight: 420; line-height: 18px; color: rgb(from var(--ink) r g b / .88); tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ov-hints { display: flex; align-items: center; justify-content: flex-end; gap: 14px; height: 32px; padding: 0 16px 2px; color: var(--quiet); font-size: 12px; }
+.ov-peek { flex: 0 1 auto; box-sizing: border-box; height: calc(var(--peek) + var(--room) - var(--listed)); min-height: 0; padding: 9px 16px 0 var(--text); overflow: hidden; border-top: 1px solid var(--rule); }
+.ov-peek p { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 4); font-size: 13px; font-weight: 420; line-height: 18px; color: rgb(from var(--ink) r g b / .88); tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov-peek.about p { color: var(--quiet); }
+.ov-hints { display: flex; align-items: center; justify-content: flex-end; gap: 14px; box-sizing: border-box; flex: none; height: var(--hints); padding: 0 16px 2px; color: var(--quiet); font-size: 12px; }
 .ov-hints span { display: flex; align-items: center; gap: 6px; }
 .ov-hints i { font: 500 13px/1 system-ui, sans-serif; translate: 0 -1px; }
 .ov-hints .word { font: inherit; translate: none; }
@@ -75,34 +90,29 @@
 
 .sk-halo .ov-snippets { --row-round: 9px; --chosen: linear-gradient(120deg, rgb(from var(--accent) r g b / .2), rgb(from var(--accent2) r g b / .12)); }
 
-.sk-capsule .ov-snippets { --row-round: 17px; --chosen: var(--segmentHigh); --inset: 6px; --track: 13px; --rule: transparent; }
+.sk-capsule .ov-snippets { --row-round: 17px; --chosen: var(--segmentHigh); --inset: 6px; --text: 16px; --track: 13px; --rule: transparent; }
 .sk-capsule .ov-shelf::after { right: 2px; }
 .sk-capsule .ov-seek { height: 38px; margin: 8px 8px 7px; padding: 0 4px 0 13px; border: 0; border-radius: 19px; background: var(--segment); }
 .sk-capsule .ov-seek button { border-radius: 14px; }
 .sk-capsule .ov-body { margin: 0 8px; border-radius: max(0px, calc(var(--round) - 5px)); background: var(--segment); }
-.sk-capsule .ov-snippet, .sk-capsule .ov-title { padding-inline: 10px; }
 .sk-capsule .ov-peek { padding-inline: 24px; }
 .sk-capsule .ov-hints { padding-inline: 24px; }
 
-.sk-overdrive .ov-snippets { --chosen: linear-gradient(107deg, var(--accent) 12px, var(--segmentHigh) 12.5px); }
-.sk-overdrive .ov-snippet, .sk-overdrive .ov-title { padding-left: 20px; }
-.sk-overdrive .ov-seek, .sk-overdrive .ov-peek { padding-left: 28px; }
+.sk-overdrive .ov-snippets { --text: 28px; --chosen: linear-gradient(107deg, var(--accent) 12px, var(--segmentHigh) 12.5px); }
+.sk-overdrive .ov-seek { padding-left: 28px; }
 
-.sk-orchid .ov-snippets { --chosen: var(--segmentHigh); --rule: transparent; --track: 13px; --peek: 88px; gap: 7px; }
+.sk-orchid .ov-snippets { --chosen: var(--segmentHigh); --rule: transparent; --track: 13px; --peek: 88px; --hints: 34px; gap: 7px; }
 .sk-orchid .ov-snippets > :is(.ov-seek, .ov-body, .ov-foot) { border-radius: var(--round); background: var(--material); box-shadow: var(--island-shadow); -webkit-backdrop-filter: var(--lens); backdrop-filter: var(--lens); }
 .sk-orchid .ov-seek { height: 42px; border: 0; }
 .sk-orchid .ov-body { overflow: hidden; }
 .sk-orchid .ov-peek { border: 0; }
-.sk-orchid .ov-hints { height: 28px; padding-bottom: 6px; }
+.sk-orchid .ov-peek + .ov-hints { padding-bottom: 6px; }
 
 .sk-folio .ov-snippets { --rule: var(--folio-line); --chosen: linear-gradient(90deg, var(--accent) 2px, var(--segment) 2px); }
 .sk-folio .ov-entry { font: 450 17px/22px "Folio Serif", Georgia, serif; }
 .sk-folio .ov-entry :is(.ov-find, .ov-typed) { padding-top: 3px; }
 
-.sk-transit .ov-snippets { --row-round: 12px; --chosen: rgb(from var(--ink) r g b / .08); }
-.sk-transit .ov-snippet { padding-left: 32px; }
-.sk-transit .ov-title { padding-left: 32px; }
-.sk-transit .ov-peek { padding-left: 40px; }
+.sk-transit .ov-snippets { --text: 40px; --row-round: 12px; --chosen: rgb(from var(--ink) r g b / .08); }
 .sk-transit .ov-seek { gap: 12px; }
 .sk-transit .ov-snippet::before { position: absolute; top: 0; bottom: 0; left: 14px; width: 3px; background: var(--route); content: ""; }
 .sk-transit .ov-snippet[data-end~="first"]::before { top: 50%; }
@@ -113,7 +123,7 @@
 .sk-tide .ov-panel.ov-snippets { --lens: blur(24px) saturate(1.16); --row-round: 11px; --chosen: rgb(from var(--accent) r g b / .16); }
 
 @supports not (color: rgb(from red r g b)) {
-  .ov-panel.ov-snippets { --chosen: var(--fill); --quiet: var(--inkMuted); }
+  .ov-panel.ov-snippets { --material: var(--panel); --chosen: var(--fill); --quiet: var(--inkMuted); }
   .ov-peek p { color: var(--ink); }
   .sk-halo .ov-snippets { --chosen: var(--segmentHigh); }
 }

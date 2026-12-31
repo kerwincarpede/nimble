@@ -157,6 +157,12 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     leave("fire", request({ kind: "pasteSnippet", name, ...(capture === undefined ? {} : { capture }), leaveMs: leaveMs(skin, motion, "fire") }));
   };
 
+  const create = (name: string) => {
+    if (leaving) return;
+    setFeedback(null);
+    leave("fire", request({ kind: "newSnippet", name, ...(capture === undefined ? {} : { capture }) }));
+  };
+
   const back = () => {
     if (leaving) return;
     if (!path.length) return dismiss();
@@ -169,6 +175,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (leaving) return true;
     const next = snippets.press(key);
     if (next.kind === "paste") paste(next.name);
+    else if (next.kind === "new") create(next.name);
     else if (next.kind === "back") back();
     else if (next.kind === "close") dismiss();
     return next.kind !== "ignored";
@@ -352,6 +359,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
           platform={platform}
           onBack={back}
           onPaste={paste}
+          onNew={create}
         />
       ) : <PairsPanel
         panel={panel}

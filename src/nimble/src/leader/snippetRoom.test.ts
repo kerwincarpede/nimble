@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SnippetGroup } from "./snippetFilter";
-import { drawnRows, placesOf, ROW, roomFor, rowTop, scrollFor, TITLE } from "./snippetRoom";
+import { drawnRows, heading, placesOf, ROW, roomFor, rowInView, rowTop, scrollFor, TITLE } from "./snippetRoom";
 
 const group = (title: string, count: number): SnippetGroup => ({ title, snippets: Array.from({ length: count }, (_, at) => ({ name: `${title} ${at}`, text: "", apps: [] })) });
 
@@ -32,6 +32,27 @@ describe("the room for snippets", () => {
     expect(scrollFor(places, count, 19, down, view)).toBe(down);
     expect(scrollFor(places, count, 0, down, view)).toBe(0);
     expect(scrollFor(places, count, 999, 0, view)).toBe(height - view);
+  });
+
+  it("keeps the choice while it can be read, then moves it to the nearest row that needs no more scrolling", () => {
+    const view = 264;
+    expect(rowInView(places, count, 0, 12, view)).toBe(0);
+    for (const [at, scrolled] of [[0, 500], [900, 500], [2, 90], [999, 0]]) {
+      const row = rowInView(places, count, at, scrolled, view);
+      expect(row).not.toBe(at);
+      expect(scrollFor(places, count, row, scrolled, view)).toBe(scrolled);
+    }
+    expect(rowInView(places, count, 0, 500, 0)).toBe(0);
+  });
+
+  it("names the group at the top of the view, and fades it as its last row leaves", () => {
+    const next = places[1].top;
+    expect(heading(places, 0)).toMatchObject({ title: "Slack", held: TITLE });
+    expect(heading(places, next - 10)).toEqual({ title: "Slack", held: 10, fade: 0 });
+    expect(heading(places, next)).toMatchObject({ title: "Everywhere", held: TITLE });
+    expect(heading(places, next).fade).toBe(1);
+    expect(heading(places, next - TITLE - 7).fade).toBe(0.5);
+    expect(heading([], 0).title).toBe("");
   });
 
   it("keeps room for other apps' snippets without growing past a few rows", () => {

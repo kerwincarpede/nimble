@@ -129,9 +129,72 @@ describe("the Snippets selector", () => {
     expect(sent("pasteSnippet")).toEqual([expect.objectContaining({ name: "Sign-off", capture: 4 })]);
   });
 
-  it("says when there is nothing to choose", async () => {
-    open({ path: ["s"], selector: nothing });
-    expect(await screen.findByText(/No snippets yet/)).toBeInTheDocument();
+  it.each([["typed", undefined], ["captured", 4]])("offers a new snippet when there are none and keys are %s", async (_, capture) => {
+    const { native, sent } = open({ path: ["s"], selector: nothing, capture });
+    expect(await screen.findByRole("group", { name: "No snippets yet" })).toBeInTheDocument();
+    expect(chosen()).toHaveAccessibleName("New snippet");
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-activedescendant", chosen()?.id);
+    expect(screen.getByText("Create")).toBeVisible();
+    if (capture === undefined) await userEvent.keyboard("{Enter}");
+    else await native("Enter");
+    expect(sent("newSnippet")).toEqual([{ kind: "newSnippet", name: "", ...(capture === undefined ? {} : { capture }) }]);
+    expect(sent("pasteSnippet")).toEqual([]);
+  });
+
+  it("names the new snippet after a filter that matches nothing", async () => {
+    const user = userEvent.setup();
+    const { sent } = open({ path: ["s"] });
+    await screen.findAllByRole("option");
+    await user.keyboard("Invoice note ");
+    expect(screen.getByRole("status")).toHaveTextContent("No snippet matches.");
+    expect(chosen()).toHaveAccessibleName('New snippet "Invoice note"');
+    await user.click(chosen()!);
+    expect(sent("newSnippet")).toEqual([{ kind: "newSnippet", name: "Invoice note" }]);
+  });
+
+  it("says why Nimble could not open for a new snippet", async () => {
+    mockCommands({ leader_request: ({ request }) => {
+      if (request.kind === "newSnippet") throw new Error("Nimble couldn't open its window.");
+      return request.kind === "snippets" ? nothing : null;
+    } });
+    render(<Overlay leader={leader} platform="linux" initialPath={["s"]} />);
+    await userEvent.click(await screen.findByRole("option", { name: "New snippet" }));
+    expect(await screen.findByText(/couldn't open its window/)).toBeInTheDocument();
+  });
+
+  it("says it is loading only when the snippets take a while", async () => {
+    vi.useFakeTimers();
+    try {
+      let load: (selector: SnippetSelector) => void = () => {};
+      open({ path: ["s"], selector: new Promise((done) => { load = done; }) });
+      await act(async () => vi.advanceTimersByTime(200));
+      expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+      await act(async () => vi.advanceTimersByTime(300));
+      expect(screen.getByText("Loading…")).toBeVisible();
+      await act(async () => load(saved));
+      expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("moves the choice along when the wheel scrolls it out of view, and keeps the group title", async () => {
+    const { sent } = open({ path: ["s"], selector: many(40) });
+    await screen.findAllByRole("option");
+    const list = screen.getByRole("listbox");
+    Object.defineProperty(list, "clientHeight", { value: 260 });
+    Object.defineProperty(list, "scrollHeight", { value: 1392 });
+    fireEvent.scroll(list, { target: { scrollTop: 10 } });
+    expect(chosen()).toHaveAccessibleName("Snippet 1");
+    fireEvent.scroll(list, { target: { scrollTop: 400 } });
+    expect(chosen()).toHaveAccessibleName("Snippet 14");
+    expect(list.scrollTop).toBe(400);
+    expect(document.querySelector(".ov-peek")).toHaveTextContent("Text 14");
+    expect(list.parentElement).toHaveAttribute("data-title", "Everywhere");
+    fireEvent.scroll(list, { target: { scrollTop: 100 } });
+    expect(chosen()).toHaveAccessibleName("Snippet 9");
+    await userEvent.keyboard("{Enter}");
+    expect(sent("pasteSnippet")).toEqual([expect.objectContaining({ name: "Snippet 9" })]);
   });
 
   it("finds snippets for other apps once you type, and says so when none work here", async () => {
@@ -164,7 +227,7 @@ describe("the Snippets selector", () => {
     const user = userEvent.setup();
     open({ path: ["s"] });
     await screen.findAllByRole("option");
-    expect(screen.queryByText(/ of 5/)).not.toBeInTheDocument();
+    expect(screen.getByText("5 snippets")).toBeVisible();
     await user.keyboard("repo");
     expect(screen.getByRole("option", { name: "Réponse" }).querySelector("mark")).toHaveTextContent(/^Répo$/);
     expect(screen.getByRole("status")).toHaveTextContent("1 of 5 snippets");
@@ -259,6 +322,7 @@ describe("the Snippets selector", () => {
     await user.keyboard("{Backspace}{Backspace}{Backspace}");
     expect(chosen()).toHaveAccessibleName("Stand-up");
     expect(sent("pasteSnippet")).toEqual([]);
+    expect(sent("newSnippet")).toEqual([]);
   });
 
   it("draws only the rows near the choice, and still counts them all", async () => {
@@ -272,17 +336,19 @@ describe("the Snippets selector", () => {
     expect(screen.getAllByRole("option").length).toBeLessThan(80);
   });
 
-  it("warns when it lists the last good copy", async () => {
-    open({ path: ["s"], selector: { ...saved, problem: "Using the last good copy of your snippets." } });
-    expect(await screen.findByText("Using the last good copy of your snippets.")).toBeVisible();
-    expect(screen.getByRole("combobox")).toHaveAccessibleDescription("Using the last good copy of your snippets.");
+  it("warns in one line when it lists the last good copy", async () => {
+    open({ path: ["s"], selector: { ...saved, problem: "Nimble can't read your configuration, so these are the last good snippets." } });
+    expect(await screen.findByText("Showing your last good snippets.")).toBeVisible();
+    expect(screen.getByRole("combobox")).toHaveAccessibleDescription("Showing your last good snippets.");
   });
 
-  it("shows a real error apart from an empty list", async () => {
-    open({ path: ["s"], selector: Promise.reject(new Error("line 4: a snippet must be text.")) });
-    expect(await screen.findByText(/line 4: a snippet must be text/)).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveClass("bad");
-    expect(screen.queryByText("No snippets yet.")).not.toBeInTheDocument();
+  it("leads an error with what is wrong, then the place and the reason", async () => {
+    const error = 'The configuration is not valid: /Users/someone/Library/Application Support/com.nimble.app/settings.toml: line 4, column 14: The snippet "Sign off" must be text, or a table with text.';
+    open({ path: ["s"], selector: Promise.reject(new Error(error)) });
+    expect(await screen.findByText("Nimble can't read your snippets.")).toBeVisible();
+    expect(screen.getByText("settings.toml, line 4, column 14")).toBeVisible();
+    expect(screen.getByText('The snippet "Sign off" must be text, or a table with text.')).toBeVisible();
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
   });
 
   it("goes back with its button, and shows the keys it answers", async () => {
@@ -292,6 +358,10 @@ describe("the Snippets selector", () => {
     await userEvent.keyboard("s");
     expect(screen.queryByText("Back")).not.toBeInTheDocument();
     expect(screen.getByText("Close")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByRole("combobox")).toHaveValue("");
+    expect(screen.getByRole("combobox")).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
   });

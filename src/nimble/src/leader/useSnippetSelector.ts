@@ -18,6 +18,7 @@ export interface SnippetsShown {
   at: number;
   groups: SnippetGroup[];
   chosen: SnippetChoice | undefined;
+  making: string | null;
   selector: SnippetSelector | null;
   error: string | null;
   due: string | null;
@@ -26,7 +27,7 @@ export interface SnippetsShown {
   press: (key: string) => SnippetPress;
 }
 
-export type SnippetPress = { kind: "paste"; name: string } | { kind: "back" } | { kind: "close" } | { kind: "stay" } | { kind: "ignored" };
+export type SnippetPress = { kind: "paste" | "new"; name: string } | { kind: "back" } | { kind: "close" } | { kind: "stay" } | { kind: "ignored" };
 
 export const MOVES = new Set(["ArrowDown", "ArrowUp", "Tab", "Shift+Tab", "Home", "End", "PageDown", "PageUp"]);
 
@@ -88,12 +89,14 @@ export function useSnippetSelector(session: string | null): SnippetsShown {
   const found = useMemo(() => groups.flatMap(({ snippets }) => snippets), [groups]);
   const at = Math.min(now.at, Math.max(0, found.length - 1));
   const loading = !selector && !now.error;
+  const making = selector && !found.length && (filter.trim() || !selector.total) ? filter.trim() : null;
   const retype = (edit: (filter: string) => string) => change((current) => ({ filter: edit(current.filter), at: 0, early: [] }));
 
   const press = (key: string): SnippetPress => {
     if (key === "Escape") return { kind: "close" };
     if (key === "Enter" || key === "NumpadEnter") {
       if (loading) change(({ early }) => ({ early: [...early, "Enter"] }));
+      if (making !== null) return { kind: "new", name: making };
       return found[at] ? { kind: "paste", name: found[at].name } : { kind: "stay" };
     }
     if (MOVES.has(key)) {
@@ -117,6 +120,7 @@ export function useSnippetSelector(session: string | null): SnippetsShown {
     at,
     groups,
     chosen: found[at],
+    making,
     selector,
     error: now.error,
     due: now.due,
