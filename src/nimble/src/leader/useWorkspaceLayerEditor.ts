@@ -29,7 +29,7 @@ export interface WorkspaceLayerDraft {
 
 export type WorkspaceLayerDraftState = [WorkspaceLayerDraft | null, Dispatch<SetStateAction<WorkspaceLayerDraft | null>>];
 
-type Selected = { chord: string } | { path: string[] } | null;
+type Selected = { chord: string } | { path: string[]; added?: boolean } | null;
 
 const FREE_KEYS = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
 
@@ -219,7 +219,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     if (typeof value !== "string" && "key" in value) {
       const current = workspaceLayer(base);
       change(withWorkspaceLayer(base, { ...current, items: insertAt(current.items, path, value) }));
-      setSelected({ path: [...path, key] });
+      setSelected({ path: [...path, key], added: true });
     } else {
       const chord = directChord(layer.modifier, key, onShift);
       change(setShortcut(base, chord, value));
@@ -337,6 +337,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const usedKeys = path.length ? [] : [...new Set([...layer.items.map(({ key }) => key), ...bindings.filter(({ grouped }) => grouped).map(({ key }) => key)])];
   return {
     snapshot, loadError, opensItems, settings, layer, leaderKeys, bindings, board, path, shifted, adding, direction, binding, itemPath,
+    added: !!selected && "path" in selected && !!selected.added,
     item: itemPath ? itemAt(layer.items, itemPath) : undefined,
     selectedKey: bindingKey ?? itemKey, usedKeys,
     draft, autosave, saving, problem, incomplete, error, saveError, unsaved: !!draft && (!autosave || !!held),

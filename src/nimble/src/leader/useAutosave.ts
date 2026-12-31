@@ -2,6 +2,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useHost } from "../app/platform";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
+import { useChoiceOpen } from "./choosing";
+import { wantsSnippet } from "./navigation";
 import { leadersProblem } from "./triggers";
 import { useLeaders } from "./useLeaders";
 
@@ -46,15 +48,17 @@ export function useStatusShown(): boolean {
 export interface SaveBlock {
   problem: string | null;
   reason: string | null;
+  choosing: boolean;
 }
 
 export function useSaveBlock(): SaveBlock {
   const { platform } = useHost();
   const { profiles } = useWorkspaces();
   const { config, saved, changedOutside, error } = useLeaders();
+  const choiceOpen = useChoiceOpen();
   const problem = config ? leadersProblem(config.leaders, platform, profiles, saved?.leaders) : null;
   const reason = changedOutside
     ? "The configuration changed outside Nimble. Reload to get the latest, then make your changes again."
     : error ?? problem;
-  return { problem, reason };
+  return { problem, reason, choosing: choiceOpen && reason === problem && wantsSnippet(problem) };
 }

@@ -1240,6 +1240,48 @@ describe("snippet cuts", () => {
     expect(latest()[0].items[3]).toEqual({ type: "snippet", key: "b", autoLabel: true, label: "Home address", snippet: "Home address" });
   });
 
+  it("holds the warning for a new cut until its chooser closes without a choice", async () => {
+    const user = userEvent.setup();
+    show({ snippets: saved });
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    const find = await within(inspector()).findByRole("combobox", { name: "Find a snippet" });
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    await user.keyboard("zz{Escape}");
+    expect(find).toHaveValue("");
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox", { name: "Find a snippet" })).toBeNull();
+    expect(screen.getByText("Not saved: Main: Paste a snippet: choose a snippet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a snippet" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("combobox", { name: "Find a snippet" })).toHaveFocus();
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(within(inspector()).getByRole("textbox", { name: "Label" })).toHaveValue("Email address");
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+  });
+
+  it("warns about a new cut once the user moves on without choosing", async () => {
+    const user = userEvent.setup();
+    show({ snippets: saved });
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Paste a snippet/ }));
+    await within(inspector()).findByRole("combobox", { name: "Find a snippet" });
+    await user.click(within(inspector()).getByRole("textbox", { name: "Label" }));
+    expect(screen.getByText("Not saved: Main: Paste a snippet: choose a snippet.")).toBeInTheDocument();
+    expect(screen.getByRole("listbox", { name: "Saved snippets" })).toBeInTheDocument();
+  });
+
+  it("opens the chooser without a warning when a key is changed to paste a snippet", async () => {
+    const user = userEvent.setup();
+    show({ snippets: saved, config: { leaders: [{ ...main, items: [{ type: "snippets", key: "s", label: "Snippets" }] }] } });
+    await user.click(within(tree()).getByRole("button", { name: "Snippets" }));
+    await choose(user, within(inspector()).getByRole("combobox", { name: "Does" }), "Paste a snippet");
+    expect(await screen.findByRole("combobox", { name: "Find a snippet" })).toHaveFocus();
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+  });
+
   it("arrives with the wanted cut added, selected and ready for another key", async () => {
     const user = userEvent.setup();
     const { latest, edits } = show({ snippets: saved, focus: { add: { kind: "snippet", snippet: "Email address" } } });

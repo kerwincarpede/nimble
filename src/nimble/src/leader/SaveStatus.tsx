@@ -10,10 +10,10 @@ function brokenFile(error: string): string {
 export default function SaveStatus() {
   const { config, dirty, changedOutside, error, recoveredFrom, reload } = useLeaders();
   const [autosave] = useAutosave();
-  const { reason } = useSaveBlock();
+  const { reason, choosing } = useSaveBlock();
   useShowsStatus();
   const blocker = dirty || changedOutside || error ? reason : null;
-  if (!autosave || !config || !blocker) return null;
+  if (!autosave || !config || !blocker || choosing) return null;
   const shown = recoveredFrom && error?.includes("Nimble saves nothing") ? `fix ${brokenFile(error)} in your editor first.` : blocker;
   return (
     <span className="save-state warn" role="status">

@@ -15,7 +15,8 @@ import { ItemSettings } from "./Inspector";
 import KeyboardMap from "./KeyboardMap";
 import { convertItem, KINDS, kindOf, type Kind } from "./keymap";
 import MenuTree from "./MenuTree";
-import { itemsAt } from "./navigation";
+import { useChoiceOpen } from "./choosing";
+import { itemsAt, wantsSnippet } from "./navigation";
 import { recordedKey, unusableKey } from "./triggers";
 import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader, type MenuItem } from "./types";
 import ActionPicker from "./ActionPicker";
@@ -43,6 +44,7 @@ function stopRecording() {
 export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: WorkspaceLayerEditor; leaders: Leader[]; onEditKey: () => void }) {
   const { platform } = useHost();
   const { snapshot, layer, path, shifted, problem, error, saveError, incomplete, goTo } = editor;
+  const choiceOpen = useChoiceOpen();
   const manages = platform === "macos" || !!snapshot?.status.capabilities?.management;
   const labels = workspaceSetLabels(layer.modifier, platform);
 
@@ -71,7 +73,7 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
   }
   if (!snapshot) return <p role={editor.loadError ? "alert" : "status"}>{editor.loadError ?? "Loading Workspace shortcuts…"}</p>;
   const leader = editorLeader(editor);
-  const warning = problem ?? saveError ?? error ?? (editor.autosave && incomplete ? `Not saved: ${incomplete}` : null);
+  const warning = problem ?? saveError ?? error ?? (editor.autosave && incomplete && !(choiceOpen && wantsSnippet(incomplete)) ? `Not saved: ${incomplete}` : null);
   return (
     <>
       {warning && <p role="alert" className="msg bad">{warning}</p>}
@@ -331,6 +333,7 @@ export function WorkspaceInspector({ editor }: { editor: WorkspaceLayerEditor })
           path={itemPath}
           leader={editorLeader(editor)}
           profiles={profiles}
+          autoFocus={editor.added ? "snippet" : undefined}
           siblings={itemsAt(layer.items, itemPath.slice(0, -1)) ?? []}
           physicalKey={itemPath.length === 1 ? physicalMenuKey : undefined}
           renderDoes={itemPath.length > 1 ? undefined : (id, onChoose) => {

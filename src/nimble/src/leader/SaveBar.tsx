@@ -6,10 +6,11 @@ import { useLeaders } from "./useLeaders";
 export default function SaveBar() {
   const { config, dirty, saving, changedOutside, save, discard, reload } = useLeaders();
   const [autosave] = useAutosave();
-  const { problem, reason } = useSaveBlock();
+  const { problem, reason, choosing } = useSaveBlock();
   const statusShown = useStatusShown();
   const toast = useToast();
   const blocked = !!reason;
+  const warns = blocked && !choosing;
 
   useEffect(() => {
     if (!autosave || !dirty || saving || blocked) return;
@@ -17,13 +18,13 @@ export default function SaveBar() {
     return () => clearTimeout(timer);
   }, [autosave, dirty, saving, blocked, config, save]);
 
-  const show = dirty && (!autosave || (blocked && !statusShown));
-  const why = reason ?? "Your Leader Cuts changes are not saved yet.";
+  const show = dirty && (!autosave || (warns && !statusShown));
+  const why = (warns && reason) || "Your Leader Cuts changes are not saved yet.";
   return (
     <div className={`savebar${show ? " show" : ""}`} aria-hidden={!show} role="region" aria-label="Unsaved changes">
-      <span className={`live${blocked ? " warn" : ""}`} />
+      <span className={`live${warns ? " warn" : ""}`} />
       <p>Unsaved changes to Leader Cuts</p>
-      <small title={why} role={show && blocked ? "alert" : undefined}>{why}</small>
+      <small title={why} role={show && warns ? "alert" : undefined}>{why}</small>
       {changedOutside ? (
         <button type="button" className="btn signal sm" tabIndex={show ? 0 : -1} onClick={reload}>Reload</button>
       ) : (
