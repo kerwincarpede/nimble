@@ -16,7 +16,7 @@ import KeyboardMap from "./KeyboardMap";
 import { convertItem, KINDS, kindOf, type Kind } from "./keymap";
 import MenuTree from "./MenuTree";
 import { useChoiceOpen } from "./choosing";
-import { itemsAt, wantsSnippet } from "./navigation";
+import { itemsAt, notSaved, wantsSnippet } from "./navigation";
 import { recordedKey, unusableKey } from "./triggers";
 import { DEFAULT_HELP_DELAY_MS, DEFAULT_HOLD_MS, type Leader, type MenuItem } from "./types";
 import ActionPicker from "./ActionPicker";
@@ -73,7 +73,7 @@ export function WorkspaceMap({ editor, leaders, onEditKey }: { editor: Workspace
   }
   if (!snapshot) return <p role={editor.loadError ? "alert" : "status"}>{editor.loadError ?? "Loading Workspace shortcuts…"}</p>;
   const leader = editorLeader(editor);
-  const warning = problem ?? saveError ?? error ?? (editor.autosave && incomplete && !(choiceOpen && wantsSnippet(incomplete)) ? `Not saved: ${incomplete}` : null);
+  const warning = problem ?? saveError ?? error ?? (editor.autosave && incomplete && !(choiceOpen && wantsSnippet(incomplete)) ? notSaved(incomplete) : null);
   return (
     <>
       {warning && <p role="alert" className="msg bad">{warning}</p>}

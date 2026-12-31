@@ -146,7 +146,7 @@ describe("a cut that pastes one snippet", () => {
 
   it("needs a snippet and a label before it can be saved", () => {
     expect(menuProblem([cut])).toBeNull();
-    expect(menuProblem([{ ...cut, label: "Paste a snippet", snippet: "" }])).toBe("Paste a snippet: choose a snippet.");
+    expect(menuProblem([{ ...cut, label: "Paste a snippet", snippet: "" }])).toBe("Choose a snippet for this key.");
     expect(menuProblem([{ ...cut, label: " " }])).toBe("Give the action a label.");
   });
 });

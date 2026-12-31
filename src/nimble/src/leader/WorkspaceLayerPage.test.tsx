@@ -314,11 +314,12 @@ describe("Workspace shortcuts in Leader Cuts", () => {
     expect(await screen.findByRole("combobox", { name: "Find a snippet" })).toHaveFocus();
     expect(screen.queryByText(/^Not saved/)).toBeNull();
     await user.keyboard("{Escape}");
-    expect(screen.getByText("Not saved: Paste a snippet: choose a snippet.")).toBeInTheDocument();
+    expect(screen.getByText("Not saved. Choose a snippet for this key.")).toBeInTheDocument();
     await user.keyboard("{Enter}");
     await user.click(await screen.findByRole("option", { name: "Email address" }));
     expect(screen.queryByText(/^Not saved/)).toBeNull();
     expect(inspector().getByRole("textbox", { name: "Label" })).toHaveValue("Email address");
+    expect(key(/^4, .*Email address/)).toBeVisible();
   });
 
   it("copies, pastes, cuts and deletes Workspace keys from the map", async () => {

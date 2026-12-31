@@ -94,10 +94,14 @@ export function menuProblem(items: MenuItem[], profiles?: readonly Profile[], sa
   return itemsProblem(items, profiles, savedLinks(saved));
 }
 
-const CHOOSE_A_SNIPPET = "choose a snippet.";
+const CHOOSE_A_SNIPPET = "Choose a snippet for this key.";
 
 export function wantsSnippet(problem: string | null): boolean {
-  return !!problem?.endsWith(CHOOSE_A_SNIPPET);
+  return problem === CHOOSE_A_SNIPPET;
+}
+
+export function notSaved(reason: string): string {
+  return `Not saved${wantsSnippet(reason) ? "." : ":"} ${reason}`;
 }
 
 function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefined, links: ReadonlySet<string>): string | null {
@@ -115,7 +119,7 @@ function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefine
       if (!item.label.trim()) return "Give the action a label.";
     } else if (item.type === "snippet") {
       if (!item.label.trim()) return "Give the action a label.";
-      if (!item.snippet.trim()) return `${item.label}: ${CHOOSE_A_SNIPPET}`;
+      if (!item.snippet.trim()) return CHOOSE_A_SNIPPET;
     } else if (item.type === "workspace") {
       if (!item.label.trim()) return "Give the action a label.";
       if (!item.profileId.trim()) return `${item.label}: choose a Bench.`;

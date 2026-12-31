@@ -3,7 +3,7 @@ import { cutPlace, HYPER_PARTS, keyLabel, recordedName } from "../app/keys";
 import { seconds } from "../app/format";
 import type { Platform } from "../runtime/types";
 import type { Profile } from "../workspace/api";
-import { menuProblem } from "./navigation";
+import { menuProblem, wantsSnippet } from "./navigation";
 import { capsLockTapAvailable, hyperAttentionReason, hyperConfigFromStatus, hyperTakesKey } from "./hyperOptions";
 import { hyperShortcutKey } from "./hyperShortcuts";
 import { DEFAULT_HOLD_MS, type HyperStatus, type Leader, type LeaderStatus, type MenuItem, type Trigger, type TriggerMode } from "./types";
@@ -256,7 +256,7 @@ export function leadersProblem(leaders: Leader[], platform: Platform, profiles?:
       return `${leader.name}: use a letter, number, unshifted punctuation or a named key for a Hyper shortcut.`;
     }
     const menu = menuProblem(leader.items, profiles, savedItems);
-    if (menu) return `${leader.name}: ${menu}`;
+    if (menu) return wantsSnippet(menu) ? menu : `${leader.name}: ${menu}`;
   }
   const clash = leaders.find((leader) => conflicts(leaders).has(leader.id));
   if (clash?.trigger.mode === "hyper") return "A Hyper shortcut uses a key already assigned to another shortcut. Change one of them.";
