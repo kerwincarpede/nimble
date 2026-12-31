@@ -668,7 +668,7 @@ Here, `Alt+;` and then `H` joins the window with the one on its left. A key here
 | --- | --- | --- |
 | `enabled` | `true` or `false` | `true` |
 | `modifier` | `"Alt"`, `"Control"` or `"Super"` | `"Alt"` |
-| `items` | The shortcuts, in the same form a leader uses. Edit them in the app. | `[]` |
+| `items` | The shortcuts, as a list of full entries, such as `{ type = "snippet", key = "e", label = "Email", snippet = "Email address" }`. Edit them in the app. | `[]` |
 
 These shortcuts work while window management is off. While `enabled` is `false`, Nimble also ignores Workspace commands on command keys that use `modifier`, with or without `Shift`, such as `Alt+1` and `Alt+Shift+1`.
 
