@@ -4003,7 +4003,12 @@ fn snippet_key() -> Result<(), String> {
     expect_field(&mut windows, 2, "xabcd")?;
     expect_copied(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
-    expect_field(&mut windows, 2, "xabzcd")
+    expect_field(&mut windows, 2, "xabzcd")?;
+    open_text_menu(&system)?;
+    system.tap("C")?;
+    closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabz<copied-before>cd")?;
+    expect_copied(&mut windows, "the clipboard still holds the text it gave")
 }
 
 fn expect_snippets(
@@ -4026,6 +4031,12 @@ fn expect_snippets(
     })
 }
 
+fn clock() -> u128 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |now| now.as_millis())
+}
+
 fn snippet_paste() -> Result<(), String> {
     let system = System::open()?;
     let (mut nimble, mut windows) = snippet_field(&system)?;
@@ -4036,11 +4047,22 @@ fn snippet_paste() -> Result<(), String> {
     system.tap("E")?;
     expect_snippets(&mut nimble, "re", &[SNIPPET], SNIPPET)?;
     system.tap("Enter")?;
+    eprintln!("Snippet paste: Enter at {} ms", clock());
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabcd")?;
     expect_copied(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
-    expect_field(&mut windows, 2, "xabzcd")
+    expect_field(&mut windows, 2, "xabzcd")?;
+    open_text_menu(&system)?;
+    system.tap("S")?;
+    expect_snippets(&mut nimble, "", &[SNIPPET_HERE, SNIPPET], SNIPPET_HERE)?;
+    for key in ["R", "E", "Enter"] {
+        system.tap(key)?;
+    }
+    eprintln!("Snippet paste: typed, then Enter at {} ms", clock());
+    closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabzabcdcd")?;
+    expect_copied(&mut windows, "the clipboard holds what it did before")
 }
 
 #[cfg(target_os = "linux")]

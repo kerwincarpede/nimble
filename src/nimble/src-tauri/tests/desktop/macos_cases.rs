@@ -1586,7 +1586,12 @@ fn snippet_paste() -> Result<(), String> {
     expect("absabcdcd")?;
     clipboard_is_back()?;
     system.tap("t")?;
-    expect("absabtcdcd")
+    expect("absabtcdcd")?;
+    open_tap_leader(&system)?;
+    let filled = json!({ "kind": "run", "leaderId": "text", "keys": ["c"], "leaveMs": 0 });
+    nimble.request(&json!({ "probe": "leaderRequest", "request": filled }))?;
+    expect("absabt<copied-before>cdcd")?;
+    clipboard_is_back()
 }
 
 fn leaders_and_hide_front() -> Result<(), String> {

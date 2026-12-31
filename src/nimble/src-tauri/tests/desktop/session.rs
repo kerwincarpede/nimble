@@ -971,7 +971,7 @@ pub fn add_snippet(home: &Path) -> Result<(), String> {
             .map_err(|error| error.to_string())
     })?;
     let snippet = format!(
-        "\n[snippets]\n\"{SNIPPET}\" = \"ab{{cursor}}cd\"\n\n[leaders.text]\nname = \"Text menu\"\nhelpMode = \"always\"\ntrigger = {{ key = \"F2\", mode = \"tap\" }}\n\n[leaders.text.keys]\ns = {{ snippets = true }}\ne = {{ snippet = \"{SNIPPET}\" }}\n\n[snippets.\"{SNIPPET_HERE}\"]\ntext = \"mno\"\napps = [\"TEST-WINDOWS\", \"com.kerwincarpede.nimble.test-windows\"]\n\n[snippets.\"{SNIPPET_ELSEWHERE}\"]\ntext = \"xyz\"\napps = [\"Not this app\"]\n"
+        "\n[snippets]\n\"{SNIPPET}\" = \"ab{{cursor}}cd\"\n\n[leaders.text]\nname = \"Text menu\"\nhelpMode = \"always\"\ntrigger = {{ key = \"F2\", mode = \"tap\" }}\n\n[leaders.text.keys]\ns = {{ snippets = true }}\ne = {{ snippet = \"{SNIPPET}\" }}\nc = {{ snippet = \"{SNIPPET_ELSEWHERE}\" }}\n\n[snippets.\"{SNIPPET_HERE}\"]\ntext = \"mno\"\napps = [\"TEST-WINDOWS\", \"com.kerwincarpede.nimble.test-windows\"]\n\n[snippets.\"{SNIPPET_ELSEWHERE}\"]\ntext = \"<{{clipboard}}>\"\napps = [\"Not this app\"]\n"
     );
     fs::OpenOptions::new()
         .append(true)

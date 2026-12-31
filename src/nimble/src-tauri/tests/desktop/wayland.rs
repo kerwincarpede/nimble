@@ -806,10 +806,12 @@ pub fn snippet_paste_with(shell: &dyn Shell, vars: &[(&str, &str)]) -> Result<()
     .map_err(|error| explain(shell, &error))?;
     let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
     let cut = json!({ "kind": "run", "leaderId": "text", "keys": ["e"] });
+    let filled = json!({ "kind": "run", "leaderId": "text", "keys": ["c"] });
     for (request, expected) in [
         (&paste, "abcd"),
         (&paste, "ababcdcd"),
         (&cut, "abababcdcdcd"),
+        (&filled, "ababab<copied-before>cdcdcd"),
     ] {
         nimble.leader(request.clone())?;
         wait_until(&format!("the text field contains {expected}"), || {
