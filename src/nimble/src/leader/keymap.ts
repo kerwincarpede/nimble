@@ -4,7 +4,7 @@ import type { MenuItem, WorkspaceMode } from "./types";
 
 export { RESERVED_ITEM_KEYS, keyCap } from "./menuKeys";
 
-export type Kind = "app" | "folder" | "url" | "cmd" | "launch" | "switch" | "rearrange" | "back" | "reapply" | "snippets" | "menu";
+export type Kind = "app" | "folder" | "url" | "cmd" | "launch" | "switch" | "rearrange" | "back" | "reapply" | "snippet" | "snippets" | "menu";
 
 export const KINDS: { kind: Kind; does: string; name: string }[] = [
   { kind: "app", does: "Open app", name: "App" },
@@ -16,7 +16,8 @@ export const KINDS: { kind: Kind; does: string; name: string }[] = [
   { kind: "rearrange", does: "Rearrange windows", name: "Rearrange" },
   { kind: "back", does: "Previous Bench", name: "Previous" },
   { kind: "reapply", does: "Reapply Bench", name: "Reapply" },
-  { kind: "snippets", does: "Paste snippet", name: "Snippets" },
+  { kind: "snippet", does: "Paste a snippet", name: "Snippet" },
+  { kind: "snippets", does: "Find a snippet", name: "Snippets" },
   { kind: "menu", does: "Open menu", name: "Menu" },
 ];
 
@@ -30,7 +31,8 @@ export const KIND_ICONS = {
   rearrange: "rearrange",
   back: "back",
   reapply: "rearrange",
-  snippets: "paste",
+  snippet: "paste",
+  snippets: "search",
   menu: "menu",
 } as const;
 
@@ -48,7 +50,7 @@ const WORKSPACE_PREFIX: Record<WorkspaceMode, { prefix: string; kind: Kind }> = 
 
 export function kindOf(item: MenuItem, platform: Platform): Kind {
   if (item.type === "submenu") return "menu";
-  if (item.type === "snippets") return "snippets";
+  if (item.type === "snippet" || item.type === "snippets") return item.type;
   if (item.type === "bench") return item.run === "reapply" ? "reapply" : "back";
   if (item.type === "workspace") {
     return item.mode === "restore" ? "rearrange" : item.mode === "switch" ? "switch" : "launch";
@@ -79,7 +81,7 @@ function defaultLabel(kind: Kind): string {
 
 const GENERIC_LABELS = new Set([
   ...KINDS.map((k) => k.does),
-  "Launch workspace", "Launch bench", "Switch bench", "Previous bench", "Reapply bench",
+  "Launch workspace", "Launch bench", "Switch bench", "Previous bench", "Reapply bench", "Paste snippet",
   defaultLabel("menu"), defaultLabel("snippets"),
 ]);
 
@@ -97,12 +99,19 @@ export function workspaceLabel(mode: WorkspaceMode, name?: string): string {
   return name ? `${prefix} ${name}` : defaultLabel(kind);
 }
 
+export function snippetDetail({ label, snippet }: Extract<MenuItem, { type: "snippet" }>): string {
+  if (!snippet) return "No snippet chosen";
+  return label === snippet ? "Pastes a snippet" : `Pastes ${snippet}`;
+}
+
 export function newItem(kind: Kind, key: string, platform: Platform, label?: string): MenuItem {
   const name = label ?? defaultLabel(kind);
   const autoLabel = label === undefined;
   switch (kind) {
     case "menu":
       return { type: "submenu", key, autoLabel, label: name, items: [] };
+    case "snippet":
+      return { type: "snippet", key, autoLabel, label: name, snippet: "" };
     case "snippets":
       return { type: "snippets", key, autoLabel, label: name };
     case "launch":

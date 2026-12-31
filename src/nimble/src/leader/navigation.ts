@@ -67,6 +67,7 @@ export function itemLabel(item: MenuItem): string {
       return item.action.label;
     case "workspace":
     case "bench":
+    case "snippet":
       return item.label;
     case "submenu":
     case "snippets":
@@ -106,6 +107,9 @@ function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefine
       if (nested) return nested;
     } else if (item.type === "bench" || item.type === "snippets") {
       if (!item.label.trim()) return "Give the action a label.";
+    } else if (item.type === "snippet") {
+      if (!item.label.trim()) return "Give the action a label.";
+      if (!item.snippet.trim()) return `${item.label}: choose a snippet.`;
     } else if (item.type === "workspace") {
       if (!item.label.trim()) return "Give the action a label.";
       if (!item.profileId.trim()) return `${item.label}: choose a Bench.`;

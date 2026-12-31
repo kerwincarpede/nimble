@@ -284,7 +284,7 @@ interface ItemProps {
 }
 
 const KIND_GROUPS: { group: string; kinds: Kind[] }[] = [
-  { group: "Open", kinds: ["app", "folder", "url", "cmd", "snippets"] },
+  { group: "Open", kinds: ["app", "folder", "url", "cmd", "snippet", "snippets"] },
   { group: "Bench", kinds: ["launch", "switch", "back", "reapply", "rearrange"] },
   { group: "Menu", kinds: ["menu"] },
 ];

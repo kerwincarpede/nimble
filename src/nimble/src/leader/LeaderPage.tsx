@@ -36,8 +36,9 @@ import { WORKSPACE_LAYER_ID, WORKSPACE_LAYER_NAME, WORKSPACE_MODIFIERS } from ".
 import "./leader.css";
 
 export interface LeaderFocus {
-  leaderId: string | null;
+  leaderId?: string | null;
   keys?: string[];
+  add?: { kind: "snippets" } | { kind: "snippet"; snippet: string };
 }
 
 const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launch" | "paste" | "menu" }[] = [

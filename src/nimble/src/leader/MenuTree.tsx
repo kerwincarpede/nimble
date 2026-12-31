@@ -6,7 +6,7 @@ import HyperMark from "../app/HyperMark";
 import { keyLabel } from "../app/keys";
 import type { Profile } from "../workspace/api";
 import { targetSummary } from "../workspace/profile";
-import { KIND_ICONS, duplicateKeys, kindOf, labelOf } from "./keymap";
+import { KIND_ICONS, duplicateKeys, kindOf, labelOf, snippetDetail } from "./keymap";
 import { keyText } from "./menuKeys";
 import { countItems, triggerHelp } from "./triggers";
 import type { Leader, MenuItem } from "./types";
@@ -36,6 +36,7 @@ interface Props {
 function meta(item: MenuItem, platform: Parameters<typeof kindOf>[1], profiles: Profile[]): string {
   if (item.type === "submenu") return `${countItems(item.items)} item${countItems(item.items) === 1 ? "" : "s"}`;
   if (item.type === "snippets") return "Finds and pastes text";
+  if (item.type === "snippet") return snippetDetail(item);
   if (item.type === "bench") return item.run === "back" ? "Previous Bench" : "Current Bench";
   if (item.type === "workspace") return profiles.find(({ id }) => id === item.profileId)?.name ?? "Missing Bench";
   const target = item.action.targets[platform];
