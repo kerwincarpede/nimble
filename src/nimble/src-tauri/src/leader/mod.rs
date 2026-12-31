@@ -1017,6 +1017,10 @@ async fn paste_after_the_menu(
     if matches!(close_order(menu, session), Close::BeforeAction { .. }) {
         let settle = paste_settle(menu, session, crate::snippets::waits_for_the_app());
         close_first(app, menu, exit, settle).await?;
+        #[cfg(target_os = "linux")]
+        if session == input::Session::Wayland {
+            the_desktop_has_seen_the_menu_leave(app, exit).await?;
+        }
     }
     let handle = app.clone();
     runtime::blocking(move || {
@@ -1054,6 +1058,30 @@ async fn report_failure(app: &AppHandle, exit: &Exit, error: &str) {
         show_error(app, error);
     }
     exit.left(app).await;
+}
+
+#[cfg(target_os = "linux")]
+async fn the_desktop_has_seen_the_menu_leave(app: &AppHandle, exit: &Exit) -> Result<(), String> {
+    let (handle, exit) = (app.clone(), exit.clone());
+    runtime::blocking(move || {
+        if let Some(overlay) = handle.get_webview_window(OVERLAY) {
+            wait_for(
+                || !exit.shown(&handle) || !overlay.is_visible().unwrap_or(false),
+                CLOSE_LIMIT,
+                Duration::from_millis(1),
+            );
+        }
+    })
+    .await?;
+    let (seen, mut received) = tauri::async_runtime::channel(1);
+    let _ = app.run_on_main_thread(move || {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.sync();
+        }
+        let _ = seen.try_send(());
+    });
+    let _ = received.recv().await;
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

@@ -14,7 +14,7 @@ pub(super) const TEXT_TYPES: [&str; 4] =
     ["text/plain;charset=utf-8", "text/plain", "STRING", "TEXT"];
 pub(super) const UNANSWERED: &str =
     "The last app you copied from isn't answering. Copy something, then try again.";
-const ANSWER_EVERY: Duration = Duration::from_millis(10);
+const ANSWER_EVERY: Duration = Duration::from_millis(1);
 const HELD_EVERY: Duration = Duration::from_millis(50);
 const SERVE_EVERY: Duration = Duration::from_millis(500);
 
@@ -102,7 +102,7 @@ impl Keys {
 }
 
 pub(super) fn waits_for_the_app() -> bool {
-    Keys::here() == Keys::Virtual && !super::keyboard::is_noticed()
+    Keys::here() != Keys::X11
 }
 
 pub(in crate::snippets) fn warm() {

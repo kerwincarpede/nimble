@@ -231,12 +231,6 @@ fn kept() -> MutexGuard<'static, Option<Keyboard>> {
     KEPT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(super) fn is_noticed() -> bool {
-    kept()
-        .as_ref()
-        .is_some_and(|keyboard| keyboard.made.elapsed() >= NOTICED)
-}
-
 pub(super) fn get_ready() -> Result<Duration, String> {
     let locks = crate::wayland::compositor().and_then(|compositor| compositor.keyboard_locks());
     let mut kept = kept();
