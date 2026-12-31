@@ -1,7 +1,8 @@
-import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from "react";
+import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from "react";
 import type { Platform } from "../runtime/types";
+import Marked from "./Marked";
 import { keyCap } from "./menuKeys";
-import { appsLabel, excerpt, marksOf, preview, type SnippetChoice } from "./snippetFilter";
+import { appsLabel, excerpt, matchOf, preview, type SnippetChoice } from "./snippetFilter";
 import { drawnRows, placesOf, roomFor, ROW, rowTop, scrollFor } from "./snippetRoom";
 import type { SnippetsShown } from "./useSnippetSelector";
 import "./snippetsPanel.css";
@@ -29,17 +30,6 @@ const FIND = drawn("M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M15.3 15.3L20 2
 const BACK = drawn("M9 4H22V20H9L2 12Z M12 9L18 15M18 9L12 15");
 const WARN = drawn("M12 4L21.5 20H2.5Z M12 10.5V14.5M12 17.2V17.3");
 
-function Name({ snippet, filter }: { snippet: SnippetChoice; filter: string }) {
-  const { name } = snippet;
-  const parts: ReactNode[] = [];
-  let at = 0;
-  for (const [from, to] of marksOf(snippet, filter)) {
-    parts.push(name.slice(at, from), <mark key={from}>{name.slice(from, to)}</mark>);
-    at = to;
-  }
-  return <b>{parts}{name.slice(at)}</b>;
-}
-
 interface RowProps {
   id: string;
   snippet: SnippetChoice;
@@ -57,7 +47,9 @@ const rowOf = (target: EventTarget) => target instanceof Element ? target.closes
 
 const Row = memo(function Row({ id, snippet, filter, place, count, top, end, on, pressed, elsewhere }: RowProps) {
   const { name, text, apps } = snippet;
-  const line = preview(text);
+  const { name: marks, app, line, marks: lineMarks } = matchOf(snippet, filter);
+  const shown = line ?? preview(text);
+  const tag = app ?? (elsewhere ? appsLabel(apps) : "");
   return (
     <button
       id={id}
@@ -65,7 +57,7 @@ const Row = memo(function Row({ id, snippet, filter, place, count, top, end, on,
       role="option"
       tabIndex={-1}
       aria-label={name}
-      aria-description={elsewhere ? `${apps.join(", ")}: ${line}` : line}
+      aria-description={app || elsewhere ? `${apps.join(", ")}: ${shown}` : shown}
       aria-selected={on}
       aria-posinset={place + 1}
       aria-setsize={count}
@@ -74,9 +66,9 @@ const Row = memo(function Row({ id, snippet, filter, place, count, top, end, on,
       className={`ov-snippet${on ? " on" : ""}${pressed ? " pressed" : ""}`}
       style={{ top }}
     >
-      <Name snippet={snippet} filter={filter} />
-      <small>{line}</small>
-      {elsewhere && <em>{appsLabel(apps)}</em>}
+      <b><Marked text={name} marks={marks} /></b>
+      <small><Marked text={shown} marks={lineMarks} tags /></small>
+      {tag && <em>{app ? <mark>{app}</mark> : tag}</em>}
     </button>
   );
 });
@@ -105,6 +97,7 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
   const any = count > 0;
   const total = selector?.total ?? 0;
   const searching = any && filter.trim() !== "";
+  const far = useMemo(() => new Set(selector?.elsewhere), [selector]);
   const room = roomFor(selector?.groups ?? [], selector?.elsewhere.length ?? 0);
 
   useEffect(() => {
@@ -205,7 +198,7 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
           >
             <div className="ov-rows" role="presentation" style={{ height }}>
               {places.map(({ title, first, top, height: tall }, group) => {
-                const { snippets, elsewhere = false } = groups[group];
+                const { snippets } = groups[group];
                 return (
                   <div key={title} role="group" aria-label={title} className="ov-group" style={{ height: tall }}>
                     <div className="ov-title" aria-hidden="true">{title}</div>
@@ -223,7 +216,7 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
                           end={[row === first && "first", row === first + snippets.length - 1 && "last"].filter(Boolean).join(" ") || undefined}
                           on={row === at}
                           pressed={firing === snippet.name}
-                          elsewhere={elsewhere}
+                          elsewhere={far.has(snippet)}
                         />
                       );
                     })}
@@ -239,7 +232,7 @@ export default function SnippetsPanel({ panel, shown, captured, firing, skin, pl
       </div>
       {(selector || shown.error) && (
         <div className="ov-foot">
-          {any && <div className="ov-peek"><p>{chosen && excerpt(chosen.text)}</p></div>}
+          {any && <div className="ov-peek"><p>{chosen && <Marked text={excerpt(chosen.text)} tags />}</p></div>}
           <div className="ov-hints" aria-hidden="true">
             {any && <><Hint keys="↑↓">Choose</Hint><Hint keys={keyCap("Enter", platform)}>Paste</Hint></>}
             {filter ? <Hint keys={keyCap("Escape", platform)}>Close</Hint> : <Hint keys={keyCap("Backspace", platform)}>Back</Hint>}

@@ -50,7 +50,9 @@
 .ov-snippet small { flex: 1; min-width: 0; color: var(--quiet); font-size: 13px; font-weight: 420; }
 .ov-snippet em { flex: none; max-width: 34%; color: var(--quiet); font-size: 12px; }
 .ov-panel .ov-snippet:is(.on, .pressed) { --match: color-mix(in srgb, var(--accent) 28%, transparent); --quiet: color-mix(in srgb, var(--ink) 30%, var(--inkMuted)); background: var(--chosen); }
-.ov-snippet mark { border-radius: 3px; background: var(--match); color: inherit; }
+.ov-snippets mark { border-radius: 3px; background: var(--match); color: inherit; }
+
+.ov-snippets .snippet-tag { display: inline-block; padding: 0 5px; border-radius: 4px; background: var(--match); color: var(--ink); font-size: .9em; line-height: 1.35; }
 
 .ov-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ov-none { display: flex; flex: 0 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; padding: 24px 28px; color: var(--quiet); font-size: 13px; line-height: 18px; text-align: center; text-wrap: balance; }

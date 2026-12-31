@@ -157,7 +157,7 @@ describe("the Snippets selector", () => {
     const titles = () => screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"));
     expect(titles()).toEqual(["Slack", "Everywhere"]);
     await user.keyboard("o");
-    expect(titles()).toEqual(["Everywhere", "Slack", "Other apps"]);
+    expect(titles()).toEqual(["Everywhere", "Other apps", "Other matches"]);
   });
 
   it("marks the letters that match, accents included, and counts what is left", async () => {
@@ -169,6 +169,24 @@ describe("the Snippets selector", () => {
     expect(screen.getByRole("option", { name: "Réponse" }).querySelector("mark")).toHaveTextContent(/^Répo$/);
     expect(screen.getByRole("status")).toHaveTextContent("1 of 5 snippets");
     expect(screen.getByText("1 of 5")).toBeVisible();
+  });
+
+  it("shows why a snippet matches when its name does not", async () => {
+    const user = userEvent.setup();
+    open({ path: ["s"] });
+    await screen.findAllByRole("option");
+    await user.keyboard("regards");
+    expect(screen.getByRole("option", { name: "Sign-off" }).querySelector("small mark")).toHaveTextContent(/^regards$/);
+    await user.clear(screen.getByRole("combobox"));
+    await user.keyboard("slack");
+    expect(screen.getByRole("option", { name: "Stand-up" }).querySelector("em mark")).toHaveTextContent("Slack");
+  });
+
+  it("draws the clipboard as a tag", async () => {
+    open({ path: ["s"], selector: { ...nothing, total: 1, groups: [{ title: "Everywhere", snippets: [everywhere("Reply", "Re {clipboard}: yes")] }] } });
+    const option = await screen.findByRole("option");
+    expect(within(option).getByText("Clipboard")).toHaveClass("snippet-tag");
+    expect(document.querySelector(".ov-peek")).toHaveTextContent("Re Clipboard: yes");
   });
 
   it("shows the chosen snippet's text on its own lines", async () => {
