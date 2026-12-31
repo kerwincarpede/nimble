@@ -98,7 +98,7 @@ export function useSnippetSelector(session: string | null): SnippetsShown {
     }
     if (MOVES.has(key)) {
       if (loading) change(({ early }) => ({ early: [...early, key] }));
-      else if (found.length) change(() => ({ at: moved(at, key, found.length) }));
+      else if (found.length) change((current) => ({ at: moved(Math.min(current.at, found.length - 1), key, found.length) }));
       return { kind: "stay" };
     }
     if (key === "Backspace") {
