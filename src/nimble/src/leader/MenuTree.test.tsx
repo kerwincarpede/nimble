@@ -252,8 +252,8 @@ it("says what a snippet cut pastes, and when its snippet was removed", async () 
   mockCommands({ snippets_request: () => ({ snippets: [{ name: "Email address", text: "me@example.com", apps: [] }], recoveredFrom: null }) });
   const cut = (key: string, label: string, snippet: string): MenuItem => ({ type: "snippet", key, label, snippet });
   show({ leader: { ...leader, items: [cut("e", "Email address", "Email address"), cut("w", "Write to me", "Email address"), cut("n", "New", ""), cut("o", "Old one", "Old signature")] } });
-  expect(await screen.findByText("Snippet removed")).toBeInTheDocument();
-  expect(row("Old one")).toHaveTextContent("Snippet removed");
+  expect(await screen.findByText("Snippet missing")).toBeInTheDocument();
+  expect(row("Old one")).toHaveTextContent("Snippet missing");
   expect(row("Email address")).toHaveTextContent("Pastes a snippet");
   expect(row("Write to me")).toHaveTextContent("Pastes Email address");
   expect(row("New")).toHaveTextContent("No snippet chosen");

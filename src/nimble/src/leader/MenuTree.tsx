@@ -135,7 +135,7 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                 }}>
                   {nameOf(item)}
                 </button>
-                {removed(item) ? <span className="node-meta warn"><Icon name="warn" />Snippet removed</span> : <span className="node-meta">{meta(item, platform, profiles)}</span>}
+                {removed(item) ? <span className="node-meta warn"><Icon name="warn" />Snippet missing</span> : <span className="node-meta">{meta(item, platform, profiles)}</span>}
                 {item.type === "submenu" ? (
                   <button type="button" className={`icon-btn caret${open ? " open" : ""}`} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${nameOf(item)}`} onClick={(e) => {
                     e.stopPropagation();
