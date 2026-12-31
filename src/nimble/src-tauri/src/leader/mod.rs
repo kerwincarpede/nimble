@@ -1406,10 +1406,18 @@ pub(crate) fn capture_state(app: &AppHandle) -> Value {
     feature = "desktop-tests"
 ))]
 pub(crate) fn ready(app: &AppHandle) -> bool {
+    let Ok(saved) = app.state::<RuntimeState>().store().current_revision() else {
+        return false;
+    };
     let state = app.state::<LeaderState>();
     state.native.ready()
-        && state.with_committed_bindings(|bindings| bindings.live.as_ref().map(|_| ()))
-            == Ok(Some(()))
+        && state.with_committed_bindings(|bindings| {
+            bindings
+                .live
+                .as_ref()
+                .filter(|live| live.revision == saved)
+                .map(|_| ())
+        }) == Ok(Some(()))
 }
 
 fn open_capture(state: &LeaderState) -> Option<Opened> {

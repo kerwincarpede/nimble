@@ -13,7 +13,7 @@ use crate::{
     session::{
         Frame, HIGHLIGHT_WIDTH, Image, LEADER_KEY, LOGIN_ARG, Nimble, SNIPPET, TEST_BUNDLE_A,
         TEST_BUNDLE_B, WAIT, add_snippet, allocate_home, nimble_cli,
-        offers_the_front_app_s_snippets, report_folder, title, wait_until, wait_within,
+        offers_the_front_app_s_snippets, report_folder, settled, title, wait_until, wait_within,
     },
     system::{System, announce_menu_bar_change},
 };
@@ -1544,6 +1544,9 @@ fn snippet_paste() -> Result<(), String> {
         } else {
             Err(format!("It holds {now:?}."))
         }
+    })?;
+    settled("the test window is in its place", || {
+        require_frame(&system, &title(1)).map(Some)
     })?;
     system.focus(&title(1))?;
     wait_until("the snippets for the app in front are offered", || {

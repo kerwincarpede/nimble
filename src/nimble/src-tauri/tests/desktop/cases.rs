@@ -4085,7 +4085,14 @@ fn snippet_hyper() -> Result<(), String> {
     system.key("CapsLock", true)?;
     let held = system.tap("J").and_then(|()| {
         std::thread::sleep(Duration::from_millis(700));
-        expect_field(&mut windows, 2, "x")
+        let text = windows.field(2)?["text"].clone();
+        if text == "x" {
+            Ok(())
+        } else {
+            Err(format!(
+                "The field holds {text} while the Hyper key is down."
+            ))
+        }
     });
     system.key("CapsLock", false)?;
     held?;
