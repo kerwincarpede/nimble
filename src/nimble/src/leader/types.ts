@@ -11,6 +11,7 @@ export type MenuItem = { autoLabel?: boolean } & (
   | { type: "workspace"; key: string; label: string; profileId: string; mode: WorkspaceMode }
   | { type: "bench"; key: string; label: string; run: BenchRun }
   | { type: "snippets"; key: string; label: string }
+  | { type: "snippet"; key: string; label: string; snippet: string }
   | { type: "submenu"; key: string; label: string; items: MenuItem[] });
 
 export type TriggerMode = "shortcut" | "tap" | "hold" | "hyper";

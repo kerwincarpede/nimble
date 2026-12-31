@@ -3,10 +3,10 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { ConfirmBlock, InlineConfirm, NameField } from "../app/forms";
 import { Icon } from "../app/icons";
 import { useToast } from "../app/toast";
-import { preview } from "../leader/snippetFilter";
+import { matching, preview } from "../leader/snippetFilter";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { snippets as request, type Snippet, type SnippetRequest } from "./api";
-import { changed, draftOf, MARKER, searched, snippetOf, unmarked, withMarker, type SnippetDraft } from "./draft";
+import { changed, draftOf, MARKER, snippetOf, unmarked, withMarker, type SnippetDraft } from "./draft";
 import "./snippets.css";
 
 export type SnippetDraftState = [SnippetDraft | null, (draft: SnippetDraft | null) => void];
@@ -97,7 +97,7 @@ export default function SnippetsPage({ draftState }: { draftState: SnippetDraftS
     caret.current = placed.caret;
     edit({ text: placed.text });
   };
-  const found = searched(saved, search);
+  const found = matching(saved, search);
 
   return (
     <div className="snip-page">

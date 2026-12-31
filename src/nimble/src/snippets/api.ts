@@ -13,6 +13,7 @@ export type SnippetRequest =
 
 export interface SavedSnippets {
   snippets: Snippet[];
+  recoveredFrom: string | null;
 }
 
 export interface SnippetResults {

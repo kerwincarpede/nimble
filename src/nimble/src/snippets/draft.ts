@@ -1,4 +1,3 @@
-import { fold } from "../leader/snippetFilter";
 import type { Snippet } from "./api";
 
 export const MARKER = "{cursor}";
@@ -32,11 +31,4 @@ export function withMarker(text: string, start: number, end: number): { text: st
   const before = unmarked(text.slice(0, start));
   const after = unmarked(text.slice(end));
   return { text: before + MARKER + after, caret: before.length + MARKER.length };
-}
-
-export function searched(saved: Snippet[], search: string): Snippet[] {
-  const wanted = fold(search.trim());
-  if (!wanted) return saved;
-  const named = saved.filter(({ name }) => fold(name).includes(wanted));
-  return [...named, ...saved.filter((snippet) => !named.includes(snippet) && fold([snippet.text, ...snippet.apps].join("\n")).includes(wanted))];
 }
