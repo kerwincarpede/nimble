@@ -80,7 +80,7 @@ export function AppsField({ id, apps, typing, used, settled, onChange }: Props) 
       setPlace({
         left: at.left,
         width: Math.min(300, at.width),
-        maxHeight: Math.min(TALLEST, up ? above : below),
+        maxHeight: Math.min(TALLEST, window.innerHeight / 2, up ? above : below),
         ...(up ? { bottom: window.innerHeight - at.top + GAP } : { top: at.bottom + GAP }),
       });
     };

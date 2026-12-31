@@ -1,7 +1,7 @@
 .snip-page { display: grid; grid-template: minmax(0, 1fr) / 300px minmax(0, 1fr); height: 100%; min-height: 0; }
 .snip-loading { margin: 0; padding: 24px; color: var(--ink-3); }
 
-.list-pane.snip-list { display: flex; flex-direction: column; overflow: hidden; padding: 18px 0 0; border-right: 1px solid var(--line); }
+.list-pane.snip-list { container-type: inline-size; display: flex; flex-direction: column; overflow: hidden; padding: 18px 0 0; border-right: 1px solid var(--line); }
 .list-pane.snip-list > * { flex: none; margin-inline: 12px; }
 .list-pane.snip-list > .notice { margin: 12px 12px 0; }
 .snip-how { display: flex; min-width: 0; }
@@ -23,15 +23,19 @@
 .list-pane.snip-list > .snip-sort { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; margin: 8px 12px 0 16px; }
 .snip-sort small { color: var(--ink-3); font-size: 12px; }
 .snip-sort .dropdown { width: auto; height: 26px; gap: 4px; padding: 0 6px 0 8px; border-color: transparent; background: none; color: var(--ink-2); font-size: 12px; }
-.list-pane.snip-list > .snip-rows { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 4px 0 0; padding: 0 12px; }
+.list-pane.snip-list > .snip-rows { flex: 0 1 auto; min-height: 0; overflow: hidden scroll; overscroll-behavior: contain; margin: 4px 0 0; padding: 0 0 0 12px; }
+.snip-rows::-webkit-scrollbar { width: 10px; background: transparent; }
+.snip-rows::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: transparent; background-clip: content-box; }
+.snip-rows:hover::-webkit-scrollbar-thumb { background-color: var(--line-2); }
 .list-pane.snip-list > .snip-rows[hidden] { display: none; }
 .snip-rows { --above: 0px; --below: 0px; }
 .snip-rows[data-more~="above"] { --above: 26px; }
 .snip-rows[data-more~="below"] { --below: 34px; }
 .snip-rows[data-more] { -webkit-mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); }
-.snip-rows .wsl { position: relative; display: block; margin: 0; }
+.snip-rows .wsl { position: relative; display: block; width: calc(100cqi - 24px); margin: 0; }
 .snip-rows .wsl li { position: absolute; inset-inline: 0; }
 .snip-page mark { border-radius: 3px; background: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; }
+.snip-page .snip-app mark { color: var(--ink-2); }
 .snip-page .snippet-tag { display: inline-block; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); font-size: 11px; line-height: 1.4; }
 .snip-row.wsr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 1px 10px; height: calc(100% - 2px); padding: 0 10px; }
 .snip-row.sel { box-shadow: none; }
