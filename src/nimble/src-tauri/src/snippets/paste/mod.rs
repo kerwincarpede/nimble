@@ -4,6 +4,8 @@ mod keyboard;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(target_os = "linux", test))]
+mod readers;
 #[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "windows")]
@@ -217,6 +219,7 @@ pub(crate) fn paste(
 
 #[cfg(test)]
 mod tests {
+    use super::readers::{Asked, Readers, Watched};
     use super::*;
 
     #[derive(Default)]
@@ -227,7 +230,9 @@ mod tests {
         held_for: usize,
         refuses_keys: bool,
         unprepared: bool,
-        read_while_preparing: bool,
+        readers: Option<Readers>,
+        manager_reads_after: Option<Duration>,
+        since_offer: Duration,
         replaced: bool,
         front: Option<Front>,
         next: Option<(&'static str, Front)>,
@@ -255,7 +260,13 @@ mod tests {
             self.log.push("offer".into());
             Ok(())
         }
-        fn pump(&mut self, _: Duration) {
+        fn pump(&mut self, time: Duration) {
+            let before = self.since_offer;
+            self.since_offer += time;
+            self.reads += usize::from(
+                self.manager_reads_after
+                    .is_some_and(|after| before < after && after <= self.since_offer),
+            );
             self.held_for = self.held_for.saturating_sub(1);
             self.menu_leaves_after = self.menu_leaves_after.saturating_sub(1);
         }
@@ -263,7 +274,9 @@ mod tests {
             self.held_for > 0
         }
         fn prepare(&mut self) -> Result<(), String> {
-            self.reads += usize::from(self.read_while_preparing);
+            if let Some(readers) = self.readers {
+                self.readers = Some(readers.let_read(self));
+            }
             if self.unprepared {
                 Err("not taken".into())
             } else {
@@ -294,6 +307,15 @@ mod tests {
         }
         fn keep(&mut self) {
             self.log.push("keep".into());
+        }
+    }
+
+    impl Watched for Fake {
+        fn asked(&self) -> Asked {
+            Asked {
+                since_offer: self.since_offer,
+                times: self.reads,
+            }
         }
     }
 
@@ -478,16 +500,65 @@ mod tests {
     }
 
     #[test]
-    fn a_read_before_the_keys_is_not_taken_for_the_paste() {
-        let mut system = Fake {
-            read_while_preparing: true,
-            ..Fake::default()
+    fn a_clipboard_manager_s_read_is_not_taken_for_the_paste() {
+        for readers in [Readers::NotKnown, Readers::After(Duration::from_millis(60))] {
+            for (app_reads, outcome, last) in [
+                (false, Outcome::Copied, "keep"),
+                (true, Outcome::Pasted, "restore"),
+            ] {
+                let mut system = Fake {
+                    readers: Some(readers),
+                    manager_reads_after: Some(Duration::from_millis(60)),
+                    reads_after_keys: app_reads,
+                    ..Fake::default()
+                };
+                assert_eq!(run(&mut system, &hello(0), false, AT_APP), Ok(outcome));
+                assert_eq!(system.log, ["offer", "paste", last]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_paste_waits_for_a_clipboard_manager_only_where_one_may_read() {
+        let ms = Duration::from_millis;
+        let wait = |readers: Readers, manager_reads_after| {
+            let mut system = Fake {
+                manager_reads_after,
+                ..Fake::default()
+            };
+            let found = readers.let_read(&mut system);
+            (found, system.since_offer)
         };
+        assert_eq!(wait(Readers::NotKnown, None), (Readers::Nobody, ms(100)));
+        assert_eq!(wait(Readers::Nobody, None), (Readers::Nobody, ms(20)));
         assert_eq!(
-            run(&mut system, &hello(3), false, AT_APP),
-            Ok(Outcome::Copied)
+            wait(Readers::NotKnown, Some(ms(5))),
+            (Readers::After(ms(5)), ms(25))
         );
-        assert_eq!(system.log, ["offer", "paste", "keep"]);
+        assert_eq!(
+            wait(Readers::After(ms(150)), Some(ms(200))),
+            (Readers::After(ms(200)), ms(220))
+        );
+        assert_eq!(
+            wait(Readers::After(ms(5)), None),
+            (Readers::Nobody, ms(105))
+        );
+    }
+
+    #[test]
+    fn a_clipboard_manager_started_later_is_seen_when_the_clipboard_is_given_back() {
+        let ms = Duration::from_millis;
+        for (manager_reads_after, found) in [
+            (Some(ms(200)), Some(Readers::After(ms(200)))),
+            (Some(ms(400)), None),
+            (None, None),
+        ] {
+            let mut system = Fake {
+                manager_reads_after,
+                ..Fake::default()
+            };
+            assert_eq!(Readers::of_the_clipboard_given_back(&mut system), found);
+        }
     }
 
     #[test]

@@ -41,6 +41,8 @@ mod system;
 #[cfg(target_os = "linux")]
 mod tray;
 #[cfg(target_os = "linux")]
+mod watcher;
+#[cfg(target_os = "linux")]
 mod wayland;
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]

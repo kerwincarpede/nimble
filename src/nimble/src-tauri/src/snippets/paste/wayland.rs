@@ -13,7 +13,10 @@ use wayland_client::{
 use wayland_protocols::ext::data_control::v1::client as ext;
 use wayland_protocols_wlr::data_control::v1::client as wlr;
 
-use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, readable, wayland_front};
+use super::linux::{
+    Content, HINT, Keys, TEXT_TYPES, UNANSWERED, let_others_read, readable, wayland_front,
+};
+use super::readers::{Asked, Watched};
 use super::{Front, System, keyboard};
 
 const READ_LIMIT: Duration = Duration::from_millis(500);
@@ -74,6 +77,7 @@ struct State {
     offers: [Option<Offer>; 2],
     sources: [Option<Source>; 2],
     reads: usize,
+    asked: usize,
     finished: bool,
 }
 
@@ -102,6 +106,7 @@ impl State {
         let Some((_, bytes)) = source.formats.iter().find(|(name, _)| name == mime) else {
             return;
         };
+        self.asked += 1;
         if source.snippet && mime != HINT {
             self.reads += 1;
         }
@@ -224,6 +229,7 @@ pub(super) struct Clipboard {
     device: Device,
     primary: bool,
     saved: [Vec<Format>; 2],
+    offered: Instant,
     keys: Keys,
 }
 
@@ -284,6 +290,7 @@ impl Clipboard {
             device,
             primary,
             saved: [Vec::new(), Vec::new()],
+            offered: Instant::now(),
             keys,
         })
     }
@@ -355,11 +362,25 @@ impl Clipboard {
         });
     }
 
+    fn offered_now(&mut self) {
+        self.offered = Instant::now();
+        self.state.asked = 0;
+    }
+
     fn round(&mut self) -> Result<(), String> {
         self.queue
             .roundtrip(&mut self.state)
             .map(|_| ())
             .map_err(|error| format!("Nimble couldn't reach the desktop. {error}"))
+    }
+}
+
+impl Watched for Clipboard {
+    fn asked(&self) -> Asked {
+        Asked {
+            since_offer: self.offered.elapsed(),
+            times: self.state.asked,
+        }
     }
 }
 
@@ -404,6 +425,7 @@ impl System for Clipboard {
             .map(|mime| ((*mime).to_owned(), bytes.clone()))
             .chain([(HINT.to_owned(), Arc::new(b"secret".to_vec()))])
             .collect();
+        self.offered_now();
         self.set(0, formats.clone(), true);
         if self.primary {
             self.set(1, formats, true);
@@ -444,11 +466,13 @@ impl System for Clipboard {
     }
 
     fn prepare(&mut self) -> Result<(), String> {
-        if self.keys != Keys::Virtual {
-            return self.keys.get_ready(self);
+        if self.keys == Keys::Virtual {
+            let not_noticed_for = keyboard::get_ready()?;
+            self.pump(not_noticed_for);
+        } else {
+            self.keys.get_ready(self)?;
         }
-        let not_noticed_for = keyboard::get_ready()?;
-        self.pump(not_noticed_for);
+        let_others_read(self);
         Ok(())
     }
 
@@ -490,6 +514,7 @@ impl System for Clipboard {
     }
 
     fn restore(&mut self) {
+        self.offered_now();
         for which in 0..self.saved.len() {
             if self.state.sources[which].is_some() {
                 let formats = std::mem::take(&mut self.saved[which]);

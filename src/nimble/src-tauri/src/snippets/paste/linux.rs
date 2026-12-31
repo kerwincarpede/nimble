@@ -1,7 +1,9 @@
 use std::os::fd::{AsFd, AsRawFd};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
+use super::readers::{Readers, Watched};
 use super::{Front, MODIFIERS_LIMIT, Outcome, Start, System, filled, run};
 use crate::keyd::protocol::Keys as Press;
 use crate::snippets::text::Prepared;
@@ -133,7 +135,11 @@ pub(super) fn front() -> Front {
 
 const NO_KEYS: &str = "This desktop doesn't let Nimble press keys.";
 
-pub(super) trait Content: System {
+pub(super) fn let_others_read(clipboard: &mut impl Watched) {
+    Readers::here().let_read(clipboard).remember();
+}
+
+pub(super) trait Content: Watched {
     fn serving(&self) -> bool;
 }
 
@@ -157,10 +163,20 @@ fn serve(work: impl FnOnce(&Reply) + Send + 'static) -> Result<Outcome, String> 
         .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
 }
 
+static TURN: AtomicUsize = AtomicUsize::new(0);
+
 fn work(mut clipboard: impl Content, snippet: &Prepared, start: Start, reply: &Reply) {
+    let turn = TURN.fetch_add(1, SeqCst) + 1;
     let outcome = run(&mut clipboard, snippet, false, start);
     let done = outcome.is_err();
+    let given_back = outcome == Ok(Outcome::Pasted) && clipboard.serving();
     let _ = reply.send(outcome);
+    if given_back
+        && let Some(readers) = Readers::of_the_clipboard_given_back(&mut clipboard)
+        && TURN.load(SeqCst) == turn
+    {
+        readers.remember();
+    }
     while !done && clipboard.serving() {
         clipboard.pump(SERVE_EVERY);
     }

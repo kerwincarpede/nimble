@@ -20,6 +20,20 @@ pub const CASES: &[(&str, Case)] = &[
         let _keyboard = KeyboardLeftPluggedIn::new()?;
         on_sway(wayland::snippet_paste)
     }),
+    (
+        "Sway: a snippet is pasted while a clipboard manager reads too",
+        || {
+            let _keyboard = KeyboardLeftPluggedIn::new()?;
+            on_sway(wayland::snippet_paste_beside_a_clipboard_manager)
+        },
+    ),
+    (
+        "Sway: a snippet stays copied when only a clipboard manager read it",
+        || {
+            let _keyboard = KeyboardLeftPluggedIn::new()?;
+            on_sway(wayland::snippet_read_only_by_a_clipboard_manager)
+        },
+    ),
     ("Sway: the bar reserves its space", bar_reserves_space),
     (
         "Sway: an outer rail reserves its own side, not the top",

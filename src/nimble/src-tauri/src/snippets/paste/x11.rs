@@ -10,8 +10,9 @@ use x11rb::protocol::xproto::{
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
-use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, wayland_front};
-use super::{Front, System, wait};
+use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, let_others_read, wayland_front};
+use super::readers::{Asked, Watched};
+use super::{Front, System};
 use crate::x11_client::values;
 use crate::x11_keys::Mapping;
 
@@ -41,7 +42,6 @@ const INSERT: u32 = 0xff63;
 const LEFT: u32 = 0xff51;
 const REPLY_LIMIT: Duration = Duration::from_millis(500);
 const TAKEN_LIMIT: Duration = Duration::from_secs(1);
-const KEPT_LIMIT: Duration = Duration::from_millis(100);
 const SAVE_LIMIT: Duration = Duration::from_secs(2);
 const HELD: [KeyButMask; 5] = [
     KeyButMask::SHIFT,
@@ -77,6 +77,8 @@ pub(super) struct Clipboard {
     taken_at: u32,
     reads: usize,
     asked: bool,
+    times_asked: usize,
+    offered: Instant,
     keys: Keys,
     shift: u32,
 }
@@ -140,6 +142,8 @@ impl Clipboard {
             taken_at: 0,
             reads: 0,
             asked: false,
+            times_asked: 0,
+            offered: Instant::now(),
             keys,
             shift: LEFT_SHIFT,
         })
@@ -154,6 +158,11 @@ impl Clipboard {
             },
             ..self
         }
+    }
+
+    fn offered_now(&mut self) {
+        self.offered = Instant::now();
+        self.times_asked = 0;
     }
 
     fn next_event(&mut self, until: Instant) -> Option<Event> {
@@ -387,6 +396,7 @@ impl Clipboard {
                 .collect();
             return self.put(request, atom_kind, 32, &bytes);
         }
+        self.times_asked += 1;
         let Some(snippet) = &self.snippet else {
             return self.selections[index]
                 .saved
@@ -500,6 +510,15 @@ fn property_of(request: &SelectionRequestEvent) -> Atom {
     }
 }
 
+impl Watched for Clipboard {
+    fn asked(&self) -> Asked {
+        Asked {
+            since_offer: self.offered.elapsed(),
+            times: self.times_asked,
+        }
+    }
+}
+
 impl Content for Clipboard {
     fn serving(&self) -> bool {
         self.selections.iter().any(|selection| selection.owned)
@@ -559,6 +578,7 @@ impl System for Clipboard {
         self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
         self.snippet = Some(text.as_bytes().to_vec());
         self.asked = false;
+        self.offered_now();
         for selection in &mut self.selections {
             self.conn
                 .set_selection_owner(self.window, selection.atom, self.taken_at)
@@ -600,6 +620,7 @@ impl System for Clipboard {
 
     fn prepare(&mut self) -> Result<(), String> {
         if self.keys == Keys::X11 {
+            let_others_read(self);
             return Ok(());
         }
         let until = Instant::now() + TAKEN_LIMIT;
@@ -610,7 +631,7 @@ impl System for Clipboard {
             self.handle(event);
         }
         self.keys.get_ready(self)?;
-        wait(self, KEPT_LIMIT, |clipboard| clipboard.reads > 0);
+        let_others_read(self);
         Ok(())
     }
 
@@ -649,6 +670,7 @@ impl System for Clipboard {
 
     fn restore(&mut self) {
         self.snippet = None;
+        self.offered_now();
         for selection in &mut self.selections {
             if selection.owned && selection.saved.is_empty() {
                 let _ = self
