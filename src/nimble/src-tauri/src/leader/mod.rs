@@ -1022,7 +1022,9 @@ async fn paste_after_the_menu(
         let _turn = lock(&state.pasting);
         #[cfg(target_os = "linux")]
         let held = held
-            || session == input::Session::X11 && !state.native.menu_keys_given_back(CLOSE_LIMIT);
+            || session == input::Session::X11
+                && !(state.native.menu_keys_given_back(CLOSE_LIMIT)
+                    && state.native.hyper_let_go(HYPER_LIMIT));
         #[cfg(target_os = "linux")]
         let _paused = (session == input::Session::X11
             && state
@@ -1035,6 +1037,8 @@ async fn paste_after_the_menu(
             front,
             held,
             menu_was_open: !matches!(menu, CutMenu::Closed),
+            #[cfg(target_os = "linux")]
+            left_shift_is_hyper: state.native.left_shift_is_hyper(),
         };
         crate::snippets::paste(&handle, snippet, start)
     })
@@ -1381,6 +1385,8 @@ async fn dismiss_capture(app: &AppHandle, id: u64, leaving: Exit) -> Result<usiz
 
 const RETRY_REFUSED: Duration = Duration::from_secs(10);
 const CLOSE_LIMIT: Duration = Duration::from_millis(500);
+#[cfg(target_os = "linux")]
+const HYPER_LIMIT: Duration = Duration::from_secs(3);
 const CLOSE_SETTLE: Duration = Duration::from_millis(50);
 
 #[cfg(all(

@@ -179,7 +179,12 @@ pub(super) fn paste(snippet: Prepared, start: Start) -> Result<Outcome, String> 
             return work(clipboard, &snippet, start, reply);
         }
         match super::x11::Clipboard::connect(keys) {
-            Ok(clipboard) => work(clipboard, &snippet, start, reply),
+            Ok(clipboard) => work(
+                clipboard.away_from_hyper(start.left_shift_is_hyper),
+                &snippet,
+                start,
+                reply,
+            ),
             Err(_) if keys != Keys::X11 => {
                 let _ = reply.send(copy_only(keys, &snippet));
             }

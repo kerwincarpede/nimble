@@ -41,6 +41,8 @@ pub(crate) struct Start {
     pub held: bool,
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub menu_was_open: bool,
+    #[cfg(target_os = "linux")]
+    pub left_shift_is_hyper: bool,
 }
 
 trait System {
@@ -294,6 +296,8 @@ mod tests {
             front,
             held: false,
             menu_was_open: false,
+            #[cfg(target_os = "linux")]
+            left_shift_is_hyper: false,
         }
     }
 

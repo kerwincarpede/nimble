@@ -102,7 +102,9 @@ pub struct NativeInput {
     #[cfg(target_os = "linux")]
     x11_waker: Arc<x11::Waker>,
     #[cfg(target_os = "linux")]
-    x11_menu_keys: Arc<X11MenuKeys>,
+    x11_menu_keys: Arc<X11Keys>,
+    #[cfg(target_os = "linux")]
+    x11_hyper_keys: Arc<X11Keys>,
     #[cfg(target_os = "linux")]
     screen_locked: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(target_os = "windows")]
@@ -126,13 +128,13 @@ struct X11Status {
 
 #[cfg(target_os = "linux")]
 #[derive(Default)]
-struct X11MenuKeys {
+struct X11Keys {
     taken: Mutex<bool>,
     changed: std::sync::Condvar,
 }
 
 #[cfg(target_os = "linux")]
-impl X11MenuKeys {
+impl X11Keys {
     fn set(&self, taken: bool) {
         *lock(&self.taken) = taken;
         self.changed.notify_all();
@@ -317,6 +319,18 @@ impl NativeInput {
     #[cfg(target_os = "linux")]
     pub(super) fn menu_keys_given_back(&self, limit: Duration) -> bool {
         self.x11_menu_keys.given_back(limit)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn hyper_let_go(&self, limit: Duration) -> bool {
+        self.x11_hyper_keys.given_back(limit)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn left_shift_is_hyper(&self) -> bool {
+        lock(&self.rules)
+            .hyper
+            .is_some_and(|hyper| hyper.key == super::hyper::HyperKey::LeftShift)
     }
 
     pub(super) fn set_hyper(&self, config: Option<HyperRuntime>) -> u64 {

@@ -35,7 +35,8 @@ x11rb::atom_manager! {
     }
 }
 
-const SHIFT: u32 = 0xffe1;
+const LEFT_SHIFT: u32 = 0xffe1;
+const RIGHT_SHIFT: u32 = 0xffe2;
 const INSERT: u32 = 0xff63;
 const LEFT: u32 = 0xff51;
 const REPLY_LIMIT: Duration = Duration::from_millis(500);
@@ -76,6 +77,7 @@ pub(super) struct Clipboard {
     reads: usize,
     asked: bool,
     keys: Keys,
+    shift: u32,
 }
 
 struct Unanswered;
@@ -138,7 +140,19 @@ impl Clipboard {
             reads: 0,
             asked: false,
             keys,
+            shift: LEFT_SHIFT,
         })
+    }
+
+    pub(super) fn away_from_hyper(self, left_shift_is_hyper: bool) -> Self {
+        Self {
+            shift: if left_shift_is_hyper {
+                RIGHT_SHIFT
+            } else {
+                LEFT_SHIFT
+            },
+            ..self
+        }
     }
 
     fn next_event(&mut self, until: Instant) -> Option<Event> {
@@ -601,7 +615,7 @@ impl System for Clipboard {
         if self.keys != Keys::X11 {
             return self.keys.paste(self);
         }
-        let [shift, insert] = self.keycodes([SHIFT, INSERT])?;
+        let [shift, insert] = self.keycodes([self.shift, INSERT])?;
         self.press(shift, true)?;
         let pressed = self
             .press(insert, true)

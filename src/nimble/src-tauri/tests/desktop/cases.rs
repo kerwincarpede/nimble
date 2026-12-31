@@ -61,6 +61,11 @@ pub const CASES: &[(&str, Case)] = &[
         "one key pastes its snippet and the front app's snippets are offered",
         snippet_key,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "a snippet from a Hyper chord waits until the Hyper key is let go",
+        snippet_hyper,
+    ),
     (
         "a snippet that is not there yet opens Nimble's closed window to write it",
         snippet_new,
@@ -4032,6 +4037,36 @@ fn snippet_paste() -> Result<(), String> {
     expect_snippets(&mut nimble, "re", &[SNIPPET], SNIPPET)?;
     system.tap("Enter")?;
     closed_or_state(&system, &mut nimble)?;
+    expect_field(&mut windows, 2, "xabcd")?;
+    expect_copied(&mut windows, "the clipboard holds what it did before")?;
+    system.tap("Z")?;
+    expect_field(&mut windows, 2, "xabzcd")
+}
+
+#[cfg(target_os = "linux")]
+fn snippet_hyper() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    let chord = format!(
+        "\n[leaders.quick]\nname = \"Quick keys\"\nhelpMode = \"never\"\ntrigger = {{ key = \"\", mode = \"hyper\" }}\n\n[leaders.quick.keys]\nj = {{ snippet = \"{SNIPPET}\" }}\n"
+    );
+    let settings = nimble.home().join(".config/nimble/settings.toml");
+    let saved = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    std::fs::write(&settings, saved + &chord).map_err(|error| error.to_string())?;
+    wait_until("Nimble reads the Hyper leader", || {
+        let loaded = nimble.leader(json!({ "kind": "load" }))?;
+        Ok(loaded.to_string().contains("Quick keys"))
+    })?;
+    nimble.leader(json!({ "kind": "setHyper", "enabled": true, "key": "capsLock" }))?;
+    leaders_ready(&mut nimble)?;
+    focus_field(&system, &mut windows, 2)?;
+    system.key("CapsLock", true)?;
+    let held = system.tap("J").and_then(|()| {
+        std::thread::sleep(Duration::from_millis(700));
+        expect_field(&mut windows, 2, "x")
+    });
+    system.key("CapsLock", false)?;
+    held?;
     expect_field(&mut windows, 2, "xabcd")?;
     expect_copied(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;

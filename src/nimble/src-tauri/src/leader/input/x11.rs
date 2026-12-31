@@ -25,7 +25,7 @@ use super::super::model::RIGHT_MODIFIERS;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind,
-    NativeInput, X11MenuKeys, X11Status, lock,
+    NativeInput, X11Keys, X11Status, lock,
 };
 use crate::x11_keys::PLACES;
 
@@ -1300,6 +1300,7 @@ struct HyperCapture {
     gate: HyperGate,
     muted: BTreeSet<u8>,
     generation: u64,
+    _taken: TakenKeys,
 }
 
 fn install_hyper(
@@ -1454,10 +1455,10 @@ fn held_elsewhere(status: GrabStatus) -> bool {
     [GrabStatus::ALREADY_GRABBED, GrabStatus::FROZEN].contains(&status)
 }
 
-struct TakenKeys(std::sync::Arc<X11MenuKeys>);
+struct TakenKeys(std::sync::Arc<X11Keys>);
 
 impl TakenKeys {
-    fn new(keys: &std::sync::Arc<X11MenuKeys>) -> Self {
+    fn new(keys: &std::sync::Arc<X11Keys>) -> Self {
         keys.set(true);
         Self(keys.clone())
     }
@@ -1828,6 +1829,7 @@ fn run(driver: &Driver) -> Result<()> {
                         gate: HyperGate::default(),
                         muted: BTreeSet::new(),
                         generation: 0,
+                        _taken: TakenKeys::new(&driver.input.x11_hyper_keys),
                     };
                     let (response, generation) = current
                         .map(|generation| {
@@ -3348,6 +3350,7 @@ mod tests {
                 gate,
                 muted: BTreeSet::new(),
                 generation,
+                _taken: TakenKeys::new(&driver.input.x11_hyper_keys),
             }
         };
         let mut expected: Vec<_> = mods
@@ -3415,6 +3418,7 @@ mod tests {
         }
 
         let mut capture = press(&mut queue);
+        assert!(!driver.input.hyper_let_go(Duration::ZERO));
         simulator.fake(caps, false).unwrap();
         next(&mut queue, caps, false);
         keyboard
@@ -3442,6 +3446,8 @@ mod tests {
                 }
             ]
         );
+        drop(capture);
+        assert!(driver.input.hyper_let_go(Duration::ZERO));
         keyboard.ungrab_hyper(caps).unwrap();
         keyboard
             .restore_xkb_state(XkbLockState { mods: 0, group: 0 })
