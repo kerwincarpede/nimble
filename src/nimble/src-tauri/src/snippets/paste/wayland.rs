@@ -24,6 +24,16 @@ const SAVE_LIMIT: Duration = Duration::from_secs(2);
 const KEY_PAUSE: Duration = Duration::from_millis(8);
 const LEFT_AT_ONCE: usize = 16;
 
+const ONLY_FOR_X11: [&str; 7] = [
+    "TARGETS",
+    "TIMESTAMP",
+    "MULTIPLE",
+    "SAVE_TARGETS",
+    "DELETE",
+    "INSERT_SELECTION",
+    "INSERT_PROPERTY",
+];
+
 type Format = (String, Arc<Vec<u8>>);
 
 #[derive(Clone)]
@@ -233,6 +243,10 @@ pub(super) struct Clipboard {
     keys: Keys,
 }
 
+fn holds_content(mime: &str) -> bool {
+    !ONLY_FOR_X11.contains(&mime)
+}
+
 fn text_type(offered: &[String]) -> Option<&'static str> {
     [
         "text/plain;charset=utf-8",
@@ -309,7 +323,7 @@ impl Clipboard {
         let until = Instant::now() + SAVE_LIMIT;
         let mut saved = Vec::new();
         let mimes = self.state.mimes.get(&offer.id());
-        for mime in mimes.into_iter().flatten() {
+        for mime in mimes.into_iter().flatten().filter(|m| holds_content(m)) {
             if Instant::now() >= until {
                 break;
             }
@@ -549,5 +563,12 @@ mod tests {
         );
         assert_eq!(best(&["text/html", "text/plain"]), Some("text/plain"));
         assert_eq!(best(&["image/png"]), None);
+    }
+
+    #[test]
+    fn a_format_that_apps_never_answer_is_not_waited_for() {
+        let gtk = ["text/plain", "UTF8_STRING", "STRING", "SAVE_TARGETS"];
+        let kept: Vec<_> = gtk.into_iter().filter(|mime| holds_content(mime)).collect();
+        assert_eq!(kept, ["text/plain", "UTF8_STRING", "STRING"]);
     }
 }
