@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { leader as request } from "./api";
-import { filterGroups, typedBy, type SnippetGroup, type SnippetSelector } from "./snippetFilter";
+import { searched, typedBy, type SnippetChoice, type SnippetGroup, type SnippetSelector } from "./snippetFilter";
+import { PAGE } from "./snippetRoom";
 
 interface State {
   session: string;
@@ -8,21 +9,56 @@ interface State {
   at: number;
   selector: SnippetSelector | null;
   error: string | null;
+  early: string[];
+  due: string | null;
 }
 
 export interface SnippetsShown {
   filter: string;
   at: number;
   groups: SnippetGroup[];
-  total: number | null;
+  chosen: SnippetChoice | undefined;
+  selector: SnippetSelector | null;
   error: string | null;
+  due: string | null;
   setFilter: (filter: string) => void;
+  choose: (at: number) => void;
   press: (key: string) => SnippetPress;
 }
 
 export type SnippetPress = { kind: "paste"; name: string } | { kind: "back" } | { kind: "close" } | { kind: "stay" } | { kind: "ignored" };
 
-const blank = (session: string): State => ({ session, filter: "", at: 0, selector: null, error: null });
+export const MOVES = new Set(["ArrowDown", "ArrowUp", "Tab", "Shift+Tab", "Home", "End", "PageDown", "PageUp"]);
+
+const blank = (session: string): State => ({ session, filter: "", at: 0, selector: null, error: null, early: [], due: null });
+
+const entered = (early: string[]) => early.includes("Enter");
+
+function moved(at: number, key: string, count: number): number {
+  switch (key) {
+    case "ArrowDown":
+    case "Tab":
+      return (at + 1) % count;
+    case "ArrowUp":
+    case "Shift+Tab":
+      return (at - 1 + count) % count;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    case "PageDown":
+      return Math.min(count - 1, at + PAGE);
+    case "PageUp":
+      return Math.max(0, at - PAGE);
+  }
+  return at;
+}
+
+function arrived(state: State, selector: SnippetSelector): State {
+  const found = searched(selector, state.filter).flatMap(({ snippets }) => snippets);
+  const at = found.length ? state.early.reduce((place, key) => moved(place, key, found.length), 0) : 0;
+  return { ...state, selector, at, early: [], due: entered(state.early) ? found[at]?.name ?? null : null };
+}
 
 export function useSnippetSelector(session: string | null): SnippetsShown {
   const [state, setState] = useState<State>(() => blank(""));
@@ -31,50 +67,61 @@ export function useSnippetSelector(session: string | null): SnippetsShown {
   const change = (edit: (current: State) => Partial<State>) =>
     setState((current) => {
       const base = current.session === wanted ? current : blank(wanted);
-      return { ...base, ...edit(base) };
+      return entered(base.early) ? base : { ...base, ...edit(base) };
     });
 
   useEffect(() => {
     if (session === null) return;
     let listening = true;
-    const settle = (result: Partial<State>) => {
-      if (listening) setState((current) => ({ ...(current.session === session ? current : blank(session)), ...result }));
+    const settle = (result: (state: State) => State) => {
+      if (listening) setState((current) => result(current.session === session ? current : blank(session)));
     };
-    request({ kind: "snippets" }).then((selector) => settle({ selector }), (error: unknown) => settle({ error: String(error) }));
+    request({ kind: "snippets" }).then(
+      (selector) => settle((current) => arrived(current, selector)),
+      (error: unknown) => settle((current) => ({ ...current, error: String(error), early: [] })),
+    );
     return () => { listening = false; };
   }, [session]);
 
-  const groups = filterGroups(now.selector?.groups ?? [], now.filter);
-  const found = groups.flatMap(({ snippets }) => snippets);
+  const { selector, filter } = now;
+  const groups = useMemo(() => selector ? searched(selector, filter) : [], [selector, filter]);
+  const found = useMemo(() => groups.flatMap(({ snippets }) => snippets), [groups]);
   const at = Math.min(now.at, Math.max(0, found.length - 1));
-  const setFilter = (filter: string) => change(() => ({ filter, at: 0 }));
-  const move = (by: number) => {
-    if (found.length) change(() => ({ at: (at + by + found.length) % found.length }));
-  };
+  const loading = !selector && !now.error;
+  const retype = (edit: (filter: string) => string) => change((current) => ({ filter: edit(current.filter), at: 0, early: [] }));
 
   const press = (key: string): SnippetPress => {
-    switch (key) {
-      case "Escape":
-        return { kind: "close" };
-      case "Enter":
-      case "NumpadEnter":
-        return found[at] ? { kind: "paste", name: found[at].name } : { kind: "stay" };
-      case "ArrowDown":
-        move(1);
-        return { kind: "stay" };
-      case "ArrowUp":
-        move(-1);
-        return { kind: "stay" };
-      case "Backspace":
-        if (!now.filter) return { kind: "back" };
-        change(({ filter }) => ({ filter: [...filter].slice(0, -1).join(""), at: 0 }));
-        return { kind: "stay" };
+    if (key === "Escape") return { kind: "close" };
+    if (key === "Enter" || key === "NumpadEnter") {
+      if (loading) change(({ early }) => ({ early: [...early, "Enter"] }));
+      return found[at] ? { kind: "paste", name: found[at].name } : { kind: "stay" };
+    }
+    if (MOVES.has(key)) {
+      if (loading) change(({ early }) => ({ early: [...early, key] }));
+      else if (found.length) change(() => ({ at: moved(at, key, found.length) }));
+      return { kind: "stay" };
+    }
+    if (key === "Backspace") {
+      if (!filter) return { kind: "back" };
+      retype((typed) => [...typed].slice(0, -1).join(""));
+      return { kind: "stay" };
     }
     const typed = typedBy(key);
     if (!typed) return { kind: "ignored" };
-    change(({ filter }) => ({ filter: filter + typed, at: 0 }));
+    retype((before) => before + typed);
     return { kind: "stay" };
   };
 
-  return { filter: now.filter, at, groups, total: now.selector?.total ?? null, error: now.error, setFilter, press };
+  return {
+    filter,
+    at,
+    groups,
+    chosen: found[at],
+    selector,
+    error: now.error,
+    due: now.due,
+    setFilter: (text) => retype(() => text),
+    choose: (place) => change(() => ({ at: place })),
+    press,
+  };
 }

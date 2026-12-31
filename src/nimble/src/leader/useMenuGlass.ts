@@ -9,6 +9,7 @@ const ISLANDS = [
   ".ov-panel:not(.waiting) > :is(.ov-message, .ov-path)",
   ".ov-panel:not(.waiting, .long) .ov-column",
   ".long:not(.waiting) > .ov-wells i",
+  ".ov-snippets > :is(.ov-seek, .ov-body, .ov-foot)",
   ...NOTES,
 ].join(", ");
 

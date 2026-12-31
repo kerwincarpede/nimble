@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterGroups, matching, preview, typedBy, type SnippetGroup } from "./snippetFilter";
+import { appsLabel, excerpt, filterGroups, marksOf, matching, preview, searched, typedBy, type SnippetGroup } from "./snippetFilter";
 
 const groups: SnippetGroup[] = [
   { title: "Slack", snippets: [{ name: "Stand-up", text: "Yesterday, the résumé", apps: [] }, { name: "Résumé link", text: "https://example.com", apps: [] }] },
@@ -27,6 +27,46 @@ describe("snippet filter", () => {
     expect(found("link slack")).toEqual(["Meeting link"]);
     expect(found("x")).toEqual(["Express"]);
     expect(matching(saved, " ")).toBe(saved);
+  });
+
+  it("puts the group with the closest name first", () => {
+    expect(names("a")).toEqual([["Everywhere", "Address", "Sign-off"], ["Slack", "Stand-up", "Résumé link"]]);
+  });
+
+  it("searches other apps only while there is a filter, and lists them last", () => {
+    const elsewhere = [{ name: "Address in Paris", text: "", apps: ["Mail"] }];
+    const selector = { groups, elsewhere, total: 5, problem: null };
+    expect(searched(selector, " ")).toBe(groups);
+    expect(searched(selector, "address").map(({ title }) => title)).toEqual(["Everywhere", "Other apps"]);
+    expect(searched(selector, "paris")).toEqual([{ title: "Other apps", snippets: elsewhere, elsewhere: true }]);
+  });
+
+  it("marks what matched in a name", () => {
+    const marked = (name: string, filter: string, text = "") => {
+      let shown = name;
+      for (const [from, to] of marksOf({ name, text, apps: [] }, filter).reverse()) shown = `${shown.slice(0, from)}[${shown.slice(from, to)}]${shown.slice(to)}`;
+      return shown;
+    };
+    expect(marked("Résumé intro", "resume")).toBe("[Résumé] intro");
+    expect(marked("Re\u0301sume\u0301 intro", "resume")).toBe("[Re\u0301sume\u0301] intro");
+    expect(marked("Old PR review", "review pr")).toBe("Old [PR] [review]");
+    expect(marked("PR review", "prr")).toBe("[PR] [r]eview");
+    expect(marked("Express", "press")).toBe("Ex[press]");
+    expect(marked("Address", "address add")).toBe("[Address]");
+    expect(marked("👋 Hello", "hello")).toBe("👋 [Hello]");
+    expect(marked("한글", "하")).toBe("[한]글");
+    expect(marked("Sign-off", "regards", "Kind regards")).toBe("Sign-off");
+    expect(marked("Sign-off", "sign regards", "Kind regards")).toBe("[Sign]-off");
+    expect(marked("Sign-off", " ")).toBe("Sign-off");
+    expect(marked("Sign-off", "zzz")).toBe("Sign-off");
+  });
+
+  it("names a snippet's apps in little room", () => {
+    expect([[], ["Mail"], ["Slack", "Teams", "Mail"]].map(appsLabel)).toEqual(["", "Mail", "Slack +2"]);
+  });
+
+  it("keeps line breaks in an excerpt, without runs of empty lines", () => {
+    expect(excerpt("\n  \nHi\n\n \n\nthere\nyou\n\n")).toBe("Hi\n\nthere\nyou");
   });
 
   it("shows a snippet's text on one line", () => {

@@ -1,5 +1,5 @@
 import userEvent from "@testing-library/user-event";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../test/mockCommands";
 import Overlay from "./Overlay";
@@ -12,17 +12,24 @@ const leader: Leader = {
   trigger: { key: "MetaRight", mode: "tap", holdMs: 300 },
   helpMode: "never",
   helpDelayMs: 2000,
-  items: [{ type: "snippets", key: "s", label: "Snippets" }],
+  items: [{ type: "snippets", key: "s", label: "Snippets" }, { type: "snippet", key: "e", label: "Address", snippet: "Address" }],
 };
+const everywhere = (name: string, text: string) => ({ name, text, apps: [] });
 const saved: SnippetSelector = {
-  total: 3,
+  total: 5,
+  problem: null,
   groups: [
-    { title: "Slack", snippets: [{ name: "Stand-up", text: "Yesterday\nToday" }] },
-    { title: "Everywhere", snippets: [{ name: "Address", text: "1 Main Road" }, { name: "Sign-off", text: "Kind regards" }] },
+    { title: "Slack", snippets: [{ name: "Stand-up", text: "Yesterday\nToday", apps: ["Slack"] }] },
+    { title: "Everywhere", snippets: [everywhere("Address", "1 Main Road"), everywhere("Sign-off", "Kind regards")] },
   ],
+  elsewhere: [{ name: "Docker clean-up", text: "docker system prune", apps: ["Terminal", "iTerm2"] }, { name: "Réponse", text: "Bonjour", apps: ["Mail"] }],
 };
+const nothing: SnippetSelector = { groups: [], elsewhere: [], total: 0, problem: null };
+const many = (count: number): SnippetSelector => ({
+  ...nothing, total: count, groups: [{ title: "Everywhere", snippets: Array.from({ length: count }, (_, at) => everywhere(`Snippet ${at + 1}`, `Text ${at + 1}`)) }],
+});
 
-function open({ selector = saved, capture, path = [], paste }: { selector?: SnippetSelector; capture?: number; path?: string[]; paste?: () => null } = {}) {
+function open({ selector = saved, capture, path = [], paste }: { selector?: SnippetSelector | Promise<SnippetSelector>; capture?: number; path?: string[]; paste?: () => null } = {}) {
   const calls = mockCommands({
     leader_request: ({ request }) => {
       if (request.kind === "snippets") return selector;
@@ -123,15 +130,159 @@ describe("the Snippets selector", () => {
   });
 
   it("says when there is nothing to choose", async () => {
-    open({ path: ["s"], selector: { groups: [], total: 0 } });
+    open({ path: ["s"], selector: nothing });
     expect(await screen.findByText(/No snippets yet/)).toBeInTheDocument();
   });
 
-  it("says when no snippet works here or matches", async () => {
-    open({ path: ["s"], selector: { groups: [], total: 2 } });
+  it("finds snippets for other apps once you type, and says so when none work here", async () => {
+    const user = userEvent.setup();
+    const { sent } = open({ path: ["s"], selector: { ...saved, groups: [], total: 2 } });
     expect(await screen.findByText("No snippets for this app.")).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("combobox"), "z");
+    expect(screen.getByText("Type to search all your snippets.")).toBeInTheDocument();
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    await user.keyboard("prune");
+    const others = screen.getByRole("group", { name: "Other apps" });
+    expect(within(others).getByRole("option", { name: "Docker clean-up" })).toHaveTextContent("Terminal +1");
+    expect(chosen()).toHaveAccessibleDescription("Terminal, iTerm2: docker system prune");
+    await user.keyboard("zz");
     expect(screen.getByText("No snippet matches.")).toBeInTheDocument();
+    await user.keyboard("{Backspace}{Backspace}{Enter}");
+    expect(sent("pasteSnippet")).toEqual([expect.objectContaining({ name: "Docker clean-up" })]);
+  });
+
+  it("keeps other apps out of the list until you type, then puts them last", async () => {
+    const user = userEvent.setup();
+    open({ path: ["s"] });
+    await screen.findAllByRole("option");
+    const titles = () => screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"));
+    expect(titles()).toEqual(["Slack", "Everywhere"]);
+    await user.keyboard("o");
+    expect(titles()).toEqual(["Everywhere", "Slack", "Other apps"]);
+  });
+
+  it("marks the letters that match, accents included, and counts what is left", async () => {
+    const user = userEvent.setup();
+    open({ path: ["s"] });
+    await screen.findAllByRole("option");
+    expect(screen.queryByText(/ of 5/)).not.toBeInTheDocument();
+    await user.keyboard("repo");
+    expect(screen.getByRole("option", { name: "Réponse" }).querySelector("mark")).toHaveTextContent(/^Répo$/);
+    expect(screen.getByRole("status")).toHaveTextContent("1 of 5 snippets");
+    expect(screen.getByText("1 of 5")).toBeVisible();
+  });
+
+  it("shows the chosen snippet's text on its own lines", async () => {
+    const user = userEvent.setup();
+    open({ path: ["s"], selector: { ...saved, groups: [{ title: "Slack", snippets: [{ name: "Reply", text: "\nHi\n\n\n\nThanks\n", apps: ["Slack"] }, everywhere("Other", "Bye")] }] } });
+    await screen.findAllByRole("option");
+    const shown = () => document.querySelector(".ov-peek")?.textContent;
+    expect(shown()).toBe("Hi\n\nThanks");
+    await user.keyboard("{ArrowDown}");
+    expect(shown()).toBe("Bye");
+  });
+
+  it.each([["typed", undefined], ["captured", 4]])("moves the choice with every list key when keys are %s", async (_, capture) => {
+    const user = userEvent.setup();
+    const { native } = open({ path: ["s"], capture, selector: many(40) });
+    await screen.findAllByRole("option");
+    const press = async (key: string) => {
+      if (capture !== undefined) await native(key);
+      else await user.keyboard(key === "Shift+Tab" ? "{Shift>}{Tab}{/Shift}" : `{${key}}`);
+    };
+    for (const [key, name] of [["Tab", 2], ["Shift+Tab", 1], ["Shift+Tab", 40], ["Tab", 1], ["PageDown", 7], ["PageUp", 1], ["PageUp", 1], ["End", 40], ["PageDown", 40], ["PageUp", 34], ["Home", 1]] as const) {
+      await press(key);
+      expect(chosen(), key).toHaveAccessibleName(`Snippet ${name}`);
+      expect(screen.getByRole("combobox")).toHaveAttribute("aria-activedescendant", chosen()?.id);
+    }
+    if (capture === undefined) expect(screen.getByRole("combobox")).toHaveFocus();
+  });
+
+  it("keeps moving while an arrow is held, but takes the key that opened it once", async () => {
+    open({ path: ["s"] });
+    await screen.findAllByRole("option");
+    const filter = screen.getByRole("combobox");
+    fireEvent.keyDown(filter, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.keyDown(filter, { key: "ArrowDown", code: "ArrowDown" });
+    expect(chosen()).toHaveAccessibleName("Sign-off");
+    fireEvent.keyDown(filter, { key: "s", code: "KeyS" });
+    expect(fireEvent.keyDown(filter, { key: "s", code: "KeyS" })).toBe(false);
+  });
+
+  it("follows a pointer that moves, not a list that scrolls under it", async () => {
+    open({ path: ["s"] });
+    const address = await screen.findByRole("option", { name: "Address" });
+    fireEvent.pointerMove(address, { clientX: 40, clientY: 90 });
+    expect(chosen()).toHaveAccessibleName("Stand-up");
+    fireEvent.pointerMove(address, { clientX: 40, clientY: 91 });
+    expect(chosen()).toHaveAccessibleName("Address");
+    await userEvent.keyboard("{ArrowDown}");
+    fireEvent.pointerMove(address, { clientX: 40, clientY: 91 });
+    expect(chosen()).toHaveAccessibleName("Sign-off");
+    expect(screen.getAllByRole("option", { selected: true })).toHaveLength(1);
+  });
+
+  it("keeps the keys pressed before the snippets arrive", async () => {
+    const user = userEvent.setup();
+    let load: (selector: SnippetSelector) => void = () => {};
+    const { sent } = open({ path: ["s"], selector: new Promise((done) => { load = done; }) });
+    await user.keyboard("d{ArrowDown}{Enter}x");
+    expect(sent("pasteSnippet")).toEqual([]);
+    await act(async () => load(saved));
+    expect(sent("pasteSnippet")).toEqual([expect.objectContaining({ name: "Address" })]);
+  });
+
+  it("does not paste for an early Enter when nothing matches", async () => {
+    const user = userEvent.setup();
+    let load: (selector: SnippetSelector) => void = () => {};
+    const { sent } = open({ path: ["s"], selector: new Promise((done) => { load = done; }) });
+    await user.keyboard("zzz{Enter}");
+    await act(async () => load(saved));
+    expect(screen.getByText("No snippet matches.")).toBeInTheDocument();
+    await user.keyboard("{Backspace}{Backspace}{Backspace}");
+    expect(chosen()).toHaveAccessibleName("Stand-up");
+    expect(sent("pasteSnippet")).toEqual([]);
+  });
+
+  it("draws only the rows near the choice, and still counts them all", async () => {
+    const user = userEvent.setup();
+    open({ path: ["s"], selector: many(1000) });
+    expect((await screen.findAllByRole("option")).length).toBeLessThan(40);
+    await user.keyboard("{End}");
+    expect(chosen()).toHaveAccessibleName("Snippet 1000");
+    expect(chosen()).toHaveAttribute("aria-posinset", "1000");
+    expect(chosen()).toHaveAttribute("aria-setsize", "1000");
+    expect(screen.getAllByRole("option").length).toBeLessThan(80);
+  });
+
+  it("warns when it lists the last good copy", async () => {
+    open({ path: ["s"], selector: { ...saved, problem: "Using the last good copy of your snippets." } });
+    expect(await screen.findByText("Using the last good copy of your snippets.")).toBeVisible();
+    expect(screen.getByRole("combobox")).toHaveAccessibleDescription("Using the last good copy of your snippets.");
+  });
+
+  it("shows a real error apart from an empty list", async () => {
+    open({ path: ["s"], selector: Promise.reject(new Error("line 4: a snippet must be text.")) });
+    expect(await screen.findByText(/line 4: a snippet must be text/)).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveClass("bad");
+    expect(screen.queryByText("No snippets yet.")).not.toBeInTheDocument();
+  });
+
+  it("goes back with its button, and shows the keys it answers", async () => {
+    open({ path: ["s"], selector: many(3) });
+    await screen.findAllByRole("option");
+    for (const hint of ["Choose", "Paste", "Back"]) expect(screen.getByText(hint)).toBeVisible();
+    await userEvent.keyboard("s");
+    expect(screen.queryByText("Back")).not.toBeInTheDocument();
+    expect(screen.getByText("Close")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("pastes a named snippet from its own key without the selector", async () => {
+    const { sent } = open();
+    await userEvent.keyboard("e");
+    expect(sent("run")).toEqual([expect.objectContaining({ keys: ["e"] })]);
+    expect(sent("snippets")).toEqual([]);
   });
 
   it("shows why a paste failed", async () => {
