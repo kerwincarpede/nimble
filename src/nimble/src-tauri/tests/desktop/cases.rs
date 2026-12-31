@@ -18,7 +18,7 @@ use crate::{
     scrolling::{self, Strip},
     session::{
         BENCH, Frame, HELD_CUT_KEY, HIGHLIGHT_WIDTH, LAUNCHED_WINDOW, LEADER_KEY, LOGIN_ARG,
-        Nimble, OTHER_WINDOW, SavedBench, TestWindows, add_snippet,
+        Nimble, OTHER_WINDOW, SNIPPET, SNIPPET_HERE, SavedBench, TestWindows, add_snippet,
         offers_the_front_app_s_snippets, settled, title, wait_until, wait_within,
     },
     system::System,
@@ -3997,22 +3997,35 @@ fn snippet_key() -> Result<(), String> {
     expect_field(&mut windows, 2, "xabzcd")
 }
 
+fn expect_snippets(
+    nimble: &mut Nimble,
+    filter: &str,
+    choices: &[&str],
+    chosen: &str,
+) -> Result<(), String> {
+    wait_until(&format!("{filter:?} finds {choices:?}"), || {
+        let view = menu_view(nimble)?;
+        let found = view["list"] == "Snippets"
+            && view["filter"] == filter
+            && view["choices"] == json!(choices)
+            && view["chosen"] == chosen;
+        if found {
+            Ok(true)
+        } else {
+            Err(format!("The menu shows {view}."))
+        }
+    })
+}
+
 fn snippet_paste() -> Result<(), String> {
     let system = System::open()?;
     let (mut nimble, mut windows) = snippet_field(&system)?;
     open_text_menu(&system)?;
     system.tap("S")?;
-    wait_until("the snippet is listed", || {
-        let view = menu_view(&mut nimble)?;
-        let listed = view["buttons"].as_array().map_or(0, Vec::len) == 3;
-        if view["path"] == json!(["Text menu", "Snippets"]) && listed {
-            Ok(true)
-        } else {
-            Err(format!("The menu shows {view}."))
-        }
-    })?;
+    expect_snippets(&mut nimble, "", &[SNIPPET_HERE, SNIPPET], SNIPPET_HERE)?;
     system.tap("R")?;
     system.tap("E")?;
+    expect_snippets(&mut nimble, "re", &[SNIPPET], SNIPPET)?;
     system.tap("Enter")?;
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabcd")?;

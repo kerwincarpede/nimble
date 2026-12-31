@@ -347,10 +347,14 @@ mod probe {
                     animation.playState === "running" &&
                     Number.isFinite(animation.effect?.getComputedTiming().endTime)),
                 path: [...document.querySelectorAll(".ov-crumbs b")].map(name => name.textContent),
+                list: document.querySelector('[role="listbox"]')?.getAttribute("aria-label"),
+                filter: document.querySelector('[role="combobox"]')?.value,
+                choices: [...document.querySelectorAll('[role="option"]')].map(choice => choice.getAttribute("aria-label")),
+                chosen: document.querySelector('[role="option"][aria-selected="true"]')?.getAttribute("aria-label"),
                 buttons: [...document.querySelectorAll('[role="dialog"] button')].map(button => {
                     const rect = button.getBoundingClientRect();
                     return {
-                        label: button.querySelector("span")?.textContent,
+                        label: button.getAttribute("aria-label") ?? button.querySelector("span")?.textContent,
                         x: (rect.left + rect.width / 2) / innerWidth,
                         y: (rect.top + rect.height / 2) / innerHeight,
                     };

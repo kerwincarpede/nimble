@@ -935,7 +935,7 @@ impl Drop for Terminal {
 }
 
 pub const SNIPPET: &str = "Test reply";
-const SNIPPET_HERE: &str = "Local";
+pub const SNIPPET_HERE: &str = "Local";
 const SNIPPET_ELSEWHERE: &str = "Distant";
 
 pub fn offers_the_front_app_s_snippets(nimble: &mut Nimble) -> Result<bool, String> {
