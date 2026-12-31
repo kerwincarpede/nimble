@@ -19,7 +19,8 @@ import { CAPS_LOCK_EVENT, leader as request } from "./api";
 import { useInstalledApps } from "../workspace/apps";
 import { sameAppIdentity } from "../workspace/layouts";
 import { targetLabel } from "./targetLabel";
-import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedItem, workspaceLabel, type Kind } from "./keymap";
+import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedItem, withSnippet, workspaceLabel, type Kind } from "./keymap";
+import SnippetField from "./SnippetField";
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
@@ -281,6 +282,7 @@ interface ItemProps {
   onDoes?: (value: string) => void;
   /** The Workspaces an Open app item can open on. Left out where Nimble can't manage windows. */
   workspaces?: { id?: string; name: string }[];
+  autoFocus?: "key" | "snippet";
 }
 
 const KIND_GROUPS: { group: string; kinds: Kind[] }[] = [
@@ -313,7 +315,7 @@ function OpensOn({ id, value, workspaces, onChange }: { id: string; value: strin
   );
 }
 
-export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, onDoes, workspaces }: ItemProps) {
+export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, onDoes, workspaces, autoFocus }: ItemProps) {
   const host = useHost();
   const { platform } = host;
   const ids = useId();
@@ -328,6 +330,11 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   const benchRunsCommand = runsCompositorCommand(host, bench ?? {});
   const held = item.type === "submenu" ? countItems(item.items) : 0;
   const [asking, setAsking] = useState<string | null>(null);
+  const keyCap = useRef<HTMLButtonElement>(null);
+  const [arriving] = useState(autoFocus);
+  useEffect(() => {
+    if (arriving === "key") keyCap.current?.focus();
+  }, [arriving]);
   const convert = (value: string) => {
     const next = KINDS.find((entry) => entry.kind === value)?.kind;
     if (next) onChange(convertItem(item, next, platform, item.type === "workspace" ? profiles.find((p) => p.id === item.profileId)?.name : undefined));
@@ -376,7 +383,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
   return (
     <>
       <div className="insp-key">
-        <button type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={(event) => {
+        <button ref={keyCap} type="button" className={`kc lg${duplicate ? " bad" : ""}${listening ? " listening" : ""}`} aria-label={listening ? "Listening. Press the key you want. Esc to stop." : `Key ${isNamedKey(item.key) ? keySpoken(item.key, platform) : item.key}. Click, then press a new key.`} onClick={(event) => {
           event.currentTarget.focus();
           listen();
         }} onKeyDown={recordKey} onBlur={() => setListening(false)}>
@@ -446,6 +453,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
             : "Restores the current Bench's declared window placements."}
         </p>
       )}
+      {item.type === "snippet" && <SnippetField value={item.snippet} autoFocus={autoFocus === "snippet"} onChange={(name) => onChange(withSnippet(item, name))} />}
       {item.type === "snippets" && <p className="msg">Lists the snippets for the app in front, then pastes the one you choose. Add them on the Snippets page.</p>}
       {item.type === "submenu" && (
         <>

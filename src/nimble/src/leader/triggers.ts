@@ -270,16 +270,23 @@ export interface WorkspacePath {
   mode: "activate" | "switch" | "restore";
 }
 
+export interface ItemPath {
+  leader: Leader;
+  keys: string[];
+  item: MenuItem;
+}
+
+export function itemPaths(leaders: Leader[], wanted: (item: MenuItem) => boolean): ItemPath[] {
+  const within = (leader: Leader, items: MenuItem[], above: string[]): ItemPath[] => items.flatMap((item) => {
+    const keys = [...above, item.key];
+    return [...(wanted(item) ? [{ leader, keys, item }] : []), ...(item.type === "submenu" ? within(leader, item.items, keys) : [])];
+  });
+  return leaders.flatMap((leader) => within(leader, leader.items, []));
+}
+
 export function workspacePaths(leaders: Leader[], profileId: string): WorkspacePath[] {
-  const found: WorkspacePath[] = [];
-  const walk = (leader: Leader, items: MenuItem[], keys: string[]) => {
-    for (const item of items) {
-      if (item.type === "workspace" && item.profileId === profileId) found.push({ leader, keys: [...keys, item.key], mode: item.mode });
-      if (item.type === "submenu") walk(leader, item.items, [...keys, item.key]);
-    }
-  };
-  for (const leader of leaders) walk(leader, leader.items, []);
-  return found;
+  return itemPaths(leaders, () => true).flatMap(({ leader, keys, item }) =>
+    item.type === "workspace" && item.profileId === profileId ? [{ leader, keys, mode: item.mode }] : []);
 }
 
 export function menusOf(items: MenuItem[], path: string[] = [], label = "Top of the menu"): { path: string[]; label: string }[] {

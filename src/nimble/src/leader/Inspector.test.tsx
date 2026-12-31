@@ -926,7 +926,7 @@ describe("ItemSettings", () => {
     await user.click(screen.getByRole("combobox", { name: "Does" }));
     const list = screen.getByRole("listbox");
     expect(within(list).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "Open app", "Open folder", "Open website", "Run command", "Paste snippet",
+      "Open app", "Open folder", "Open website", "Run command", "Paste a snippet", "Find a snippet",
       "Launch Bench", "Switch Bench", "Previous Bench", "Reapply Bench", "Rearrange windows",
       "Open menu",
     ]);

@@ -160,7 +160,7 @@ export function rememberGrouping(grouping: Grouping) {
   remember(GROUPING_KEY, grouping);
 }
 
-const TYPES: Partial<Record<Kind, string>> = { app: "Apps", url: "Websites", folder: "Folders", cmd: "Commands" };
+const TYPES: Partial<Record<Kind, string>> = { app: "Apps", url: "Websites", folder: "Folders", cmd: "Commands", snippet: "Snippets", snippets: "Snippets" };
 
 export function sectionsOf(things: Thing[], grouping: Grouping): Section[] {
   const titleOf: Record<Grouping, (thing: Thing) => string> = {
@@ -169,7 +169,7 @@ export function sectionsOf(things: Thing[], grouping: Grouping): Section[] {
     shortcuts: ({ cuts }) => (cuts.length ? "With shortcuts" : "Without shortcuts"),
     type: ({ kind }) => TYPES[kind] ?? "Benches",
   };
-  return ["", "Open now", "Not open", "With shortcuts", "Without shortcuts", ...Object.values(TYPES), "Benches"]
+  return ["", "Open now", "Not open", "With shortcuts", "Without shortcuts", ...new Set(Object.values(TYPES)), "Benches"]
     .map((title) => ({ title, things: things.filter((thing) => titleOf[grouping](thing) === title) }))
     .filter((section) => section.things.length > 0);
 }

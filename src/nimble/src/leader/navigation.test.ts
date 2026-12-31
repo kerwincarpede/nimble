@@ -135,3 +135,18 @@ describe("leader navigation", () => {
     expect(restorable({ id: "w", name: "W", items: [], layouts: [{ platform: "linux", displays: [], placements: [placement] }] })).toBe(true);
   });
 });
+
+describe("a cut that pastes one snippet", () => {
+  const cut: MenuItem = { type: "snippet", key: "e", label: "Email address", snippet: "Email address" };
+
+  it("runs at once, without opening the selector", () => {
+    expect(step([cut], [], "e")).toEqual({ kind: "run", keys: ["e"], label: "Email address" });
+    expect(breadcrumbs([cut], ["e"])).toEqual([]);
+  });
+
+  it("needs a snippet and a label before it can be saved", () => {
+    expect(menuProblem([cut])).toBeNull();
+    expect(menuProblem([{ ...cut, label: "Paste a snippet", snippet: "" }])).toBe("Paste a snippet: choose a snippet.");
+    expect(menuProblem([{ ...cut, label: " " }])).toBe("Give the action a label.");
+  });
+});

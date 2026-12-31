@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import { unavailableTargets } from "../runtime/types";
+import { mockCommands } from "../test/mockCommands";
 import type { Profile } from "../workspace/api";
 import MenuTree from "./MenuTree";
 import type { Leader, MenuItem } from "./types";
+import { forgetSavedSnippets } from "./useSavedSnippets";
 
 const slack: MenuItem = {
   type: "action",
@@ -243,4 +245,16 @@ describe("MenuTree", () => {
       expect(onMove).not.toHaveBeenCalled();
     });
   });
+});
+
+it("says what a snippet cut pastes, and when its snippet was removed", async () => {
+  forgetSavedSnippets();
+  mockCommands({ snippets_request: () => ({ snippets: [{ name: "Email address", text: "me@example.com", apps: [] }], recoveredFrom: null }) });
+  const cut = (key: string, label: string, snippet: string): MenuItem => ({ type: "snippet", key, label, snippet });
+  show({ leader: { ...leader, items: [cut("e", "Email address", "Email address"), cut("w", "Write to me", "Email address"), cut("n", "New", ""), cut("o", "Old one", "Old signature")] } });
+  expect(await screen.findByText("Snippet removed")).toBeInTheDocument();
+  expect(row("Old one")).toHaveTextContent("Snippet removed");
+  expect(row("Email address")).toHaveTextContent("Pastes a snippet");
+  expect(row("Write to me")).toHaveTextContent("Pastes Email address");
+  expect(row("New")).toHaveTextContent("No snippet chosen");
 });

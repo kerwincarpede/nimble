@@ -32,6 +32,10 @@ export interface Copied {
 
 const DIRECT_KIND = { kind: "workspace", name: "Workspace", does: "Workspace or window action" } as const;
 
+function tagOf(kind: MapKind | null) {
+  return kind === "snippet" ? "snippets" : kind;
+}
+
 function iconOf(kind: MapKind) {
   return kind === "workspace" ? "tiles" : KIND_ICONS[kind];
 }
@@ -136,7 +140,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
   }
   for (const code of heldCodes) marks.set(code, [{ leader, me: true, text: "Leader" }, ...(marks.get(code) ?? [])]);
   const held: Copied | null = copied ?? (clipboard && { label: labelOf(clipboard), kind: kindOf(clipboard, platform) });
-  const kinds = [...(direct ? [DIRECT_KIND] : []), ...KINDS];
+  const kinds = [...(direct ? [DIRECT_KIND] : []), ...KINDS.filter(({ kind }) => tagOf(kind) === kind)];
   const [only, setOnly] = useState<MapKind | null>(null);
   const popover = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -318,7 +322,7 @@ export default function KeyboardMap({ leader, leaders, path, selectedKey, adding
       <button
         key={slot?.code ?? `other-${ch}`}
         type="button"
-        className={`kk ${assigned ? `typed ty-${kind}` : "free"}${only && kind !== only ? " dim" : ""}${selected ? " sel" : ""}${item && dup.has(ch) ? " dup" : ""}${markClass(found)}${sized(slot, cap)}${drag}`}
+        className={`kk ${assigned ? `typed ty-${kind}` : "free"}${only && tagOf(kind) !== only ? " dim" : ""}${selected ? " sel" : ""}${item && dup.has(ch) ? " dup" : ""}${markClass(found)}${sized(slot, cap)}${drag}`}
         style={{ "--i": i, ...(slot ? place(slot) : {}) } as CSSProperties}
         aria-label={`${hyperRoot ? "Hyper + " : ""}${slot?.name ?? keySpoken(ch, platform)}, ${name}${leaderWords(found)}`}
         aria-pressed={selected || undefined}

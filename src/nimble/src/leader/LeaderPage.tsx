@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Icon } from "../app/icons";
+import { Icon, type IconName } from "../app/icons";
 import Menu from "../app/Menu";
 import HyperMark from "../app/HyperMark";
 import { keycapLabel } from "../app/keys";
@@ -8,6 +8,7 @@ import { useToast } from "../app/toast";
 import { workspaceLayer } from "../live-workspaces/keyBindings";
 import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
 import { useWorkspaces } from "../workspace/useWorkspaces";
+import { placeCut, type CutToAdd, type PlacedCut } from "./addCut";
 import { IDEAS, ideaItems, ideaKeys, type IdeaName } from "./ideas";
 import { ItemSettings } from "./Inspector";
 import { useBand } from "./band";
@@ -38,13 +39,17 @@ import "./leader.css";
 export interface LeaderFocus {
   leaderId?: string | null;
   keys?: string[];
-  add?: { kind: "snippets" } | { kind: "snippet"; snippet: string };
+  add?: CutToAdd;
 }
 
-const ADD_KINDS: { kind: Kind; title: string; text: string; icon: "app" | "launch" | "paste" | "menu" }[] = [
+const answered = new WeakSet<LeaderFocus>();
+const NO_FREE_KEY = "This menu has no free key. Change a key or add a menu.";
+
+const ADD_KINDS: { kind: Kind; title: string; text: string; icon: IconName }[] = [
   { kind: "app", title: "Action", text: "Opens an app, folder or website, or runs a command", icon: "app" },
   { kind: "launch", title: "Bench", text: "Launches, switches, goes back or rearranges windows", icon: "launch" },
-  { kind: "snippets", title: "Snippets", text: "Finds text you saved and pastes it", icon: "paste" },
+  { kind: "snippet", title: "Paste a snippet", text: "Pastes one snippet you choose", icon: "paste" },
+  { kind: "snippets", title: "Snippets", text: "Finds text you saved and pastes it", icon: "search" },
   { kind: "menu", title: "Menu", text: "Holds more items behind one key", icon: "menu" },
 ];
 
@@ -77,6 +82,9 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const [hyperOpen, setHyperOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [workspaceKeyOpen, setWorkspaceKeyOpen] = useState(false);
+  const [wantedCut, setWantedCut] = useState(() => (focus?.add && !answered.has(focus) ? focus.add : null));
+  const [placed, setPlaced] = useState<PlacedCut | null>();
+  const [arrival, setArrival] = useState<{ at: string; on: "key" | "snippet" } | null>(null);
   const [clipboard, setClipboard] = useKeyClipboard();
   const centre = useRef<HTMLElement>(null);
   const leader = leaders.find(({ id }) => id === leaderId) ?? leaders[0] ?? null;
@@ -102,6 +110,28 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const newMain = () => {
+    const native = !wayland && (platform !== "linux" || !!status?.nativeInput);
+    return newLeader("Main", suggestedTriggers(platform, native, status?.suggestions ?? [], status?.hyper)[0]);
+  };
+  if (config && wantedCut) {
+    const next = placeCut(config.leaders, wantedCut, platform, newMain);
+    setWantedCut(null);
+    setPlaced(next);
+    if (next) {
+      setLeaderId(next.leaderId);
+      setLevel(next.path.slice(0, -1));
+      setSelected(next.path);
+      setArrival({ at: next.path.join(" "), on: "key" });
+    }
+  }
+  useEffect(() => {
+    if (placed === undefined || !focus || answered.has(focus)) return;
+    answered.add(focus);
+    if (!placed) toast(NO_FREE_KEY, "warn");
+    else if (placed.leaders) edit({ leaders: placed.leaders });
+  }, [placed, focus, edit, toast]);
 
   if (!config) {
     return (
@@ -131,6 +161,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   };
   const select = (path: string[] | "root") => {
     setAdding(null);
+    setArrival(null);
     setSelected(path);
     if (path === "root") return;
     const parent = path.slice(0, -1);
@@ -160,8 +191,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
   const main = !isHyper && leader ? leader : leaders.find(({ trigger }) => trigger.mode !== "hyper");
   const ensureMain = () => {
     if (main) return chooseLeader(main.id);
-    const native = !wayland && (platform !== "linux" || !!status?.nativeInput);
-    const next = newLeader("Main", suggestedTriggers(platform, native, status?.suggestions ?? [], status?.hyper)[0]);
+    const next = newMain();
     edit({ leaders: [next, ...leaders] });
     chooseLeader(next.id);
   };
@@ -218,13 +248,14 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     const siblings = itemsAt(leader.items, menu) ?? [];
     const free = key ?? suggestedKeyFor(siblings, kind);
     if (!free) {
-      toast("This menu has no free key. Change a key or add a menu.", "warn");
+      toast(NO_FREE_KEY, "warn");
       return;
     }
     setItems(insertAt(leader.items, menu, newItem(kind, free, platform)));
     setLevel(menu);
     setSelected([...menu, free]);
     setAdding(null);
+    setArrival(kind === "snippet" ? { at: [...menu, free].join(" "), on: "snippet" } : null);
   };
   const move = (from: string[], drop: Drop) => {
     if (!leader) return;
@@ -269,7 +300,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
     }
     const free = pasteKey(siblings, clipboard, key);
     if (!free) {
-      toast("This menu has no free key. Change a key or add a menu.", "warn");
+      toast(NO_FREE_KEY, "warn");
       return;
     }
     setItems(insertAt(leader.items, level, pasted(clipboard, free)));
@@ -464,7 +495,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
           <section className="lc-tree" aria-label="Menu tree">
             <div className="tree-head">
               <p className="engrave">{leaderName(leader)}{isHyper ? "" : " menu"}{leader.items.length > 0 && <span className="count">{countItems(leader.items)}</span>}</p>
-              <Menu label={`Add${target ? ` to ${target}` : ""}`} className="btn sm" align="end" popClassName="add-pop"
+              <Menu label={`Add${target ? ` to ${target}` : ""}`} className="btn sm" align="end" floating popClassName="add-pop"
                 items={ADD_KINDS.map(({ kind, title, text, icon }) => ({ label: title, detail: text, icon, onSelect: () => addItem(kind) }))}>
                 <Icon name="plus" />
                 Add{target ? ` to ${target}` : ""}
@@ -516,6 +547,7 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
                 leader={leader}
                 siblings={itemsAt(leader.items, selected.slice(0, -1)) ?? []}
                 profiles={profiles}
+                autoFocus={arrival?.at === selected.join(" ") ? arrival.on : undefined}
                 workspaces={managesWorkspaces ? workspaces.snapshot?.workspaces : undefined}
                 onChange={(next) => {
                   setItems(updateAt(leader.items, selected, next));

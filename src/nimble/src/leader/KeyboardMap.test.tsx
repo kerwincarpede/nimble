@@ -714,3 +714,11 @@ describe("KeyboardMap's keyboard picker", () => {
   });
 });
 
+it("shows both kinds of snippet key under the Snippets tag", async () => {
+  const user = userEvent.setup();
+  show({ leader: { ...main, items: [slack, { type: "snippets", key: "s", label: "Snippets" }, { type: "snippet", key: "e", label: "Email address", snippet: "Email address" }] } });
+  await user.click(within(screen.getByRole("group", { name: "Show only" })).getByRole("button", { name: "Snippets" }));
+  expect(screen.getByRole("button", { name: "A, App, Slack" })).toHaveClass("dim");
+  expect(screen.getByRole("button", { name: "S, Snippets, Snippets" })).not.toHaveClass("dim");
+  expect(screen.getByRole("button", { name: "E, Snippet, Email address" })).not.toHaveClass("dim");
+});

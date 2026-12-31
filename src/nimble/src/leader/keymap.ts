@@ -128,6 +128,16 @@ export function newItem(kind: Kind, key: string, platform: Platform, label?: str
   }
 }
 
+export function withSnippet(item: Extract<MenuItem, { type: "snippet" }>, snippet: string): MenuItem {
+  const autoLabel = followsTarget(item);
+  return { ...item, snippet, autoLabel, label: autoLabel ? snippet : item.label };
+}
+
+export function cutOf(cut: { kind: "snippets" } | { kind: "snippet"; snippet: string }, key: string, platform: Platform): MenuItem {
+  const item = newItem(cut.kind, key, platform);
+  return item.type === "snippet" && cut.kind === "snippet" ? withSnippet(item, cut.snippet) : item;
+}
+
 export function convertItem(item: MenuItem, kind: Kind, platform: Platform, workspaceName?: string): MenuItem {
   if (kindOf(item, platform) === kind) return item;
   const auto = followsTarget(item);
