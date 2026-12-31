@@ -61,7 +61,7 @@ The buttons under the text add these for you. You can also type them:
 | `{today:long}` | Today's date, such as `14 May 2026` |
 | `{time}` | The time, such as `14:05` |
 
-Nimble pastes anything else in curly brackets as you typed it.
+To paste one of these as it's written, add a `!`: `{!time}` pastes `{time}`. Code such as `${time}` and `{{time}}`, and anything else in curly brackets, pastes as you typed it.
 
 ### Delete a snippet
 
@@ -102,6 +102,7 @@ Write snippets for Nimble as TOML. Follow these rules:
 - {today}, {today:long} and {time} are optional: they paste as 2026-05-14,
   14 May 2026 and 14:05.
 - {clipboard} is optional: it pastes as the text I last copied.
+- To paste one of those words itself, write {!today} for {today}, and so on.
 - Every name is different. Add no other keys, and no passwords or secrets.
 
 Example:
