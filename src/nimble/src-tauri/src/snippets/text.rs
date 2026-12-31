@@ -18,6 +18,7 @@ pub struct Placed {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Piece {
     Text(String),
+    Word(&'static str),
     Cursor,
     Clipboard,
 }
@@ -25,28 +26,49 @@ enum Piece {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prepared(Vec<Piece>);
 
+fn plain_word(from: &str) -> Option<&'static str> {
+    let word = from.strip_prefix("{!")?;
+    [MARKER, CLIPBOARD, TODAY, TODAY_LONG, TIME]
+        .into_iter()
+        .find(|name| word.starts_with(&name[1..]))
+}
+
+fn is_code(before: &str, after: &str) -> bool {
+    before.ends_with('$') || before.ends_with('{') && after.starts_with('}')
+}
+
 pub fn prepared(text: &str, now: Option<Moment>) -> Prepared {
     let mut pieces = Vec::new();
     let mut plain = String::new();
     let whole = text.replace("\r\n", "\n");
     let mut rest = whole.as_str();
     while let Some(at) = rest.find('{') {
-        let (before, from) = rest.split_at(at);
-        plain.push_str(before);
-        let filled = now.and_then(|now| {
+        plain.push_str(&rest[..at]);
+        let from = &rest[at..];
+        let before = &whole[..whole.len() - from.len()];
+        let filled = |name: &str| {
+            from.strip_prefix(name)
+                .filter(|after| !is_code(before, after))
+        };
+        let moment = now.and_then(|now| {
             [
                 (TODAY, Moment::date as fn(Moment) -> String),
                 (TODAY_LONG, Moment::long_date),
                 (TIME, Moment::time),
             ]
             .into_iter()
-            .find_map(|(name, form)| Some((form(now), from.strip_prefix(name)?)))
+            .find_map(|(name, form)| Some((form(now), filled(name)?)))
         });
-        let marked = [(MARKER, Piece::Cursor), (CLIPBOARD, Piece::Clipboard)]
-            .into_iter()
-            .find_map(|(name, piece)| Some((piece, from.strip_prefix(name)?)));
-        rest = if let Some((filled, after)) = filled {
-            plain.push_str(&filled);
+        let marked = from
+            .strip_prefix(MARKER)
+            .map(|after| (Piece::Cursor, after))
+            .or_else(|| Some((Piece::Clipboard, filled(CLIPBOARD)?)))
+            .or_else(|| {
+                let word = plain_word(from)?;
+                Some((Piece::Word(word), &from[word.len() + 1..]))
+            });
+        rest = if let Some((moment, after)) = moment {
+            plain.push_str(&moment);
             after
         } else if let Some((piece, after)) = marked {
             pieces.push(Piece::Text(std::mem::take(&mut plain)));
@@ -74,6 +96,7 @@ impl Prepared {
         for piece in &self.0 {
             match piece {
                 Piece::Text(plain) => text.push_str(plain),
+                Piece::Word(word) => text.push_str(word),
                 Piece::Clipboard => text.push_str(&clipboard),
                 Piece::Cursor => cursor = cursor.or(Some(text.len())),
             }
@@ -95,6 +118,7 @@ pub fn shown(text: &str, now: Option<Moment>) -> String {
         .into_iter()
         .map(|piece| match piece {
             Piece::Text(plain) => plain,
+            Piece::Word(word) => word.replacen('{', "{!", 1),
             Piece::Clipboard => CLIPBOARD.to_owned(),
             Piece::Cursor => String::new(),
         })
@@ -156,7 +180,64 @@ mod tests {
         ] {
             assert_eq!(placed(other, "").0, other);
         }
-        assert_eq!(placed("{{time}}", "").0, "{14:05}");
+    }
+
+    #[test]
+    fn a_placeholder_written_with_an_exclamation_mark_pastes_its_own_name() {
+        for (written, pasted) in [
+            ("{!time}", ("{time}", 0)),
+            ("{!today} {!today:long}", ("{today} {today:long}", 0)),
+            ("{!cursor} {cursor}.", ("{cursor} .", 1)),
+            ("{!clipboard}{!clipboard}", ("{clipboard}{clipboard}", 0)),
+            (
+                "{!other} {!Time} {!!time} {! time}",
+                ("{!other} {!Time} {!!time} {! time}", 0),
+            ),
+            ("${!time} {{!time}}", ("${time} {{time}}", 0)),
+        ] {
+            assert_eq!(placed(written, "x"), (pasted.0.into(), pasted.1));
+        }
+        assert!(!prepared("{!clipboard}", NOW).uses_clipboard());
+    }
+
+    #[test]
+    fn a_placeholder_that_is_part_of_code_stays_as_typed() {
+        for code in [
+            "${time}",
+            "{{time}}",
+            "${{time}}",
+            "${today} {{today:long}} ${clipboard} {{clipboard}}",
+        ] {
+            assert_eq!(placed(code, "x"), (code.into(), 0));
+            assert!(!prepared(code, NOW).uses_clipboard());
+        }
+        for (written, pasted) in [
+            ("{{cursor}}", ("{}", 1)),
+            ("${cursor}!", ("$!", 1)),
+            ("{{time}", ("{14:05", 0)),
+            ("{time}}", ("14:05}", 0)),
+            ("R{time}", ("R14:05", 0)),
+            ("$ {time}", ("$ 14:05", 0)),
+            ("{{clipboard}", ("{x", 0)),
+        ] {
+            assert_eq!(placed(written, "x"), (pasted.0.into(), pasted.1));
+        }
+    }
+
+    #[test]
+    fn what_is_shown_keeps_plain_words_as_they_were_written() {
+        for written in [
+            "{!cursor}",
+            "{!clipboard}",
+            "{!today}",
+            "{!today:long}",
+            "{!time}",
+            "{!other}",
+            "${time} {{today}} ${clipboard}",
+        ] {
+            assert_eq!(shown(written, NOW), written);
+        }
+        assert_eq!(shown("{!time}{cursor} {time}", NOW), "{!time} 14:05");
     }
 
     #[test]
