@@ -777,6 +777,7 @@ pub fn leader(shell: &dyn Shell) -> Result<(), String> {
 
 const BEFORE: &str = "copied-before";
 const NIMBLE_GETS_ITS_KEYBOARD: Duration = Duration::from_millis(400);
+const CLIPBOARD_IS_GIVEN_BACK: Duration = Duration::from_millis(700);
 
 fn snippet_window(
     shell: &dyn Shell,
@@ -855,21 +856,58 @@ pub fn snippet_paste_with(shell: &dyn Shell, vars: &[(&str, &str)]) -> Result<()
         (&filled, "ababab<copied-before>cdcdcd"),
     ] {
         nimble.leader(request.clone())?;
-        wait_until(&format!("the text field contains {expected}"), || {
-            let field = windows.field(1)?;
-            if field["text"] == expected {
-                Ok(true)
-            } else {
-                Err(format!("The text field reports {field}."))
-            }
-        })
-        .map_err(|error| explain(shell, &error))?;
+        contains(shell, &mut windows, expected)?;
+        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
         wait_until("the clipboard holds what it did before", || {
             holds(&mut windows, BEFORE)
         })
         .map_err(|error| explain(shell, &error))?;
     }
     Ok(())
+}
+
+pub fn snippet_from_the_menu(
+    shell: &dyn Shell,
+    press: impl Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let (mut nimble, mut windows) = snippet_window(shell, &[])?;
+    windows.tell("focus-field 1")?;
+    copy_first(shell, &mut windows)?;
+    wait_until("the snippets for the app in front are offered", || {
+        offers_the_front_app_s_snippets(&mut nimble)
+    })?;
+    std::thread::sleep(NIMBLE_GETS_ITS_KEYBOARD);
+    for expected in ["abcd", "ababcdcd", "abababcdcdcd"] {
+        nimble.leader(json!({ "kind": "open", "leaderId": "text" }))?;
+        wait_until("the menu opens", || {
+            let view = nimble.request(&json!({ "probe": "leaderMenuView" }))?;
+            if view["label"] == "Text menu leader menu" {
+                Ok(true)
+            } else {
+                Err(format!("The menu shows {view}."))
+            }
+        })?;
+        press("e")?;
+        contains(shell, &mut windows, expected)?;
+        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
+        wait_until("the clipboard holds what it did before", || {
+            holds(&mut windows, BEFORE)
+        })
+        .map_err(|error| explain(shell, &error))?;
+    }
+    Ok(())
+}
+
+fn contains(shell: &dyn Shell, windows: &mut TestWindows, expected: &str) -> Result<(), String> {
+    wait_until(&format!("the text field contains {expected}"), || {
+        let field = windows.field(1)?;
+        if field["text"] == expected {
+            Ok(true)
+        } else {
+            Err(format!("The text field reports {field}."))
+        }
+    })
+    .map_err(|error| explain(shell, &error))
 }
 
 fn holds(windows: &mut TestWindows, text: &str) -> Result<bool, String> {

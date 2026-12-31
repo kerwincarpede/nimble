@@ -20,6 +20,10 @@ pub const CASES: &[(&str, Case)] = &[
         let _keyboard = KeyboardLeftPluggedIn::new()?;
         on_sway(wayland::snippet_paste)
     }),
+    ("Sway: a snippet chosen in the menu is pasted", || {
+        let _keyboard = KeyboardLeftPluggedIn::new()?;
+        on_sway(|shell| wayland::snippet_from_the_menu(shell, key))
+    }),
     (
         "Sway: a snippet is pasted while a clipboard manager reads too",
         || {
