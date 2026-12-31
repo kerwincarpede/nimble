@@ -32,10 +32,10 @@ pub const CASES: &[(&str, Case)] = &[
         },
     ),
     (
-        "Sway: a snippet stays copied when only a clipboard manager read it",
+        "Sway: a snippet stays copied when only clipboard managers read it",
         || {
             let _keyboard = KeyboardLeftPluggedIn::new()?;
-            on_sway(wayland::snippet_read_only_by_a_clipboard_manager)
+            on_sway(wayland::snippet_read_only_by_clipboard_managers)
         },
     ),
     ("Sway: the bar reserves its space", bar_reserves_space),

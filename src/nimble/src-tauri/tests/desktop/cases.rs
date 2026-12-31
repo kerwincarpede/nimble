@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use x11rb::protocol::xproto::ModMask;
 
 #[cfg(target_os = "linux")]
+use crate::watcher::ClipboardManager;
+#[cfg(target_os = "linux")]
 use crate::{
     login_start::MAIN_WINDOW,
     session::TEAMS_WINDOW,
@@ -65,6 +67,11 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "a snippet from a Hyper chord waits until the Hyper key is let go",
         snippet_hyper,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "a clipboard manager's read of a snippet is not taken for the paste",
+        snippet_beside_a_clipboard_manager,
     ),
     (
         "a snippet that is not there yet opens Nimble's closed window to write it",
@@ -3983,6 +3990,12 @@ fn expect_copied(windows: &mut TestWindows, what: &str) -> Result<(), String> {
     })
 }
 
+fn expect_given_back(windows: &mut TestWindows, what: &str) -> Result<(), String> {
+    const AS_SOON_AS_A_PERSON_LOOKS: Duration = Duration::from_millis(700);
+    std::thread::sleep(AS_SOON_AS_A_PERSON_LOOKS);
+    expect_copied(windows, what)
+}
+
 fn open_text_menu(system: &System) -> Result<(), String> {
     wait_until("the leader menu opens", || {
         system.tap("F2")?;
@@ -4001,14 +4014,14 @@ fn snippet_key() -> Result<(), String> {
     system.tap("E")?;
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabcd")?;
-    expect_copied(&mut windows, "the clipboard holds what it did before")?;
+    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")?;
     open_text_menu(&system)?;
     system.tap("C")?;
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabz<copied-before>cd")?;
-    expect_copied(&mut windows, "the clipboard still holds the text it gave")
+    expect_given_back(&mut windows, "the clipboard still holds the text it gave")
 }
 
 fn expect_snippets(
@@ -4050,7 +4063,7 @@ fn snippet_paste() -> Result<(), String> {
     eprintln!("Snippet paste: Enter at {} ms", clock());
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabcd")?;
-    expect_copied(&mut windows, "the clipboard holds what it did before")?;
+    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")?;
     open_text_menu(&system)?;
@@ -4062,7 +4075,7 @@ fn snippet_paste() -> Result<(), String> {
     eprintln!("Snippet paste: typed, then Enter at {} ms", clock());
     closed_or_state(&system, &mut nimble)?;
     expect_field(&mut windows, 2, "xabzabcdcd")?;
-    expect_copied(&mut windows, "the clipboard holds what it did before")
+    expect_given_back(&mut windows, "the clipboard holds what it did before")
 }
 
 #[cfg(target_os = "linux")]
@@ -4097,9 +4110,43 @@ fn snippet_hyper() -> Result<(), String> {
     system.key("CapsLock", false)?;
     held?;
     expect_field(&mut windows, 2, "xabcd")?;
-    expect_copied(&mut windows, "the clipboard holds what it did before")?;
+    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")
+}
+
+#[cfg(target_os = "linux")]
+fn snippet_beside_a_clipboard_manager() -> Result<(), String> {
+    const NO_ANSWER_EXPECTED: Duration = Duration::from_secs(2);
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    let manager = ClipboardManager::start_on_x11(Duration::from_millis(40))?;
+    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
+    for expected in ["xabcd", "xababcdcd", "xabababcdcdcd"] {
+        nimble.leader(paste.clone())?;
+        expect_field(&mut windows, 2, expected)?;
+        expect_given_back(&mut windows, "the clipboard holds what it did before")?;
+    }
+    system.focus(&title(1))?;
+    nimble.leader(paste)?;
+    std::thread::sleep(NO_ANSWER_EXPECTED);
+    nimble.leader(json!({ "kind": "dismiss" }))?;
+    wait_until("the snippet nobody pasted is still copied", || {
+        let now = copied(&mut windows)?;
+        if now == "abcd" {
+            Ok(true)
+        } else {
+            Err(format!("The clipboard holds {now:?}."))
+        }
+    })?;
+    if manager.times_kept("abcd") != 4 {
+        return Err("The clipboard manager didn't read every snippet.".into());
+    }
+    let field = windows.field(1)?;
+    if field["text"] != "" {
+        return Err(format!("The text field nobody chose reports {field}."));
+    }
+    Ok(())
 }
 
 fn snippet_new() -> Result<(), String> {

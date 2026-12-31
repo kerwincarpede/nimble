@@ -801,7 +801,7 @@ fn copy_first(shell: &dyn Shell, windows: &mut TestWindows) -> Result<(), String
 }
 
 pub fn snippet_paste_beside_a_clipboard_manager(shell: &dyn Shell) -> Result<(), String> {
-    let manager = ClipboardManager::start()?;
+    let manager = ClipboardManager::start(Duration::from_millis(40))?;
     snippet_paste(shell)?;
     if manager.times_kept("abcd") == 0 {
         return Err("The clipboard manager never read the snippet.".into());
@@ -809,15 +809,16 @@ pub fn snippet_paste_beside_a_clipboard_manager(shell: &dyn Shell) -> Result<(),
     Ok(())
 }
 
-pub fn snippet_read_only_by_a_clipboard_manager(shell: &dyn Shell) -> Result<(), String> {
+pub fn snippet_read_only_by_clipboard_managers(shell: &dyn Shell) -> Result<(), String> {
     const NO_ANSWER_EXPECTED: Duration = Duration::from_secs(2);
-    let manager = ClipboardManager::start()?;
+    let faster = ClipboardManager::start(Duration::from_millis(10))?;
+    let manager = ClipboardManager::start(Duration::from_millis(70))?;
     let (mut nimble, mut windows) = snippet_window(shell, &[])?;
     for time in 1..=2 {
         copy_first(shell, &mut windows)?;
         nimble.leader(json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 }))?;
-        wait_until("the clipboard manager reads the snippet", || {
-            Ok(manager.times_kept("abcd") >= time)
+        wait_until("both clipboard managers read the snippet", || {
+            Ok(manager.times_kept("abcd") >= time && faster.times_kept("abcd") >= time)
         })?;
         std::thread::sleep(NO_ANSWER_EXPECTED);
         wait_until("the snippet is still copied", || {
