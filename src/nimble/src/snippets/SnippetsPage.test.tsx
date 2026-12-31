@@ -9,12 +9,14 @@ import type { Leader, LeaderConfig, MenuItem } from "../leader/types";
 import { preview } from "../leader/snippetFilter";
 import { LeadersContext, type Leaders } from "../leader/useLeaders";
 import type { LeaderFocus } from "../leader/LeaderPage";
+import type { WorkspaceSnapshot } from "../live-workspaces/api";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import type { Platform } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
 import { forgetInstalledApps } from "../workspace/apps";
-import type { SavedSnippets, Snippet } from "./api";
-import { today, type SnippetDraft } from "./draft";
+import type { SavedSnippets, Snippet, SnippetRequest } from "./api";
+import type { SnippetDraft } from "./draft";
+import { today } from "./placeholders";
 import SnippetsPage from "./SnippetsPage";
 
 vi.mock("../leader/snippetFilter", async (load) => {
@@ -41,16 +43,21 @@ interface Store {
   refuse: string | null;
   shown: LeaderFocus[];
   hold: Promise<void> | null;
+  recent: string[];
+  shortcuts: MenuItem[];
+  asked: string | null;
+  sent: SnippetRequest[];
 }
 
 const APPS = ["Slack", "Slack Beta", "Microsoft Teams", "Notes"];
 
 function open(start: Snippet[] = [], options: { leaders?: Leaders; platform?: Platform } & Partial<Store> = {}) {
   const { leaders = leadersOf([]), platform = "macos", ...rest } = options;
-  const store: Store = { snippets: start, recoveredFrom: null, failLoad: null, refuse: null, shown: [], hold: null, ...rest };
-  const answer = (): SavedSnippets => ({ snippets: store.snippets, recoveredFrom: store.recoveredFrom });
+  const store: Store = { snippets: start, recoveredFrom: null, failLoad: null, refuse: null, shown: [], hold: null, recent: [], shortcuts: [], asked: null, sent: [], ...rest };
+  const answer = (): SavedSnippets => ({ snippets: store.snippets, recoveredFrom: store.recoveredFrom, recent: store.recent, undo: null });
   mockCommands({
     snippets_request: ({ request }) => {
+      store.sent.push(request);
       if (request.kind === "load" && store.failLoad) throw store.failLoad;
       if (request.kind === "save") {
         if (store.refuse) throw store.refuse;
@@ -58,10 +65,19 @@ function open(start: Snippet[] = [], options: { leaders?: Leaders; platform?: Pl
         store.snippets = [...store.snippets.filter(({ name }) => name !== request.previous), tidied(request.snippet)];
       } else if (request.kind === "delete") {
         if (store.refuse) throw store.refuse;
+        const undo = store.snippets.find(({ name }) => name === request.name);
         store.snippets = store.snippets.filter(({ name }) => name !== request.name);
+        return { ...answer(), undo };
+      } else if (request.kind === "restore") {
+        if (store.refuse) throw store.refuse;
+        store.snippets = [...store.snippets, request.undo as Snippet];
       }
       const now = answer();
       return store.hold && request.kind === "save" ? store.hold.then(() => now) : now;
+    },
+    live_workspace_request: ({ request }) => {
+      if (request.kind !== "load") throw new Error(`Unexpected ${request.kind}`);
+      return { tiling: { shortcuts: { workspaceLayer: { modifier: "Alt", items: store.shortcuts } } } } as WorkspaceSnapshot;
     },
     workspace_request: ({ request }) => {
       if (request.kind === "apps") return APPS.map((name) => ({ name, app: { kind: "bundleId" as const, id: name } }));
@@ -72,12 +88,14 @@ function open(start: Snippet[] = [], options: { leaders?: Leaders; platform?: Pl
   function Page() {
     const draft = useState<SnippetDraft | null>(null);
     const [away, setAway] = useState(false);
+    const [asked, setAsked] = useState(store.asked);
     return (
       <HostContext.Provider value={{ platform, wayland: false }}>
         <LeadersContext.Provider value={leaders}>
           <ToastProvider>
             <button type="button" onClick={() => setAway(!away)}>Other page</button>
-            {!away && <SnippetsPage draftState={draft} onShowLeader={(focus) => store.shown.push(focus)} />}
+            <button type="button" onClick={() => setAsked("From the menu")}>Ask for one</button>
+            {!away && <SnippetsPage draftState={draft} onShowLeader={(focus) => store.shown.push(focus)} asked={asked} onAsked={() => setAsked(null)} />}
           </ToastProvider>
         </LeadersContext.Provider>
       </HostContext.Provider>
@@ -97,7 +115,10 @@ const changeFile = async (store: Store, snippets: Snippet[]) => {
   await act(async () => { await emit(CONFIG_CHANGED_EVENT); });
 };
 
-beforeEach(forgetInstalledApps);
+beforeEach(() => {
+  forgetInstalledApps();
+  localStorage.clear();
+});
 
 describe("Snippets page", () => {
   it("adds a snippet with a cursor marker for chosen apps", async () => {
@@ -156,6 +177,32 @@ describe("Snippets page", () => {
     expect(screen.getByLabelText("Text")).toHaveValue(review.text);
     expect(chips()).toEqual(["Slack"]);
     expect(row("PR review")).toHaveFocus();
+  });
+
+  it("asks before Cancel drops a new snippet you typed", async () => {
+    const user = userEvent.setup();
+    open([address]);
+    await user.click(await screen.findByRole("button", { name: "New" }));
+    await user.type(screen.getByLabelText("Name"), "Zed");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("Zed");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("starts the snippet the menu asked for, after asking about changes", async () => {
+    const user = userEvent.setup();
+    open([address], { asked: "Sign-off" });
+    expect(await screen.findByLabelText("Name")).toHaveValue("Sign-off");
+    expect(screen.getByLabelText("Text")).toHaveFocus();
+    await user.keyboard("Cheers");
+    await user.click(screen.getByRole("button", { name: "Ask for one" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("Sign-off");
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("From the menu");
+    expect(screen.getByLabelText("Text")).toHaveValue("");
   });
 
   it("keeps your text when saving fails and shows edits made in the file", async () => {
@@ -300,13 +347,46 @@ describe("Works in", () => {
     expect(chips()).toEqual(["Slack", "Microsoft Teams", "not"]);
   });
 
-  it("closes the suggestions with Escape and keeps the text", async () => {
-    const { user } = await begin();
-    await user.type(field(), "sla");
-    expect(await screen.findByRole("option", { name: /Slack$/ })).toBeInTheDocument();
+  it("drops what you typed on Escape", async () => {
+    const { user, store } = await begin();
+    await user.type(field(), "x");
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("option")).not.toBeInTheDocument();
-    expect(field()).toHaveValue("sla");
+    expect(field()).toHaveValue("");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Text"), "!");
+    await user.keyboard("{Meta>}s{/Meta}");
+    expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
+    expect(store.snippets[0].apps).toEqual([]);
+  });
+
+  it("lists apps to browse, the ones you already use first", async () => {
+    const user = userEvent.setup();
+    open([address, { ...review, apps: ["Notes", "Slack"] }]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.click(field());
+    const names = () => screen.getAllByRole("option").map(({ textContent }) => textContent?.slice(2));
+    await waitFor(() => expect(names()).toEqual(["Notes", "Slack", "Microsoft Teams", "Slack Beta"]));
+    expect(screen.queryByRole("option", { selected: true })).not.toBeInTheDocument();
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(chips()).toEqual(["Slack"]);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await user.keyboard("{ArrowDown}");
+    expect(names()).toEqual(["Notes", "Microsoft Teams", "Slack Beta"]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("says once when it doesn't know an app you add, and keeps it", async () => {
+    const { user, store } = await begin(review);
+    expect(screen.queryByText(/can't find/)).not.toBeInTheDocument();
+    await user.type(field(), "Slak{Enter}");
+    expect(await screen.findByText(/Nimble can't find “Slak” on this computer/)).toBeInTheDocument();
+    expect(field()).toHaveAccessibleDescription(/Slak/);
+    await user.keyboard("{Meta>}s{/Meta}");
+    expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
+    expect(store.snippets[0].apps).toEqual(["Slack", "Slak"]);
+    expect(screen.queryByText(/Nimble can't find/)).not.toBeInTheDocument();
+    expect(screen.getByTitle("Nimble can't find Slak on this computer")).toBeInTheDocument();
   });
 
   it("saves an app you were still typing, once each", async () => {
@@ -446,14 +526,14 @@ describe("Keyboard", () => {
     const user = userEvent.setup();
     open([review, address, email]);
     const search = await screen.findByRole("searchbox", { name: "Search snippets" });
-    await user.click(search);
-    await user.keyboard("{ArrowDown}");
-    expect(row("PR review")).toHaveFocus();
+    await waitFor(() => expect(search).toHaveFocus());
     await user.keyboard("{ArrowDown}");
     expect(row("Address")).toHaveFocus();
-    await user.keyboard("{End}{ArrowDown}");
+    await user.keyboard("{ArrowDown}");
     expect(row("Email")).toHaveFocus();
-    expect(screen.getAllByRole("button").filter((button) => button.matches("li [tabindex='0']"))).toEqual([row("Email")]);
+    await user.keyboard("{End}{ArrowDown}");
+    expect(row("PR review")).toHaveFocus();
+    expect(screen.getAllByRole("button").filter((button) => button.matches("li [tabindex='0']"))).toEqual([row("PR review")]);
     await user.keyboard("{Home}{ArrowUp}");
     expect(search).toHaveFocus();
     await user.keyboard("addr{Enter}");
@@ -464,6 +544,44 @@ describe("Keyboard", () => {
     expect(search).toHaveValue("");
     await user.type(search, "zzz");
     expect(screen.getByText("No snippet matches.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+  });
+
+  it("finds and adds with keys from anywhere on the page", async () => {
+    const user = userEvent.setup();
+    open([address, email]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    const search = screen.getByRole("searchbox");
+    await user.keyboard("/");
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("");
+    await user.type(screen.getByLabelText("Text"), "/");
+    expect(screen.getByLabelText("Text")).toHaveValue("1 Main Road/");
+    await user.keyboard("{Meta>}f{/Meta}");
+    expect(search).toHaveFocus();
+    await user.keyboard("{Control>}n{/Control}");
+    expect(screen.getByLabelText("Name")).toHaveValue("Address");
+    await user.keyboard("{Meta>}n{/Meta}");
+    expect(screen.getByText("This snippet has changes you haven't saved.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+  });
+
+  it("leaves the focus alone when you are somewhere else by the time snippets arrive", async () => {
+    const user = userEvent.setup();
+    const store = open([address]);
+    await screen.findByRole("searchbox");
+    await user.click(screen.getByRole("button", { name: "Other page" }));
+    store.failLoad = "Not yet.";
+    await user.click(screen.getByRole("button", { name: "Other page" }));
+    await screen.findByRole("alert");
+    store.failLoad = null;
+    act(() => screen.getByRole("button", { name: "Ask for one" }).focus());
+    await act(async () => { await emit(CONFIG_CHANGED_EVENT); });
+    expect(await screen.findByRole("searchbox")).not.toHaveFocus();
   });
 
   it("reaches Text before its insert buttons", async () => {
@@ -504,19 +622,43 @@ describe("Keyboard", () => {
 });
 
 describe("Inserting", () => {
-  it("puts today's date at the caret and says what it becomes", async () => {
+  it("puts the clipboard, a date or the time at the caret and says what each becomes", async () => {
     const user = userEvent.setup();
-    open([address]);
+    const store = open([address]);
     await user.click(await screen.findByRole("button", { name: "Address" }));
     const text = screen.getByLabelText<HTMLTextAreaElement>("Text");
-    await user.click(screen.getByRole("button", { name: "Today's date" }));
+    const pick = async (name: RegExp) => {
+      await user.click(screen.getByRole("button", { name: "Date or time" }));
+      await user.click(screen.getByRole("menuitem", { name }));
+    };
+    await pick(/^Date/);
     expect(text).toHaveValue("1 Main Road{today}");
-    await user.click(text);
     text.setSelectionRange(0, 1);
-    await user.click(screen.getByRole("button", { name: "Today's date" }));
-    expect(text).toHaveValue("{today} Main Road{today}");
-    expect(text.selectionStart).toBe("{today}".length);
-    expect(text).toHaveAccessibleDescription(new RegExp(today()));
+    await pick(/^Long date/);
+    expect(text).toHaveValue("{today:long} Main Road{today}");
+    expect(text).toHaveFocus();
+    expect(text.selectionStart).toBe("{today:long}".length);
+    await pick(/^Time/);
+    await user.click(screen.getByRole("button", { name: "Clipboard" }));
+    expect(text).toHaveValue("{today:long}{time}{clipboard} Main Road{today}");
+    expect(text).toHaveAccessibleDescription(new RegExp(`\\{clipboard\\} is what you copied last. \\{today\\} is ${today()}`));
+    await user.keyboard("{Meta>}s{/Meta}");
+    await waitFor(() => expect(store.snippets[0].text).toContain("{clipboard}"));
+    expect(row("Address")).toHaveTextContent(`Clipboard Main Road${today()}`);
+  });
+
+  it("offers the right name for one that is nearly ours, and leaves code alone", async () => {
+    const user = userEvent.setup();
+    open([{ ...address, text: "const { name } = `${date}`; {{date}} {}" }]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    const text = screen.getByLabelText("Text");
+    expect(screen.queryByText(/Did you mean/)).not.toBeInTheDocument();
+    await user.clear(text);
+    await user.type(text, "By {{TODAY}!");
+    expect(screen.getByText("{TODAY} pastes just as it is. Did you mean {today}?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use {today}" }));
+    expect(text).toHaveValue("By {today}!");
+    expect(screen.queryByText(/Did you mean/)).not.toBeInTheDocument();
   });
 
   describe("in an app window", () => {
@@ -561,6 +703,50 @@ describe("Deleting and copying", () => {
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     expect(await screen.findByLabelText("Name")).toHaveValue("Address");
     expect(store.snippets).toEqual([review, email, address]);
+  });
+
+  it("names the keys it frees before it deletes", async () => {
+    const user = userEvent.setup();
+    const cut = (key: string): MenuItem => ({ type: "snippet", key, label: "Address", snippet: "Address" });
+    const store = open([review, address], { leaders: leadersOf([cut("a"), { type: "submenu", key: "t", label: "Text", items: [cut("d"), cut("e")] }]), shortcuts: [cut("a")] });
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(keep).toHaveFocus();
+    await waitFor(() => expect(keep).toHaveAccessibleDescription(/^Delete “Address”\? This also frees Right ⌘\s?A, Right ⌘\s?T\s?D and 2 more\.$/));
+    await user.keyboard("{Escape}");
+    await user.click(row("PR review"));
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    expect(screen.getByRole("button", { name: "Keep" })).toHaveAccessibleDescription("Delete “PR review”?");
+    expect(store.snippets).toHaveLength(2);
+  });
+
+  it("brings back the changes you hadn't saved", async () => {
+    const user = userEvent.setup();
+    const store = open([review, address]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.type(screen.getByLabelText("Text"), "!");
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByLabelText("Text")).toHaveValue("1 Main Road!");
+    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+    expect(store.snippets).toEqual([review, address]);
+    expect(store.sent[store.sent.length - 1]).toEqual({ kind: "restore", undo: address });
+  });
+
+  it("undoes a delete from another page, changes and all", async () => {
+    const user = userEvent.setup();
+    const store = open([review, address]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.type(screen.getByLabelText("Text"), "!");
+    await user.click(screen.getByRole("button", { name: "Delete…" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Other page" }));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(store.snippets).toEqual([review, address]));
+    await user.click(screen.getByRole("button", { name: "Other page" }));
+    expect(await screen.findByLabelText("Text")).toHaveValue("1 Main Road!");
   });
 
   it("doesn't let Undo replace a snippet you have open, and says when it fails", async () => {
@@ -619,17 +805,53 @@ describe("The list", () => {
     expect(row("Email")).toHaveAccessibleDescription("Notes, Slack, Mail");
   });
 
-  it("scrolls a new snippet into view", async () => {
-    const seen: (string | null)[] = [];
-    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { seen.push(this.getAttribute("aria-label")); };
+  const names = () => within(screen.getByRole("list", { name: "Snippet list" })).getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+
+  it("puts what you used last first, or sorts by name, and remembers which", async () => {
     const user = userEvent.setup();
-    open([address]);
-    await user.click(await screen.findByRole("button", { name: "New" }));
-    await user.type(screen.getByLabelText("Name"), "Zed");
-    await user.type(screen.getByLabelText("Text"), "z");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(seen).toContain("Zed"));
-    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    open([review, { ...address, name: "address 10" }, { ...address, name: "Address 9" }, email], { recent: ["PR review", "Gone", "Email"] });
+    await screen.findByRole("button", { name: "Email" });
+    expect(screen.getByText("4 snippets")).toBeInTheDocument();
+    expect(names()).toEqual(["PR review", "Email", "Address 9", "address 10"]);
+    await user.click(screen.getByRole("combobox", { name: "Order" }));
+    await user.click(screen.getByRole("option", { name: "Name" }));
+    expect(names()).toEqual(["Address 9", "address 10", "Email", "PR review"]);
+    await user.click(screen.getByRole("button", { name: "Other page" }));
+    await user.click(screen.getByRole("button", { name: "Other page" }));
+    await screen.findByRole("button", { name: "Email" });
+    expect(names()).toEqual(["Address 9", "address 10", "Email", "PR review"]);
+  });
+
+  it("shows why each snippet matches", async () => {
+    const user = userEvent.setup();
+    open([review, address, email]);
+    await screen.findByRole("button", { name: "Email" });
+    const marked = (name: string) => [...row(name).querySelectorAll("mark")].map(({ textContent }) => textContent);
+    await user.keyboard("mai");
+    expect(names()).toEqual(["Email", "Address"]);
+    expect(marked("Email")).toEqual(["mai"]);
+    expect(marked("Address")).toEqual(["Mai"]);
+    expect(row("Address")).toHaveAccessibleDescription("Everywhere. 1 Main Road");
+    await user.clear(screen.getByRole("searchbox"));
+    await user.keyboard("notes");
+    expect(marked("Email")).toEqual(["Notes"]);
+  });
+
+  it("draws only the rows near what you see, and still reaches every one", async () => {
+    const user = userEvent.setup();
+    open(Array.from({ length: 1000 }, (_, index) => ({ ...address, name: `Snippet ${index + 1}` })));
+    await screen.findByRole("button", { name: "Snippet 1" });
+    expect(names().length).toBeLessThan(50);
+    await user.keyboard("{ArrowDown}{End}");
+    expect(row("Snippet 1000")).toHaveFocus();
+    await user.keyboard("{ArrowUp}{Enter}");
+    expect(screen.getByLabelText("Name")).toHaveValue("Snippet 999");
+    expect(names().length).toBeLessThan(50);
+    await user.click(screen.getByRole("button", { name: "New" }));
+    await user.type(screen.getByLabelText("Name"), "Snippet 500b");
+    await user.type(screen.getByLabelText("Text"), "z{Meta>}s{/Meta}");
+    await waitFor(() => expect(row("Snippet 500b")).toHaveAttribute("aria-current", "true"));
+    expect(row("Snippet 500b").closest("li")).toHaveAttribute("aria-posinset", "501");
   });
 
   it("shows a saved snippet the search would hide", async () => {
@@ -669,6 +891,14 @@ describe("A narrow window", () => {
     await user.click(screen.getByRole("button", { name: "Back to all snippets" }));
     expect(row("Address")).toHaveFocus();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("comes back to Search with its key", async () => {
+    const user = userEvent.setup();
+    open([address, review]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.keyboard("{Meta>}f{/Meta}");
+    expect(screen.getByRole("searchbox")).toHaveFocus();
   });
 
   it("asks before going back over changes", async () => {

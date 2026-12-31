@@ -1,96 +1,168 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../app/icons";
 import { AppTile } from "../runtime/TargetFields";
 import type { InstalledApp } from "../workspace/api";
 import { appMatches, installedApps } from "../workspace/apps";
-import { withApps } from "./draft";
+import { sameApp, withApps } from "./draft";
 
-const MOST_SUGGESTED = 6;
+const MOST_MATCHES = 6;
+const TALLEST = 250;
+const EDGE = 8;
+const GAP = 4;
 
 interface Props {
   id: string;
   apps: string[];
   typing: string;
+  used: string[];
+  settled: string[];
   onChange: (change: { apps: string[]; typing: string }) => void;
 }
 
-const startsWith = (name: string, typed: string) => name.toLowerCase().startsWith(typed.toLowerCase());
+interface Option {
+  name: string;
+  app?: InstalledApp["app"];
+  typed?: boolean;
+}
 
-export function AppsField({ id, apps, typing, onChange }: Props) {
+const startsWith = (name: string, typed: string) => name.toLowerCase().startsWith(typed.toLowerCase());
+const isCalled = ({ name, fileName = "", app }: InstalledApp, wanted: string) => [name, fileName, ...Object.values(app)].some((known) => sameApp(String(known), wanted));
+const byName = (one: InstalledApp, other: InstalledApp) => one.name.localeCompare(other.name);
+
+function optionsFor(typed: string, apps: string[], used: string[], installed: InstalledApp[]): Option[] {
+  const free = (name: string) => withApps(apps, [name]) !== apps;
+  const names = [...new Map(installed.map((app) => [app.name.toLowerCase(), app])).values()].filter(({ name }) => free(name));
+  if (!typed) {
+    const first = used.filter(free).map((name) => ({ name, app: names.find((app) => sameApp(app.name, name))?.app }));
+    return [...first, ...names.filter(({ name }) => !first.some((option) => sameApp(option.name, name))).sort(byName)];
+  }
+  const found = names
+    .filter((app) => appMatches(app, typed))
+    .sort((one, other) => Number(startsWith(other.name, typed)) - Number(startsWith(one.name, typed)))
+    .slice(0, MOST_MATCHES);
+  if (!found.length || found.some(({ name }) => sameApp(name, typed))) return found;
+  return [...found, { name: typed, typed: true }];
+}
+
+export function AppsField({ id, apps, typing, used, settled, onChange }: Props) {
   const field = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const quiet = useRef(false);
   const [installed, setInstalled] = useState<InstalledApp[]>([]);
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState<number | null>(null);
+  const [place, setPlace] = useState<CSSProperties>({});
 
   const typed = typing.trim();
-  const names = [...new Map(installed.map((app) => [app.name.toLowerCase(), app])).values()];
-  const suggested = typed
-    ? names
-      .filter((app) => appMatches(app, typed) && withApps(apps, [app.name]) !== apps)
-      .sort((one, other) => Number(startsWith(other.name, typed)) - Number(startsWith(one.name, typed)))
-      .slice(0, MOST_SUGGESTED)
-    : [];
-  const exact = suggested.some(({ name }) => name.toLowerCase() === typed.toLowerCase());
-  const options = suggested.length ? [...suggested.map(({ name }) => name), ...(exact ? [] : [typed])] : [];
-  const shown = open && options.length > 0;
-  const guess = suggested[0] && startsWith(suggested[0].name, typed) ? 0 : options.length - 1;
+  const options = open ? optionsFor(typed, apps, used, installed) : [];
+  const shown = options.length > 0;
+  const guess = !typed ? -1 : startsWith(options[0]?.name ?? "", typed) ? 0 : options.length - 1;
   const chosen = shown ? Math.min(cursor ?? guess, options.length - 1) : -1;
+  const strangers = installed.length ? apps.filter((name) => !installed.some((app) => isCalled(app, name))) : [];
 
+  const unsure = strangers.filter((name) => !settled.includes(name));
+
+  const asksWhatIsInstalled = apps.length > 0;
+  useEffect(() => {
+    if (asksWhatIsInstalled) void installedApps().then(setInstalled);
+  }, [asksWhatIsInstalled]);
+
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const put = () => {
+      const at = box.current?.getBoundingClientRect();
+      if (!at) return;
+      const below = window.innerHeight - at.bottom - GAP - EDGE;
+      const above = at.top - GAP - EDGE;
+      const up = below < Math.min(TALLEST, list.current?.scrollHeight ?? 0) && above > below;
+      setPlace({
+        left: at.left,
+        width: Math.min(300, at.width),
+        maxHeight: Math.min(TALLEST, up ? above : below),
+        ...(up ? { bottom: window.innerHeight - at.top + GAP } : { top: at.bottom + GAP }),
+      });
+    };
+    put();
+    const moved = (event: Event) => { if (event.target !== list.current) put(); };
+    window.addEventListener("resize", put);
+    document.addEventListener("scroll", moved, true);
+    return () => {
+      window.removeEventListener("resize", put);
+      document.removeEventListener("scroll", moved, true);
+    };
+  }, [shown, options.length, apps]);
   useEffect(() => {
     if (chosen >= 0) document.getElementById(`${id}-${chosen}`)?.scrollIntoView?.({ block: "nearest" });
   }, [chosen, id]);
 
-  const properName = (name: string) => names.find((app) => app.name.toLowerCase() === name.trim().toLowerCase())?.name ?? name;
+  const properName = (name: string) => installed.find((app) => sameApp(app.name, name))?.name ?? name;
   const add = (added: string[], rest = "") => {
     setCursor(null);
     onChange({ apps: withApps(apps, added.map(properName)), typing: rest });
   };
+  const pick = ({ name }: Option) => {
+    add([name]);
+    setOpen(false);
+  };
   const remove = (index: number) => {
     onChange({ apps: apps.filter((_, other) => other !== index), typing });
+    quiet.current = document.activeElement !== field.current;
     field.current?.focus();
   };
+  const move = (step: 1 | -1) => setCursor(chosen < 0 ? (step > 0 ? 0 : options.length - 1) : (chosen + step + options.length) % options.length);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter" && typed && !event.metaKey && !event.ctrlKey) {
+    if (event.key === "Enter" && (typed || chosen >= 0) && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
-      add([shown ? options[chosen] : typed]);
+      pick(chosen >= 0 ? options[chosen] : { name: typed });
     } else if (event.key === "Backspace" && !typing && apps.length) {
       event.preventDefault();
       remove(apps.length - 1);
-    } else if (event.key === "Escape" && shown) {
+    } else if (event.key === "Escape" && (shown || typing)) {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
-    } else if (shown && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      setCursor(null);
+      if (typing) onChange({ apps, typing: "" });
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setCursor((chosen + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+      if (shown) move(event.key === "ArrowDown" ? 1 : -1);
+      else setOpen(true);
     }
   };
 
   return (
     <div className="field snip-apps">
-      <div className="snip-apps-head">
-        <label className="label" htmlFor={id}>Works in</label>
-        <small id={`${id}-help`}>{apps.length || typed ? "Remove every app to use it everywhere" : "Name an app to use it only there"}</small>
-      </div>
-      <div className="snip-chips" onMouseDown={(event) => {
-        if (event.target !== event.currentTarget) return;
-        event.preventDefault();
+      <label htmlFor={id}>Works in</label>
+      <div ref={box} className="snip-chips" onMouseDown={(event) => {
+        if (event.target === event.currentTarget) event.preventDefault();
+        if (event.target !== event.currentTarget && event.target !== field.current) return;
         field.current?.focus();
+        setOpen(true);
       }}>
-        {apps.map((app, index) => (
-          <span key={app} className="snip-chip">
-            <span>{app}</span>
-            <button type="button" aria-label={`Remove ${app}`} title={`Remove ${app}`} onClick={() => remove(index)}><Icon name="x" /></button>
-          </span>
-        ))}
-        <input ref={field} id={id} type="text" role="combobox" autoComplete="off" spellCheck={false} placeholder={apps.length ? "Add an app" : "Everywhere"} value={typing}
-          aria-describedby={`${id}-help`} aria-expanded={shown} aria-autocomplete="list" aria-controls={`${id}-list`} aria-activedescendant={shown ? `${id}-${chosen}` : undefined}
+        {apps.map((app, index) => {
+          const strange = strangers.includes(app);
+          return (
+            <span key={app} className={`snip-chip${strange ? " strange" : ""}`} title={strange ? `Nimble can't find ${app} on this computer` : undefined}>
+              <span>{app}</span>
+              <button type="button" aria-label={`Remove ${app}`} title={`Remove ${app}`} onClick={() => remove(index)}><Icon name="x" /></button>
+            </span>
+          );
+        })}
+        <input ref={field} id={id} type="text" role="combobox" autoComplete="off" spellCheck={false} placeholder={apps.length ? "Add an app" : "Everywhere, or only the apps you add"} value={typing}
+          aria-describedby={unsure.length ? `${id}-strange` : undefined} aria-expanded={shown} aria-autocomplete="list" aria-controls={`${id}-list`} aria-activedescendant={chosen >= 0 ? `${id}-${chosen}` : undefined}
           onKeyDown={onKeyDown}
-          onFocus={() => void installedApps().then(setInstalled)}
+          onFocus={() => {
+            void installedApps().then(setInstalled);
+            setOpen(!quiet.current);
+            quiet.current = false;
+          }}
           onBlur={() => {
             setOpen(false);
+            setCursor(null);
             if (typed) add([typed]);
           }}
           onChange={({ target: { value } }) => {
@@ -102,17 +174,16 @@ export function AppsField({ id, apps, typing, onChange }: Props) {
             else onChange({ apps, typing: value });
           }} />
       </div>
-      <div id={`${id}-list`} role="listbox" aria-label="Apps" className="snip-suggest" hidden={!shown} onMouseDown={(event) => event.preventDefault()}>
-        {shown && options.map((name, index) => {
-          const app = suggested[index];
-          return (
-            <div key={app ? `app-${name}` : "typed"} id={`${id}-${index}`} role="option" aria-selected={index === chosen} onClick={() => add([name])}>
-              {app ? <AppTile name={name} app={app.app} size={18} /> : <Icon name="plus" />}
-              <span>{app ? name : `Use “${typed}”`}</span>
+      {unsure.length > 0 && <p id={`${id}-strange`} className="msg" role="status">Nimble can't find {unsure.map((name) => `“${name}”`).join(" or ")} on this computer. Check the name if the snippet doesn't show there.</p>}
+      {shown && createPortal(
+        <div ref={list} id={`${id}-list`} role="listbox" aria-label="Apps" className="snip-suggest" style={place} onMouseDown={(event) => event.preventDefault()}>
+          {options.map((option, index) => (
+            <div key={option.typed ? "typed" : `app-${option.name}`} id={`${id}-${index}`} role="option" aria-selected={index === chosen} onClick={() => pick(option)}>
+              {option.typed ? <Icon name="plus" /> : <AppTile name={option.name} app={option.app} size={18} />}
+              <span>{option.typed ? `Use “${typed}”` : option.name}</span>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>, document.body)}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Leader, LeaderStatus, MenuItem } from "../leader/types";
-import { routeToSnippet, routeToSnippets } from "./routes";
+import { keysFreedBy, routeToSnippet, routeToSnippets } from "./routes";
 
 const snippets: MenuItem = { type: "snippets", key: "s", label: "Snippets" };
 const leader = (id: string, items: MenuItem[], change: Partial<Leader["trigger"]> = {}): Leader => ({
@@ -30,5 +30,15 @@ describe("paste routes", () => {
     expect(routeToSnippets([leader("none", [snippets], { key: "" })], null)).toBeNull();
     expect(routeToSnippets([refused, hyper], status({ refused: ["refused"], hyper: { ...off, enabled: true } }))?.leader).toBe(hyper);
     expect(routeToSnippets([refused, hyper], status({ refused: ["refused"], hyper: off }))).toBeNull();
+  });
+
+  it("finds every key a deleted snippet frees", () => {
+    const cut = (key: string, snippet = "Email"): MenuItem => ({ type: "snippet", key, label: snippet, snippet });
+    const main = leader("main", [cut("e"), menu("t", [cut("e"), cut("a", "Address")])]);
+    const hyper = leader("hyper", [cut("m")], { key: "", mode: "hyper" });
+    expect(keysFreedBy("Email", [main, hyper], { enabled: true, modifier: "Alt", items: [cut("k"), menu("t", [cut("e")])] })).toEqual([
+      { opens: "F5", keys: ["e"] }, { opens: "F5", keys: ["t", "e"] }, { opens: null, keys: ["m"] }, { opens: "Alt+K", keys: [] }, { opens: "Alt+T", keys: ["e"] },
+    ]);
+    expect(keysFreedBy("Gone", [main], null)).toEqual([]);
   });
 });

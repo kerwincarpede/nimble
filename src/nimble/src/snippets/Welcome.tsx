@@ -1,6 +1,6 @@
 import { Icon, type IconName } from "../app/icons";
 import type { Snippet } from "./api";
-import { MARKER } from "./draft";
+import { MARKER } from "./placeholders";
 
 export interface Starter {
   icon: IconName;

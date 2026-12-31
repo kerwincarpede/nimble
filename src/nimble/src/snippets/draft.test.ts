@@ -1,17 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { copyName, cursorTooFar, draftOf, pasted, reconciled, today, withApps, withMarker } from "./draft";
+import { describe, expect, it } from "vitest";
+import { copyName, cursorTooFar, draftOf, reconciled, withApps, withMarker } from "./draft";
 
 const address = { name: "Address", text: "1 Main Road", apps: ["Slack"] };
 
 describe("draft", () => {
-  afterEach(() => { vi.useRealTimers(); });
-
-  it("writes today as the local date and fills it in every time", () => {
-    expect(today(new Date(2026, 0, 5, 0, 1))).toBe("2026-01-05");
-    vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 59) });
-    expect(pasted("{today}: {cursor} by {today}")).toBe("2026-12-31:  by 2026-12-31");
-  });
-
   it("counts what the cursor has to move over", () => {
     expect(cursorTooFar(`{cursor}${"a".repeat(5000)}`)).toBe(false);
     expect(cursorTooFar(`{cursor}${"a".repeat(5001)}`)).toBe(true);

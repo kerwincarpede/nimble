@@ -15,20 +15,32 @@
 .list-pane.snip-list > .snip-search { margin-top: 12px; }
 .snip-search { position: relative; }
 .snip-search > .i { position: absolute; left: 10px; top: 8px; color: var(--ink-3); pointer-events: none; }
-.snip-search input[type="search"] { padding: 0 9px 0 33px; background: var(--bg); }
-.snip-search small { position: absolute; right: 32px; top: 0; line-height: 32px; color: var(--ink-3); font-size: 12px; pointer-events: none; }
-.snip-none { margin: 0; padding: 0 4px; color: var(--ink-3); font-size: 12.5px; }
-.list-pane.snip-list > .wsl { flex: 0 1 auto; align-content: start; min-height: 0; overflow: auto; margin: 10px 0 0; padding: 2px 12px 12px; scroll-padding-block: 6px 12px; }
-.snip-list .wsl:empty { display: none; }
-.snip-list .wsl li { content-visibility: auto; contain-intrinsic-size: auto 52px; }
-.snip-row.wsr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; padding: 7px 10px 8px; }
+.snip-search input[type="search"] { padding: 0 34px 0 33px; background: var(--bg); }
+.snip-search input::-webkit-search-cancel-button { display: none; }
+.snip-search button { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-3); }
+.snip-search button:hover { background: var(--fill); color: var(--ink); }
+.snip-search button .i { width: 12px; height: 12px; }
+.list-pane.snip-list > .snip-sort { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; margin: 8px 12px 0 16px; }
+.snip-sort small { color: var(--ink-3); font-size: 12px; }
+.snip-sort .dropdown { width: auto; height: 26px; gap: 4px; padding: 0 6px 0 8px; border-color: transparent; background: none; color: var(--ink-2); font-size: 12px; }
+.list-pane.snip-list > .snip-rows { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 4px 0 0; padding: 0 12px; }
+.list-pane.snip-list > .snip-rows[hidden] { display: none; }
+.snip-rows { --above: 0px; --below: 0px; }
+.snip-rows[data-more~="above"] { --above: 26px; }
+.snip-rows[data-more~="below"] { --below: 34px; }
+.snip-rows[data-more] { -webkit-mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); }
+.snip-rows .wsl { position: relative; display: block; margin: 0; }
+.snip-rows .wsl li { position: absolute; inset-inline: 0; }
+.snip-page mark { border-radius: 3px; background: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; }
+.snip-page .snippet-tag { display: inline-block; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); font-size: 11px; line-height: 1.4; }
+.snip-row.wsr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 1px 10px; height: calc(100% - 2px); padding: 0 10px; }
 .snip-row.sel { box-shadow: none; }
 .snip-row:focus-visible { outline-offset: -2px; }
 .snip-row > :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .snip-row > b { font-weight: 600; }
 .snip-row > small { grid-column: 1 / -1; color: var(--ink-2); font-size: 12px; }
 .snip-app { display: inline-flex; gap: 4px; max-width: 120px; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
-.snip-app > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snip-app > :first-child:not(mark) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-pane.snip-list > .snip-secrets { margin: auto 0 0; padding: 10px 16px 12px; border-top: 1px solid var(--line); }
 .snip-secrets { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--ink-3); font-size: 12px; }
 .snip-secrets .i { width: 14px; height: 14px; }
@@ -62,21 +74,24 @@
 .snip-marks mark.bad { background: var(--bad-soft); box-shadow: 0 0 0 2px var(--bad-soft); }
 .snip-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 5px 14px 5px 5px; border-top: 1px solid var(--line); }
 .snip-tools > span { display: flex; gap: 2px; }
-.snip-tools small { color: var(--ink-3); font-size: 12px; }
+.snip-tools small { padding: 2px 0 4px 10px; color: var(--ink-3); font-size: 12px; }
 .snip-text > div:last-child:empty { display: none; }
-.snip-apps-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.snip-apps-head small { color: var(--ink-3); font-size: 12px; }
-.snip-apps { position: relative; }
+.snip-miss { flex-wrap: wrap; color: var(--ink-2); }
+.snip-miss .i { flex: none; color: var(--ink-3); }
+.snip-apps { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 14px; }
+.snip-apps > label { line-height: 36px; }
+.snip-apps > .msg { display: block; grid-column: 2; font-size: 12px; }
 .snip-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 36px; padding: 4px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--surface); cursor: text; transition: border-color var(--d1), box-shadow var(--d1); }
 .snip-chips:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .snip-chips input[type="text"] { flex: 1 1 110px; width: 0; min-width: 0; height: 26px; padding: 0 7px; border: 0; background: transparent; box-shadow: none; }
 .snip-chip { display: inline-flex; align-items: center; max-width: 100%; height: 26px; padding-left: 9px; border-radius: 6px; background: var(--fill-hover); font-size: 12.5px; cursor: default; }
+.snip-chip.strange { border: 1px dashed var(--ink-3); background: none; }
 .snip-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .snip-chip button { flex: none; display: grid; place-items: center; width: 24px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-3); }
 .snip-chip button:hover { color: var(--ink); }
 .snip-chip button:focus-visible { outline-offset: -2px; }
 .snip-chip .i { width: 11px; height: 11px; }
-.snip-suggest { position: absolute; left: 0; bottom: 40px; z-index: 5; display: grid; width: min(300px, 100%); max-height: min(200px, 34vh); overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--pop); }
+.snip-suggest { position: fixed; z-index: 45; display: grid; align-content: start; overflow: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--pop); }
 .snip-suggest > div { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 7px; font-size: 13px; cursor: pointer; }
 .snip-suggest > div > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .snip-suggest > div > .i { width: 18px; padding: 1px; color: var(--ink-3); }
@@ -86,7 +101,11 @@
 .snip-foot > .msg { flex: 1 0 100%; }
 .snip-foot .msg .i { align-self: flex-start; margin-top: 1px; }
 .snip-more { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.snip-more .row { flex-wrap: nowrap; gap: 6px; }
+.snip-delete { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.snip-delete p { flex: 1 1 240px; min-width: 0; margin: 0 8px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.snip-delete b { color: var(--ink); font-weight: 600; }
+.snip-freed { display: inline-block; }
+.snip-delete .snip-caps { flex-wrap: nowrap; vertical-align: 1px; }
 
 .snip-rest { display: grid; align-content: center; justify-items: center; gap: 8px; min-height: 100%; padding: 32px 24px 12%; color: var(--ink-2); text-align: center; }
 .snip-rest b { color: var(--ink); font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
@@ -131,6 +150,8 @@
   .snip-page.narrow .snip-body { gap: 10px; }
   .snip-page.narrow .snip-text { min-height: 146px; }
   .snip-page.narrow :is(.snip-welcome, .snip-rest) { padding-block: 14px; }
+  .snip-page.narrow :is(.snip-how, .snip-sort:not(.none), .list-pane > .snip-secrets, .snip-body > .snip-secrets, .snip-tools small) { display: none; }
+  .snip-page.narrow > .list-pane.snip-list > .snip-rows { margin-top: 8px; }
   .snip-text > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (prefers-reduced-motion: reduce) {

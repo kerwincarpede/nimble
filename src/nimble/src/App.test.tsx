@@ -17,7 +17,7 @@ import { barStatus, ownerSetup } from "./test/mockBarSettings";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
 import type { LiveWorkspaceRequest, WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
-import type { Snippet } from "./snippets/api";
+import { NEW_SNIPPET_EVENT, type Snippet } from "./snippets/api";
 import type { WorkspaceSnapshot } from "./workspace/api";
 
 const MAIN: Leader = {
@@ -223,6 +223,23 @@ it("goes from a cut with nothing to paste to the Snippets page", async () => {
   await user.click(await screen.findByRole("button", { name: "Open Snippets" }));
   expect(await screen.findByRole("button", { name: "Start with Email address" })).toBeInTheDocument();
   expect(within(sections()).getByRole("button", { name: "Snippets" })).toHaveAttribute("aria-current", "page");
+});
+
+it("opens a new snippet of the name you looked for in the menu", async () => {
+  const user = userEvent.setup();
+  backend({ snippets: [{ name: "Address", text: "1 Main Road", apps: [] }] });
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "Settings" }));
+  await act(() => emit(NEW_SNIPPET_EVENT, { name: "Sign-off" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(await screen.findByLabelText("Name")).toHaveValue("Sign-off");
+  await user.type(screen.getByLabelText("Text"), "Cheers");
+  await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+  await act(() => emit(NEW_SNIPPET_EVENT, { name: "Greeting" }));
+  expect(await screen.findByText("You haven't saved this snippet.")).toBeInTheDocument();
+  expect(screen.getByLabelText("Text")).toHaveValue("Cheers");
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(screen.getByLabelText("Name")).toHaveValue("Greeting");
 });
 
 it("selects the requested Bench on bar-open-benches and clears the handoff when leaving the page", async () => {

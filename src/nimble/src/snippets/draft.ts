@@ -1,7 +1,7 @@
 import type { Snippet } from "./api";
+import { CLIPBOARD, dated, MARKER, unmarked } from "./placeholders";
 
-export const MARKER = "{cursor}";
-export const TODAY = "{today}";
+export { unmarked };
 export const FURTHEST_CURSOR = 5000;
 
 const BLANK: Snippet = { name: "", text: "", apps: [] };
@@ -28,20 +28,7 @@ export function newDraft(start: Snippet): SnippetDraft {
   return { ...draftOf(start), previous: null };
 }
 
-export function unmarked(text: string): string {
-  return text.split(MARKER).join("");
-}
-
-export function today(now = new Date()): string {
-  const two = (part: number) => String(part).padStart(2, "0");
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-}
-
-export function pasted(text: string): string {
-  return unmarked(text).split(TODAY).join(today());
-}
-
-const sameApp = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
+export const sameApp = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
 
 export function withApps(apps: string[], added: string[]): string[] {
   return added.reduce((all, app) => {
@@ -79,7 +66,7 @@ export function markers(text: string): number {
 
 export function cursorTooFar(text: string): boolean {
   if (markers(text) !== 1) return false;
-  const after = text.slice(text.indexOf(MARKER) + MARKER.length).split(TODAY).join(today());
+  const after = dated(text.slice(text.indexOf(MARKER) + MARKER.length)).split(CLIPBOARD).join("");
   return after.length > FURTHEST_CURSOR && [...after.normalize("NFC").replace(/\p{M}/gu, "")].length > FURTHEST_CURSOR;
 }
 
@@ -99,7 +86,7 @@ export function nameProblem(draft: SnippetDraft, saved: Snippet[]): string | nul
 }
 
 export function textProblem({ text }: SnippetDraft): string | null {
-  return pasted(text).trim() ? null : "Give the snippet some text.";
+  return dated(unmarked(text)).trim() ? null : "Give the snippet some text.";
 }
 
 export function reconciled(draft: SnippetDraft, saved: Snippet[]): SnippetDraft | null {

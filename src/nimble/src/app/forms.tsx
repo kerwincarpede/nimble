@@ -32,27 +32,17 @@ interface InlineConfirmProps {
   action: string;
   confirmLabel: string;
   question?: string;
-  escapeKeeps?: boolean;
   onConfirm: () => void;
 }
 
-export function InlineConfirm({ action, confirmLabel, question, escapeKeeps = false, onConfirm }: InlineConfirmProps) {
+export function InlineConfirm({ action, confirmLabel, question, onConfirm }: InlineConfirmProps) {
   const [asking, setAsking] = useState(false);
   const backToAction = useRef(false);
-  const keep = () => {
-    backToAction.current = true;
-    setAsking(false);
-  };
   if (asking) return (
-    <span className="row" onKeyDown={(event) => {
-      if (!escapeKeeps || event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      keep();
-    }}>
+    <span className="row">
       {question && <span className="small">{question}</span>}
       <button type="button" className="btn sm danger" onClick={onConfirm}>{confirmLabel}</button>
-      <button type="button" className="btn sm" autoFocus onClick={keep}>Keep</button>
+      <button type="button" className="btn sm" autoFocus onClick={() => { backToAction.current = true; setAsking(false); }}>Keep</button>
     </span>
   );
   return (
