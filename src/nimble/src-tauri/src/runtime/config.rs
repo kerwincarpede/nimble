@@ -1344,6 +1344,7 @@ pub struct ConfigStore {
 }
 
 type Loaded = (BTreeMap<String, Value>, Option<String>);
+pub(crate) type Recovered = (Option<Value>, Option<String>);
 
 impl ConfigStore {
     pub fn new(folder: impl Into<PathBuf>) -> Self {
@@ -1579,25 +1580,30 @@ impl ConfigStore {
     }
 
     pub fn read_namespace(&self, namespace: &str) -> Result<Option<Value>, ConfigError> {
-        self.namespace_or_last_good(namespace, false)
+        Ok(self.namespace_or_last_good(namespace, false)?.0)
     }
 
     pub fn reread_namespace(&self, namespace: &str) -> Result<Option<Value>, ConfigError> {
-        self.namespace_or_last_good(namespace, true)
+        Ok(self.namespace_or_last_good(namespace, true)?.0)
+    }
+
+    pub(crate) fn recover_namespace(&self, namespace: &str) -> Result<Recovered, ConfigError> {
+        self.namespace_or_last_good(namespace, false)
     }
 
     fn namespace_or_last_good(
         &self,
         namespace: &str,
         trust_unchanged: bool,
-    ) -> Result<Option<Value>, ConfigError> {
+    ) -> Result<Recovered, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
         if self.uses_includes() {
             return self.read_included_namespace(namespace, trust_unchanged);
         }
         let file = self.namespace_file(namespace)?;
-        Ok(self.load_file(file, false)?.0.remove(namespace))
+        let (mut namespaces, recovered_from) = self.load_file(file, false)?;
+        Ok((namespaces.remove(namespace), recovered_from))
     }
 
     pub fn modify_namespace(
@@ -1606,6 +1612,19 @@ impl ConfigStore {
         change: impl FnOnce(&mut Option<Value>),
     ) -> Result<String, ConfigError> {
         check_namespace(namespace)?;
+        self.modify_namespaces(|namespaces| {
+            let mut value = namespaces.remove(namespace);
+            change(&mut value);
+            if let Some(value) = value {
+                namespaces.insert(namespace.to_owned(), value);
+            }
+        })
+    }
+
+    pub(crate) fn modify_namespaces(
+        &self,
+        change: impl FnOnce(&mut BTreeMap<String, Value>),
+    ) -> Result<String, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
         self.check_upgraded()?;
@@ -1614,11 +1633,7 @@ impl ConfigStore {
             &[],
             self.local.as_deref(),
             |namespaces| {
-                let mut value = namespaces.remove(namespace);
-                change(&mut value);
-                if let Some(value) = value {
-                    namespaces.insert(namespace.to_owned(), value);
-                }
+                change(namespaces);
                 Ok(())
             },
             || Ok(None),
