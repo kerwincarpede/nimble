@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "../app/icons";
 import { AppTile } from "../runtime/TargetFields";
 import type { InstalledApp } from "../workspace/api";
@@ -35,6 +35,10 @@ export function AppsField({ id, apps, typing, onChange }: Props) {
   const shown = open && options.length > 0;
   const guess = suggested[0] && startsWith(suggested[0].name, typed) ? 0 : options.length - 1;
   const chosen = shown ? Math.min(cursor ?? guess, options.length - 1) : -1;
+
+  useEffect(() => {
+    if (chosen >= 0) document.getElementById(`${id}-${chosen}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [chosen, id]);
 
   const properName = (name: string) => names.find((app) => app.name.toLowerCase() === name.trim().toLowerCase())?.name ?? name;
   const add = (added: string[], rest = "") => {
