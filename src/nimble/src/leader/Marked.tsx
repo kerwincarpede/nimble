@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import { CLIPBOARD, piecesOf } from "../snippets/placeholders";
 import type { Mark } from "./snippetFilter";
 
-const CLIPBOARD = /\{clipboard\}/g;
+const LOOSE = /^[ \t]+(?=[,.;:!?)\]](?:\s|$))/;
 
 export default function Marked({ text, marks = [], tags = false }: { text: string; marks?: Mark[]; tags?: boolean }) {
   const parts: ReactNode[] = [];
@@ -15,12 +16,16 @@ export default function Marked({ text, marks = [], tags = false }: { text: strin
     }
     parts.push(text.slice(at, to));
   };
-  let at = 0;
-  for (const { 0: tag, index } of tags ? text.matchAll(CLIPBOARD) : []) {
-    plain(at, index);
-    parts.push(<span key={index} className="snippet-tag">Clipboard</span>);
-    at = index + tag.length;
+  let tagged = false;
+  for (const { at, written, works, plain: words } of tags ? piecesOf(text) : []) {
+    const end = at + written.length;
+    if (works && written === CLIPBOARD) parts.push(<span key={at} className="snippet-tag">Clipboard</span>);
+    else if (words !== written) {
+      plain(at, at + 1);
+      plain(at + 2, end);
+    } else plain(at + (tagged ? LOOSE.exec(written)?.[0].length ?? 0 : 0), end);
+    tagged = works && written === CLIPBOARD;
   }
-  plain(at, text.length);
+  if (!tags) plain(0, text.length);
   return <>{parts}</>;
 }

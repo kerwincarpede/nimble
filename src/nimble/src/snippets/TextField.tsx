@@ -2,7 +2,7 @@ import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { Icon } from "../app/icons";
 import Menu from "../app/Menu";
 import { cursorTooFar, FURTHEST_CURSOR, markers, withMarker } from "./draft";
-import { CLIPBOARD, MARKER, MOMENT_NAMES, momentOf, nearMiss, PLACEHOLDERS, TIME, TODAY, TODAY_LONG } from "./placeholders";
+import { CLIPBOARD, MARKER, MOMENT_NAMES, momentOf, nearMiss, piecesOf, TIME, TODAY, TODAY_LONG, usedIn } from "./placeholders";
 import { rewrite } from "./typing";
 
 const MOMENT_LABELS: Record<string, string> = { [TODAY]: "Date", [TODAY_LONG]: "Long date", [TIME]: "Time" };
@@ -21,10 +21,11 @@ interface Props {
 }
 
 function meaning(text: string): string {
-  const moments = MOMENT_NAMES.filter((name) => text.includes(name)).map((name) => `${name} is ${momentOf(name)}`);
+  const used = usedIn(text);
+  const moments = MOMENT_NAMES.filter((name) => used.has(name)).map((name) => `${name} is ${momentOf(name)}`);
   return [
-    text.includes(MARKER) && `You carry on typing at ${MARKER}.`,
-    text.includes(CLIPBOARD) && `${CLIPBOARD} is what you copied last.`,
+    used.has(MARKER) && `You carry on typing at ${MARKER}.`,
+    used.has(CLIPBOARD) && `${CLIPBOARD} is what you copied last.`,
     moments.length > 0 && `${moments.join(", ")}.`,
   ].filter(Boolean).join(" ");
 }
@@ -66,7 +67,7 @@ export function TextField({ ref, id, value, problem, onChange }: Props) {
       <div className="snip-sheet">
         <div className="snip-write">
           <div ref={marks} className="snip-marks" aria-hidden="true">
-            {value.split(PLACEHOLDERS).map((part, index) => index % 2 ? <mark key={index} className={tooMany && part === MARKER ? "bad" : undefined}>{part}</mark> : part)}{"\n"}
+            {piecesOf(value).map(({ at, written, works }) => works ? <mark key={at} className={tooMany && written === MARKER ? "bad" : undefined}>{written}</mark> : written)}{"\n"}
           </div>
           <textarea ref={field} id={id} spellCheck={false} value={value} placeholder="What Nimble pastes, on as many lines as you like"
             aria-invalid={!!trouble} aria-describedby={`${id}-help ${id}-problem`}

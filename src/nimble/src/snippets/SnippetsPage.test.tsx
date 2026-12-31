@@ -275,7 +275,8 @@ describe("Pasting from the page", () => {
     await user.click(screen.getByRole("button", { name: "Other page" }));
     await user.click(screen.getByRole("button", { name: "Other page" }));
     expect(await screen.findByLabelText("Text")).toHaveValue("1 Main Road!");
-    expect(chips()).toEqual(["Sla"]);
+    expect(screen.getByLabelText("Works in")).toHaveValue("Sla");
+    expect(chips()).toEqual([]);
   });
 });
 
@@ -313,14 +314,43 @@ describe("Works in", () => {
     return { user, store };
   };
 
-  it("adds an app with Enter, a comma or by leaving the field", async () => {
+  it("adds an app with Enter, a comma or, when it knows the name, by leaving the field", async () => {
     const { user } = await begin();
     await user.type(field(), "Figma{Enter}");
     expect(chips()).toEqual(["Figma"]);
-    await user.type(field(), "Linear, Zed");
+    await user.type(field(), "Linear, slack");
     expect(chips()).toEqual(["Figma", "Linear"]);
     await user.click(screen.getByLabelText("Text"));
-    expect(chips()).toEqual(["Figma", "Linear", "Zed"]);
+    await waitFor(() => expect(chips()).toEqual(["Figma", "Linear", "Slack"]));
+    expect(field()).toHaveValue("");
+  });
+
+  it("keeps an unknown name in the field when you leave it, and says so", async () => {
+    const { user, store } = await begin();
+    await user.type(field(), "Sla");
+    expect(screen.queryByText(/doesn't know an app/)).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText("Text"));
+    expect(field()).toHaveValue("Sla");
+    expect(chips()).toEqual([]);
+    expect(field()).toHaveAccessibleDescription(/Nimble doesn't know an app called “Sla”/);
+    await user.click(screen.getByRole("button", { name: "Clear it" }));
+    expect(field()).toHaveValue("");
+    expect(field()).toHaveFocus();
+    await user.keyboard("Zed");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
+    expect(store.snippets[0].apps).toEqual(["Zed"]);
+  });
+
+  it("finds an app only another snippet uses as you type", async () => {
+    const user = userEvent.setup();
+    open([address, { ...review, apps: ["Zed"] }]);
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.type(field(), "ze");
+    expect((await screen.findAllByRole("option")).map(({ textContent }) => textContent)).toEqual([expect.stringMatching(/Zed$/), "Use “ze”"]);
+    await user.keyboard("d");
+    await user.click(screen.getByLabelText("Text"));
+    expect(chips()).toEqual(["Zed"]);
   });
 
   it("removes one with its button, or the last with Backspace", async () => {
@@ -835,6 +865,26 @@ describe("The list", () => {
     await user.clear(screen.getByRole("searchbox"));
     await user.keyboard("notes");
     expect(marked("Email")).toEqual(["Notes"]);
+  });
+
+  it("finds a placeholder by the name you wrote, and by what it becomes", async () => {
+    const user = userEvent.setup();
+    open([address, { name: "Log", text: "Done on {today}", apps: [] }]);
+    const search = await screen.findByRole("searchbox");
+    await user.type(search, "today");
+    expect(row("Log")).toHaveTextContent("Done on {today}");
+    expect(screen.queryByRole("button", { name: "Address" })).not.toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, today());
+    expect(row("Log")).toHaveTextContent(`Done on ${today()}`);
+  });
+
+  it("shows an escaped name as it will be pasted, and tints only what is filled in", async () => {
+    const user = userEvent.setup();
+    open([{ name: "Help", text: "Type {!time} or ${time} at {clipboard}", apps: [] }]);
+    await user.click(await screen.findByRole("button", { name: "Help" }));
+    expect(row("Help")).toHaveTextContent("Type {time} or ${time} at Clipboard");
+    expect([...document.querySelectorAll(".snip-marks mark")].map(({ textContent }) => textContent)).toEqual(["{clipboard}"]);
   });
 
   it("draws only the rows near what you see, and still reaches every one", async () => {

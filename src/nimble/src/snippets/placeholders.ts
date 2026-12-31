@@ -3,7 +3,36 @@ export const CLIPBOARD = "{clipboard}";
 export const TODAY = "{today}";
 export const TODAY_LONG = "{today:long}";
 export const TIME = "{time}";
-export const PLACEHOLDERS = /(\{cursor\}|\{clipboard\}|\{today\}|\{today:long\}|\{time\})/;
+const KNOWN = /\{(!?)(?:cursor|clipboard|today|today:long|time)\}/g;
+
+export interface Piece {
+  at: number;
+  written: string;
+  works: boolean;
+  plain: string;
+}
+
+export function piecesOf(text: string): Piece[] {
+  const pieces: Piece[] = [];
+  let end = 0;
+  const plain = (to: number) => {
+    if (to > end) pieces.push({ at: end, written: text.slice(end, to), works: false, plain: text.slice(end, to) });
+  };
+  for (const { 0: written, 1: kept, index } of text.includes("{") ? text.matchAll(KNOWN) : []) {
+    const before = text[index - 1];
+    const after = index + written.length;
+    if (!kept && written !== MARKER && (before === "$" || (before === "{" && text[after] === "}"))) continue;
+    plain(index);
+    pieces.push({ at: index, written, works: !kept, plain: kept ? `{${written.slice(2)}` : written });
+    end = after;
+  }
+  plain(text.length);
+  return pieces;
+}
+
+export function usedIn(text: string): Set<string> {
+  return new Set(piecesOf(text).filter(({ works }) => works).map(({ written }) => written));
+}
 
 const two = (part: number) => String(part).padStart(2, "0");
 
@@ -26,7 +55,12 @@ export function momentOf(placeholder: string, now = new Date()): string {
 }
 
 export function dated(text: string, now = new Date()): string {
-  return text.includes("{t") ? text.replace(/\{today\}|\{today:long\}|\{time\}/g, (name) => momentOf(name, now)) : text;
+  if (!text.includes("{t")) return text;
+  return piecesOf(text).map(({ written, works }) => works && written in MOMENTS ? momentOf(written, now) : written).join("");
+}
+
+export function inPlainWords(text: string): string {
+  return piecesOf(text).map(({ plain }) => plain).join("");
 }
 
 export function unmarked(text: string): string {

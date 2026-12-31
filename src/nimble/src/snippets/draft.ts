@@ -1,5 +1,5 @@
 import type { Snippet } from "./api";
-import { CLIPBOARD, dated, MARKER, unmarked } from "./placeholders";
+import { CLIPBOARD, dated, MARKER, piecesOf, unmarked } from "./placeholders";
 
 export { unmarked };
 export const FURTHEST_CURSOR = 5000;
@@ -66,7 +66,9 @@ export function markers(text: string): number {
 
 export function cursorTooFar(text: string): boolean {
   if (markers(text) !== 1) return false;
-  const after = dated(text.slice(text.indexOf(MARKER) + MARKER.length)).split(CLIPBOARD).join("");
+  const after = piecesOf(dated(text.slice(text.indexOf(MARKER) + MARKER.length)))
+    .map(({ works, written, plain }) => works && written === CLIPBOARD ? "" : plain)
+    .join("");
   return after.length > FURTHEST_CURSOR && [...after.normalize("NFC").replace(/\p{M}/gu, "")].length > FURTHEST_CURSOR;
 }
 

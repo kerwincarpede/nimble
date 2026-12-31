@@ -33,12 +33,10 @@ const byName = (one: InstalledApp, other: InstalledApp) => one.name.localeCompar
 function optionsFor(typed: string, apps: string[], used: string[], installed: InstalledApp[]): Option[] {
   const free = (name: string) => withApps(apps, [name]) !== apps;
   const names = [...new Map(installed.map((app) => [app.name.toLowerCase(), app])).values()].filter(({ name }) => free(name));
-  if (!typed) {
-    const first = used.filter(free).map((name) => ({ name, app: names.find((app) => sameApp(app.name, name))?.app }));
-    return [...first, ...names.filter(({ name }) => !first.some((option) => sameApp(option.name, name))).sort(byName)];
-  }
-  const found = names
-    .filter((app) => appMatches(app, typed))
+  const known = used.filter(free).map((name) => ({ name, app: names.find((app) => sameApp(app.name, name))?.app }));
+  const others = names.filter(({ name }) => !known.some((option) => sameApp(option.name, name)));
+  if (!typed) return [...known, ...others.sort(byName)];
+  const found = [...known.filter(({ name }) => name.toLowerCase().includes(typed.toLowerCase())), ...others.filter((app) => appMatches(app, typed))]
     .sort((one, other) => Number(startsWith(other.name, typed)) - Number(startsWith(one.name, typed)))
     .slice(0, MOST_MATCHES);
   if (!found.length || found.some(({ name }) => sameApp(name, typed))) return found;
@@ -51,6 +49,7 @@ export function AppsField({ id, apps, typing, used, settled, onChange }: Props) 
   const list = useRef<HTMLDivElement>(null);
   const quiet = useRef(false);
   const [installed, setInstalled] = useState<InstalledApp[]>([]);
+  const [focused, setFocused] = useState(false);
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState<number | null>(null);
   const [place, setPlace] = useState<CSSProperties>({});
@@ -63,8 +62,10 @@ export function AppsField({ id, apps, typing, used, settled, onChange }: Props) 
   const strangers = installed.length ? apps.filter((name) => !installed.some((app) => isCalled(app, name))) : [];
 
   const unsure = strangers.filter((name) => !settled.includes(name));
+  const knowsTyped = !!typed && (used.some((name) => sameApp(name, typed)) || installed.some((app) => isCalled(app, typed)));
+  const left = !focused && !!typed && !knowsTyped;
 
-  const asksWhatIsInstalled = apps.length > 0;
+  const asksWhatIsInstalled = apps.length > 0 || !!typed;
   useEffect(() => {
     if (asksWhatIsInstalled) void installedApps().then(setInstalled);
   }, [asksWhatIsInstalled]);
@@ -75,12 +76,13 @@ export function AppsField({ id, apps, typing, used, settled, onChange }: Props) 
       const at = box.current?.getBoundingClientRect();
       if (!at) return;
       const below = window.innerHeight - at.bottom - GAP - EDGE;
-      const above = at.top - GAP - EDGE;
+      const top = box.current?.closest(".snip-page")?.getBoundingClientRect().top ?? 0;
+      const above = at.top - top - GAP - EDGE;
       const up = below < Math.min(TALLEST, list.current?.scrollHeight ?? 0) && above > below;
       setPlace({
         left: at.left,
         width: Math.min(300, at.width),
-        maxHeight: Math.min(TALLEST, window.innerHeight / 2, up ? above : below),
+        maxHeight: Math.min(TALLEST, up ? above : below),
         ...(up ? { bottom: window.innerHeight - at.top + GAP } : { top: at.bottom + GAP }),
       });
     };
@@ -97,11 +99,15 @@ export function AppsField({ id, apps, typing, used, settled, onChange }: Props) 
     if (chosen >= 0) document.getElementById(`${id}-${chosen}`)?.scrollIntoView?.({ block: "nearest" });
   }, [chosen, id]);
 
-  const properName = (name: string) => installed.find((app) => sameApp(app.name, name))?.name ?? name;
+  const properName = (name: string) => installed.find((app) => sameApp(app.name, name))?.name ?? used.find((app) => sameApp(app, name)) ?? name;
   const add = (added: string[], rest = "") => {
     setCursor(null);
     onChange({ apps: withApps(apps, added.map(properName)), typing: rest });
   };
+  const settle = () => { if (!focused && knowsTyped) add([typed]); };
+  const settleNow = useRef(settle);
+  useEffect(() => { settleNow.current = settle; });
+  useEffect(() => { settleNow.current(); }, [focused, knowsTyped]);
   const pick = ({ name }: Option) => {
     add([name]);
     setOpen(false);
@@ -152,18 +158,19 @@ export function AppsField({ id, apps, typing, used, settled, onChange }: Props) 
             </span>
           );
         })}
-        <input ref={field} id={id} type="text" role="combobox" autoComplete="off" spellCheck={false} placeholder={apps.length ? "Add an app" : "Everywhere, or only the apps you add"} value={typing}
-          aria-describedby={unsure.length ? `${id}-strange` : undefined} aria-expanded={shown} aria-autocomplete="list" aria-controls={`${id}-list`} aria-activedescendant={chosen >= 0 ? `${id}-${chosen}` : undefined}
+        <input ref={field} id={id} type="text" className={left ? "left" : undefined} role="combobox" autoComplete="off" spellCheck={false} placeholder={apps.length ? "Add an app" : "Everywhere, or only the apps you add"} value={typing}
+          aria-describedby={[left && `${id}-left`, unsure.length && `${id}-strange`].filter(Boolean).join(" ") || undefined} aria-expanded={shown} aria-autocomplete="list" aria-controls={`${id}-list`} aria-activedescendant={chosen >= 0 ? `${id}-${chosen}` : undefined}
           onKeyDown={onKeyDown}
           onFocus={() => {
             void installedApps().then(setInstalled);
+            setFocused(true);
             setOpen(!quiet.current);
             quiet.current = false;
           }}
           onBlur={() => {
+            setFocused(false);
             setOpen(false);
             setCursor(null);
-            if (typed) add([typed]);
           }}
           onChange={({ target: { value } }) => {
             setOpen(true);
@@ -174,6 +181,11 @@ export function AppsField({ id, apps, typing, used, settled, onChange }: Props) 
             else onChange({ apps, typing: value });
           }} />
       </div>
+      {left && <p id={`${id}-left`} className="msg" role="status">Nimble doesn't know an app called “{typed}”. Save adds it as typed. <button type="button" className="link-btn" onClick={() => {
+        onChange({ apps, typing: "" });
+        quiet.current = true;
+        field.current?.focus();
+      }}>Clear it</button></p>}
       {unsure.length > 0 && <p id={`${id}-strange`} className="msg" role="status">Nimble can't find {unsure.map((name) => `“${name}”`).join(" or ")} on this computer. Check the name if the snippet doesn't show there.</p>}
       {shown && createPortal(
         <div ref={list} id={`${id}-list`} role="listbox" aria-label="Apps" className="snip-suggest" style={place} onMouseDown={(event) => event.preventDefault()}>

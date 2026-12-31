@@ -38,6 +38,11 @@ interface Props {
   onAsked?: () => void;
 }
 
+function filledIn(snippet: Snippet): Snippet {
+  const text = dated(snippet.text);
+  return text === snippet.text ? snippet : { ...snippet, text };
+}
+
 interface Next {
   draft: SnippetDraft | null;
   focus?: () => void;
@@ -146,11 +151,15 @@ export default function SnippetsPage({ draftState, onShowLeader, asked = null, o
     if (searchField.current || !latest.current.saved?.length) toSearch();
     else go(null, toSearch);
   }, [go, toSearch]);
-  const listed = useMemo(() => inOrder(saved ?? [], order, recent).map((snippet) => {
-    const text = dated(snippet.text);
-    return text === snippet.text ? snippet : { ...snippet, text };
-  }), [order, recent, saved]);
-  const found = useMemo(() => matching(listed, search), [listed, search]);
+  const ordered = useMemo(() => inOrder(saved ?? [], order, recent), [order, recent, saved]);
+  const listed = useMemo(() => ordered.map(filledIn), [ordered]);
+  const dynamic = useMemo(() => ordered.filter((snippet, place) => snippet !== listed[place]), [listed, ordered]);
+  const found = useMemo(() => {
+    const first = matching(listed, search);
+    if (!search.trim()) return first;
+    const names = new Set(first.map(({ name }) => name));
+    return [...first, ...matching(dynamic, search).filter(({ name }) => !names.has(name))];
+  }, [dynamic, listed, search]);
   const usedApps = useMemo(() => {
     const times = new Map<string, number>();
     for (const app of (saved ?? []).flatMap(({ apps }) => apps)) times.set(app, (times.get(app) ?? 0) + 1);
@@ -199,7 +208,7 @@ export default function SnippetsPage({ draftState, onShowLeader, asked = null, o
         setDraft(sameSnippet(snippetOf(open), snippet) ? { ...draftOf(kept), id: open.id } : { ...open, previous: kept.name, opened: kept });
         setTried(false);
       }
-      if (!matching([kept], latest.current.search).length) setSearch("");
+      if (!matching([kept, filledIn(kept)], latest.current.search).length) setSearch("");
       setNext(null);
       toast("Snippet saved");
     } catch (error) {

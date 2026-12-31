@@ -2,6 +2,7 @@ import { memo, useCallback, useImperativeHandle, useLayoutEffect, useRef, useSta
 import Marked from "../leader/Marked";
 import { matchOf, preview } from "../leader/snippetFilter";
 import type { Snippet } from "./api";
+import { inPlainWords } from "./placeholders";
 
 const ROW = 54;
 const INSET = 2;
@@ -29,7 +30,7 @@ const Row = memo(function Row({ snippet, filter, place, count, current, stop, on
   return (
     <li aria-setsize={count} aria-posinset={place + 1} style={{ top: INSET + place * ROW, height: ROW }}>
       <button type="button" className={`wsr snip-row${current ? " sel" : ""}`} data-snippet={name} tabIndex={stop ? 0 : -1}
-        aria-current={current} aria-label={name} aria-description={line ? `${everywhere}. ${line}` : everywhere} onClick={() => onOpen(name)}>
+        aria-current={current} aria-label={name} aria-description={line ? `${everywhere}. ${inPlainWords(line)}` : everywhere} onClick={() => onOpen(name)}>
         <b><Marked text={name} marks={marks} /></b>
         {first && <span className="snip-app" title={everywhere}><span>{app ? <mark>{app}</mark> : first}</span>{apps.length > 1 && <span>+{apps.length - 1}</span>}</span>}
         <small><Marked text={line ?? preview(text.slice(0, READ_AHEAD))} marks={lineMarks} tags /></small>
