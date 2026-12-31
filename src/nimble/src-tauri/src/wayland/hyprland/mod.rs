@@ -8,7 +8,7 @@ use std::{
 use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
-    Compositor, Event, Refusal, Session,
+    Compositor, Event, Locks, Refusal, Session,
     model::{Display, Frame, Window, dialogs, display_of},
     socket,
 };
@@ -25,6 +25,9 @@ const FREE: &str = "nimble_free";
 const BENCH: &str = "nimble_bench";
 const HIDDEN: &str = "nimble_hidden";
 const CUT: &str = "nimble_cut";
+const VIRTUAL: &str = "hl-virtual-keyboard";
+const CAPS_LOCK: u32 = 1 << 1;
+const NUM_LOCK: u32 = 1 << 4;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -532,6 +535,33 @@ impl Compositor for Hyprland {
             .request("j/getoption input:virtualkeyboard:share_states")
             .and_then(|reply| read::<Shared>(&reply))
             .map_or(true, |shared| shared.int != 0)
+    }
+
+    fn keyboard_locks(&self) -> Option<Locks> {
+        #[derive(Deserialize)]
+        struct Devices {
+            keyboards: Vec<Keyboard>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Keyboard {
+            name: String,
+            main: bool,
+            caps_lock: bool,
+            num_lock: bool,
+            #[serde(rename = "active_layout_index")]
+            layout: u32,
+        }
+        let devices: Devices = read(&self.ipc.request("j/devices").ok()?).ok()?;
+        devices
+            .keyboards
+            .into_iter()
+            .find(|keyboard| keyboard.main && !keyboard.name.starts_with(VIRTUAL))
+            .map(|keyboard| Locks {
+                locked: if keyboard.caps_lock { CAPS_LOCK } else { 0 }
+                    | if keyboard.num_lock { NUM_LOCK } else { 0 },
+                layout: keyboard.layout,
+            })
     }
 
     fn focused_window(&self) -> Result<Option<Window>, String> {

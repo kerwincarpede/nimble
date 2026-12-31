@@ -102,7 +102,7 @@ impl Keys {
 }
 
 pub(super) fn waits_for_the_app() -> bool {
-    Keys::here() == Keys::Virtual
+    Keys::here() == Keys::Virtual && !super::keyboard::is_noticed()
 }
 
 pub(super) fn wayland_front() -> Front {

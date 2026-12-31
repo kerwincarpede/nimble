@@ -86,6 +86,12 @@ impl Refusal {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Locks {
+    pub locked: u32,
+    pub layout: u32,
+}
+
 pub(crate) trait Compositor: Send + Sync {
     fn session(&self) -> Session;
     fn displays(&self) -> Result<Vec<Display>, String>;
@@ -121,6 +127,10 @@ pub(crate) trait Compositor: Send + Sync {
 
     fn mixes_in_held_modifiers(&self) -> bool {
         false
+    }
+
+    fn keyboard_locks(&self) -> Option<Locks> {
+        None
     }
 
     fn focused_window(&self) -> Result<Option<Window>, String> {

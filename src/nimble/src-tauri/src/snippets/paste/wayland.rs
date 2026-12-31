@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,30 +11,13 @@ use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop, event_created_child,
 };
 use wayland_protocols::ext::data_control::v1::client as ext;
-use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
-    zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1,
-    zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
-};
 use wayland_protocols_wlr::data_control::v1::client as wlr;
 
 use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, readable, wayland_front};
-use super::{Front, System};
+use super::{Front, System, keyboard};
 
-const KEYMAP: &str = r#"xkb_keymap {
-xkb_keycodes { include "evdev+aliases(qwerty)" };
-xkb_types { include "complete" };
-xkb_compat { include "complete" };
-xkb_symbols { include "pc+us+inet(evdev)" };
-};
-"#;
-const XKB_V1: u32 = 1;
-const SHIFT_KEY: u32 = 42;
-const LEFT_KEY: u32 = 105;
-const INSERT_KEY: u32 = 110;
-const SHIFT_MASK: u32 = 1;
 const READ_LIMIT: Duration = Duration::from_millis(500);
 const SAVE_LIMIT: Duration = Duration::from_secs(2);
-const NOTICED: Duration = Duration::from_millis(300);
 const KEY_PAUSE: Duration = Duration::from_millis(8);
 const LEFT_AT_ONCE: usize = 16;
 
@@ -150,8 +133,6 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
 }
 
 delegate_noop!(State: ignore WlSeat);
-delegate_noop!(State: ignore ZwpVirtualKeyboardManagerV1);
-delegate_noop!(State: ignore ZwpVirtualKeyboardV1);
 
 macro_rules! data_control {
     ($protocol:ident, $variant:ident, $manager_mod:ident::$manager:ident, $device_mod:ident::$device:ident, $offer_mod:ident::$offer:ident, $source_mod:ident::$source:ident) => {
@@ -235,52 +216,15 @@ data_control!(
     zwlr_data_control_source_v1::ZwlrDataControlSourceV1
 );
 
-struct Keyboard {
-    keyboard: ZwpVirtualKeyboardV1,
-    started: Instant,
-}
-
-impl Keyboard {
-    fn key(&self, key: u32, down: bool) {
-        let time = u32::try_from(self.started.elapsed().as_millis()).unwrap_or(u32::MAX);
-        self.keyboard.key(time, key, u32::from(down));
-    }
-
-    fn shift(&self, down: bool) {
-        self.key(SHIFT_KEY, down);
-        self.keyboard
-            .modifiers(if down { SHIFT_MASK } else { 0 }, 0, 0, 0);
-    }
-}
-
-impl Drop for Keyboard {
-    fn drop(&mut self) {
-        self.keyboard.destroy();
-    }
-}
-
 pub(super) struct Clipboard {
     conn: Connection,
     queue: EventQueue<State>,
     state: State,
     manager: Manager,
     device: Device,
-    seat: WlSeat,
     primary: bool,
-    keyboards: Option<ZwpVirtualKeyboardManagerV1>,
-    keyboard: Option<Keyboard>,
     saved: [Vec<Format>; 2],
     keys: Keys,
-}
-
-fn memory(bytes: &[u8]) -> std::io::Result<OwnedFd> {
-    let fd = unsafe { libc::memfd_create(c"nimble-keymap".as_ptr(), libc::MFD_CLOEXEC) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
-    file.write_all(bytes)?;
-    Ok(file.into())
 }
 
 fn text_type(offered: &[String]) -> Option<&'static str> {
@@ -329,9 +273,6 @@ impl Clipboard {
             Manager::Ext(manager) => Device::Ext(manager.get_data_device(&seat, &handle, ())),
             Manager::Wlr(manager) => Device::Wlr(manager.get_data_device(&seat, &handle, ())),
         };
-        let keyboards = (keys == Keys::Virtual)
-            .then(|| globals.bind(&handle, 1..=1, ()).ok())
-            .flatten();
         let mut state = State::default();
         queue.roundtrip(&mut state).ok()?;
         queue.roundtrip(&mut state).ok()?;
@@ -341,10 +282,7 @@ impl Clipboard {
             state,
             manager,
             device,
-            seat,
             primary,
-            keyboards,
-            keyboard: None,
             saved: [Vec::new(), Vec::new()],
             keys,
         })
@@ -423,30 +361,6 @@ impl Clipboard {
             .map(|_| ())
             .map_err(|error| format!("Nimble couldn't reach the desktop. {error}"))
     }
-
-    fn keyboard(&mut self) -> Result<&Keyboard, String> {
-        if self.keyboard.is_none() {
-            let manager = self
-                .keyboards
-                .as_ref()
-                .ok_or("This desktop doesn't let Nimble press keys.")?;
-            let handle = self.queue.handle();
-            let keyboard = Keyboard {
-                keyboard: manager.create_virtual_keyboard(&self.seat, &handle, ()),
-                started: Instant::now(),
-            };
-            let keymap = [KEYMAP.as_bytes(), &[0]].concat();
-            let file = memory(&keymap).map_err(|error| error.to_string())?;
-            keyboard
-                .keyboard
-                .keymap(XKB_V1, file.as_fd(), keymap.len() as u32);
-            self.keyboard = Some(keyboard);
-            self.round()?;
-        }
-        self.keyboard
-            .as_ref()
-            .ok_or_else(|| "The keyboard was lost.".into())
-    }
 }
 
 impl Content for Clipboard {
@@ -477,7 +391,7 @@ impl System for Clipboard {
 
     fn offer(&mut self, text: &str) -> Result<(), String> {
         if self.keys == Keys::Virtual {
-            let _ = self.keyboard();
+            let _ = keyboard::get_ready();
         }
         self.saved = [
             self.save(0).ok_or(UNANSWERED)?,
@@ -533,8 +447,8 @@ impl System for Clipboard {
         if self.keys != Keys::Virtual {
             return self.keys.get_ready(self);
         }
-        let made = self.keyboard()?.started;
-        self.pump(NOTICED.saturating_sub(made.elapsed()));
+        let not_noticed_for = keyboard::get_ready()?;
+        self.pump(not_noticed_for);
         Ok(())
     }
 
@@ -542,13 +456,14 @@ impl System for Clipboard {
         if self.keys != Keys::Virtual {
             return self.keys.paste(self);
         }
-        self.keyboard()?.shift(true);
-        self.pump(KEY_PAUSE);
-        self.keyboard()?.key(INSERT_KEY, true);
-        self.pump(KEY_PAUSE);
-        self.keyboard()?.key(INSERT_KEY, false);
-        self.keyboard()?.shift(false);
-        self.round()
+        keyboard::press(|keys| {
+            keys.shift(true)?;
+            self.pump(KEY_PAUSE);
+            keys.insert(true)?;
+            self.pump(KEY_PAUSE);
+            keys.insert(false)?;
+            keys.shift(false)
+        })
     }
 
     fn reads(&self) -> usize {
@@ -559,15 +474,15 @@ impl System for Clipboard {
         if self.keys != Keys::Virtual {
             return self.keys.left(self, count);
         }
-        for sent in 1..=count {
-            let keyboard = self.keyboard()?;
-            keyboard.key(LEFT_KEY, true);
-            keyboard.key(LEFT_KEY, false);
-            if sent % LEFT_AT_ONCE == 0 {
-                self.pump(KEY_PAUSE);
+        keyboard::press(|keys| {
+            for sent in 1..=count {
+                keys.left()?;
+                if sent % LEFT_AT_ONCE == 0 {
+                    self.pump(KEY_PAUSE);
+                }
             }
-        }
-        self.round()
+            Ok(())
+        })
     }
 
     fn owns(&mut self) -> bool {
@@ -581,12 +496,10 @@ impl System for Clipboard {
                 self.set(which, formats, false);
             }
         }
-        self.keyboard = None;
         let _ = self.round();
     }
 
     fn keep(&mut self) {
-        self.keyboard = None;
         let _ = self.conn.flush();
     }
 }
