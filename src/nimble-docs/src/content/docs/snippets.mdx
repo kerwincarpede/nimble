@@ -35,6 +35,8 @@ The snippets for the app in front come first, then the ones that work everywhere
 
 On Windows and X11, holding `Backspace` or an arrow counts as one press, and you can't use an input method in the filter.
 
+If nothing matches, choose **New snippet** to save one with the name you typed.
+
 ## Make and change snippets
 
 Open **Snippets** in Nimble's window and choose **New**. Save with `⌘ S` on a Mac, or `Ctrl S`.
@@ -45,12 +47,23 @@ Open **Snippets** in Nimble's window and choose **New**. Save with `⌘ S` on a 
 | **Text** | What Nimble pastes, on as many lines as you like |
 | **Works in** | The apps it's for. Nimble suggests your apps as you type, and you can add any other name. Leave it empty to use it everywhere. |
 
-Two buttons under the text fill things in when you paste:
+### Fill things in when you paste
 
-- **Cursor** adds `{cursor}`. Nimble leaves it out and moves the cursor there. A snippet can have one, with at most 5,000 characters after it.
-- **Today's date** adds `{today}`, which pastes as a date such as `2026-05-14`. Use it as often as you like.
+The buttons under the text add these for you. You can also type them:
 
-If you delete a snippet by mistake, choose **Undo**.
+| In the text | Pastes as |
+| --- | --- |
+| `{cursor}` | Nothing. The cursor moves there, so you can carry on typing. A snippet can have one, with at most 5,000 characters after it. |
+| `{clipboard}` | The text you last copied |
+| `{today}` | Today's date, such as `2026-05-14` |
+| `{today:long}` | Today's date, such as `14 May 2026` |
+| `{time}` | The time, such as `14:05` |
+
+Nimble pastes anything else in curly brackets as you typed it.
+
+### Delete a snippet
+
+Deleting a snippet also frees any key you gave it. If you delete one by mistake, choose **Undo** to put both back.
 
 **Don't store passwords or other secrets in snippets.** They're saved as plain text in your configuration.
 
@@ -71,7 +84,7 @@ Thanks for this!
 apps = ["Slack"]
 ```
 
-`apps` takes names as your system shows them. Capitals don't matter.
+A snippet you delete from the file keeps its key in the leader menu, which then says the snippet is gone. `apps` takes names as your system shows them. Capitals don't matter.
 
 ## Ask an LLM to write them
 
@@ -86,7 +99,9 @@ Write snippets for Nimble as TOML. Follow these rules:
 - text is required. Use """ for several lines.
 - apps is optional: a list of plain app names. Leave it out for every app.
 - {cursor} is optional: use it once at most, where I should carry on typing.
-- {today} is optional: it pastes as today's date, such as 2026-05-14.
+- {today}, {today:long} and {time} are optional: they paste as 2026-05-14,
+  14 May 2026 and 14:05.
+- {clipboard} is optional: it pastes as the text I last copied.
 - Every name is different. Add no other keys, and no passwords or secrets.
 
 Example:
