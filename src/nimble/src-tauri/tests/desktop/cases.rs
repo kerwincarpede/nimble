@@ -62,6 +62,10 @@ pub const CASES: &[(&str, Case)] = &[
         snippet_key,
     ),
     (
+        "a snippet that is not there yet opens Nimble's closed window to write it",
+        snippet_new,
+    ),
+    (
         "leader clicks keep focus and click-away reaches the text field",
         leader_clicks_keep_focus,
     ),
@@ -4032,6 +4036,34 @@ fn snippet_paste() -> Result<(), String> {
     expect_copied(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")
+}
+
+fn snippet_new() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, _windows) = snippet_field(&system)?;
+    if main_window(&mut nimble, "mainWindowShown")? {
+        return Err("Nimble's window was already open.".into());
+    }
+    open_text_menu(&system)?;
+    system.tap("S")?;
+    expect_snippets(&mut nimble, "", &[SNIPPET_HERE, SNIPPET], SNIPPET_HERE)?;
+    system.tap("Q")?;
+    system.tap("J")?;
+    let new = "New snippet \"qj\"";
+    expect_snippets(&mut nimble, "qj", &[new], new)?;
+    system.tap("Enter")?;
+    closed_or_state(&system, &mut nimble)?;
+    wait_until("Nimble's window opens", || {
+        main_window(&mut nimble, "mainWindowShown")
+    })?;
+    wait_until("the page starts a snippet with the name typed", || {
+        let page = nimble.request(&json!({ "probe": "mainPage" }))?;
+        if page["name"] == "qj" {
+            Ok(true)
+        } else {
+            Err(format!("Nimble shows {page}."))
+        }
+    })
 }
 
 #[cfg(target_os = "linux")]

@@ -138,6 +138,8 @@ mod probe {
                 .map_err(|error| error.to_string()),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             "leaderMenuView" => leader_menu_view(app),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "mainPage" => main_page(app),
             #[cfg(target_os = "linux")]
             "keyLayout" => tauri::async_runtime::block_on(crate::runtime::runtime_request(
                 app.clone(),
@@ -331,14 +333,28 @@ mod probe {
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    fn leader_menu_view(app: &AppHandle) -> Result<Value, String> {
-        let overlay = app
-            .get_webview_window(crate::leader::OVERLAY)
-            .ok_or("No leader window.")?;
+    fn read_page(app: &AppHandle, window: &str, script: &str) -> Result<Value, String> {
+        let window = app
+            .get_webview_window(window)
+            .ok_or_else(|| format!("No {window} window."))?;
         let (send, receive) = std::sync::mpsc::sync_channel(1);
-        overlay
-            .eval_with_callback(
-                r#"(() => ({
+        window
+            .eval_with_callback(script, move |result| {
+                let _ = send.try_send(result);
+            })
+            .map_err(|error| error.to_string())?;
+        let result = receive
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .map_err(|error| error.to_string())?;
+        serde_json::from_str(&result).map_err(|error| error.to_string())
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn leader_menu_view(app: &AppHandle) -> Result<Value, String> {
+        read_page(
+            app,
+            crate::leader::OVERLAY,
+            r#"(() => ({
                 label: document.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
                 status: document.querySelector('[role="status"]')?.textContent,
                 size: [innerWidth, innerHeight],
@@ -360,15 +376,19 @@ mod probe {
                     };
                 }),
             }))()"#,
-                move |result| {
-                    let _ = send.try_send(result);
-                },
-            )
-            .map_err(|error| error.to_string())?;
-        let result = receive
-            .recv_timeout(std::time::Duration::from_secs(1))
-            .map_err(|error| error.to_string())?;
-        serde_json::from_str(&result).map_err(|error| error.to_string())
+        )
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn main_page(app: &AppHandle) -> Result<Value, String> {
+        read_page(
+            app,
+            crate::background::MAIN,
+            r#"(() => ({
+                heading: document.querySelector("h1")?.textContent,
+                name: [...document.querySelectorAll("label")].find(label => label.textContent === "Name")?.control?.value,
+            }))()"#,
+        )
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
