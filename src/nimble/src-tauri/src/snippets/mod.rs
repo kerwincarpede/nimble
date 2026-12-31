@@ -1,10 +1,13 @@
+mod cuts;
 mod library;
 mod paste;
 mod recent;
 mod selector;
 mod text;
+mod today;
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -13,10 +16,13 @@ use tauri::{AppHandle, Manager};
 use crate::runtime::{self, RuntimeState, settings};
 pub(crate) use library::Library;
 use library::Snippet;
-pub(crate) use paste::{Outcome, how_to_paste};
-pub(crate) use selector::Selector;
+pub(crate) use paste::{Outcome, Start, how_to_paste, paste, waits_for_the_app};
+use selector::Selector;
+pub(crate) use text::Placed;
 
 pub(crate) const SETTING: &str = "snippets";
+const LAST_GOOD: &str =
+    "Nimble can't read your configuration, so these are the last good snippets.";
 
 pub(crate) fn check(name: &str, entry: &toml::Value) -> Result<(), String> {
     let entry = serde_json::to_value(entry).map_err(|error| error.to_string())?;
@@ -37,8 +43,10 @@ pub enum SnippetRequest {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SavedSnippets {
     snippets: Vec<Snippet>,
+    recovered_from: Option<String>,
 }
 
 fn used_file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -49,18 +57,33 @@ fn used_file(app: &AppHandle) -> Result<PathBuf, String> {
         .join(recent::FILE))
 }
 
-fn read(store: &runtime::config::ConfigStore) -> Result<Library, String> {
-    Library::read(settings::resolve(store, SETTING))
+fn read(store: &runtime::config::ConfigStore) -> Result<(Library, Option<String>), String> {
+    let (settings, recovered_from) = store
+        .recover_namespace(settings::SETTINGS)
+        .map_err(|error| error.to_string())?;
+    let saved = match settings {
+        Some(Value::Object(mut fields)) => fields.remove(SETTING),
+        _ => None,
+    };
+    Ok((Library::read(saved)?, recovered_from))
+}
+
+fn saved(store: &runtime::config::ConfigStore) -> Result<SavedSnippets, String> {
+    let (library, recovered_from) = read(store)?;
+    Ok(SavedSnippets {
+        snippets: library.0,
+        recovered_from,
+    })
 }
 
 fn change(
     store: &runtime::config::ConfigStore,
-    edit: impl FnOnce(&mut Map<String, Value>) -> Result<(), String>,
+    edit: impl FnOnce(&mut Map<String, Value>, &mut BTreeMap<String, Value>) -> Result<(), String>,
 ) -> Result<String, String> {
     let mut refused = None;
     let revision = store
-        .modify_namespace(settings::SETTINGS, |current| {
-            let mut fields = match current.take() {
+        .modify_namespaces(|namespaces| {
+            let mut fields = match namespaces.remove(settings::SETTINGS) {
                 Some(Value::Object(fields)) => fields,
                 _ => Map::new(),
             };
@@ -68,7 +91,7 @@ fn change(
                 Some(Value::Object(snippets)) => snippets.clone(),
                 _ => Map::new(),
             };
-            match edit(&mut snippets) {
+            match edit(&mut snippets, namespaces) {
                 Ok(()) if snippets.is_empty() => {
                     fields.remove(SETTING);
                 }
@@ -77,10 +100,31 @@ fn change(
                 }
                 Err(error) => refused = Some(error),
             }
-            *current = Some(Value::Object(fields));
+            namespaces.insert(settings::SETTINGS.into(), Value::Object(fields));
         })
         .map_err(|error| error.to_string())?;
     refused.map_or(Ok(revision), Err)
+}
+
+fn save(
+    store: &runtime::config::ConfigStore,
+    previous: Option<&str>,
+    snippet: &Snippet,
+) -> Result<String, String> {
+    change(store, |saved, namespaces| {
+        library::put(saved, previous, snippet)?;
+        if let Some(previous) = previous {
+            cuts::rename(namespaces, previous, &snippet.name);
+        }
+        Ok(())
+    })
+}
+
+fn delete(store: &runtime::config::ConfigStore, name: &str) -> Result<String, String> {
+    change(store, |saved, _| {
+        saved.remove(name);
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -95,19 +139,14 @@ pub async fn snippets_request(
             SnippetRequest::Load => None,
             SnippetRequest::Save { previous, snippet } => {
                 let snippet = snippet.tidy();
-                let revision = change(&store, |saved| {
-                    library::put(saved, previous.as_deref(), &snippet)
-                })?;
+                let revision = save(&store, previous.as_deref(), &snippet)?;
                 if let Some(previous) = previous.filter(|previous| *previous != snippet.name) {
                     recent::rename(&used_file(&app)?, &previous, Some(&snippet.name));
                 }
                 Some(revision)
             }
             SnippetRequest::Delete { name } => {
-                let revision = change(&store, |saved| {
-                    saved.remove(&name);
-                    Ok(())
-                })?;
+                let revision = delete(&store, &name)?;
                 recent::rename(&used_file(&app)?, &name, None);
                 Some(revision)
             }
@@ -115,35 +154,56 @@ pub async fn snippets_request(
         if let Some(revision) = revision {
             runtime::announce_change(&app, &revision);
         }
-        Ok(SavedSnippets {
-            snippets: read(&store)?.0,
-        })
+        saved(&store)
     })
     .await?
 }
 
-pub(crate) fn select(app: &AppHandle) -> Result<Selector, String> {
-    let library = read(&app.state::<RuntimeState>().store())?;
-    Ok(selector::list(
-        &library,
-        &crate::bar::front_app_names(),
-        &recent::read(&used_file(app)?),
-    ))
+pub fn choices(
+    store: &runtime::config::ConfigStore,
+    front: &[String],
+    used: &Path,
+) -> Result<Selector, String> {
+    let (library, recovered_from) = read(store)?;
+    Ok(Selector {
+        problem: recovered_from.map(|_| LAST_GOOD.into()),
+        ..selector::list(&library, front, &recent::read(used), &today::today())
+    })
 }
 
-pub(crate) fn paste_named(app: &AppHandle, name: &str, held: bool) -> Result<Outcome, String> {
-    let library = read(&app.state::<RuntimeState>().store())?;
-    let snippet = library
+pub fn prepared(
+    store: &runtime::config::ConfigStore,
+    name: &str,
+) -> Result<Option<Placed>, String> {
+    let (library, _) = read(store)?;
+    Ok(library
         .find(name)
-        .ok_or("That snippet was removed. Open the menu again.")?;
-    let outcome = paste::paste(app, text::placed(&snippet.text), held)?;
-    recent::note(&used_file(app)?, name);
-    Ok(outcome)
+        .map(|snippet| text::placed(&snippet.text, &today::today())))
+}
+
+pub(crate) fn select(app: &AppHandle) -> Result<Selector, String> {
+    choices(
+        &app.state::<RuntimeState>().store(),
+        &crate::bar::front_app_names(),
+        &used_file(app)?,
+    )
+}
+
+pub(crate) fn find(app: &AppHandle, name: &str) -> Result<Option<Placed>, String> {
+    prepared(&app.state::<RuntimeState>().store(), name)
+}
+
+pub(crate) fn note_use(app: &AppHandle, name: String) {
+    let Ok(file) = used_file(app) else {
+        return;
+    };
+    std::thread::spawn(move || recent::note(&file, &name));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn snippet(name: &str, text: &str, apps: &[&str]) -> Snippet {
         Snippet {
@@ -163,6 +223,110 @@ mod tests {
         (folder, store)
     }
 
+    fn library(store: &runtime::config::ConfigStore) -> Library {
+        read(store).unwrap().0
+    }
+
+    #[test]
+    fn a_mistake_in_the_file_keeps_the_last_good_snippets_and_says_so() {
+        const GOOD: &str = "version = 2\n[snippets]\nEmail = \"me@example.com\"\n";
+        let (folder, store) = store(GOOD);
+        let used = folder.path().join(recent::FILE);
+        let good = saved(&store).unwrap();
+        assert_eq!(good.recovered_from, None);
+        assert_eq!(choices(&store, &[], &used).unwrap().problem, None);
+
+        std::fs::write(store.file("settings"), format!("{GOOD}\"Sign off\" = 3\n")).unwrap();
+        let recovered = saved(&store).unwrap();
+        assert_eq!(recovered.snippets, good.snippets);
+        assert_eq!(
+            recovered.recovered_from,
+            store.load().unwrap().recovered_from
+        );
+        assert!(recovered.recovered_from.unwrap().contains("Sign off"));
+        let selector = choices(&store, &[], &used).unwrap();
+        assert_eq!(selector.problem.as_deref(), Some(LAST_GOOD));
+        assert_eq!(selector.total, 1);
+        assert_eq!(
+            prepared(&store, "Email").unwrap().unwrap().text,
+            "me@example.com"
+        );
+    }
+
+    #[test]
+    fn a_mistake_with_no_last_good_copy_is_an_error_and_not_an_empty_list() {
+        let (folder, store) = store("version = 2\n[snippets]\nEmail = 3\n");
+        for error in [
+            saved(&store).unwrap_err(),
+            choices(&store, &[], &folder.path().join(recent::FILE)).unwrap_err(),
+            prepared(&store, "Email").unwrap_err(),
+        ] {
+            assert!(error.contains("The snippet \"Email\" must be"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_snippet_given_a_new_name_keeps_its_cuts_and_a_deleted_one_leaves_them() {
+        let (_folder, store) = store(
+            "version = 2\n\n[snippets]\nEmail = \"me@example.com\"\n\n[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# mine\ne = { snippet = \"Email\" }\n\"t e\" = { snippet = \"Email\", label = \"Work\" }\ns = { snippets = true }\n",
+        );
+        save(
+            &store,
+            Some("Email"),
+            &snippet("Address", "me@example.com", &[]),
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(store.file("settings")).unwrap();
+        for kept in [
+            "[snippets]\nAddress = \"me@example.com\"",
+            "# mine\ne = { snippet = \"Address\" }",
+            "\"t e\" = { snippet = \"Address\", label = \"Work\" }",
+            "s = { snippets = true }",
+        ] {
+            assert!(text.contains(kept), "{text}");
+        }
+        delete(&store, "Address").unwrap();
+        let text = std::fs::read_to_string(store.file("settings")).unwrap();
+        assert!(text.contains("e = { snippet = \"Address\" }"), "{text}");
+        assert_eq!(prepared(&store, "Address"), Ok(None));
+    }
+
+    #[test]
+    fn a_workspace_shortcut_can_paste_a_snippet_and_follows_its_new_name() {
+        let (_folder, store) = store("version = 2\n\n[snippets]\nEmail = \"me@example.com\"\n");
+        let tiling = |name: &str| {
+            json!({ "shortcuts": { "workspaceLayer": { "items": [
+                { "type": "snippet", "key": "e", "label": name, "snippet": name },
+                { "type": "submenu", "key": "t", "label": "Text", "items": [
+                    { "type": "snippet", "key": "w", "label": "Work", "snippet": name }
+                ] }
+            ] } } })
+        };
+        let before = store.current_revision().unwrap();
+        store
+            .save_tiling_with_leader_revision(tiling("Email"), &before)
+            .unwrap();
+        save(
+            &store,
+            Some("Email"),
+            &snippet("Address", "me@example.com", &[]),
+        )
+        .unwrap();
+        assert_eq!(
+            store.read_namespace("tiling").unwrap(),
+            Some(tiling("Address"))
+        );
+        assert_eq!(store.load().unwrap().recovered_from, None);
+        let layer = crate::tiling::TilingConfig::from_namespace(Some(&tiling("Address")))
+            .unwrap()
+            .shortcuts
+            .workspace_layer;
+        assert!(matches!(
+            &layer.items[0],
+            crate::leader::model::MenuItem::Snippet { snippet, .. } if snippet == "Address"
+        ));
+    }
+
     #[test]
     fn snippets_are_saved_in_settings_with_the_rest_of_the_file_kept() {
         let (_folder, store) = store(
@@ -170,7 +334,7 @@ mod tests {
         );
         let file = store.file("settings");
         let review = snippet("PR review", "Thanks!\n{cursor}\nBye", &["Slack"]);
-        change(&store, |saved| library::put(saved, None, &review)).unwrap();
+        save(&store, None, &review).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(
             text.contains("# mine\n\"Email\" = \"me@example.com\""),
@@ -182,25 +346,20 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("textScale = 110"), "{text}");
-        assert_eq!(read(&store).unwrap().find("PR review"), Some(&review));
+        assert_eq!(library(&store).find("PR review"), Some(&review));
 
-        let taken = change(&store, |saved| {
-            library::put(saved, None, &snippet("Email", "x", &[]))
-        });
+        let taken = save(&store, None, &snippet("Email", "x", &[]));
         assert!(taken.unwrap_err().contains("already have"));
-        assert_eq!(read(&store).unwrap().0.len(), 2);
+        assert_eq!(library(&store).0.len(), 2);
 
-        change(&store, |saved| {
-            saved.clear();
-            Ok(())
-        })
-        .unwrap();
+        delete(&store, "Email").unwrap();
+        delete(&store, "PR review").unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(
             !text.contains("Email") && text.contains("textScale"),
             "{text}"
         );
-        assert_eq!(read(&store), Ok(Library::default()));
+        assert_eq!(library(&store), Library::default());
     }
 
     #[test]
@@ -208,11 +367,8 @@ mod tests {
         let (_folder, store) = store("version = 2\ninclude = [\"snippets.toml\"]\n");
         let own = store.file("settings").with_file_name("snippets.toml");
         std::fs::write(&own, "[snippets]\nEmail = \"me@example.com\"\n").unwrap();
-        assert_eq!(read(&store).unwrap().0.len(), 1);
-        change(&store, |saved| {
-            library::put(saved, None, &snippet("Reply", "Hi", &[]))
-        })
-        .unwrap();
+        assert_eq!(library(&store).0.len(), 1);
+        save(&store, None, &snippet("Reply", "Hi", &[])).unwrap();
         let text = std::fs::read_to_string(&own).unwrap();
         assert!(text.contains("Reply = \"Hi\""), "{text}");
     }
@@ -240,6 +396,6 @@ mod tests {
         let schema = runtime::schemas::schema("configuration");
         assert!(schema["properties"]["snippets"].is_object());
         let schema = schema.to_string();
-        assert!(schema.contains("{cursor} marks where"));
+        assert!(schema.contains("{cursor} marks where") && schema.contains("{today} becomes"));
     }
 }

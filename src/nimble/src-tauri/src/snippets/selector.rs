@@ -4,12 +4,13 @@ use serde::Serialize;
 
 use super::library::{Library, Snippet};
 use super::recent::Used;
-use super::text::placed;
+use super::text::shown;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Choice {
     pub name: String,
     pub text: String,
+    pub apps: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -21,38 +22,47 @@ pub struct Group {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Selector {
     pub groups: Vec<Group>,
+    pub elsewhere: Vec<Choice>,
     pub total: usize,
+    pub problem: Option<String>,
 }
 
-fn listed(mut snippets: Vec<&Snippet>, used: &Used) -> Vec<Choice> {
+fn listed(mut snippets: Vec<&Snippet>, used: &Used, today: &str) -> Vec<Choice> {
     snippets.sort_by_key(|snippet| Reverse(used.get(&snippet.name).copied().unwrap_or(0)));
     snippets
         .into_iter()
         .map(|snippet| Choice {
             name: snippet.name.clone(),
-            text: placed(&snippet.text).text,
+            text: shown(&snippet.text, today),
+            apps: snippet.apps.clone(),
         })
         .collect()
 }
 
-pub fn list(library: &Library, front: &[String], used: &Used) -> Selector {
-    let of = |wanted: &dyn Fn(&&Snippet) -> bool| {
-        listed(library.0.iter().filter(wanted).collect(), used)
-    };
+pub fn list(library: &Library, front: &[String], used: &Used, today: &str) -> Selector {
+    let (everywhere, others): (Vec<_>, Vec<_>) = library
+        .0
+        .iter()
+        .partition(|snippet| snippet.apps.is_empty());
+    let (here, elsewhere): (Vec<_>, Vec<_>) = others
+        .into_iter()
+        .partition(|snippet| snippet.works_in(front));
     let here = Group {
         title: front.first().cloned().unwrap_or_default(),
-        snippets: of(&|snippet| snippet.works_in(front)),
+        snippets: listed(here, used, today),
     };
     let everywhere = Group {
         title: "Everywhere".into(),
-        snippets: of(&|snippet| snippet.apps.is_empty()),
+        snippets: listed(everywhere, used, today),
     };
     Selector {
         groups: [here, everywhere]
             .into_iter()
             .filter(|group| !group.snippets.is_empty())
             .collect(),
+        elsewhere: listed(elsewhere, used, today),
         total: library.0.len(),
+        problem: None,
     }
 }
 
@@ -63,7 +73,7 @@ mod tests {
     fn library() -> Library {
         let snippet = |name: &str, apps: &[&str]| Snippet {
             name: name.into(),
-            text: format!("{name}{{cursor}}!"),
+            text: format!("{name}{{cursor}} {{today}}!"),
             apps: apps.iter().map(|app| (*app).into()).collect(),
         };
         Library(vec![
@@ -73,6 +83,19 @@ mod tests {
             snippet("Review", &["Slack", "Teams"]),
             snippet("Commit", &["Terminal"]),
         ])
+    }
+
+    fn list(front: &[&str], used: &Used) -> Selector {
+        let front: Vec<String> = front.iter().map(|name| (*name).into()).collect();
+        super::list(&library(), &front, used, "2026-12-31")
+    }
+
+    fn elsewhere(selector: &Selector) -> Vec<&str> {
+        selector
+            .elsewhere
+            .iter()
+            .map(|snippet| snippet.name.as_str())
+            .collect()
     }
 
     fn names(selector: &Selector) -> Vec<(&str, Vec<&str>)> {
@@ -93,8 +116,8 @@ mod tests {
     }
 
     #[test]
-    fn the_front_app_s_snippets_come_first_and_other_apps_are_hidden() {
-        let selector = list(&library(), &["Slack".into()], &Used::new());
+    fn the_front_app_s_snippets_come_first_and_other_apps_are_kept_apart() {
+        let selector = list(&["Slack"], &Used::new());
         assert_eq!(
             names(&selector),
             [
@@ -103,7 +126,15 @@ mod tests {
             ]
         );
         assert_eq!(selector.total, 5);
-        assert_eq!(selector.groups[0].snippets[0].text, "Standup!");
+        assert_eq!(elsewhere(&selector), ["Commit"]);
+        assert_eq!(
+            selector.groups[0].snippets[1],
+            Choice {
+                name: "Review".into(),
+                text: "Review 2026-12-31!".into(),
+                apps: vec!["Slack".into(), "Teams".into()]
+            }
+        );
     }
 
     #[test]
@@ -114,7 +145,7 @@ mod tests {
             ("Email".into(), 7),
         ]);
         assert_eq!(
-            names(&list(&library(), &["Slack".into()], &used)),
+            names(&list(&["Slack"], &used)),
             [
                 ("Slack", vec!["Review", "Standup"]),
                 ("Everywhere", vec!["Address", "Email"])
@@ -123,10 +154,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_front_app_lists_only_the_everywhere_snippets() {
-        assert_eq!(
-            names(&list(&library(), &[], &Used::new())),
-            [("Everywhere", vec!["Email", "Address"])]
+    fn an_unknown_front_app_still_offers_every_app_s_snippets_most_recent_first() {
+        let selector = list(
+            &[],
+            &Used::from([("Commit".into(), 5), ("Review".into(), 3)]),
         );
+        assert_eq!(names(&selector), [("Everywhere", vec!["Email", "Address"])]);
+        assert_eq!(elsewhere(&selector), ["Commit", "Review", "Standup"]);
     }
 }

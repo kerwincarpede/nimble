@@ -9,7 +9,7 @@ use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_app_kit::{
     NSPasteboard, NSPasteboardContentsOptions, NSPasteboardItem, NSPasteboardItemDataProvider,
-    NSPasteboardTypeString, NSPasteboardWriting,
+    NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString};
 use tauri::{AppHandle, Manager};
@@ -27,7 +27,7 @@ const LEFT_AT_ONCE: usize = 16;
 const LEFT_PAUSE: Duration = Duration::from_millis(8);
 const MENU_LIMIT: Duration = Duration::from_secs(1);
 const MENU_EVERY: Duration = Duration::from_millis(10);
-const MENU_GONE_FOR: usize = 10;
+const MENU_GONE_FOR: Duration = Duration::from_millis(100);
 const UNAVAILABLE: &str = "Nimble couldn't use the clipboard. Try again.";
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -68,6 +68,8 @@ type Item = Vec<(String, Vec<u8>)>;
 
 pub(super) struct Mac {
     app: AppHandle,
+    menu_was_open: bool,
+    menu_gone_since: Option<Instant>,
     reads: Arc<AtomicUsize>,
     saved: Option<Vec<Item>>,
     text: String,
@@ -144,14 +146,29 @@ const fn command_and(key: u16) -> [(u16, bool, CGEventFlags); 4] {
 }
 
 impl Mac {
-    pub(super) fn new(app: &AppHandle) -> Self {
+    pub(super) fn new(app: &AppHandle, menu_was_open: bool) -> Self {
         Self {
             app: app.clone(),
+            menu_was_open,
+            menu_gone_since: None,
             reads: Arc::default(),
             saved: None,
             text: String::new(),
             ours: 0,
         }
+    }
+
+    fn menu_has_keys(&mut self) -> bool {
+        let has_keys = self
+            .app
+            .get_webview_window(OVERLAY)
+            .is_some_and(|menu| menu.is_focused().unwrap_or(false));
+        if has_keys {
+            self.menu_gone_since = None;
+        } else {
+            self.menu_gone_since.get_or_insert_with(Instant::now);
+        }
+        has_keys
     }
 
     fn on_main<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -166,7 +183,19 @@ impl Mac {
 }
 
 impl System for Mac {
+    fn front(&mut self) -> Option<u64> {
+        let pid = self.on_main(|| {
+            NSWorkspace::sharedWorkspace()
+                .frontmostApplication()
+                .map(|app| app.processIdentifier())
+        })??;
+        u64::try_from(pid)
+            .ok()
+            .filter(|pid| *pid != u64::from(std::process::id()))
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
+        self.menu_has_keys();
         self.text = text.to_owned();
         let provided = Provided {
             text: text.to_owned(),
@@ -197,6 +226,7 @@ impl System for Mac {
     }
 
     fn modifiers_down(&mut self) -> bool {
+        self.menu_has_keys();
         let held = CGEventFlags::CGEventFlagShift
             | CGEventFlags::CGEventFlagControl
             | CGEventFlags::CGEventFlagAlternate
@@ -206,17 +236,18 @@ impl System for Mac {
     }
 
     fn prepare(&mut self) -> Result<(), String> {
-        let Some(menu) = self.app.get_webview_window(OVERLAY) else {
+        if !self.menu_has_keys() && !self.menu_was_open {
             return Ok(());
-        };
+        }
         let until = Instant::now() + MENU_LIMIT;
-        let mut gone_for = 0;
-        while gone_for < MENU_GONE_FOR {
+        while self.menu_has_keys()
+            || self
+                .menu_gone_since
+                .is_none_or(|since| since.elapsed() < MENU_GONE_FOR)
+        {
             if Instant::now() >= until {
                 return Err("The leader menu kept the keyboard.".into());
             }
-            let has_keys = menu.is_focused().unwrap_or(false);
-            gone_for = if has_keys { 0 } else { gone_for + 1 };
             std::thread::sleep(MENU_EVERY);
         }
         Ok(())

@@ -1,10 +1,17 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const FILE: &str = "snippets-used.json";
 
 pub type Used = BTreeMap<String, u64>;
+
+static CHANGING: Mutex<()> = Mutex::new(());
+
+fn changing() -> MutexGuard<'static, ()> {
+    CHANGING.lock().unwrap_or_else(|poison| poison.into_inner())
+}
 
 pub fn read(file: &Path) -> Used {
     std::fs::read(file)
@@ -20,6 +27,7 @@ fn save(file: &Path, used: &Used) {
 }
 
 pub fn note(file: &Path, name: &str) {
+    let _changing = changing();
     let mut used = read(file);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -30,6 +38,7 @@ pub fn note(file: &Path, name: &str) {
 }
 
 pub fn rename(file: &Path, from: &str, to: Option<&str>) {
+    let _changing = changing();
     let mut used = read(file);
     let Some(at) = used.remove(from) else {
         return;
@@ -59,5 +68,18 @@ mod tests {
         assert_eq!(read(&file).len(), 1);
         std::fs::write(&file, "broken").unwrap();
         assert!(read(&file).is_empty());
+    }
+
+    #[test]
+    fn uses_noted_at_the_same_time_are_all_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(FILE);
+        std::thread::scope(|scope| {
+            for name in 0..8 {
+                let file = &file;
+                scope.spawn(move || note(file, &name.to_string()));
+            }
+        });
+        assert_eq!(read(&file).len(), 8);
     }
 }

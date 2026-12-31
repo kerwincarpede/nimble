@@ -185,6 +185,7 @@ pub struct LeaderState {
     waiting_report: Mutex<Option<String>>,
     showings: std::sync::atomic::AtomicU64,
     fading: std::sync::atomic::AtomicU64,
+    pasting: Mutex<()>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     app_windows: Mutex<crate::workspace::LeaderAppWindows>,
 }
@@ -540,6 +541,18 @@ const fn close_order(menu: CutMenu, session: input::Session) -> Close {
 
 const LEAVE_LIMIT: Duration = Duration::from_millis(400);
 
+const fn paste_settle(
+    menu: CutMenu,
+    session: input::Session,
+    paste_waits_for_the_app: bool,
+) -> Duration {
+    match (menu, session) {
+        _ if paste_waits_for_the_app => Duration::ZERO,
+        (CutMenu::Captured(_), input::Session::X11) => Duration::ZERO,
+        _ => CLOSE_SETTLE,
+    }
+}
+
 fn leave_time(leave_ms: u64) -> Duration {
     Duration::from_millis(leave_ms).min(LEAVE_LIMIT)
 }
@@ -572,6 +585,24 @@ impl Exit {
             showing: showing(app),
             replaced: std::sync::Arc::default(),
             released: std::sync::Arc::default(),
+        }
+    }
+
+    fn before_a_paste(
+        &self,
+        menu: CutMenu,
+        session: input::Session,
+        fades_without_keys: bool,
+    ) -> Self {
+        let keys_wait_for_it =
+            matches!(close_order(menu, session), Close::BeforeAction { .. }) && !fades_without_keys;
+        Self {
+            ends: if keys_wait_for_it {
+                Instant::now()
+            } else {
+                self.ends
+            },
+            ..self.clone()
         }
     }
 
@@ -748,6 +779,10 @@ async fn run_menu_item(
             profile_id, mode, ..
         } => return run_workspace(app, &profile_id, mode, menu, exit).await,
         MenuItem::Bench(item) => return run_bench(app, item.run, menu, exit).await,
+        MenuItem::Snippet { snippet, .. } => {
+            let removed = snippet_removed(&snippet);
+            return run_snippet(app, snippet, removed, menu, exit).await;
+        }
         MenuItem::Snippets { .. } | MenuItem::Submenu { .. } => {
             return Err("That key does not lead to an action.".into());
         }
@@ -919,49 +954,93 @@ async fn close_first(
     .await
 }
 
+const SNIPPET_GONE: &str = "That snippet was removed. Open the menu again.";
+
+fn snippet_removed(name: &str) -> String {
+    format!("The snippet \"{name}\" was removed. Choose another in Leader Cuts.")
+}
+
 async fn run_snippet(
     app: &AppHandle,
     name: String,
+    removed: String,
     menu: CutMenu,
     exit: &Exit,
 ) -> Result<Value, String> {
+    let (handle, wanted) = (app.clone(), name.clone());
+    let placed = runtime::blocking(move || crate::snippets::find(&handle, &wanted))
+        .await??
+        .ok_or(removed)?;
     #[cfg(target_os = "linux")]
-    let held = input::session() == input::Session::Wayland && !wait_for_free_modifiers(app).await;
+    let held = !matches!(menu, CutMenu::Closed)
+        && input::session() == input::Session::Wayland
+        && !wait_for_free_modifiers(app).await;
     #[cfg(not(target_os = "linux"))]
     let held = false;
-    let (menu, _) = menu.claim(app, exit).await?;
+    let exit = exit.before_a_paste(menu, input::session(), panel::fades_without_keys());
+    let (menu, _) = menu.claim(app, &exit).await?;
+    let pasted = paste_after_the_menu(app, placed, menu, &exit, held).await;
+    match pasted {
+        Ok(outcome) => {
+            crate::snippets::note_use(app, name);
+            if outcome == crate::snippets::Outcome::Copied {
+                show_error(app, crate::snippets::how_to_paste());
+            }
+            Ok(Value::Null)
+        }
+        Err(error) => {
+            if !matches!(menu, CutMenu::Closed) {
+                show_error(app, &error);
+            }
+            Err(error)
+        }
+    }
+}
+
+async fn paste_after_the_menu(
+    app: &AppHandle,
+    placed: crate::snippets::Placed,
+    menu: CutMenu,
+    exit: &Exit,
+    held: bool,
+) -> Result<crate::snippets::Outcome, String> {
     if exit.released() {
         exit.hide_now(app).await;
     }
-    if let Close::BeforeAction { settle } = close_order(menu, input::session()) {
+    let session = input::session();
+    if matches!(close_order(menu, session), Close::BeforeAction { .. }) {
+        let settle = paste_settle(menu, session, crate::snippets::waits_for_the_app());
         close_first(app, menu, exit, settle).await?;
     }
     let handle = app.clone();
-    let outcome = runtime::blocking(move || {
+    runtime::blocking(move || {
         let state = handle.state::<LeaderState>();
-        let own_key = cfg!(target_os = "linux")
-            && input::session() == input::Session::X11
+        let _turn = lock(&state.pasting);
+        #[cfg(target_os = "linux")]
+        let held = held
+            || session == input::Session::X11 && !state.native.menu_keys_given_back(CLOSE_LIMIT);
+        #[cfg(target_os = "linux")]
+        let _paused = (session == input::Session::X11
             && state
                 .native
                 .triggers()
                 .iter()
-                .any(|trigger| trigger.key == "Insert");
-        if own_key {
-            state.native.pause(true);
-            std::thread::sleep(CLOSE_SETTLE);
-        }
-        let outcome = crate::snippets::paste_named(&handle, &name, held);
-        if own_key {
-            state.native.pause(false);
-        }
-        outcome
+                .any(|trigger| trigger.key == "Insert"))
+        .then(|| state.native.paused_on_x11());
+        let start = crate::snippets::Start {
+            held,
+            menu_was_open: !matches!(menu, CutMenu::Closed),
+        };
+        crate::snippets::paste(&handle, placed, start)
     })
-    .await??;
-    crate::statistics::count(crate::statistics::Feature::LeaderCut);
-    if outcome == crate::snippets::Outcome::Copied {
-        show_error(app, crate::snippets::how_to_paste());
+    .await?
+}
+
+async fn report_failure(app: &AppHandle, exit: &Exit, error: &str) {
+    if exit.replaced(app).await {
+        show_error(app, error);
     }
-    Ok(Value::Null)
+    exit.left(app).await;
 }
 
 #[cfg(target_os = "linux")]
@@ -1973,7 +2052,10 @@ fn pressed_bench(item: &MenuItem) -> Option<crate::workspace::Pressed> {
             profile_id, mode, ..
         } => Some(crate::workspace::Pressed::Saved(profile_id.clone(), *mode)),
         MenuItem::Bench(item) => Some(crate::workspace::Pressed::Action(bench_action(item.run))),
-        MenuItem::Action { .. } | MenuItem::Snippets { .. } | MenuItem::Submenu { .. } => None,
+        MenuItem::Action { .. }
+        | MenuItem::Snippets { .. }
+        | MenuItem::Snippet { .. }
+        | MenuItem::Submenu { .. } => None,
     }
 }
 
@@ -2094,10 +2176,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             };
             if let Err(error) = &result {
                 crate::bar::catch_bench(&app, None);
-                if exit.replaced(&app).await {
-                    show_error(&app, error);
-                }
-                exit.left(&app).await;
+                report_failure(&app, &exit, error).await;
             }
             result
         }
@@ -2113,12 +2192,10 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
         } => {
             let exit = Exit::starting(&app, leave_ms);
             let menu = capture.map_or(CutMenu::Focused, CutMenu::Captured);
-            let result = run_snippet(&app, name, menu, &exit).await;
-            if let Err(error) = &result {
-                if exit.replaced(&app).await || !matches!(menu, CutMenu::Focused) {
-                    show_error(&app, error);
-                }
-                exit.left(&app).await;
+            let result = run_snippet(&app, name, SNIPPET_GONE.into(), menu, &exit).await;
+            match &result {
+                Ok(_) => crate::statistics::count(crate::statistics::Feature::LeaderCut),
+                Err(error) => report_failure(&app, &exit, error).await,
             }
             result
         }
@@ -2210,6 +2287,98 @@ mod tests {
         let path = ["a".to_owned(), "s".to_owned()];
         assert!(live.shortcut_item(&path).is_none());
         assert_eq!(live.opening(&path).unwrap().path, ["s"]);
+    }
+
+    #[test]
+    fn a_cut_for_one_snippet_runs_from_a_hyper_leader_and_a_workspace_shortcut() {
+        let cut: MenuItem = serde_json::from_value(
+            json!({ "type": "snippet", "key": "e", "label": "Email", "snippet": "Email" }),
+        )
+        .unwrap();
+        let live = Snapshot {
+            config: LeaderConfig {
+                leaders: vec![leader(
+                    "a",
+                    "",
+                    model::TriggerMode::Hyper,
+                    vec![cut.clone()],
+                )],
+            },
+            revision: "rev-1".into(),
+        };
+        let path = ["a".to_owned(), "e".to_owned()];
+        assert_eq!(live.shortcut_item(&path), Some(cut.clone()));
+        assert_eq!(
+            live.find_item("a", &path[1..], Some("rev-1")),
+            Ok(cut.clone())
+        );
+        assert!(live.opening(&path).is_none());
+
+        let layer: workspace_layer::WorkspaceLayer = serde_json::from_value(json!({ "items": [
+                { "type": "snippet", "key": "e", "label": "Email", "snippet": "Email" },
+                { "type": "submenu", "key": "t", "label": "Text", "items": [
+                    { "type": "snippet", "key": "e", "label": "Email", "snippet": "Email" }
+                ] }
+            ] }))
+        .unwrap();
+        assert_eq!(layer.validate(), Ok(()));
+        let live = Snapshot {
+            config: LeaderConfig {
+                leaders: vec![layer.leader()],
+            },
+            revision: "rev-1".into(),
+        };
+        let path = |keys: &[&str]| -> Vec<String> {
+            std::iter::once(workspace_layer::ID)
+                .chain(keys.iter().copied())
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(live.shortcut_item(&path(&["e"])), Some(cut.clone()));
+        assert!(live.opening(&path(&["t"])).is_some());
+        let inside = path(&["t", "e"]);
+        assert_eq!(
+            live.find_item(workspace_layer::ID, &inside[1..], Some("rev-1")),
+            Ok(cut)
+        );
+    }
+
+    #[test]
+    fn a_snippet_hides_a_menu_its_keys_would_wait_for_and_lets_the_others_fade() {
+        use input::Session::{Macos, Wayland, Windows, X11};
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let exit = Exit::starting(app.handle(), 180);
+        let hides_at_once = |menu, session, fades_without_keys| {
+            exit.before_a_paste(menu, session, fades_without_keys)
+                .remaining()
+                .is_zero()
+        };
+        assert!(hides_at_once(CutMenu::Captured(7), X11, false));
+        assert!(hides_at_once(CutMenu::Focused, X11, false));
+        assert!(hides_at_once(CutMenu::Focused, Windows, false));
+        assert!(hides_at_once(CutMenu::Focused, Wayland, false));
+        assert!(!hides_at_once(CutMenu::Captured(7), Windows, false));
+        assert!(!hides_at_once(CutMenu::Focused, Macos, true));
+        assert!(!hides_at_once(CutMenu::Focused, Wayland, true));
+        assert!(!exit.remaining().is_zero());
+        let hurried = exit.before_a_paste(CutMenu::Focused, X11, false);
+        hurried.decide(true);
+        assert!(tauri::async_runtime::block_on(exit.replaced(app.handle())));
+    }
+
+    #[test]
+    fn a_paste_settles_only_where_nothing_tells_it_the_app_has_the_keyboard() {
+        use input::Session::{Macos, Wayland, Windows, X11};
+        let settle = paste_settle;
+        assert_eq!(settle(CutMenu::Focused, Macos, true), Duration::ZERO);
+        assert_eq!(settle(CutMenu::Focused, Wayland, true), Duration::ZERO);
+        assert_eq!(settle(CutMenu::Captured(7), X11, false), Duration::ZERO);
+        for session in [X11, Wayland, Windows] {
+            assert_eq!(settle(CutMenu::Focused, session, false), CLOSE_SETTLE);
+        }
     }
 
     #[test]

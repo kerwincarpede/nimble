@@ -1,8 +1,8 @@
 use std::os::fd::{AsFd, AsRawFd};
 use std::sync::mpsc::TryRecvError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::{Outcome, System, run};
+use super::{MODIFIERS_LIMIT, Outcome, System, run};
 use crate::keyd::protocol::Keys as Press;
 use crate::snippets::text::Placed;
 use crate::wayland::Session;
@@ -10,8 +10,11 @@ use crate::wayland::Session;
 pub(super) const HINT: &str = "x-kde-passwordManagerHint";
 pub(super) const TEXT_TYPES: [&str; 4] =
     ["text/plain;charset=utf-8", "text/plain", "STRING", "TEXT"];
+pub(super) const UNANSWERED: &str =
+    "The last app you copied from isn't answering. Copy something, then try again.";
 const ANSWER_EVERY: Duration = Duration::from_millis(10);
 const NOTICED: Duration = Duration::from_millis(100);
+const HELD_EVERY: Duration = Duration::from_millis(50);
 const SERVE_EVERY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,10 +72,26 @@ impl Keys {
     }
 
     pub(super) fn get_ready(self, system: &mut impl System) -> Result<(), String> {
-        self.press(system, Press::Left { count: 0 })?;
+        let until = Instant::now() + MODIFIERS_LIMIT;
+        while let Err(error) = self.press(system, Press::Left { count: 0 }) {
+            let may_be_held = self == Self::Helper && crate::leader::input::helper_connected();
+            if !may_be_held || Instant::now() >= until {
+                return Err(error);
+            }
+            system.pump(HELD_EVERY);
+        }
         system.pump(NOTICED);
         Ok(())
     }
+}
+
+pub(super) fn waits_for_the_app() -> bool {
+    Keys::here() == Keys::Virtual
+}
+
+pub(super) fn wayland_front() -> Option<u64> {
+    let window = crate::wayland::compositor()?.focused_window().ok()??;
+    (!window.nimble).then_some(window.id)
 }
 
 const NO_KEYS: &str = "This desktop doesn't let Nimble press keys.";

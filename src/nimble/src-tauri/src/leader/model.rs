@@ -78,6 +78,13 @@ pub enum MenuItem {
         auto_label: Option<bool>,
         label: String,
     },
+    Snippet {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        auto_label: Option<bool>,
+        label: String,
+        snippet: String,
+    },
     Submenu {
         key: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,6 +100,7 @@ impl MenuItem {
             Self::Action { key, .. }
             | Self::Workspace { key, .. }
             | Self::Snippets { key, .. }
+            | Self::Snippet { key, .. }
             | Self::Submenu { key, .. } => key,
             Self::Bench(item) => &item.key,
         }
@@ -668,6 +676,14 @@ pub fn validate(items: &[MenuItem]) -> Result<(), String> {
                     return Err("Give the action a label.".into());
                 }
             }
+            MenuItem::Snippet { label, snippet, .. } => {
+                if snippet.trim().is_empty() {
+                    return Err("Choose a snippet to paste.".into());
+                }
+                if label.trim().is_empty() {
+                    return Err("Give the action a label.".into());
+                }
+            }
             MenuItem::Bench(item) => {
                 if item.label.trim().is_empty() {
                     return Err("Give the action a label.".into());
@@ -736,6 +752,22 @@ mod tests {
         assert!(opens_snippets(&items, &path(&["t", "s"])));
         assert!(!opens_snippets(&items, &path(&["t"])));
         assert!(find_action(&items, &path(&["t", "s"])).is_none());
+    }
+
+    #[test]
+    fn a_cut_for_one_snippet_runs_and_needs_a_name() {
+        let cut = |snippet: &str| json!({ "type": "snippet", "key": "e", "label": "Email", "snippet": snippet });
+        let items: Vec<MenuItem> = serde_json::from_value(json!([cut("Email address")])).unwrap();
+        let path = ["e".to_owned()];
+        assert!(validate(&items).is_ok());
+        assert!(!opens(&items, &path) && !has_snippets(&items));
+        assert_eq!(find_leaf(&items, &path), Some(&items[0]));
+        assert_eq!(
+            serde_json::to_value(&items[0]).unwrap(),
+            cut("Email address")
+        );
+        let unnamed: Vec<MenuItem> = serde_json::from_value(json!([cut(" ")])).unwrap();
+        assert_eq!(validate(&unnamed), Err("Choose a snippet to paste.".into()));
     }
 
     #[test]

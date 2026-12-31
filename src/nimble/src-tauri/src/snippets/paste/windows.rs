@@ -21,8 +21,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
+    GetWindowThreadProcessId, HWND_MESSAGE, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
+    PM_NOREMOVE, PM_QS_SENDMESSAGE, PM_REMOVE, PeekMessageW, QS_ALLINPUT, QS_SENDMESSAGE,
     RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS,
     WM_RENDERFORMAT, WNDCLASSW,
 };
@@ -35,7 +36,7 @@ use crate::snippets::text::Placed;
 const CLASS: PCWSTR = w!("NimbleSnippetClipboard");
 const TEXT: u32 = CF_UNICODETEXT.0 as u32;
 const METAFILE: u32 = CF_ENHMETAFILE.0 as u32;
-const OPEN_TRIES: usize = 30;
+const OPEN_LIMIT: Duration = Duration::from_millis(300);
 const OPEN_PAUSE: Duration = Duration::from_millis(10);
 const BUSY: &str = "Another app is using the clipboard. Try again.";
 
@@ -61,15 +62,34 @@ fn last_error() -> String {
     windows::core::Error::from_thread().to_string()
 }
 
+fn answer_apps_reading_the_clipboard(limit: Duration) {
+    let limit = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+    let mut message = MSG::default();
+    unsafe {
+        MsgWaitForMultipleObjectsEx(None, limit, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+        let _ = PeekMessageW(
+            &raw mut message,
+            None,
+            0,
+            0,
+            PM_NOREMOVE | PM_QS_SENDMESSAGE,
+        );
+    }
+}
+
 struct Opened;
 
 impl Opened {
     fn by(window: HWND) -> Option<Self> {
-        for _ in 0..OPEN_TRIES {
+        let until = Instant::now() + OPEN_LIMIT;
+        loop {
             if unsafe { OpenClipboard(Some(window)) }.is_ok() {
                 return Some(Self);
             }
-            std::thread::sleep(OPEN_PAUSE);
+            if Instant::now() >= until {
+                break;
+            }
+            answer_apps_reading_the_clipboard(OPEN_PAUSE);
         }
         gave_up(|| format!("it stayed open elsewhere: {}", last_error()));
         None
@@ -293,6 +313,16 @@ impl Drop for Clipboard {
 }
 
 impl System for Clipboard {
+    fn front(&mut self) -> Option<u64> {
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_invalid() {
+            return None;
+        }
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+        (process != std::process::id()).then_some(window.0 as u64)
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         OFFERED.set(text.replace('\n', "\r\n").encode_utf16().collect());
         let _opened = Opened::by(self.window).ok_or(BUSY)?;

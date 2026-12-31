@@ -18,7 +18,7 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
 use wayland_protocols_wlr::data_control::v1::client as wlr;
 
 use super::System;
-use super::linux::{Content, HINT, Keys, TEXT_TYPES, readable};
+use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, readable, wayland_front};
 
 const KEYMAP: &str = r#"xkb_keymap {
 xkb_keycodes { include "evdev+aliases(qwerty)" };
@@ -338,13 +338,14 @@ impl Clipboard {
         })
     }
 
-    fn save(&self, which: usize) -> Vec<Format> {
+    fn save(&self, which: usize) -> Option<Vec<Format>> {
         let Some(offer) = &self.state.offers[which] else {
-            return Vec::new();
+            return Some(Vec::new());
         };
         let until = Instant::now() + SAVE_LIMIT;
         let mut saved = Vec::new();
-        for mime in self.state.mimes.get(&offer.id()).into_iter().flatten() {
+        let mimes = self.state.mimes.get(&offer.id());
+        for mime in mimes.into_iter().flatten() {
             if Instant::now() >= until {
                 break;
             }
@@ -359,7 +360,7 @@ impl Clipboard {
                 saved.push((mime.clone(), Arc::new(bytes)));
             }
         }
-        saved
+        (!saved.is_empty() || mimes.is_none_or(Vec::is_empty)).then_some(saved)
     }
 
     fn set(&mut self, which: usize, formats: Vec<Format>, snippet: bool) {
@@ -445,11 +446,18 @@ impl Content for Clipboard {
 }
 
 impl System for Clipboard {
+    fn front(&mut self) -> Option<u64> {
+        wayland_front()
+    }
+
     fn offer(&mut self, text: &str) -> Result<(), String> {
         if self.keys == Keys::Virtual {
             let _ = self.keyboard();
         }
-        self.saved = [self.save(0), self.save(1)];
+        self.saved = [
+            self.save(0).ok_or(UNANSWERED)?,
+            self.save(1).unwrap_or_default(),
+        ];
         let bytes = Arc::new(text.as_bytes().to_vec());
         let formats: Vec<Format> = TEXT_TYPES
             .iter()

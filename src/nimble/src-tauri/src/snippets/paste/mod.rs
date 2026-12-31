@@ -26,7 +26,15 @@ pub(crate) enum Outcome {
     Copied,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Start {
+    pub held: bool,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub menu_was_open: bool,
+}
+
 trait System {
+    fn front(&mut self) -> Option<u64>;
     fn offer(&mut self, text: &str) -> Result<(), String>;
     fn pump(&mut self, time: Duration);
     fn modifiers_down(&mut self) -> bool;
@@ -52,16 +60,25 @@ fn wait<S: System>(system: &mut S, limit: Duration, done: impl Fn(&mut S) -> boo
     done(system)
 }
 
+fn still_in_front(system: &mut impl System, wanted: Option<u64>) -> bool {
+    match (wanted, system.front()) {
+        (Some(wanted), Some(now)) => wanted == now,
+        _ => true,
+    }
+}
+
 fn run(
     system: &mut impl System,
     placed: &Placed,
     reads_once: bool,
     held: bool,
 ) -> Result<Outcome, String> {
+    let front = system.front();
     system.offer(&placed.text)?;
     let ready = !held
         && wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down())
-        && system.prepare().is_ok();
+        && system.prepare().is_ok()
+        && still_in_front(system, front);
     let before = system.reads();
     let pressed = ready && system.send_paste().is_ok();
     if cfg!(feature = "desktop-tests") {
@@ -77,7 +94,7 @@ fn run(
         return Ok(Outcome::Copied);
     }
     system.pump(if unsure { SETTLE_UNSURE } else { SETTLE });
-    if (1..=MOST_LEFT).contains(&placed.left) {
+    if (1..=MOST_LEFT).contains(&placed.left) && still_in_front(system, front) {
         let _ = system.send_left(placed.left);
         system.pump(SETTLE);
     }
@@ -95,14 +112,34 @@ pub(crate) fn how_to_paste() -> &'static str {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub(crate) fn paste(app: &tauri::AppHandle, placed: Placed, held: bool) -> Result<Outcome, String> {
+pub(crate) fn waits_for_the_app() -> bool {
     #[cfg(target_os = "linux")]
-    return linux::paste(placed, held);
+    {
+        linux::waits_for_the_app()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        cfg!(target_os = "macos")
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn paste(
+    app: &tauri::AppHandle,
+    placed: Placed,
+    start: Start,
+) -> Result<Outcome, String> {
+    #[cfg(target_os = "linux")]
+    return linux::paste(placed, start.held);
     #[cfg(target_os = "macos")]
-    return run(&mut macos::Mac::new(app), &placed, true, held);
+    return run(
+        &mut macos::Mac::new(app, start.menu_was_open),
+        &placed,
+        true,
+        start.held,
+    );
     #[cfg(target_os = "windows")]
-    return windows::paste(placed, held);
+    return windows::paste(placed, start.held);
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     Err("Snippets can't be pasted on this system.".into())
 }
@@ -121,10 +158,18 @@ mod tests {
         unprepared: bool,
         read_while_preparing: bool,
         replaced: bool,
+        front: Option<u64>,
+        next_app_after: Option<&'static str>,
         log: Vec<String>,
     }
 
     impl System for Fake {
+        fn front(&mut self) -> Option<u64> {
+            let left = self
+                .next_app_after
+                .is_some_and(|step| self.log.iter().any(|done| done == step));
+            self.front.map(|app| app + u64::from(left))
+        }
         fn offer(&mut self, text: &str) -> Result<(), String> {
             self.clipboard = text.into();
             self.log.push("offer".into());
@@ -251,6 +296,50 @@ mod tests {
             Ok(Outcome::Copied)
         );
         assert_eq!(system.log, ["offer", "keep"]);
+    }
+
+    #[test]
+    fn a_snippet_is_never_typed_into_an_app_that_came_to_the_front_meanwhile() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            front: Some(7),
+            next_app_after: Some("offer"),
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &placed(3), false, false),
+            Ok(Outcome::Copied)
+        );
+        assert_eq!(system.log, ["offer", "keep"]);
+    }
+
+    #[test]
+    fn the_cursor_is_not_moved_in_an_app_that_came_to_the_front_after_the_paste() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            front: Some(7),
+            next_app_after: Some("paste"),
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &placed(3), false, false),
+            Ok(Outcome::Pasted)
+        );
+        assert_eq!(system.log, ["offer", "paste", "restore"]);
+    }
+
+    #[test]
+    fn an_app_that_stays_in_front_gets_the_snippet_and_the_cursor() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            front: Some(7),
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &placed(3), false, false),
+            Ok(Outcome::Pasted)
+        );
+        assert_eq!(system.log, ["offer", "paste", "left 3", "restore"]);
     }
 
     #[test]
