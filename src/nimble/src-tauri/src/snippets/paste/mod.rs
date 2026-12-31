@@ -13,6 +13,9 @@ mod x11;
 
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+pub(super) use linux::warm;
+
 use super::text::{Placed, Prepared};
 
 pub(crate) const MOST_LEFT: usize = 5_000;

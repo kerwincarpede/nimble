@@ -234,11 +234,21 @@ pub fn prepared(
 }
 
 pub(crate) fn select(app: &AppHandle) -> Result<Selector, String> {
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(paste::warm);
     choices(
         &app.state::<RuntimeState>().store(),
         &crate::bar::front_app_names(),
         &used_file(app)?,
     )
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn warm<R: tauri::Runtime>(app: &AppHandle<R>) {
+    let saved = read(&app.state::<RuntimeState>().store());
+    if saved.is_ok_and(|(library, _)| !library.0.is_empty()) {
+        paste::warm();
+    }
 }
 
 pub(crate) fn find(app: &AppHandle, name: &str) -> Result<Option<Prepared>, String> {

@@ -13,7 +13,6 @@ pub(super) const TEXT_TYPES: [&str; 4] =
 pub(super) const UNANSWERED: &str =
     "The last app you copied from isn't answering. Copy something, then try again.";
 const ANSWER_EVERY: Duration = Duration::from_millis(10);
-const NOTICED: Duration = Duration::from_millis(100);
 const HELD_EVERY: Duration = Duration::from_millis(50);
 const SERVE_EVERY: Duration = Duration::from_millis(500);
 
@@ -96,13 +95,20 @@ impl Keys {
             }
             system.pump(HELD_EVERY);
         }
-        system.pump(NOTICED);
         Ok(())
     }
 }
 
 pub(super) fn waits_for_the_app() -> bool {
     Keys::here() == Keys::Virtual && !super::keyboard::is_noticed()
+}
+
+pub(in crate::snippets) fn warm() {
+    match Keys::here() {
+        Keys::Virtual => drop(super::keyboard::get_ready()),
+        Keys::Helper => drop(Keys::Helper.press_now(Press::Left { count: 0 })),
+        Keys::X11 | Keys::Gnome => {}
+    }
 }
 
 pub(super) fn wayland_front() -> Front {

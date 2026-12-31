@@ -1485,7 +1485,11 @@ fn follow_status<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     app.listen(TRIGGER_STATUS_EVENT, move |_| {
         let app = handle.clone();
-        tauri::async_runtime::spawn_blocking(move || hyper::sync(&app));
+        tauri::async_runtime::spawn_blocking(move || {
+            hyper::sync(&app);
+            #[cfg(target_os = "linux")]
+            crate::snippets::warm(&app);
+        });
     });
 }
 

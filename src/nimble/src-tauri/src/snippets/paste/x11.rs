@@ -11,7 +11,7 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, wayland_front};
-use super::{Front, System};
+use super::{Front, System, wait};
 use crate::x11_client::values;
 use crate::x11_keys::Mapping;
 
@@ -41,6 +41,7 @@ const INSERT: u32 = 0xff63;
 const LEFT: u32 = 0xff51;
 const REPLY_LIMIT: Duration = Duration::from_millis(500);
 const TAKEN_LIMIT: Duration = Duration::from_secs(1);
+const KEPT_LIMIT: Duration = Duration::from_millis(100);
 const SAVE_LIMIT: Duration = Duration::from_secs(2);
 const HELD: [KeyButMask; 5] = [
     KeyButMask::SHIFT,
@@ -608,7 +609,9 @@ impl System for Clipboard {
             };
             self.handle(event);
         }
-        self.keys.get_ready(self)
+        self.keys.get_ready(self)?;
+        wait(self, KEPT_LIMIT, |clipboard| clipboard.reads > 0);
+        Ok(())
     }
 
     fn send_paste(&mut self) -> Result<(), String> {
