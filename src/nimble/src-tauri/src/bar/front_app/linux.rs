@@ -1,4 +1,5 @@
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 use gio::glib::{KeyFile, KeyFileFlags};
 use tauri::{AppHandle, Emitter, Manager};
@@ -76,7 +77,7 @@ fn read(window: &Window) -> FrontApp {
     app
 }
 
-const NOTE_TRIES: usize = 30;
+const NOTE_LIMIT: Duration = Duration::from_millis(300);
 
 enum Noted {
     Never,
@@ -85,6 +86,7 @@ enum Noted {
 }
 
 static BEFORE_MENU: Mutex<Noted> = Mutex::new(Noted::Never);
+static NOTED: Condvar = Condvar::new();
 
 fn before_menu() -> std::sync::MutexGuard<'static, Noted> {
     BEFORE_MENU
@@ -131,19 +133,23 @@ pub(crate) fn note() {
     std::thread::spawn(|| {
         let window = front_window().filter(|window| !window.nimble);
         *before_menu() = Noted::Read(window);
+        NOTED.notify_all();
     });
 }
 
 pub(super) fn front_names() -> Vec<String> {
-    for _ in 0..NOTE_TRIES {
-        match &*before_menu() {
-            Noted::Never => return names_of(front_window()),
-            Noted::Read(window) => return names_of(window.clone()),
-            Noted::Reading => {}
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    Vec::new()
+    let (noted, _) = NOTED
+        .wait_timeout_while(before_menu(), NOTE_LIMIT, |noted| {
+            matches!(noted, Noted::Reading)
+        })
+        .unwrap_or_else(|poison| poison.into_inner());
+    let window = match &*noted {
+        Noted::Never => None,
+        Noted::Read(window) => Some(window.clone()),
+        Noted::Reading => return Vec::new(),
+    };
+    drop(noted);
+    names_of(window.unwrap_or_else(front_window))
 }
 
 fn names_of(window: Option<Window>) -> Vec<String> {
