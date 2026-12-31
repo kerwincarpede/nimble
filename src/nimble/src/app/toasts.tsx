@@ -67,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((text: string, kind: ToastKind = "ok", action?: ToastAction) => {
     next.current += 1;
     const id = next.current;
-    setToasts((current) => [...current, { id, text, kind, action }].slice(-3));
+    setToasts((current) => [...current.filter((toast) => toast.text !== text || !!toast.action), { id, text, kind, action }].slice(-3));
     run(id, action || kind === "warn" ? LONG_MS : SHORT_MS);
   }, [run]);
   const value = useMemo(() => show, [show]);

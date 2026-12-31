@@ -185,6 +185,23 @@ describe("toasts", () => {
     expect(status.querySelector(".toast")).toHaveTextContent("Check the folder");
   });
 
+  it("shows the same words once, for as long as the last time", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(
+      <ToastProvider>
+        <Buttons />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    act(() => { vi.advanceTimersByTime(2000); });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getAllByText("Saved")).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(1200); });
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  });
+
   it("leaves no timer behind when it unmounts", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { unmount } = render(
