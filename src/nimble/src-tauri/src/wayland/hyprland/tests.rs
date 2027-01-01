@@ -751,3 +751,33 @@ fn an_unplugged_displays_windows_join_the_workspace_in_view() {
     hyprland.bring_displaced_windows().unwrap();
     assert!(sent(&fake).is_empty());
 }
+
+#[test]
+fn a_maximised_window_comes_back_maximised_and_is_not_resized() {
+    let mut maximised = client(
+        1,
+        special("special:nimble"),
+        true,
+        &["nimble_tile", "nimble_hidden"],
+    );
+    maximised["fullscreen"] = json!(1);
+    let (fake, hyprland) = hyprland(vec![maximised.clone()]);
+    hyprland.set_all_minimised(&[id(1)], false).unwrap();
+    assert_eq!(
+        sent(&fake),
+        [
+            "window.move workspace = \"1\", follow = false, on \"10\"",
+            "window.tag tag = \"-nimble_hidden\", on \"10\"",
+        ]
+    );
+    maximised["workspace"] = workspace(1);
+    maximised["tags"] = json!(["nimble_tile"]);
+    *fake.clients.lock().unwrap() = vec![maximised];
+    hyprland
+        .move_windows(&[Move {
+            id: id(1),
+            frame: FRAME,
+        }])
+        .unwrap();
+    assert!(sent(&fake).is_empty());
+}

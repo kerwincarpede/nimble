@@ -548,6 +548,9 @@ fn stays_above_tiles(shell: &dyn Shell, above: &str, tiles: usize) -> Result<(),
             .find(|(x, y)| !covered(*x, over.x, over.width) || !covered(*y, over.y, over.height))
             .ok_or_else(|| explain(shell, &format!("{above} covers all of a tile.")))?;
             shell.click((x, y))?;
+            if !overlap(tile, over) {
+                continue;
+            }
             wait_until(&format!("{above} stays above {}", title(number)), || {
                 let order = shell.stacking()?;
                 let at = |title: &str| order.iter().position(|seen| seen == title);
@@ -577,9 +580,6 @@ pub fn main_window_stays_above_tiles(shell: &dyn Shell) -> Result<(), String> {
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_shell_windows(shell, 2)?;
     tiled(shell, &nimble, 2)?;
-    if shell.find(MAIN)?.is_none_or(|seen| seen.hidden) {
-        nimble.cli(&["toggle-nimble"])?;
-    }
     wait_until("Nimble opens as a window above the tiles", || {
         Ok(shell.find(MAIN)?.is_some_and(|seen| !seen.hidden)
             && shell.floats(MAIN)?

@@ -742,7 +742,7 @@ impl Compositor for Hyprland {
             steps.extend(take_over(client));
             if client.workspace.parked() {
                 self.stash().insert(change.id, frame);
-            } else {
+            } else if !client.floating || client.fullscreen == 0 {
                 steps.extend(place(client, frame));
             }
         }
