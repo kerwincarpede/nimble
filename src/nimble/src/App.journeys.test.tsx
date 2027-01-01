@@ -192,3 +192,93 @@ describe("the zone editor opened from a display", () => {
     await waitFor(() => expect(saved().tiling.displays).toEqual([{ id: HISENSE.id, zoneLayout: "whole" }]), SAVED);
   });
 });
+
+describe("Undo after leaving the Workspaces page", () => {
+  const direct = { "Alt+1": "workspace-switch mail", "Alt+2": "workspace-switch code" };
+  const openWorkspace = async (user: UserEvent, name: string) => user.click(await screen.findByRole("button", { name: new RegExp(`^${name}, Workspace \\d of`) }, SAVED));
+  const undo = async (user: UserEvent) => user.click((await screen.findAllByRole("button", { name: "Undo" })).pop()!);
+  async function leaveAndSaveSomething(user: UserEvent, saved: () => { textScale: number }) {
+    await open(user, "Leader Cuts");
+    fireEvent.keyDown(document.body, { key: "=", code: "Equal", metaKey: true });
+    await waitFor(() => expect(saved().textScale).toBe(115), SAVED);
+  }
+  async function removeCode(user: UserEvent) {
+    await openWorkspace(user, "Code");
+    await user.click(screen.getByRole("button", { name: "More actions for Code" }));
+    await user.click(screen.getByRole("menuitem", { name: /Remove/ }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove Code" }));
+  }
+
+  it("brings back a removed Workspace with its keys and actions", async () => {
+    const user = userEvent.setup();
+    const code = workspace("Code", { color: "#3355ff", layout: "accordion", enter: [{ command: "one" }] });
+    const { saved } = mockWindow({ workspaces: [workspace("Mail"), code], tiling: { shortcuts: { direct } } });
+    render(<App />);
+    await removeCode(user);
+    await waitFor(() => expect(saved().workspaces).toHaveLength(1), SAVED);
+    expect(saved().tiling.shortcuts?.direct).toEqual({ "Alt+1": "workspace-switch mail" });
+    await leaveAndSaveSomething(user, saved);
+    await undo(user);
+    await waitFor(() => expect(saved().workspaces[1]).toMatchObject({ name: "Code", color: "#3355ff", layout: "accordion", enter: [{ command: "one" }] }), SAVED);
+    await waitFor(() => expect(Object.keys(saved().tiling.shortcuts?.direct ?? {})).toEqual(["Alt+1", "Alt+2"]), SAVED);
+  });
+
+  it("says why when it can't undo", async () => {
+    const user = userEvent.setup();
+    const { saved, changeOutside } = mockWindow({ workspaces: [workspace("Mail"), workspace("Code")] });
+    render(<App />);
+    await removeCode(user);
+    await waitFor(() => expect(saved().workspaces).toHaveLength(1), SAVED);
+    await open(user, "Leader Cuts");
+    changeOutside({ workspaces: [...saved().workspaces, workspace("Code", { id: "other" })] });
+    await undo(user);
+    expect(await screen.findByText(/^Couldn’t undo that\. That Workspace name is already used/)).toBeInTheDocument();
+  });
+
+  it("puts a removed action back in a Workspace renamed since", async () => {
+    const user = userEvent.setup();
+    const { saved, changeOutside } = mockWindow({ workspaces: [workspace("Mail", { enter: [{ command: "one" }, { command: "two" }] })] });
+    render(<App />);
+    await openWorkspace(user, "Mail");
+    await user.click(screen.getAllByRole("button", { name: /^Remove Run/ })[0]);
+    await waitFor(() => expect(saved().workspaces[0].enter).toEqual([{ command: "two" }]), SAVED);
+    await open(user, "Leader Cuts");
+    changeOutside({ workspaces: [{ ...saved().workspaces[0], name: "Post" }] });
+    await undo(user);
+    await waitFor(() => expect(saved().workspaces[0]).toMatchObject({ name: "Post", enter: [{ command: "one" }, { command: "two" }] }), SAVED);
+  });
+
+  it("puts the keys back after Reset keys, and keeps a gap changed since", async () => {
+    const user = userEvent.setup();
+    const before = { shortcuts: { direct: { "Control+Alt+F9": "cycle-layout" } } };
+    const { saved, changeOutside } = mockWindow({ workspaces: [workspace("Mail")], tiling: before });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /^Keys/ }, SAVED));
+    await user.click(screen.getByRole("button", { name: /^Reset keys/ }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset keys" }));
+    await waitFor(() => expect(saved().tiling.shortcuts?.direct).not.toEqual(before.shortcuts.direct), SAVED);
+    await open(user, "Leader Cuts");
+    changeOutside({ tiling: { ...saved().tiling, inner: 20 } });
+    await undo(user);
+    await waitFor(() => expect(saved().tiling).toMatchObject({ inner: 20, shortcuts: before.shortcuts }), SAVED);
+  });
+
+  it("takes back only the first of two changes to zones", async () => {
+    const user = userEvent.setup();
+    const { saved, changeOutside } = mockWindow({ workspaces: [workspace("Mail", { layout: "zones" }), workspace("Code")], tiling: { layout: "zones" } });
+    render(<App />);
+    await openWorkspace(user, "Mail");
+    await user.click(screen.getByRole("button", { name: /^Edit zones/ }));
+    const editor = within(screen.getByRole("dialog"));
+    await user.click(editor.getByRole("radio", { name: "Thirds" }));
+    await user.click(editor.getByRole("switch", { name: "Own spacing for this layout" }));
+    await user.click(editor.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(saved().tiling.zoneLayouts).toHaveLength(1), SAVED);
+    const made = saved().tiling.zoneLayouts![0];
+    changeOutside({ workspaces: saved().workspaces.map((row) => row.name === "Code" ? { ...row, zoneLayout: made.id } : row) });
+    await undo(user);
+    await waitFor(() => expect(saved().workspaces[0].zoneLayout).toBeNull(), SAVED);
+    expect(saved().workspaces[1].zoneLayout).toBe(made.id);
+    expect(saved().tiling.zoneLayouts).toEqual([made]);
+  });
+});

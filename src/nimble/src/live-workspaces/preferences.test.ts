@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { added, preferring } from "./preferences";
+import { added, preferring, undoPreferences } from "./preferences";
 import { firstConnected, type Displays } from "./presentation";
 
 const desk = (...names: string[]): Displays => names.map((name, index) => ({
@@ -47,4 +47,11 @@ describe("preferred displays", () => {
       }
     }
   });
+});
+
+it("takes back one change to the preferred displays and keeps later ones", () => {
+  expect(undoPreferences(["a", "b"], ["a"], ["a", "b"])).toEqual(["a"]);
+  expect(undoPreferences(["a", "b", "c"], ["a"], ["a", "b"])).toEqual(["a", "c"]);
+  expect(undoPreferences(["c"], ["a", "b"], ["b"])).toEqual(["a", "c"]);
+  expect(undoPreferences([], ["a", "b"], ["a"])).toEqual(["b"]);
 });

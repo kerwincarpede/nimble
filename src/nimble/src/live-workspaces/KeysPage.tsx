@@ -234,7 +234,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     toast("Key style saved.", "ok", { label: "Undo", run: () => {
       void save((settings) => ({
         ...undoShortcuts(settings, change), layout: settings.layout === change.after?.layout ? change.before?.layout : settings.layout,
-      })).then(async (undone) => {
+      }), { undo: true }).then(async (undone) => {
         if (!undone) return;
         await restoreHyper?.();
         if (wasManaging && choice.style === "snap") await startTiling();
@@ -255,7 +255,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     if (!done) return;
     setResetting(false);
     toast("Keys reset.", "ok", { label: "Undo", run: () => {
-      void save((settings) => undoShortcuts(settings, change)).then((undone) => { if (undone) toast("Your keys are back."); });
+      void save((settings) => undoShortcuts(settings, change), { undo: true }).then((undone) => { if (undone) toast("Your keys are back."); });
     } });
   };
   const wrap = wrapState(tiling);
