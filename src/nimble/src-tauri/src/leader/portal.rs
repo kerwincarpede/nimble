@@ -5,6 +5,9 @@ use tauri::{AppHandle, Runtime};
 
 use super::model::LeaderTrigger;
 
+#[cfg(target_os = "linux")]
+mod app_id;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum PortalStatus {
@@ -252,9 +255,17 @@ async fn bind<R: Runtime>(app: &AppHandle<R>, wanted: &[Binding]) -> Result<(), 
     use ashpd::desktop::CreateSessionOptions;
     use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
     use futures_util::StreamExt;
+    use tauri::Manager;
 
     let text = |e: ashpd::Error| reason(&e.to_string());
-    let portal = GlobalShortcuts::new().await.map_err(text)?;
+    let connection = zbus::Connection::session()
+        .await
+        .map_err(|error| reason(&error.to_string()))?;
+    let appimage = app.env().appimage.is_some();
+    app_id::register(&connection, &app.package_info().name, appimage).await;
+    let portal = GlobalShortcuts::with_connection(connection)
+        .await
+        .map_err(text)?;
     let session = std::sync::Arc::new(
         portal
             .create_session(CreateSessionOptions::default())
