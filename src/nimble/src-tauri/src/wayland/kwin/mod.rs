@@ -43,6 +43,8 @@ struct Snapshot {
     displays: Vec<Display>,
     windows: Vec<Window>,
     active: WindowId,
+    #[serde(default)]
+    beneath: Option<WindowId>,
 }
 
 impl Snapshot {
@@ -218,8 +220,25 @@ impl State {
         }
     }
 
+    fn in_front(&self, now: &Snapshot) -> WindowId {
+        let Some(beneath) = now.beneath else {
+            return now.active;
+        };
+        let shown = |id| {
+            now.windows
+                .iter()
+                .any(|window| window.id == id && !window.minimised)
+        };
+        self.snapshot
+            .as_ref()
+            .map(|before| before.active)
+            .filter(|id| *id == 0 || shown(*id))
+            .unwrap_or(beneath)
+    }
+
     fn accept(&mut self, snapshot: Snapshot) {
-        let snapshot = snapshot.ordered();
+        let mut snapshot = snapshot.ordered();
+        snapshot.active = self.in_front(&snapshot);
         let minimised = |id: &WindowId| {
             snapshot
                 .windows
@@ -524,6 +543,16 @@ impl Compositor for Client {
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
         self.one(json!({ "id": id, "focus": true }))
+    }
+
+    fn give_focus_back(&self) -> Result<(), String> {
+        let beneath = self.with(|snapshot, _| snapshot.beneath.map(|_| snapshot.active))?;
+        match beneath {
+            Some(id) if id != 0 => self
+                .command(&[json!({ "id": id, "handBack": true })])
+                .map(drop),
+            _ => Ok(()),
+        }
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {

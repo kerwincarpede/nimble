@@ -28,6 +28,26 @@ function listed(window) {
   return Boolean(window) && window.managed && !window.deleted && !window.popupWindow;
 }
 
+function ownSurface(window) {
+  return listed(window) && window.pid === nimble.pid && !window.caption;
+}
+
+function beneath(surface) {
+  if (!ownSurface(surface)) return null;
+  const top = Array.from(workspace.stackingOrder)
+    .reverse()
+    .find(
+      (window) =>
+        listed(window) &&
+        window.normalWindow &&
+        !ownSurface(window) &&
+        !window.minimized &&
+        !window.keepAbove &&
+        here(window),
+    );
+  return top ? number(top) : 0;
+}
+
 function apart(a, b) {
   return (
     Boolean(a && b) &&
@@ -76,5 +96,6 @@ function snapshot() {
     })),
     windows: workspace.windowList().filter(listed).map(describe),
     active: listed(active) && !active.desktopWindow && !active.dock ? number(active) : 0,
+    beneath: beneath(active),
   };
 }

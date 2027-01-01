@@ -884,6 +884,9 @@ pub(super) fn take_keyboard(app: &AppHandle, label: &str, open: bool) {
         if let Ok(gtk) = window.gtk_window() {
             crate::layer_shell::set_keyboard(&gtk, mode);
         }
+        if !open {
+            crate::wayland::give_focus_back();
+        }
     });
 }
 

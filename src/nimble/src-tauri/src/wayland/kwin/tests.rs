@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 use super::*;
 
 const KWIN: &str = ":1.7";
+const OWN_SURFACE: u64 = 9;
 
 #[derive(Default)]
 struct Fake {
@@ -15,6 +16,7 @@ struct Fake {
     later: Mutex<Vec<Value>>,
     silent: Mutex<bool>,
     unloads: Mutex<Vec<String>>,
+    own_surface_over: Mutex<Option<u64>>,
 }
 
 fn literal(source: &str, name: &str) -> Option<Value> {
@@ -30,10 +32,12 @@ impl Fake {
                 "frame": { "x": x, "y": 0, "width": 1280, "height": 800 },
                 "workArea": { "x": x, "y": 0, "width": 1280, "height": 760 } })
         };
+        let beneath = *self.own_surface_over.lock().unwrap();
         json!({
             "displays": [display("DP-2", 1280, true), display("DP-1", 0, false)],
             "windows": *self.windows.lock().unwrap(),
-            "active": 1,
+            "active": if beneath.is_some() { OWN_SURFACE } else { 1 },
+            "beneath": beneath,
         })
     }
 
@@ -351,4 +355,42 @@ fn events_say_what_changed_and_a_dropped_script_is_loaded_again() {
     assert!(!fake.loaded(EVENTS));
     assert_eq!(client.windows().unwrap().len(), 1);
     assert!(fake.loaded(EVENTS));
+}
+
+fn own_surface() -> Value {
+    let mut surface = window(OWN_SURFACE, "");
+    surface["nimble"] = json!(true);
+    surface
+}
+
+#[test]
+fn the_app_under_nimbles_menu_or_panel_stays_in_front() {
+    let (fake, client) = client(vec![window(1, "One"), window(2, "Two"), own_surface()]);
+    assert_eq!(client.focused(), Ok(1));
+    *fake.own_surface_over.lock().unwrap() = Some(2);
+    client.pointer().unwrap();
+    assert_eq!(client.focused(), Ok(1));
+    client.hide_for_user(1).unwrap();
+    assert_eq!(client.focused(), Ok(2));
+}
+
+#[test]
+fn a_menu_already_open_when_the_script_loads_is_over_the_top_window() {
+    let (fake, client) = client(vec![window(1, "One"), window(2, "Two"), own_surface()]);
+    *fake.own_surface_over.lock().unwrap() = Some(2);
+    assert_eq!(client.focused(), Ok(2));
+}
+
+#[test]
+fn a_closed_panel_gives_the_keyboard_back_only_while_it_still_has_it() {
+    let (fake, client) = client(vec![window(1, "One"), window(2, "Two"), own_surface()]);
+    client.give_focus_back().unwrap();
+    assert!(fake.steps.lock().unwrap().is_empty());
+    *fake.own_surface_over.lock().unwrap() = Some(2);
+    client.pointer().unwrap();
+    client.give_focus_back().unwrap();
+    assert_eq!(
+        *fake.steps.lock().unwrap(),
+        [json!({ "id": 1, "handBack": true })]
+    );
 }

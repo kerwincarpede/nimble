@@ -108,6 +108,14 @@ pub const DRAWN_CASES: &[(&str, Case)] = &[
         || on_kwin(|shell| wayland::leader_menu(shell, capture, escape)),
     ),
     (
+        "KDE Plasma: a Leader Cut from the menu puts away the app in front",
+        || on_kwin(|shell| wayland::leader_hides_the_app_in_front_from_the_menu(shell, press)),
+    ),
+    (
+        "KDE Plasma: closing a bar panel gives the app its keyboard back",
+        || on_kwin(|shell| wayland::bar_panel_gives_the_keyboard_back(shell, capture, press)),
+    ),
+    (
         "KDE Plasma: three tiled windows with the bar and the highlight",
         || on_kwin(|shell| wayland::showcase(shell, capture)),
     ),
@@ -432,6 +440,10 @@ fn xdotool(args: &[&str]) -> Result<(), String> {
     } else {
         Err(format!("xdotool {} failed.", args.join(" ")))
     }
+}
+
+fn press(key: &str) -> Result<(), String> {
+    xdotool(&["key", key])
 }
 
 fn escape() -> Result<(), String> {
