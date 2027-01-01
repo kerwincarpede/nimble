@@ -213,6 +213,23 @@ export function moveItem<T>(items: T[], from: number, to: number): T[] {
   return next;
 }
 
+/** Saves a new item order. The moved item's places follow it, because their order is the order its windows get in a Workspace. */
+export function reorderItems(profile: Profile, items: Action[]): Profile {
+  const ids = items.map(({ id }) => id);
+  const moved = profile.items.map(({ id }) => id).find((id, _, before) =>
+    before.filter((other) => other !== id).join() === ids.filter((other) => other !== id).join() && before.indexOf(id) !== ids.indexOf(id));
+  if (!moved || !profile.layouts) return { ...profile, items };
+  const earlier = new Set(ids.slice(0, ids.indexOf(moved)));
+  return { ...profile, items, layouts: profile.layouts.map((layout) => {
+    const own = layout.placements.filter(({ itemId }) => itemId === moved);
+    if (!own.length) return layout;
+    const placements = layout.placements.filter(({ itemId }) => itemId !== moved);
+    const at = placements.reduce((last, { itemId }, index) => earlier.has(itemId) ? index + 1 : last, 0);
+    placements.splice(at, 0, ...own);
+    return { ...layout, placements };
+  }) };
+}
+
 export function appsOf(items: Action[], platform: Platform): AppId[] {
   return items.flatMap((item) => {
     const target = item.targets[platform];

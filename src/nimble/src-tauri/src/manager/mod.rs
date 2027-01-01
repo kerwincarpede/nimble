@@ -1310,6 +1310,40 @@ impl Manager {
         Ok(())
     }
 
+    /// Puts a Bench's windows in their saved order within a Workspace.
+    fn order_bench(
+        &self,
+        workspace: &str,
+        identify: impl FnOnce(&mut crate::tiling::Tiler) -> Vec<crate::tiling::WindowId>,
+    ) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        if state.ownership() != Ownership::Manager {
+            return Err(state.ownership().code().into());
+        }
+        if !state.tiling() || state.workspace_edit_pending {
+            return Err(if state.paused {
+                "Window management is paused.".into()
+            } else {
+                "Window management isn't ready.".into()
+            });
+        }
+        let screens = state.screens().to_vec();
+        let mut tiler = self.tiler.lock().unwrap();
+        tiler.set_desks(state.desks.view(&screens));
+        let ids = identify(&mut tiler);
+        if !tiler.order_windows(workspace, &ids)? {
+            return Ok(());
+        }
+        save_layout(&mut tiler, &state, &screens, "");
+        state.revision += 1;
+        drop((tiler, state));
+        self.finish(Finish {
+            announce: None,
+            wake: true,
+        });
+        Ok(())
+    }
+
     fn finish(&self, closing: Finish) {
         self.announce_layout(closing.announce);
         self.notify_changed();
@@ -5742,6 +5776,21 @@ pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> R
     manager.set_bench_layout(&resolved, mode)
 }
 
+pub(crate) fn order_bench_windows(
+    desk: &str,
+    windows: &[(i32, crate::tiling::WindowHandle)],
+) -> Result<(), String> {
+    let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
+    manager.refresh();
+    let resolved = manager.resolve_workspace(desk);
+    manager.order_bench(&resolved, |tiler| {
+        windows
+            .iter()
+            .filter_map(|(pid, window)| tiler.identify(*pid, window).ok())
+            .collect()
+    })
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn opens_on_elsewhere(reference: &str) -> bool {
     MANAGER.get().is_some_and(|manager| {
@@ -9927,6 +9976,51 @@ mod tests {
             app_ids: vec![crate::runtime::action::AppId::DesktopId { id: app.into() }],
             ..observed_win(id, app, app, x, 40, 300, 300)
         }
+    }
+
+    #[test]
+    fn a_bench_puts_its_windows_in_their_saved_order_and_leaves_the_others_in_place() {
+        let (_desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+            local_window(3, "editor", 30),
+            local_window(4, "music", 40),
+        ]);
+        let order = |desk: &str| -> Vec<_> {
+            let tiler = manager.tiler.lock().unwrap();
+            tiler
+                .capture_order()
+                .into_iter()
+                .filter(|(_, member, _)| member == desk)
+                .map(|(id, ..)| id)
+                .collect()
+        };
+        assert_eq!(order("1"), [1, 2, 3, 4]);
+        manager.order_bench("1", |_| vec![4, 3, 1]).unwrap();
+        assert_eq!(order("1"), [4, 2, 3, 1]);
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        assert_eq!(order("1"), [4, 2, 3, 1]);
+
+        manager
+            .set_bench_layout("1", crate::tiling::tree::Mode::MainAndStack)
+            .unwrap();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        manager.order_bench("1", |_| vec![1, 2, 3, 4]).unwrap();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        assert_eq!(order("1"), [1, 2, 3, 4]);
+
+        for id in [3, 2] {
+            manager.send_bench("mail", |_| Ok(id)).unwrap();
+        }
+        assert_eq!(order("Post"), [3, 2]);
+        manager.order_bench("Post", |_| vec![2, 3]).unwrap();
+        assert_eq!(order("Post"), [2, 3]);
+        assert!(manager.order_bench("Gone", |_| vec![1]).is_err());
+        manager.pause(true);
+        assert_eq!(
+            manager.order_bench("1", |_| vec![1, 4]),
+            Err("Window management is paused.".into())
+        );
     }
 
     #[test]

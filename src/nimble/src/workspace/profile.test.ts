@@ -17,6 +17,7 @@ import {
   plural,
   profileProblem,
   removeProfileItem,
+  reorderItems,
   restoreProfileItem,
   targetSummary,
   toggleProfileRerun,
@@ -219,6 +220,24 @@ describe("duplicateProfile", () => {
     expect(removed.items.map(({ id }) => id)).toEqual(["figma"]);
     expect(removed.rerunOnSwitch).toEqual(["gone"]);
     expect(duplicateProfile(profile(), []).layouts).toEqual([]);
+  });
+});
+
+describe("reordering items", () => {
+  const item = (id: string): Action => ({ id, label: id, targets: unavailableTargets() });
+  const place = (id: string) => ({ id, itemId: id[0], title: id, displayId: "d1", rect: { x: 0, y: 0, width: 50, height: 100 } });
+  const bench: Profile = { id: "x", name: "X", items: ["a", "b", "c"].map(item),
+    layouts: [{ platform: "macos", displays: ["d1"], placements: ["a1", "b1", "a2", "c1"].map(place) }] };
+  const moved = (from: number, to: number) => {
+    const next = reorderItems(bench, moveItem(bench.items, from, to));
+    return [next.items.map(({ id }) => id).join(""), next.layouts![0].placements.map(({ id }) => id).join(" ")];
+  };
+
+  it("moves the item's places with it and leaves the other places in order", () => {
+    expect(moved(2, 0)).toEqual(["cab", "c1 a1 b1 a2"]);
+    expect(moved(1, 2)).toEqual(["acb", "a1 a2 c1 b1"]);
+    expect(moved(0, 2)).toEqual(["bca", "b1 c1 a1 a2"]);
+    expect(reorderItems(bench, bench.items)).toEqual(bench);
   });
 });
 

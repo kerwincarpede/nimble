@@ -467,6 +467,14 @@ impl WindowAccess for Desktop {
         managed::send(*pid, &WindowHandle::new(element.clone()), desk)
     }
 
+    fn order_desk(&self, desk: &str, windows: &[Self::Handle]) -> Result<(), String> {
+        let windows: Vec<_> = windows
+            .iter()
+            .map(|(element, pid, _)| (*pid, WindowHandle::new(element.clone())))
+            .collect();
+        managed::order(desk, &windows)
+    }
+
     fn select_desk(&self, desk: &str) -> Result<(), String> {
         managed::select(desk)
     }
