@@ -1026,7 +1026,9 @@ async fn paste_after_the_menu(
     runtime::blocking(move || {
         let state = handle.state::<LeaderState>();
         let front = crate::snippets::front(&handle);
+        let waiting = crate::snippets::Waiting::start();
         let _turn = lock(&state.pasting);
+        drop(waiting);
         #[cfg(target_os = "linux")]
         let held = held
             || session == input::Session::X11

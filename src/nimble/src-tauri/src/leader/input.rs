@@ -4,6 +4,8 @@ mod desktop;
 mod macos;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::REPLAY_TAG;
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+mod typing;
 #[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "windows")]
@@ -28,6 +30,14 @@ use tauri_plugin_global_shortcut::Shortcut;
 
 use super::model::{LeaderTrigger, TriggerMode, native_code};
 use super::{LeaderState, TRIGGER_STATUS_EVENT, activate_native, choose_native, lock};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Hold {
+    #[default]
+    Nothing,
+    FromAPaste,
+    Everything,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Session {
@@ -93,6 +103,8 @@ pub struct NativeInput {
     rules: Arc<Mutex<Rules>>,
     capability: Arc<Mutex<Capability>>,
     caps_recorder: Arc<std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    typing: Arc<typing::Typing>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     desktop_menu: Arc<desktop::DesktopMenu>,
     #[cfg(target_os = "macos")]
@@ -537,6 +549,22 @@ impl NativeInput {
     pub(super) fn menu_is_open(&self) -> bool {
         lock(&self.rules).menu_open
     }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn hold_typing(app: &AppHandle, hold: Hold) -> bool {
+    let input = &app.state::<LeaderState>().native;
+    if hold != Hold::Nothing && !input.capability().available {
+        return false;
+    }
+    input.typing.set(hold, Instant::now());
+    input.wake_native();
+    true
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn a_paste_waits(app: &AppHandle) -> bool {
+    app.state::<LeaderState>().native.typing.paste_waits()
 }
 
 #[derive(Clone)]

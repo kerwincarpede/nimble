@@ -15,9 +15,9 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString};
 use tauri::{AppHandle, Manager};
 
-use super::{Front, Start, System};
+use super::{Front, Start, System, another_snippet_waits};
 use crate::leader::OVERLAY;
-use crate::leader::input::REPLAY_TAG;
+use crate::leader::input::{Hold, REPLAY_TAG, a_paste_waits, hold_typing};
 
 const TRANSIENT: &str = "org.nspasteboard.TransientType";
 const COMBINED_SESSION: i32 = 0;
@@ -130,9 +130,9 @@ fn key_events(keys: &[(u16, bool, CGEventFlags)]) -> Result<Vec<CGEvent>, String
         .collect()
 }
 
-fn press(keys: &[(u16, bool, CGEventFlags)]) -> Result<(), String> {
+fn press(at: CGEventTapLocation, keys: &[(u16, bool, CGEventFlags)]) -> Result<(), String> {
     for event in key_events(keys)? {
-        event.post(CGEventTapLocation::HID);
+        event.post(at);
     }
     Ok(())
 }
@@ -314,7 +314,7 @@ impl System for Mac {
             return Err("Nimble needs Accessibility to paste.".into());
         }
         let key = self.on_main(paste_key).unwrap_or(LETTER_V);
-        press(&command_and(key))
+        press(CGEventTapLocation::HID, &command_and(key))
     }
 
     fn reads(&self) -> usize {
@@ -324,15 +324,26 @@ impl System for Mac {
     fn send_left(&mut self, count: usize) -> Result<(), String> {
         let flags = CGEventFlags::CGEventFlagNumericPad | CGEventFlags::CGEventFlagSecondaryFn;
         for sent in 1..=count {
-            press(&[
-                (KeyCode::LEFT_ARROW, true, flags),
-                (KeyCode::LEFT_ARROW, false, flags),
-            ])?;
+            press(
+                CGEventTapLocation::Session,
+                &[
+                    (KeyCode::LEFT_ARROW, true, flags),
+                    (KeyCode::LEFT_ARROW, false, flags),
+                ],
+            )?;
             if sent % LEFT_AT_ONCE == 0 {
                 std::thread::sleep(LEFT_PAUSE);
             }
         }
         Ok(())
+    }
+
+    fn hold_typing(&mut self, hold: Hold) -> bool {
+        hold_typing(&self.app, hold)
+    }
+
+    fn a_paste_waits(&self) -> bool {
+        a_paste_waits(&self.app) || another_snippet_waits()
     }
 
     fn owns(&mut self) -> bool {

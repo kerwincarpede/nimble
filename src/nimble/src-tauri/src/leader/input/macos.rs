@@ -9,6 +9,7 @@ use core_graphics::event::{
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use tauri_plugin_global_shortcut::Code;
 
+use super::typing::{Held, Typing};
 use super::{Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind};
 
 pub(crate) const REPLAY_TAG: i64 = 0x4749_4d42;
@@ -429,14 +430,64 @@ fn replay(proxy: CGEventTapProxy, event: &CGEvent) {
     event.post_from_tap(proxy);
 }
 
-fn send_escape(proxy: CGEventTapProxy) {
+fn replay_to_the_app(event: &CGEvent) {
+    event.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
+    event.post(CGEventTapLocation::Session);
+}
+
+fn pastes(event: &CGEvent) -> bool {
+    let flags = event.get_flags();
+    if !flags.contains(CGEventFlags::CGEventFlagCommand)
+        || flags.contains(CGEventFlags::CGEventFlagControl)
+    {
+        return false;
+    }
+    let key = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
+    let types = crate::runtime::key_layout::macos::typed_by(
+        key,
+        false,
+        event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYBOARD_TYPE) as u32,
+    );
+    match types {
+        Some(types) if types.is_ascii() => types == 'v',
+        _ => key == KeyCode::ANSI_V,
+    }
+}
+
+struct Outlet<'a> {
+    typing: &'a Typing,
+    held: RefCell<Held<CGEvent>>,
+}
+
+impl Outlet<'_> {
+    fn replay(&self, proxy: CGEventTapProxy, event: &CGEvent) {
+        if !self.holds(event) {
+            replay(proxy, event);
+        }
+    }
+
+    fn holds(&self, event: &CGEvent) -> bool {
+        let mut held = self.held.borrow_mut();
+        let holds = held.holds(self.typing, || pastes(event));
+        if holds {
+            held.keep(self.typing, event.clone(), pastes(event));
+        }
+        holds
+    }
+
+    fn let_go(&self) -> Vec<CGEvent> {
+        self.held.borrow_mut().let_go(self.typing, Instant::now())
+    }
+}
+
+fn send_escape(outlet: &Outlet, proxy: CGEventTapProxy) {
     let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else {
         return;
     };
     for down in [true, false] {
         if let Ok(event) = CGEvent::new_keyboard_event(source.clone(), KeyCode::ESCAPE, down) {
             event.set_flags(CGEventFlags::empty());
-            replay(proxy, &event);
+            outlet.replay(proxy, &event);
         }
     }
 }
@@ -447,6 +498,10 @@ fn run(driver: &Driver) {
     let deferred = RefCell::new(None::<CGEvent>);
     let secure = SecureShortcuts::default();
     let pointer = Cell::new(None::<PointerCount>);
+    let outlet = Outlet {
+        typing: &driver.input.typing,
+        held: RefCell::default(),
+    };
     let given_back = || {
         let used = pointer.get().is_some_and(|mut count| {
             let used = count.used_by(PointerCount::read());
@@ -485,6 +540,9 @@ fn run(driver: &Driver) {
         ) {
             return CallbackResult::Keep;
         }
+        for waited in outlet.let_go() {
+            replay(proxy, &waited);
+        }
         let repeat = event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) != 0;
         if let Some(config) = driver.hyper_config() {
             let is_flags = matches!(event_type, CGEventType::FlagsChanged);
@@ -511,7 +569,7 @@ fn run(driver: &Driver) {
                         match tap {
                             HyperTap::None => {}
                             HyperTap::OpenLeader(path) => driver.open(Some(path), generation),
-                            HyperTap::SendEscape => send_escape(proxy),
+                            HyperTap::SendEscape => send_escape(&outlet, proxy),
                             HyperTap::ToggleCapsLock => super::super::hyper::toggle_caps_lock(),
                         }
                         return CallbackResult::Drop;
@@ -529,7 +587,7 @@ fn run(driver: &Driver) {
         }
         let flags = event.get_flags();
         if let Some(press) = given_back() {
-            replay(proxy, &press);
+            outlet.replay(proxy, &press);
         }
         if down && !repeat {
             let current = u32::from(key);
@@ -574,14 +632,15 @@ fn run(driver: &Driver) {
             _ => pointer.get().filter(|_| gate.borrow().pending.is_some()),
         });
         match response.decision {
+            Decision::Pass if outlet.holds(event) => CallbackResult::Drop,
             Decision::Pass => CallbackResult::Keep,
             Decision::Consume | Decision::Defer => CallbackResult::Drop,
             Decision::Replay => {
                 if let Some(press) = press {
                     press.set_flags(with_shift(press.get_flags(), flags));
-                    replay(proxy, &press);
+                    outlet.replay(proxy, &press);
                 }
-                replay(proxy, event);
+                outlet.replay(proxy, event);
                 CallbackResult::Drop
             }
         }
@@ -656,7 +715,8 @@ fn run(driver: &Driver) {
             .filter(|_| gate.borrow().opening().is_some())
             .and_then(|count| count.coasts_for())
             .map(|left| now + left);
-        let hold_deadline = [gate.borrow().next_deadline(), coasted]
+        let held_until = outlet.held.borrow().deadline(outlet.typing);
+        let hold_deadline = [gate.borrow().next_deadline(), coasted, held_until]
             .into_iter()
             .flatten()
             .min();
@@ -666,11 +726,18 @@ fn run(driver: &Driver) {
                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, wait.as_secs_f64(), 1);
             }
         }
-        if let Some(press) = given_back() {
-            press.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, REPLAY_TAG);
-            press.post(CGEventTapLocation::Session);
+        for waited in outlet.let_go() {
+            replay_to_the_app(&waited);
+        }
+        if let Some(press) = given_back()
+            && !outlet.holds(&press)
+        {
+            replay_to_the_app(&press);
         }
         driver.tick(&mut gate.borrow_mut());
+    }
+    for waited in outlet.held.borrow_mut().all() {
+        replay_to_the_app(&waited);
     }
     if let Some(register) = secure.change(false, 0) {
         (driver.secure_input)(register);
@@ -711,6 +778,26 @@ mod tests {
         keypad.set_flags(CGEventFlags::CGEventFlagNumericPad);
         assert_eq!(typed(&digit).text, Some('1'));
         assert_eq!(typed(&keypad), Typed::default());
+    }
+
+    #[test]
+    fn the_user_s_own_paste_is_told_from_other_keys() {
+        let command = CGEventFlags::CGEventFlagCommand;
+        let shift = CGEventFlags::CGEventFlagShift;
+        let control = CGEventFlags::CGEventFlagControl;
+        let source = CGEventSource::new(CGEventSourceStateID::Private).unwrap();
+        for (key, flags, expected) in [
+            (KeyCode::ANSI_V, command, true),
+            (KeyCode::ANSI_V, command | shift, true),
+            (KeyCode::ANSI_V, CGEventFlags::empty(), false),
+            (KeyCode::ANSI_V, command | control, false),
+            (KeyCode::ANSI_C, command, false),
+            (KeyCode::RETURN, command, false),
+        ] {
+            let event = CGEvent::new_keyboard_event(source.clone(), key, true).unwrap();
+            event.set_flags(flags);
+            assert_eq!(pastes(&event), expected, "{key} with {flags:?}");
+        }
     }
 
     #[test]

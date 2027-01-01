@@ -17,7 +17,8 @@ use crate::runtime::{self, RuntimeState, settings};
 pub(crate) use library::Library;
 use library::Snippet;
 pub(crate) use paste::{
-    Outcome, Start, clock, front, how_to_paste, menu_seen_with_keys, paste, waits_for_the_app,
+    Outcome, Start, Waiting, clock, front, how_to_paste, menu_seen_with_keys, paste,
+    waits_for_the_app,
 };
 use selector::Selector;
 pub use text::Prepared;
