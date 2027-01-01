@@ -102,6 +102,7 @@ pub(crate) struct Win32Desktop {
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
     hidden: BTreeSet<WindowId>,
+    restored: BTreeMap<WindowId, Instant>,
     /// Names the administrator apps the last scan left floating.
     elevated_note: Option<String>,
     elevated_self: bool,
@@ -153,6 +154,7 @@ impl Win32Desktop {
         Self {
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            restored: BTreeMap::new(),
             elevated_note: None,
             insets: std::cell::RefCell::new(BTreeMap::new()),
             covering: BTreeSet::new(),
@@ -266,6 +268,10 @@ impl Win32Desktop {
         }
     }
 
+    fn arriving(&self, id: WindowId, candidate: &Candidate) -> bool {
+        candidate.arriving(self.restored.get(&id).map(Instant::elapsed))
+    }
+
     fn learn_with_starts(
         &mut self,
         window: HWND,
@@ -326,7 +332,7 @@ impl Win32Desktop {
                 continue;
             }
             let mut candidate = Self::candidate(Some(&desktops), window, pid);
-            if !candidate.recoverable(hidden) {
+            if !candidate.recoverable(hidden) && !self.arriving(id, &candidate) {
                 continue;
             }
             let Some(known) = self.learn_with_starts(window, pid, &mut starts) else {
@@ -521,8 +527,10 @@ impl Desktop for Win32Desktop {
         let _ = unsafe { ShowWindow(window, command) };
         if minimise {
             self.hidden.insert(id);
+            self.restored.remove(&id);
         } else {
             self.hidden.remove(&id);
+            self.restored.insert(id, Instant::now());
         }
         let on = BOOL::from(false);
         let _ = unsafe {
@@ -568,6 +576,7 @@ impl Desktop for Win32Desktop {
         self.known
             .retain(|id, known| known.elevated || live.contains(id));
         self.hidden.retain(|id| live.contains(id));
+        self.restored.retain(|id, _| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
         let maximised_tile = |window: HWND| {
@@ -769,8 +778,11 @@ impl Desktop for Win32Desktop {
             || window_pid(window) != pid
             || process_start(pid) != Some(identity.started)
             || class_name(window) != identity.identifier
-            || !Self::candidate(None, window, pid).recoverable(true)
         {
+            return Ok(None);
+        }
+        let candidate = Self::candidate(None, window, pid);
+        if !candidate.recoverable(true) && !self.arriving(id, &candidate) {
             return Ok(None);
         }
         let Some(_) = self.learn(window, pid) else {

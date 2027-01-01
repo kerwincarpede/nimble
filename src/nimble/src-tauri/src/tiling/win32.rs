@@ -28,6 +28,8 @@ pub(crate) struct Candidate {
     pub elevated: bool,
 }
 
+const ARRIVAL: Duration = Duration::from_secs(1);
+
 const SHORTEST_REFRESH: Duration = Duration::from_millis(1);
 const LONGEST_REFRESH: Duration = Duration::from_millis(50);
 
@@ -143,6 +145,14 @@ impl Candidate {
         let elsewhere = !self.on_current_desktop && self.cloaked & !SHELL_CLOAK == 0;
         (self.visible || hidden_by_nimble)
             && (self.cloaked == 0 || elsewhere || (hidden_by_nimble && self.iconic))
+            && self.normal_shape()
+    }
+
+    pub(crate) fn arriving(&self, restored_ago: Option<Duration>) -> bool {
+        restored_ago.is_some_and(|ago| ago < ARRIVAL)
+            && self.visible
+            && !self.iconic
+            && self.cloaked & !SHELL_CLOAK == 0
             && self.normal_shape()
     }
 
@@ -906,6 +916,41 @@ mod tests {
             }
             .recoverable(false)
         );
+    }
+
+    #[test]
+    fn a_window_windows_is_still_bringing_to_this_desktop_has_not_closed() {
+        let between_desktops = Candidate {
+            cloaked: SHELL_CLOAK,
+            ..window()
+        };
+        assert!(!between_desktops.recoverable(true));
+        let just_restored = Some(Duration::from_millis(40));
+        assert!(between_desktops.arriving(just_restored));
+        assert!(
+            !between_desktops.arriving(Some(ARRIVAL)),
+            "a Store app its app closed"
+        );
+        assert!(
+            !between_desktops.arriving(None),
+            "a window Nimble did not bring back"
+        );
+        for gone in [
+            Candidate {
+                cloaked: 1,
+                ..window()
+            },
+            Candidate {
+                visible: false,
+                ..between_desktops.clone()
+            },
+            Candidate {
+                tool_window: true,
+                ..between_desktops.clone()
+            },
+        ] {
+            assert!(!gone.arriving(just_restored), "{gone:?}");
+        }
     }
 
     #[test]
