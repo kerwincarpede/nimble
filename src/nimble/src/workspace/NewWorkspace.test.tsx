@@ -432,3 +432,46 @@ it("keeps a started Bench on Escape and says how to leave", async () => {
   await user.keyboard("{Escape}");
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+describe("something typed but not added yet", () => {
+  for (const [kind, field, text, button, noun] of [
+    [/Command/, "Command", "docker compose up", "Add command", "command"],
+    [/Website/, "Address", "https://linear.app", "Add website", "website"],
+  ] as const) it(`keeps the ${noun} between steps, and asks for it before creating the Bench`, async () => {
+    const user = userEvent.setup();
+    backend();
+    const { onCreate } = show("blank");
+    await user.type(screen.getByLabelText("Name"), "Dev{Enter}");
+    await user.click(screen.getByRole("button", { name: /Folder/ }));
+    await user.type(screen.getByLabelText("Folder"), "~/Dev");
+    await user.click(screen.getByRole("button", { name: "Add folder" }));
+    expect(create()).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: kind }));
+    await user.type(screen.getByRole("textbox", { name: field }), text);
+    expect(screen.getByText(`Add the ${noun} you started first, or close it.`)).toBeInTheDocument();
+    expect(create()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("textbox", { name: field })).toHaveValue(text);
+
+    await user.click(screen.getByRole("button", { name: button }));
+    await user.click(create());
+    expect(onCreate.mock.lastCall?.[0].items).toHaveLength(2);
+  });
+
+  it("lets you close it instead", async () => {
+    const user = userEvent.setup();
+    backend();
+    show("blank");
+    await user.type(screen.getByLabelText("Name"), "Dev{Enter}");
+    await user.click(screen.getByRole("button", { name: /Command/ }));
+    await user.type(screen.getByRole("textbox", { name: "Command" }), "make");
+    await user.click(screen.getByRole("button", { name: /Website/ }));
+    expect(screen.getByText("Add the command you started first, or close it.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Command/ }));
+    expect(screen.getByRole("textbox", { name: "Command" })).toHaveValue("make");
+    await user.click(within(screen.getByRole("textbox", { name: "Command" }).closest("form")!).getByRole("button", { name: "Close" }));
+    expect(screen.getByText("Add something to open first.")).toBeInTheDocument();
+  });
+});
