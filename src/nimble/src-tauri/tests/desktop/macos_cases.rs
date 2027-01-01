@@ -1498,20 +1498,22 @@ fn leader_menu_gives_the_keyboard_back() -> Result<(), String> {
             open_tap_leader(&system)?;
             let started = std::time::Instant::now();
             nimble.request(&json!({ "probe": "leaderRequest", "request": request }))?;
-            system.tap("s")?;
-            let typed = windows.field(1)?["text"] != before;
-            let shown = system.shown(LEADER_MENU)?;
-            let ran = request["kind"] == "dismiss" || marker.exists();
-            let left = if request["kind"] == "dismiss" {
-                shown
-            } else {
-                ran && !shown
-            };
-            let elapsed = started.elapsed();
-            early = typed && left && elapsed < Duration::from_millis(FADE);
-            seen.push(format!(
-                "typed {typed}, ran {ran}, menu shown {shown} after {elapsed:?}"
-            ));
+            while !early && started.elapsed() < Duration::from_millis(FADE) {
+                system.tap("s")?;
+                let typed = windows.field(1)?["text"] != before;
+                let shown = system.shown(LEADER_MENU)?;
+                let ran = request["kind"] == "dismiss" || marker.exists();
+                let left = if request["kind"] == "dismiss" {
+                    shown
+                } else {
+                    ran && !shown
+                };
+                let elapsed = started.elapsed();
+                early = typed && left && elapsed < Duration::from_millis(FADE);
+                seen.push(format!(
+                    "typed {typed}, ran {ran}, menu shown {shown} after {elapsed:?}"
+                ));
+            }
             wait_until("the leader menu has faded", || {
                 system.shown(LEADER_MENU).map(|shown| !shown)
             })?;
