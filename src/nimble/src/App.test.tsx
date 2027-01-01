@@ -231,6 +231,8 @@ it("keeps unsaved Workspace shortcuts in step when a snippet is renamed on anoth
   await user.click(inspector.getByRole("button", { name: "Delete" }));
   expect(map().queryByLabelText(/^S, Snippets/, { selector: "button" })).toBeNull();
   await user.click(within(sections()).getByRole("button", { name: "Snippets" }));
+  const renamed = [{ ...items[0], snippet: "Address", label: "Address" }, items[1]];
+  await saveTiling({ shortcuts: { workspaceLayer: { enabled: true, modifier: "Alt", items: renamed } } }, NOT_MANAGING.revision, true);
   await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "r2", snippet: { kind: "renamed", from: "Email", to: "Address" } }));
   await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
   await user.click(await screen.findByRole("button", { name: /Workspace shortcuts/ }));
