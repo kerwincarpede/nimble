@@ -3341,6 +3341,7 @@ impl Manager {
                 .lock()
                 .unwrap()
                 .focused()
+                .filter(|id| !state.desks.is_excluded(*id))
                 .and_then(|id| state.desks.member(id))
                 .is_some_and(|desk| !state.desks.is_selected(desk, &screens));
             let mut desks = state
@@ -10188,6 +10189,52 @@ mod tests {
         tick();
         assert_eq!(manager.state.lock().unwrap().tiling_error, None);
         assert_eq!(manager.state.lock().unwrap().desks.member(1), Some("1"));
+    }
+
+    #[test]
+    fn hiding_again_leaves_the_focus_in_an_excluded_app() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "recorder", 10),
+            local_window(2, "terminal", 400),
+        ]);
+        let config = || {
+            crate::tiling::TilingConfig::from_namespace(Some(
+                &json!({"exclude": [{"desktopId": "recorder"}]}),
+            ))
+            .unwrap()
+        };
+        let tick = || manager.tile(&mut config(), || Ok(config()));
+        let focus = |id| {
+            desktop.lock().unwrap().focused = Some(id);
+            tick();
+        };
+        focus(1);
+        focus(2);
+        manager
+            .desk_command(DeskVerb::Send, Some("mail"), false)
+            .unwrap();
+        manager
+            .desk_command(DeskVerb::Switch, Some("mail"), false)
+            .unwrap();
+        tick();
+        focus(1);
+        {
+            let state = manager.state.lock().unwrap();
+            assert!(state.desks.is_excluded(1));
+            assert_eq!(state.desks.member(1), Some("1"));
+            assert_eq!(state.desks.focus().0, "Post");
+        }
+        desktop.lock().unwrap().raised.clear();
+        manager.update(|state| {
+            state.rehide = Rehide::Waiting;
+            true
+        });
+        tick();
+        tick();
+        assert_ne!(manager.state.lock().unwrap().rehide, Rehide::Waiting);
+        let desktop = desktop.lock().unwrap();
+        assert_eq!(desktop.focused, Some(1));
+        assert!(desktop.raised.is_empty());
     }
 
     #[test]
