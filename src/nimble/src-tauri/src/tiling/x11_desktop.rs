@@ -166,6 +166,7 @@ pub(crate) struct X11Desktop {
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
     hidden: BTreeSet<WindowId>,
+    asked_back: BTreeSet<WindowId>,
     unclaimed_since: Option<Instant>,
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
@@ -1025,6 +1026,7 @@ impl X11Desktop {
             x: connect().map(Connected::new),
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            asked_back: BTreeSet::new(),
             unclaimed_since: None,
             requested: BTreeMap::new(),
             homes: BTreeMap::new(),
@@ -1258,12 +1260,14 @@ impl Desktop for X11Desktop {
             let frames = x.frames(&windows);
             for (&id, &window) in ids.iter().zip(&windows) {
                 self.hidden.insert(id);
+                self.asked_back.remove(&id);
                 self.requested.insert(id, Instant::now());
                 x.end_drag(window)?;
                 x.message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
             }
             let late = x.wait_minimised(&windows, true, MINIMISE_LIMIT);
             if !late.is_empty() {
+                self.asked_back.extend(ids);
                 x.show_after_late_minimise(&late, active)?;
                 return Err("The X11 window manager did not minimise the window.".into());
             }
@@ -1281,12 +1285,13 @@ impl Desktop for X11Desktop {
             .iter()
             .map(|id| self.homes.get(id).copied().map(Some))
             .collect();
+        self.asked_back.extend(ids);
         let mut left = x.restore(&windows)?;
         x.wait_home(&windows, homes.filter(|_| !bar_hold.bar_has_keyboard()));
         let along: Vec<u32> = self
             .hidden
             .iter()
-            .filter(|id| !ids.contains(id))
+            .filter(|id| !self.asked_back.contains(id))
             .filter_map(|&id| window(id))
             .collect();
         if x.hide_again(&along)? {
@@ -1297,6 +1302,7 @@ impl Desktop for X11Desktop {
         for (id, window) in ids.iter().zip(&windows) {
             if !left.contains(window) {
                 self.hidden.remove(id);
+                self.asked_back.remove(id);
                 self.requested.remove(id);
             }
         }
@@ -1378,6 +1384,7 @@ impl Desktop for X11Desktop {
         let (windows, live) = self.scan();
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
+        self.asked_back.retain(|id| live.contains(id));
         self.homes.retain(|id, _| live.contains(id));
         self.requested.retain(|id, _| live.contains(id));
         self.requested_frames.retain(|id, _| live.contains(id));
