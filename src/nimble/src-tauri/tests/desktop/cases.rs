@@ -663,6 +663,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "X11 bar stays when Nimble's own window covers the display",
+        x11_bar_own_fullscreen,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "X11 hidden windows come back after the window manager restarts",
         x11_window_manager_restart,
     ),
@@ -740,6 +745,20 @@ fn x11_choosing_hidden_windows() -> Result<(), String> {
         expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar_own_fullscreen() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed_with_bar()?;
+    wait_until("the bar shows", || Ok(system.viewable(BAR)))?;
+    let _cover = AppWindow::open(&system, "Cover", Process::Of(nimble.pid))?;
+    system.set_fullscreen("Cover", true)?;
+    std::thread::sleep(Duration::from_millis(1500));
+    if system.viewable(BAR) {
+        return Ok(());
+    }
+    Err("Nimble's own window hid the bar.".into())
 }
 
 #[cfg(target_os = "linux")]

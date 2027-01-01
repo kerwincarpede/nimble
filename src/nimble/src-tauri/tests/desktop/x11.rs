@@ -1271,6 +1271,7 @@ pub enum Process {
     Known,
     Missing,
     Unknown,
+    Of(u32),
 }
 
 pub struct AppWindow {
@@ -1320,6 +1321,7 @@ impl AppWindow {
         let pid = match process {
             Process::Known => Some(std::process::id()),
             Process::Unknown => Some(u32::MAX / 2),
+            Process::Of(pid) => Some(pid),
             Process::Missing => None,
         };
         if let Some(pid) = pid {

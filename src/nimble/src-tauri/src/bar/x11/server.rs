@@ -247,6 +247,11 @@ impl Connected {
                     .and_then(|cookie| cookie.reply().ok())
                     .is_some_and(|shown| shown.map_state == MapState::VIEWABLE)
             })
+            .filter(|window| {
+                self.values(*window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
+                    .first()
+                    != Some(&std::process::id())
+            })
             .filter_map(|window| Some((window, self.bounds(window)?)))
             .collect()
     }
