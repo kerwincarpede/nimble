@@ -3494,6 +3494,9 @@ pub trait Desktop: Send {
         false
     }
     fn focus_desktop(&self) {}
+    fn stage_manager(&self) -> bool {
+        false
+    }
     fn raise(&self, _: WindowId) -> Result<(), String> {
         Ok(())
     }
@@ -3696,6 +3699,8 @@ pub struct Tiler {
     tiled_now: Vec<WindowId>,
     parked_frames: BTreeMap<WindowId, (Rect, Rect)>,
     may_return: BTreeSet<WindowId>,
+    out_of_place: BTreeMap<WindowId, OutOfPlace>,
+    hides_again: bool,
     settled_until: Option<std::time::Instant>,
     returning: Option<Returning>,
     tick_focus: Option<Option<WindowId>>,
@@ -3728,6 +3733,12 @@ enum Returning {
     Until(std::time::Instant),
 }
 
+#[derive(Clone, Copy)]
+enum OutOfPlace {
+    Since(std::time::Instant),
+    Thumbnail,
+}
+
 enum NoFocus {
     Refused(String),
     Unsettled(String),
@@ -3736,6 +3747,7 @@ enum NoFocus {
 
 const RETURNING: &str = "Your windows are still coming back. Try again in a moment.";
 const RETURN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const HIDE_AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
 const FOCUS_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 const FOCUS_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
 const SETTLED_SAMPLE: std::time::Duration = std::time::Duration::from_millis(250);
@@ -3751,6 +3763,8 @@ impl Tiler {
             tiled_now: Vec::new(),
             parked_frames: BTreeMap::new(),
             may_return: BTreeSet::new(),
+            out_of_place: BTreeMap::new(),
+            hides_again: true,
             settled_until: None,
             returning: None,
             tick_focus: None,
@@ -4038,6 +4052,9 @@ impl Tiler {
             .filter_map(|&id| Some((id, isolation.parked_geometry(id)?)))
             .collect();
         self.may_return.clone_from(isolation.kept());
+        self.out_of_place
+            .retain(|id, _| self.parked_frames.contains_key(id));
+        self.hides_again = !isolation.needs_recovery();
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -4045,7 +4062,7 @@ impl Tiler {
         self.parked_frames.remove(&id);
     }
 
-    fn logical_windows(&self, mut windows: Vec<Observed>) -> Result<Vec<Observed>, String> {
+    fn logical_windows(&mut self, mut windows: Vec<Observed>) -> Result<Vec<Observed>, String> {
         // Rules see the title a window had in its first 2 seconds.
         let existing = self.desktop.known_ids();
         self.titles
@@ -4058,6 +4075,7 @@ impl Tiler {
         let stale = self.desktop.stale();
         let parks = self.desktop.hiding() == Hiding::Park;
         let mut topology = None;
+        let mut returned = Vec::new();
         for window in &mut windows {
             if let Some((logical, parked)) = self.parked_frames.get(&window.id) {
                 if parks && !stale.contains(&window.id) && window.frame != *parked {
@@ -4069,13 +4087,60 @@ impl Tiler {
                         continue;
                     }
                     if !hidden {
-                        return Err("Could not confirm the parked windows' current frames.".into());
+                        returned.push(Move {
+                            id: window.id,
+                            frame: *parked,
+                        });
                     }
                 }
                 window.frame = *logical;
             }
         }
+        self.out_of_place
+            .retain(|id, _| returned.iter().any(|window| window.id == *id));
+        if !returned.is_empty() {
+            self.hide_again(&returned, topology.flatten().as_ref())?;
+        }
         Ok(windows)
+    }
+
+    fn hide_again(
+        &mut self,
+        returned: &[Move],
+        topology: Option<&isolation::Topology>,
+    ) -> Result<(), String> {
+        let can_hide = self.hides_again
+            && topology.is_some_and(|topology| {
+                returned
+                    .iter()
+                    .all(|window| isolation::hidden(window.frame, topology))
+            });
+        let now = std::time::Instant::now();
+        let mut moves = Vec::new();
+        for window in returned {
+            let place = self
+                .out_of_place
+                .entry(window.id)
+                .or_insert(OutOfPlace::Since(now));
+            if matches!(place, OutOfPlace::Thumbnail) && !self.desktop.stage_manager() {
+                *place = OutOfPlace::Since(now);
+            }
+            match *place {
+                OutOfPlace::Thumbnail if can_hide => {}
+                OutOfPlace::Since(since) if can_hide && now - since < HIDE_AGAIN => {
+                    moves.push(*window);
+                }
+                OutOfPlace::Since(_) if can_hide && self.desktop.stage_manager() => {
+                    *place = OutOfPlace::Thumbnail;
+                }
+                _ => return Err("Could not confirm the parked windows' current frames.".into()),
+            }
+        }
+        if !moves.is_empty() {
+            self.settled_until = None;
+            let _ = self.desktop.place(&moves);
+        }
+        Ok(())
     }
 
     pub(crate) fn ready_for_isolation(&self) -> bool {
@@ -7131,11 +7196,10 @@ mod tests {
                     assert_eq!(seen(&tiler), logical);
                 }
                 Hiding::Park => {
-                    assert_eq!(
-                        moved,
-                        Err("Could not confirm the parked windows' current frames.".into())
-                    );
+                    assert!(moved.is_ok());
                     assert_eq!(*topology_reads.lock().unwrap(), 1);
+                    assert_eq!(seen(&tiler), logical);
+                    assert_eq!(windows.lock().unwrap()[1].frame, parked);
                 }
             }
         }

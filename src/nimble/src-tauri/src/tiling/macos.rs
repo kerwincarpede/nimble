@@ -913,6 +913,29 @@ fn poll_until(within: Duration, longest: Duration, mut done: impl FnMut() -> boo
     }
 }
 
+fn stage_manager_on() -> bool {
+    use core_foundation::string::CFStringRef;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFPreferencesAppSynchronize(application: CFStringRef) -> u8;
+        fn CFPreferencesCopyAppValue(key: CFStringRef, application: CFStringRef) -> CFTypeRef;
+    }
+
+    let domain = CFString::from_static_string("com.apple.WindowManager");
+    let key = CFString::from_static_string("GloballyEnabled");
+    let value = unsafe {
+        CFPreferencesAppSynchronize(domain.as_concrete_TypeRef());
+        CFPreferencesCopyAppValue(key.as_concrete_TypeRef(), domain.as_concrete_TypeRef())
+    };
+    if value.is_null() {
+        return false;
+    }
+    unsafe { CFType::wrap_under_create_rule(value) }
+        .downcast::<CFBoolean>()
+        .is_some_and(bool::from)
+}
+
 fn reduce_motion() -> bool {
     autoreleasepool(|_| NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion())
 }
@@ -2651,6 +2674,10 @@ impl Desktop for AxDesktop {
 
     fn confirms_focus(&self) -> bool {
         true
+    }
+
+    fn stage_manager(&self) -> bool {
+        stage_manager_on()
     }
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
