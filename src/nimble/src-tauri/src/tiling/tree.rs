@@ -375,6 +375,26 @@ impl Container {
                 })
     }
 
+    pub(super) fn same_shares(&self, other: &Self, inherited: Orientation) -> bool {
+        let total = |tree: &Self| tree.children.iter().map(|child| child.weight).sum::<f64>();
+        let (own, others) = (total(self), total(other));
+        self.same_groups(other, inherited)
+            && self
+                .children
+                .iter()
+                .zip(&other.children)
+                .all(|(child, twin)| {
+                    (child.weight / own - twin.weight / others).abs() < SAME_SHARE
+                        && match (&child.node, &twin.node) {
+                            (Node::Container(group), Node::Container(twin)) => {
+                                let inherited = self.orientation.unwrap_or(inherited).opposite();
+                                group.same_shares(twin, inherited)
+                            }
+                            _ => true,
+                        }
+                })
+    }
+
     pub(super) fn accordion_entered(&self, from: WindowId, to: WindowId) -> Option<Vec<WindowId>> {
         self.children.iter().find_map(|child| match &child.node {
             Node::Container(inner) if inner.holds(to) => {
@@ -412,16 +432,6 @@ pub struct Slot {
     nested: bool,
     at_root: bool,
     share: f64,
-}
-
-impl Slot {
-    pub fn share(&self) -> f64 {
-        self.share
-    }
-
-    pub fn set_share(&mut self, share: f64) {
-        self.share = share;
-    }
 }
 
 fn branch_windows(node: &Node) -> Vec<WindowId> {
@@ -540,6 +550,8 @@ impl Container {
         })
     }
 }
+
+const SAME_SHARE: f64 = 1e-6;
 
 pub(super) const MIN_TILE: i32 = 60;
 
