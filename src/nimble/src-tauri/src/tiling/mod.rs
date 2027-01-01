@@ -4,6 +4,7 @@ mod backend;
 pub mod built_in;
 pub(crate) mod drag;
 pub mod dropzone;
+mod float_order;
 pub mod gestures;
 mod glide;
 pub(crate) mod history;
@@ -3596,6 +3597,12 @@ pub trait Desktop: Send {
             let _ = self.raise(*id);
         }
     }
+    fn raise_unfocused(&self, id: WindowId, _focused: WindowId) -> Result<(), String> {
+        self.raise(id)
+    }
+    fn front_to_back(&self, _: &[WindowId]) -> Vec<WindowId> {
+        Vec::new()
+    }
     fn raises_arrive_late(&self) -> bool {
         false
     }
@@ -3813,6 +3820,7 @@ pub struct Tiler {
     unlisted: BTreeMap<WindowId, Option<std::time::Instant>>,
     returned: Option<WindowId>,
     focus_layout_fresh: Option<String>,
+    float_raises: float_order::FloatRaises,
 }
 
 /// A display with no window to focus that a key stepped onto. Keys act on it
@@ -3851,6 +3859,11 @@ enum NoFocus {
 }
 
 const RETURNING: &str = "Your windows are still coming back. Try again in a moment.";
+
+pub(crate) fn windows_returning(error: &str) -> bool {
+    error == RETURNING
+}
+
 const RETURN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const HIDE_AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
 const FOCUS_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
@@ -3882,6 +3895,7 @@ impl Tiler {
             unlisted: BTreeMap::new(),
             returned: None,
             focus_layout_fresh: None,
+            float_raises: float_order::FloatRaises::default(),
         }
     }
 
@@ -4195,17 +4209,22 @@ impl Tiler {
                         continue;
                     }
                     if !hidden {
-                        returned.push(Move {
-                            id: window.id,
-                            frame: *parked,
-                        });
+                        let small = window.frame.width * 2 < parked.width
+                            && window.frame.height * 2 < parked.height;
+                        returned.push((
+                            Move {
+                                id: window.id,
+                                frame: *parked,
+                            },
+                            small,
+                        ));
                     }
                 }
                 window.frame = *logical;
             }
         }
         self.out_of_place
-            .retain(|id, _| returned.iter().any(|window| window.id == *id));
+            .retain(|id, _| returned.iter().any(|(window, _)| window.id == *id));
         if !returned.is_empty() {
             self.hide_again(&returned, topology.flatten().as_ref())?;
         }
@@ -4214,23 +4233,26 @@ impl Tiler {
 
     fn hide_again(
         &mut self,
-        returned: &[Move],
+        returned: &[(Move, bool)],
         topology: Option<&isolation::Topology>,
     ) -> Result<(), String> {
         let can_hide = self.hides_again
             && topology.is_some_and(|topology| {
                 returned
                     .iter()
-                    .all(|window| isolation::hidden(window.frame, topology))
+                    .all(|(window, _)| isolation::hidden(window.frame, topology))
             });
         let now = std::time::Instant::now();
+        let mut stage_manager = None;
         let mut moves = Vec::new();
-        for window in returned {
+        for (window, small) in returned {
             let place = self
                 .out_of_place
                 .entry(window.id)
                 .or_insert(OutOfPlace::Since(now));
-            if matches!(place, OutOfPlace::Thumbnail) && !self.desktop.stage_manager() {
+            let mut thumbnail =
+                || *small && *stage_manager.get_or_insert_with(|| self.desktop.stage_manager());
+            if matches!(place, OutOfPlace::Thumbnail) && !thumbnail() {
                 *place = OutOfPlace::Since(now);
             }
             match *place {
@@ -4238,7 +4260,7 @@ impl Tiler {
                 OutOfPlace::Since(since) if can_hide && now - since < HIDE_AGAIN => {
                     moves.push(*window);
                 }
-                OutOfPlace::Since(_) if can_hide && self.desktop.stage_manager() => {
+                OutOfPlace::Since(_) if can_hide && thumbnail() => {
                     *place = OutOfPlace::Thumbnail;
                 }
                 _ => return Err("Could not confirm the parked windows' current frames.".into()),
@@ -6316,6 +6338,7 @@ impl Tiler {
                 let moves = self.engine.step(screens, &windows, config);
                 self.apply_moves(&moves, config);
                 self.record_tiles(&moves);
+                self.keep_floats_above(screens, &windows);
                 self.settle_history(screens);
                 self.observed = windows;
                 Ok(self.engine.tiled())

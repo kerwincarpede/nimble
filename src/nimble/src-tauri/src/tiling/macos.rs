@@ -1524,6 +1524,18 @@ fn running_apps(overlay: &str) -> Vec<App> {
     })
 }
 
+fn perform_raise(known: &Known) -> Result<(), String> {
+    let element = known.element.clone();
+    let result = ax_write(&known.element, move || {
+        perform_action(&element, &CFString::new("AXRaise"))
+    });
+    match result {
+        0 => Ok(()),
+        API_DISABLED => Err(ACCESSIBILITY.into()),
+        _ => Err("The window did not rise.".into()),
+    }
+}
+
 impl AxDesktop {
     pub(super) fn new(app: tauri::AppHandle) -> Self {
         Self {
@@ -2071,7 +2083,7 @@ fn read_app_windows(
                 .iter()
                 .any(|SendElement(known)| *known == window);
         match eligible_with_attributes(&window, app.overlay, app.by_rule, &attributes, confirmed) {
-            Ok(Some((frame, WindowKind::Normal))) if !app.overlay && !confirmed => {
+            Ok(Some((frame, WindowKind::Normal))) if !app.overlay => {
                 match picture_in_picture(&window, server) {
                     Ok(true) if app.by_rule => {
                         identified.push((SendElement(window), frame, WindowKind::Dialog));
@@ -2833,15 +2845,20 @@ impl Desktop for AxDesktop {
                 },
             );
         }
-        let element = known.element.clone();
-        let result = ax_write(&known.element, move || {
-            perform_action(&element, &CFString::new("AXRaise"))
-        });
-        match result {
-            0 => Ok(()),
-            API_DISABLED => Err(ACCESSIBILITY.into()),
-            _ => Err("The window did not rise.".into()),
+        perform_raise(known)
+    }
+
+    fn raise_unfocused(&self, id: WindowId, focused: WindowId) -> Result<(), String> {
+        let known = self.known.get(&id).ok_or("The window has closed.")?;
+        let takes_focus = id != focused
+            && self
+                .known
+                .get(&focused)
+                .is_some_and(|focused| focused.pid == known.pid);
+        if takes_focus {
+            return Ok(());
         }
+        perform_raise(known)
     }
 
     fn raise_windows(&self, ids: &[WindowId], focus: Option<WindowId>) {
@@ -3045,20 +3062,25 @@ impl Desktop for AxDesktop {
         self.known.get(&id)?.number
     }
     fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+        self.front_to_back(candidates).first().copied()
+    }
+    fn front_to_back(&self, ids: &[WindowId]) -> Vec<WindowId> {
         use core_graphics::window::{
             create_window_list, kCGNullWindowID, kCGWindowListOptionOnScreenOnly,
         };
-        let numbers: HashMap<_, _> = candidates
+        let numbers: HashMap<_, _> = ids
             .iter()
             .filter_map(|&id| Some((self.window_number(id)?, id)))
             .collect();
         if numbers.is_empty() {
-            return None;
+            return Vec::new();
         }
-        let order = create_window_list(kCGWindowListOptionOnScreenOnly, kCGNullWindowID)?;
+        let order = create_window_list(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
         order
             .iter()
-            .find_map(|number| numbers.get(&*number).copied())
+            .flatten()
+            .filter_map(|number| numbers.get(&*number).copied())
+            .collect()
     }
     fn drag_frame(&self, id: WindowId) -> Option<Rect> {
         self.window_number(id)

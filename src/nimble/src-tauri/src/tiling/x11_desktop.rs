@@ -1540,6 +1540,18 @@ impl Desktop for X11Desktop {
         x11::front(&stacking, candidates)
     }
 
+    fn front_to_back(&self, ids: &[WindowId]) -> Vec<WindowId> {
+        let Some(x) = self.x.as_ref() else {
+            return Vec::new();
+        };
+        x.values(x.root, x.atoms._NET_CLIENT_LIST_STACKING, AtomEnum::WINDOW)
+            .into_iter()
+            .rev()
+            .map(u64::from)
+            .filter(|id| ids.contains(id))
+            .collect()
+    }
+
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
         let window = self.handle(id)?;
         self.x()?

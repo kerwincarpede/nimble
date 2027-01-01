@@ -704,12 +704,17 @@ impl Desktop for Win32Desktop {
     }
 
     fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+        self.front_to_back(candidates).first().copied()
+    }
+
+    fn front_to_back(&self, ids: &[WindowId]) -> Vec<WindowId> {
         let mut windows: Vec<HWND> = Vec::new();
         let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
         windows
             .into_iter()
             .map(id_of)
-            .find(|id| candidates.contains(id))
+            .filter(|id| ids.contains(id))
+            .collect()
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
