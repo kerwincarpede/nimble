@@ -296,3 +296,23 @@ fn help_and_version_print_and_exit_without_opening_the_app() {
         );
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_message_that_cannot_be_written_does_not_end_nimble() {
+    let home = tempfile::tempdir().unwrap();
+    let run = |stderr: std::process::Stdio| {
+        Command::new(env!("CARGO_BIN_EXE_nimble"))
+            .arg("no-such-command")
+            .env("HOME", home.path())
+            .env_remove("APPIMAGE")
+            .stderr(stderr)
+            .status()
+            .unwrap()
+    };
+    let full = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    assert_eq!(run(full.into()), run(std::process::Stdio::null()));
+}
