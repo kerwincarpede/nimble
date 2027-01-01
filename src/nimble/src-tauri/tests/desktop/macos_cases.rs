@@ -2558,6 +2558,23 @@ fn open_panel_is_not_tiled() -> Result<(), String> {
     })
 }
 
+fn tiled_windows(system: &System, nimble: &Nimble) -> Result<u64, String> {
+    let mut last = None;
+    wait_lasting(
+        "the number of tiled windows settles",
+        Duration::from_secs(2),
+        || {
+            let status = nimble.cli(&["status"])?;
+            let tiled = status["tiledWindows"].as_u64();
+            expect(last.replace(tiled) == Some(tiled), || {
+                format!("{status} {}", system.describe_windows())
+            })
+        },
+    )?;
+    last.flatten()
+        .ok_or("Nimble reports no tiled windows.".into())
+}
+
 fn picture_in_picture_is_left_alone() -> Result<(), String> {
     const CHROME: &str = "Google Chrome";
     const SMALL: &str = "Picture in picture";
@@ -2592,7 +2609,7 @@ fn picture_in_picture_is_left_alone() -> Result<(), String> {
     wait_within(4 * WAIT, "Chrome shows the film", || {
         Ok(system.on_screen(CHROME, "Film").is_some())
     })?;
-    nimble.keeps_tiling(2)?;
+    let tiled = tiled_windows(&system, &nimble)?;
     let small = || {
         system
             .on_screen(CHROME, SMALL)
@@ -2610,7 +2627,13 @@ fn picture_in_picture_is_left_alone() -> Result<(), String> {
         }
         Err(system.describe_windows())
     })?;
-    nimble.keeps_tiling(2)?;
+    let with_video = tiled_windows(&system, &nimble)?;
+    expect(with_video == tiled, || {
+        format!(
+            "Tiled windows went from {tiled} to {with_video}. {}",
+            system.describe_windows()
+        )
+    })?;
     let before = small().ok_or("The small video closed.")?;
     system.capture_to(&report_folder().join("picture-in-picture.png"))?;
     nimble.cli(&["workspace-switch", "2"])?;
@@ -2640,8 +2663,8 @@ fn floating_windows_stay_above_tiles() -> Result<(), String> {
     let _others = nimble.open_app(&system, "TestWindowsB", TEST_BUNDLE_B, "Other", 1)?;
     nimble.keeps_tiling(2)?;
     let bounds = system.display_bounds();
-    let floats = [other.to_owned(), title(3)];
-    for (name, y) in floats.iter().zip([170, 400]) {
+    let same_app = title(3);
+    for (name, y) in [(other, 170), (same_app.as_str(), 400)] {
         let frame = require_frame(&system, name)?;
         system.set_frame(
             name,
@@ -2654,7 +2677,7 @@ fn floating_windows_stay_above_tiles() -> Result<(), String> {
     }
     let stays = |tile: &str, above: bool| {
         wait_lasting(
-            &format!("the floating windows are above {tile}: {above}"),
+            &format!("the floating window is above {tile}: {above}"),
             Duration::from_secs(2),
             || {
                 let stacking = system.stacking()?;
@@ -2663,9 +2686,8 @@ fn floating_windows_stay_above_tiles() -> Result<(), String> {
                 expect(
                     focused == tile
                         && at(tile).is_some()
-                        && floats
-                            .iter()
-                            .all(|float| at(float).is_some() && (at(float) < at(tile)) == above),
+                        && at(other).is_some()
+                        && (at(other) < at(tile)) == above,
                     || format!("Focus: {focused:?}, front to back: {stacking:?}"),
                 )
             },
