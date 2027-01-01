@@ -14,11 +14,11 @@ use std::time::{Duration, Instant};
 use super::access;
 use super::press::Presses;
 use super::protocol::{
-    Config, EMERGENCY_EXIT, Event, Keys, QUIET_LIMIT_MS, Request, SOCKET, VERSION, decode, encode,
-    take_lines,
+    Config, EMERGENCY_EXIT, Event, Hyper, Keys, QUIET_LIMIT_MS, QuickPress, Request, SOCKET,
+    VERSION, decode, encode, take_lines,
 };
-use super::router::{Output, Router};
-use super::uapi::{self, EV_KEY, EV_LED, EV_SYN, Keyboard, Virtual};
+use super::router::{KEY_CAPSLOCK, Output, Router};
+use super::uapi::{self, EV_KEY, EV_LED, EV_SYN, Keyboard, Pointer, Virtual};
 
 const LINE_LIMIT: usize = 64 * 1024;
 const SEAT_EVERY: Duration = Duration::from_millis(250);
@@ -65,9 +65,11 @@ struct Server {
     inotify: RawFd,
     client: Option<Client>,
     devices: Vec<Device>,
+    pointers: Vec<Pointer>,
     router: Router,
     presses: Presses,
     grabbed: bool,
+    caps_lock_was_on: bool,
     active_uid: Option<u32>,
     seat_read: Instant,
     last_device: usize,
@@ -153,9 +155,11 @@ impl Server {
             inotify,
             client: None,
             devices: Vec::new(),
+            pointers: Vec::new(),
             router: Router::default(),
             presses: Presses::default(),
             grabbed: false,
+            caps_lock_was_on: true,
             active_uid: seat(),
             seat_read: Instant::now(),
             last_device: 0,
@@ -259,6 +263,9 @@ impl Server {
                 fds.push(pollfd(copy.fd()));
             }
         }
+        if self.router.waiting() {
+            fds.extend(self.pointers.iter().map(|pointer| pollfd(pointer.fd())));
+        }
         let now = Instant::now();
         let wait = self
             .router
@@ -281,6 +288,7 @@ impl Server {
         self.accept();
         self.drain_inotify();
         self.read_client();
+        self.read_pointers();
         self.read_devices();
         let outputs = self.router.tick(Instant::now());
         self.deliver(outputs, self.last_device);
@@ -440,7 +448,9 @@ impl Server {
             if self
                 .devices
                 .iter()
-                .any(|device| device.keyboard.path == path)
+                .map(|device| &device.keyboard.path)
+                .chain(self.pointers.iter().map(|pointer| &pointer.path))
+                .any(|known| *known == path)
             {
                 continue;
             }
@@ -455,8 +465,14 @@ impl Server {
                     take(&mut device);
                 }
                 self.devices.push(device);
+            } else if let Some(pointer) = Pointer::open(&path)
+                && (self.wanted)(pointer.name())
+            {
+                self.pointers.push(pointer);
             }
         }
+        self.pointers
+            .retain(|pointer| Path::new(&pointer.path).exists());
         let before = self.devices.len();
         self.devices
             .retain(|device| Path::new(&device.keyboard.path).exists());
@@ -479,7 +495,30 @@ impl Server {
         }
     }
 
+    fn read_pointers(&mut self) {
+        if !self.router.waiting() {
+            return;
+        }
+        let now = Instant::now();
+        let mut used = false;
+        for pointer in &mut self.pointers {
+            used |= pointer.used(now);
+        }
+        if used {
+            let outputs = self.router.pointer_used();
+            self.deliver(outputs, self.last_device);
+        }
+    }
+
     fn read_devices(&mut self) {
+        let was_waiting = self.router.waiting();
+        self.read_keyboards();
+        if !was_waiting && self.router.waiting() {
+            self.pointers.iter_mut().for_each(Pointer::forget);
+        }
+    }
+
+    fn read_keyboards(&mut self) {
         let mut gone = Vec::new();
         for index in 0..self.devices.len() {
             let events = match self.devices[index].keyboard.read() {
@@ -509,7 +548,13 @@ impl Server {
                     self.last_device = index;
                     let outputs = self.router.key(event.code, event.value, Instant::now());
                     self.deliver(outputs, index);
-                } else if event.kind != EV_SYN
+                    continue;
+                }
+                if uapi::scrolls(event) {
+                    let outputs = self.router.pointer_used();
+                    self.deliver(outputs, self.last_device);
+                }
+                if event.kind != EV_SYN
                     && let Some(copy) = &mut self.devices[index].copy
                 {
                     // Pointer movement, scroll and scan codes pass straight on.
@@ -600,6 +645,7 @@ impl Server {
         if !held.is_empty() {
             return;
         }
+        self.turn_caps_lock_off();
         for device in &mut self.devices {
             take(device);
         }
@@ -611,8 +657,25 @@ impl Server {
         }
     }
 
+    fn turn_caps_lock_off(&mut self) {
+        let hyper = self.router.config().hyper.as_ref();
+        if !hyper.is_some_and(|hyper| takes_caps_lock(hyper, self.caps_lock_was_on)) {
+            return;
+        }
+        let lit = |device: &&mut Device| device.keyboard.caps_lock_is_on();
+        if let Some(device) = self.devices.iter_mut().find(lit)
+            && let Err(error) = device.keyboard.tap_caps_lock()
+        {
+            warn(&format!("Could not turn Caps Lock off. {error}"));
+        }
+    }
+
     fn let_go(&mut self, reason: &str) {
         if self.grabbed {
+            self.caps_lock_was_on = self
+                .devices
+                .iter()
+                .any(|device| device.keyboard.caps_lock_is_on());
             let outputs = self.router.release_all();
             self.deliver_everywhere(&outputs);
             for device in &mut self.devices {
@@ -630,6 +693,11 @@ impl Server {
             }
         }
     }
+}
+
+fn takes_caps_lock(hyper: &Hyper, was_on: bool) -> bool {
+    let still_toggles = hyper.quick_press == QuickPress::CapsLock;
+    hyper.key == KEY_CAPSLOCK && !(still_toggles && was_on)
 }
 
 fn reached(value: i32, index: usize, devices: usize) -> std::ops::Range<usize> {
@@ -710,6 +778,26 @@ mod tests {
         assert_eq!(reached(0, 1, 3), 0..3);
         assert!(reached(1, 3, 3).is_empty());
         assert!(reached(1, 0, 0).is_empty());
+    }
+
+    #[test]
+    fn caps_lock_goes_off_when_hyper_takes_its_key_unless_the_user_can_still_tap_it_off() {
+        let hyper = |key, quick_press| Hyper {
+            key,
+            quick_press,
+            include_shift: true,
+            tap_leader: None,
+        };
+        let caps = hyper(KEY_CAPSLOCK, QuickPress::None);
+        assert!(takes_caps_lock(&caps, true));
+        assert!(takes_caps_lock(&caps, false));
+        let toggles = hyper(KEY_CAPSLOCK, QuickPress::CapsLock);
+        assert!(!takes_caps_lock(&toggles, true));
+        assert!(
+            takes_caps_lock(&toggles, false),
+            "recording a key with Hyper turned it on"
+        );
+        assert!(!takes_caps_lock(&hyper(97, QuickPress::None), false));
     }
 
     #[test]

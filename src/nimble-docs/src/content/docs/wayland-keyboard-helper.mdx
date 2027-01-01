@@ -12,7 +12,8 @@ With it, you can tap or hold the same keys as on X11, and `Caps Lock` when it's 
 The helper reads **every key you type on every keyboard** connected to the computer. Keyboards belong to the whole computer, so while it runs this includes the lock screen, other people's sessions and text consoles.
 
 - It tells Nimble only which leader you used. It never sends Nimble the keys you type.
-- Every key it doesn't need goes on to your desktop through a virtual copy of your keyboard, with the same name and IDs, so your layout, key repeat and lock lights keep working. Keys you type just after a leader go to the menu, or are dropped after a second.
+- Every key it doesn't need goes on to your desktop through a virtual copy of your keyboard, with the same name and IDs, so your layout, key repeat and lock lights keep working. Keys you type just after a leader go to the menu, or are dropped after a second. A right `Super`, `Alt` or `Ctrl` leader reaches your apps as soon as you press it, so it still works with a click.
+- While you hold a Tap or Hold leader's key, it also reads clicks and scrolling from your mice and touchpads, so that `Ctrl`-clicking with a right `Ctrl` leader keeps the menu closed. It never takes them over, doesn't use where you point, and tells Nimble nothing about them.
 - It keeps no keys, writes no files besides its socket and logs no keys.
 - It has no network access.
 - It answers only `/usr/bin/nimble`, run by the person using the screen.
@@ -24,6 +25,8 @@ Nimble can ask the helper to press only `Shift+Insert`, to paste a [snippet](/ni
 ## When it has the keyboard
 
 It takes the keyboard only while Nimble is connected and has a Tap or Hold leader or a Hyper key, and waits until no key is down. It gives the keyboard back within a second when Nimble quits or stops responding, when someone else's session becomes active, when the screen locks, while you record a key in Nimble, or when the helper itself stops.
+
+If `Caps Lock` is your Hyper key and its light is on, the helper turns it off as it takes the keyboard, so you aren't left typing in capitals. It leaves the light on if it was on before and **Quick Press** can still turn it off.
 
 ## Turn it on
 

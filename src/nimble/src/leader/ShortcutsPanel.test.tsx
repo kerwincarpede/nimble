@@ -27,8 +27,8 @@ const running = ({ name, app }: InstalledApp) => ({ id: name, app, appName: name
 
 const shape = (items: MenuItem[]): Record<string, unknown> => Object.fromEntries(items.map((item) => [item.key, item.type === "submenu" ? shape(item.items) : labelOf(item)]));
 
-function show(start: Leader[], { hyper = false, windows = [], platform = "linux", outside = (leaders) => leaders, profiles = [], workspaces }: {
-  hyper?: boolean; windows?: InstalledApp[]; platform?: Platform; outside?: (leaders: Leader[]) => Leader[]; profiles?: Profile[]; workspaces?: { id: string; name: string }[];
+function show(start: Leader[], { hyper = false, hyperPlace = null, stillActive = () => false, windows = [], platform = "linux", outside = (leaders) => leaders, profiles = [], workspaces }: {
+  hyper?: boolean; hyperPlace?: string | null; stillActive?: () => boolean; windows?: InstalledApp[]; platform?: Platform; outside?: (leaders: Leader[]) => Leader[]; profiles?: Profile[]; workspaces?: { id: string; name: string }[];
 } = {}) {
   const paused: boolean[] = [];
   mockCommands({
@@ -39,6 +39,7 @@ function show(start: Leader[], { hyper = false, windows = [], platform = "linux"
     },
     leader_request: ({ request }) => {
       if (request.kind === "recordTrigger") paused.push(request.enabled);
+      if (request.kind === "stillActive") return stillActive() as never;
       return null as never;
     },
     live_workspace_request: () => null as never,
@@ -52,7 +53,7 @@ function show(start: Leader[], { hyper = false, windows = [], platform = "linux"
       setOwn(next);
     };
     return <>
-      <ShortcutsPanel leaders={own} hyper={hyper} start={null} profiles={profiles} workspaces={workspaces} onLeaders={change} onClose={closed} />
+      <ShortcutsPanel leaders={own} hyper={hyper} hyperPlace={hyperPlace} start={null} profiles={profiles} workspaces={workspaces} onLeaders={change} onClose={closed} />
       <button type="button" onClick={() => change(outside(own))}>Change the file</button>
     </>;
   }
@@ -195,6 +196,57 @@ describe("ShortcutsPanel", () => {
     fireEvent.keyDown(window, { key: "Í", code: "KeyG", ctrlKey: true, altKey: true, shiftKey: true, metaKey: true });
     expect(leaders().map(({ name, trigger }) => `${name} ${trigger.mode}`)).toEqual(["Main shortcut", "Code tap", "Hyper Key hyper"]);
     expect(Object.values(keys("Hyper Key"))).toEqual(["Files"]);
+  });
+
+  const pressSuper = (type: "keyDown" | "keyUp") => fireEvent[type](window, { key: "Super", code: "OSLeft", ctrlKey: true, altKey: true });
+
+  it("records Hyper held with a key on X11, where Hyper hides the window's focus and WebKit doesn't say Super is held", async () => {
+    const user = userEvent.setup();
+    let active = true;
+    const { keys } = show([leader("Main", [])], { hyper: true, hyperPlace: "CapsLock", stillActive: () => active });
+    await user.click(await row("Files"));
+    fireEvent.blur(window);
+    await act(() => new Promise((done) => { setTimeout(done, 250); }));
+    expect(asked("Files")).toMatch(/^Press a shortcut for Files\./);
+    fireEvent.focus(window);
+    pressSuper("keyDown");
+    fireEvent.keyDown(window, { key: "K", code: "KeyK", ctrlKey: true, altKey: true, shiftKey: true });
+    pressSuper("keyUp");
+    expect(keys("Hyper Key")).toEqual({ k: "Files" });
+    expect(keys("Main")).toEqual({});
+    await user.click(await row("Firefox"));
+    await user.keyboard("w");
+    expect(keys("Hyper Key")).toEqual({ k: "Files", w: "Firefox" });
+    await user.click(await row("Terminal"));
+    fireEvent.blur(window);
+    active = false;
+    await waitFor(() => expect(screen.queryByRole("region")).not.toBeInTheDocument());
+  });
+
+  it("records the Hyper key itself held with a key on Wayland, and a key after it as before", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("Main", []), leader("Jump", [], { key: "F12", mode: "tap" })], { hyper: true, hyperPlace: "CapsLock" });
+    await user.click(await row("Files"));
+    fireEvent.keyDown(window, { key: "CapsLock", code: "CapsLock" });
+    fireEvent.keyDown(window, { key: "K", code: "KeyK" });
+    fireEvent.keyUp(window, { key: "CapsLock", code: "CapsLock" });
+    expect(keys("Hyper Key")).toEqual({ k: "Files" });
+    await user.click(await row("Firefox"));
+    fireEvent.keyDown(window, { key: "F12", code: "F12" });
+    await user.keyboard("w");
+    expect(keys("Jump")).toEqual({ w: "Firefox" });
+    expect(keys("Main")).toEqual({});
+  });
+
+  it("chooses a Shortcut leader pressed with Hyper", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("Main", []), leader("Jump", [], { key: "Hyper+Space" })], { hyper: true, hyperPlace: "CapsLock" });
+    await user.click(await row("Files"));
+    pressSuper("keyDown");
+    fireEvent.keyDown(window, { key: " ", code: "Space", ctrlKey: true, altKey: true, shiftKey: true });
+    pressSuper("keyUp");
+    await user.keyboard("j");
+    expect(keys("Jump")).toEqual({ j: "Files" });
   });
 
   it("chooses a leader with its button and keeps it for the next app", async () => {

@@ -86,6 +86,19 @@ pub(crate) fn values(
     Ok(reply.value32().into_iter().flatten().collect())
 }
 
+/// True while a window of Nimble's is the active one. Unlike the window's own
+/// focus, this doesn't change while something holds the whole keyboard.
+pub(crate) fn nimble_is_active() -> bool {
+    let active = || {
+        let (conn, root) = connect(local_display().as_deref()).ok()?;
+        let atoms = Atoms::new(&conn).ok()?.reply().ok()?;
+        let first = |window, property, kind| values(&conn, window, property, kind).ok()?.pop();
+        let window = first(root, atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)?;
+        first(window, atoms._NET_WM_PID, AtomEnum::CARDINAL)
+    };
+    local_display().is_some() && active() == Some(std::process::id())
+}
+
 /// A window's text property, up to 4 KiB, or nothing when it cannot be read.
 pub(crate) fn bytes(conn: &impl Connection, window: u32, property: Atom, kind: Atom) -> Vec<u8> {
     conn.get_property(false, window, property, kind, 0, 1024)
