@@ -42,6 +42,7 @@ x11rb::atom_manager! {
         UTF8_STRING,
         EDID,
         WM_CHANGE_STATE,
+        WM_STATE,
     }
 }
 

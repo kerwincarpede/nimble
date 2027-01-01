@@ -653,6 +653,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "X11 an app that minimises to the tray hides with its Workspace",
+        x11_minimises_to_tray,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "X11 a window that changes its class still hides with its Workspace",
         x11_changed_class,
     ),
@@ -672,6 +677,31 @@ fn x11_unknown_process() -> Result<(), String> {
     expect_workspace(&system, &nimble, "2", &[], &windows)?;
     nimble.cli(&["workspace-switch", "1"])?;
     expect_workspace(&system, &nimble, "1", &windows, &[])
+}
+
+#[cfg(target_os = "linux")]
+fn x11_minimises_to_tray() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let [first, second] = [1, 2].map(title);
+    system.focus(&second)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    let app = AppWindow::open(&system, "Tray app", Process::Known)?;
+    app.leaves_for_the_tray_when_minimised();
+    nimble.keeps_tiling(2)?;
+    for _ in 0..3 {
+        nimble.cli(&["workspace-switch", "2"])?;
+        expect_workspace(&system, &nimble, "2", &[&second], &[&first])?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
+        if app.mapped()? {
+            return Err("Nimble took the app out of the tray.".into());
+        }
+        app.opens_from_the_tray()?;
+        nimble.keeps_tiling(2)?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

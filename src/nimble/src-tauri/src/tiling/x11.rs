@@ -95,6 +95,21 @@ pub(crate) fn still_hidden(minimised: bool, requested_ago: Option<std::time::Dur
     minimised || requested_ago.is_some_and(|ago| ago < MINIMISE_GRACE)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unlisted {
+    Withdrawn,
+    Unclaimed,
+}
+
+pub(crate) fn unlisted(wm_state: Option<u32>, mapped: bool) -> Unlisted {
+    const WITHDRAWN: u32 = 0;
+    if !mapped && wm_state.unwrap_or(WITHDRAWN) == WITHDRAWN {
+        Unlisted::Withdrawn
+    } else {
+        Unlisted::Unclaimed
+    }
+}
+
 /// How long windows must stop moving or resizing before the manager looks
 /// again, the way a drag's end is reported on Windows.
 pub(crate) const QUIET: std::time::Duration = std::time::Duration::from_millis(120);
@@ -491,6 +506,17 @@ mod tests {
     use super::*;
     use crate::tiling::rules::{AppRef, AppRule};
     use crate::tiling::tests::rect;
+
+    #[test]
+    fn an_unlisted_window_is_withdrawn_only_once_it_is_unmapped_without_a_state() {
+        for state in [None, Some(0)] {
+            assert_eq!(unlisted(state, false), Unlisted::Withdrawn);
+            assert_eq!(unlisted(state, true), Unlisted::Unclaimed);
+        }
+        for state in [Some(1), Some(3)] {
+            assert_eq!(unlisted(state, false), Unlisted::Unclaimed);
+        }
+    }
 
     #[test]
     fn a_window_belongs_to_the_process_the_x_server_names() {

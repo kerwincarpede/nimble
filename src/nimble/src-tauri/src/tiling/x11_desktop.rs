@@ -23,6 +23,7 @@ use x11rb::{
         xinput::{self, ConnectionExt as _, Device, XIEventMask},
         xproto::{
             Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
+            MapState,
         },
     },
     rust_connection::RustConnection,
@@ -296,6 +297,17 @@ impl Connected {
     fn minimised(&self, window: u32) -> bool {
         self.states(window)
             .contains(&self.atoms._NET_WM_STATE_HIDDEN)
+    }
+
+    fn unlisted(&self, window: u32) -> Option<x11::Unlisted> {
+        let attributes = self.conn.get_window_attributes(window).ok()?;
+        let state = self.first(window, self.atoms.WM_STATE, AtomEnum::ANY);
+        let mapped = attributes.reply().ok()?.map_state != MapState::UNMAPPED;
+        Some(x11::unlisted(state, mapped))
+    }
+
+    fn out_of_view(&self, window: u32) -> bool {
+        self.minimised(window) || self.unlisted(window) == Some(x11::Unlisted::Withdrawn)
     }
 
     fn class(&self, window: u32) -> String {
@@ -746,7 +758,9 @@ impl Connected {
     }
 
     fn wait_minimised(&self, windows: &[u32], minimised: bool, limit: Duration) -> Vec<u32> {
-        wait_for_each(windows, limit, |window| self.minimised(window) == minimised)
+        wait_for_each(windows, limit, |window| {
+            self.out_of_view(window) == minimised
+        })
     }
 
     fn show_after_late_minimise(&self, late: &[u32], active: Option<u32>) -> Result<(), String> {
@@ -789,7 +803,9 @@ impl Connected {
         let mut left = windows.to_vec();
         for method in methods {
             for &window in &left {
+                let withdrawn = self.unlisted(window) == Some(x11::Unlisted::Withdrawn);
                 match method {
+                    _ if withdrawn => {}
                     Restore::Map => {
                         self.conn.map_window(window).map_err(error)?;
                         self.conn.flush().map_err(error)?;
@@ -966,16 +982,36 @@ impl X11Desktop {
         Some(known)
     }
 
+    fn unlisted_hidden(&self, clients: &[u32]) -> Vec<u32> {
+        let Some(x) = self.x.as_ref() else {
+            return Vec::new();
+        };
+        self.hidden
+            .iter()
+            .filter_map(|&id| window(id))
+            .filter(|window| !clients.contains(window))
+            .filter(|&window| x.unlisted(window) == Some(x11::Unlisted::Unclaimed))
+            .collect()
+    }
+
     /// One pass over the client list: the windows to tile on the current
     /// virtual desktop, and every window recovery can find on any desktop.
     /// A dialog is listed only when a float rule brings it in, or while
     /// Nimble has it hidden.
     fn scan(&mut self) -> (Vec<Listed>, BTreeSet<WindowId>) {
+        let Some(clients) = self.x.as_ref().map(Connected::clients) else {
+            return (Vec::new(), BTreeSet::new());
+        };
+        let unlisted = self.unlisted_hidden(&clients);
         let Some(x) = self.x.as_ref() else {
             return (Vec::new(), BTreeSet::new());
         };
         let current = x.current_desktop();
-        let found = x.facts(&x.clients());
+        let mut found = x.facts(&clients);
+        found.extend(x.facts(&unlisted).into_iter().map(|mut facts| {
+            facts.candidate.hidden = true;
+            facts
+        }));
         let mut listed = Vec::new();
         let mut live = BTreeSet::new();
         let mut dialogs = BTreeSet::new();
@@ -1100,7 +1136,7 @@ impl Desktop for X11Desktop {
 
     fn minimised(&self, id: WindowId) -> Result<bool, String> {
         let window = self.handle(id)?;
-        Ok(self.x()?.minimised(window))
+        Ok(self.x()?.out_of_view(window))
     }
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
@@ -1431,13 +1467,21 @@ impl Desktop for X11Desktop {
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
         let id = WindowId::from(identity.number);
         let pid = u32::try_from(identity.pid).unwrap_or_default();
+        let listed = self.x.as_ref().is_some_and(|x| {
+            x.clients().contains(&identity.number)
+                || match x.unlisted(identity.number) {
+                    Some(x11::Unlisted::Unclaimed) => true,
+                    Some(x11::Unlisted::Withdrawn) => self.hidden.contains(&id),
+                    None => false,
+                }
+        });
         let Some(x) = self.x.as_ref() else {
             return Err(IdentityError::Read(
                 "Nimble could not reach the X11 display.".into(),
             ));
         };
         let window = identity.number;
-        if !x.clients().contains(&window)
+        if !listed
             || x.owner(window) != Some((pid, identity.started))
             || (pid == x11::NO_PROCESS && x.class(window) != identity.identifier)
             || !x.candidate(window, pid).recoverable_or_dialog()
@@ -1446,7 +1490,7 @@ impl Desktop for X11Desktop {
         }
         // A window recovery recorded and still minimised is one Nimble hid,
         // including after a restart and on another virtual desktop.
-        let hidden = x.minimised(window);
+        let hidden = x.out_of_view(window);
         let class = x.class(window);
         if self.learn(window, (pid, identity.started), class).is_none() {
             return Ok(None);
