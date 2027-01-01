@@ -101,7 +101,7 @@ pub(crate) struct Win32Desktop {
     known: BTreeMap<WindowId, Known>,
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
-    hidden: BTreeSet<WindowId>,
+    hidden: BTreeMap<WindowId, win32::Hidden>,
     restored: BTreeMap<WindowId, Instant>,
     /// Names the administrator apps the last scan left floating.
     elevated_note: Option<String>,
@@ -153,7 +153,7 @@ impl Win32Desktop {
     pub(crate) fn new() -> Self {
         Self {
             known: BTreeMap::new(),
-            hidden: BTreeSet::new(),
+            hidden: BTreeMap::new(),
             restored: BTreeMap::new(),
             elevated_note: None,
             insets: std::cell::RefCell::new(BTreeMap::new()),
@@ -268,6 +268,12 @@ impl Win32Desktop {
         }
     }
 
+    fn look_at_hidden(&mut self, id: WindowId, visible: bool) -> Option<win32::Hidden> {
+        let hidden = self.hidden.get_mut(&id)?;
+        *hidden = hidden.seen(visible, Instant::now());
+        Some(*hidden)
+    }
+
     fn arriving(&self, id: WindowId, candidate: &Candidate) -> bool {
         candidate.arriving(self.restored.get(&id).map(Instant::elapsed))
     }
@@ -327,8 +333,11 @@ impl Win32Desktop {
                 continue;
             }
             let id = id_of(window);
-            let mut hidden = self.hidden.contains(&id);
-            if !hidden && !unsafe { IsWindowVisible(window) }.as_bool() {
+            let visible = unsafe { IsWindowVisible(window) }.as_bool();
+            let mut hidden = self
+                .look_at_hidden(id, visible)
+                .is_some_and(win32::Hidden::by_nimble);
+            if !hidden && !visible {
                 continue;
             }
             let mut candidate = Self::candidate(Some(&desktops), window, pid);
@@ -343,7 +352,7 @@ impl Win32Desktop {
                 live.insert(id);
             }
             let iconic = candidate.iconic;
-            if hidden && !win32::still_hidden(iconic, candidate.visible) {
+            if !win32::still_hidden(iconic, candidate.visible) {
                 self.hidden.remove(&id);
                 hidden = false;
             }
@@ -434,7 +443,7 @@ impl Win32Desktop {
         })
         .map(id_of)
         .find(|id| {
-            self.managed(*id).is_some() && (*id == id_of(window) || !self.hidden.contains(id))
+            self.managed(*id).is_some() && (*id == id_of(window) || !self.hidden.contains_key(id))
         })
     }
 
@@ -526,7 +535,8 @@ impl Desktop for Win32Desktop {
         };
         let _ = unsafe { ShowWindow(window, command) };
         if minimise {
-            self.hidden.insert(id);
+            self.hidden
+                .insert(id, win32::Hidden::Minimised(Instant::now()));
             self.restored.remove(&id);
         } else {
             self.hidden.remove(&id);
@@ -575,7 +585,10 @@ impl Desktop for Win32Desktop {
         let (windows, live) = self.scan_all();
         self.known
             .retain(|id, known| known.elevated || live.contains(id));
-        self.hidden.retain(|id| live.contains(id));
+        self.hidden.retain(|id, hidden| {
+            live.contains(id)
+                || (!hidden.by_nimble() && unsafe { IsWindow(Some(hwnd(*id))) }.as_bool())
+        });
         self.restored.retain(|id, _| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
@@ -785,16 +798,23 @@ impl Desktop for Win32Desktop {
         if !candidate.recoverable(true) && !self.arriving(id, &candidate) {
             return Ok(None);
         }
+        let out_of_sight = win32::still_hidden(candidate.iconic, candidate.visible);
+        if out_of_sight
+            && self
+                .look_at_hidden(id, candidate.visible)
+                .is_some_and(|hidden| !hidden.by_nimble())
+        {
+            return Ok(None);
+        }
         let Some(_) = self.learn(window, pid) else {
             return Ok(None);
         };
         // A window recovery recorded and still out of sight is one Nimble
         // hid, including after a restart.
-        if win32::still_hidden(
-            unsafe { IsIconic(window) }.as_bool(),
-            unsafe { IsWindowVisible(window) }.as_bool(),
-        ) {
-            self.hidden.insert(id);
+        if out_of_sight {
+            self.hidden
+                .entry(id)
+                .or_insert_with(|| win32::Hidden::Minimised(Instant::now()));
         }
         let frame = self
             .frame(window)
@@ -1449,7 +1469,9 @@ mod tests {
         let id = id_of(editor);
         let mut desktop = Win32Desktop::new();
         desktop.known.insert(id, known(7, false));
-        desktop.hidden.insert(id);
+        desktop
+            .hidden
+            .insert(id, win32::Hidden::Minimised(Instant::now()));
         assert_eq!(desktop.managed_owner(save_as), None);
         assert_eq!(desktop.app_in(save_as).window, None);
         assert_eq!(desktop.managed_owner(editor), Some(id));
