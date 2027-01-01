@@ -374,21 +374,11 @@ pub(crate) fn reached(frame: Rect, target: Rect) -> bool {
         && frame.height <= target.height + 2
 }
 
-/// Whether a placement has finished: every window reached its frame, or the
-/// window manager moved the windows and they stopped changing, as when size
-/// hints or a minimum size hold a window elsewhere. Windows that closed are
-/// done.
-pub(crate) fn placed(
-    targets: &[(u32, Rect)],
-    before: &[Option<Rect>],
-    last: &[Option<Rect>],
-    now: &[Option<Rect>],
-) -> bool {
-    let reached = targets
+pub(crate) fn all_reached(targets: &[(u32, Rect)], now: &[Option<Rect>]) -> bool {
+    targets
         .iter()
         .zip(now)
-        .all(|((_, target), frame)| frame.is_none_or(|frame| reached(frame, *target)));
-    reached || (now != before && now == last)
+        .all(|((_, target), frame)| frame.is_none_or(|frame| reached(frame, *target)))
 }
 
 /// The window's outer frame from its client position on the root window,
@@ -869,32 +859,13 @@ mod tests {
             ..target
         };
         let targets = [(1, target)];
-        assert!(placed(
-            &targets,
-            &[Some(away)],
-            &[Some(away)],
-            &[Some(hinted)]
+        assert!(all_reached(&targets, &[Some(hinted)]));
+        assert!(all_reached(&targets, &[None]));
+        assert!(!all_reached(&targets, &[Some(away)]));
+        assert!(!all_reached(
+            &[(1, target), (2, target)],
+            &[Some(target), Some(away)]
         ));
-        assert!(!placed(
-            &targets,
-            &[Some(away)],
-            &[Some(away)],
-            &[Some(away)]
-        ));
-        let held = Rect { x: 40, ..target };
-        assert!(!placed(
-            &targets,
-            &[Some(away)],
-            &[Some(away)],
-            &[Some(held)]
-        ));
-        assert!(placed(
-            &targets,
-            &[Some(away)],
-            &[Some(held)],
-            &[Some(held)]
-        ));
-        assert!(placed(&targets, &[Some(away)], &[Some(away)], &[None]));
     }
 
     #[test]

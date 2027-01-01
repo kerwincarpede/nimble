@@ -658,6 +658,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "X11 choosing hidden windows in turn switches to each one's Workspace",
+        x11_choosing_hidden_windows,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "X11 a window that changes its class still hides with its Workspace",
         x11_changed_class,
     ),
@@ -700,6 +705,24 @@ fn x11_minimises_to_tray() -> Result<(), String> {
         }
         app.opens_from_the_tray()?;
         nimble.keeps_tiling(2)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_choosing_hidden_windows() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let [first, second] = [1, 2].map(title);
+    system.focus(&second)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
+    for _ in 0..12 {
+        system.focus(&second)?;
+        expect_workspace(&system, &nimble, "2", &[&second], &[&first])?;
+        system.focus(&first)?;
+        expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
     }
     Ok(())
 }

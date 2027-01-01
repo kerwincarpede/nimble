@@ -184,7 +184,13 @@ const MINIMISE_LIMIT: Duration = Duration::from_secs(2);
 const STEP: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(15);
 const SETTLE_HOLD: Duration = Duration::from_millis(60);
+const ASTRAY_HOLD: Duration = Duration::from_millis(200);
 const HOME_HOLD: Duration = Duration::from_millis(12);
+const REST: Rest = Rest {
+    hold: SETTLE_HOLD,
+    limit: SETTLE,
+    poll: POLL,
+};
 
 /// Whether this session is X11 with a local display, and not Wayland even
 /// with XWayland running.
@@ -748,13 +754,8 @@ impl Connected {
     }
 
     fn wait_home(&self, windows: &[u32], homes: Option<Vec<Option<Rect>>>) {
-        let rest = Rest {
-            hold: SETTLE_HOLD,
-            limit: SETTLE,
-            poll: POLL,
-        };
         let frames = || -> Result<Vec<_>, std::convert::Infallible> { Ok(self.frames(windows)) };
-        let Ok(()) = backoff::wait_home(&SystemClock, &rest, homes.as_ref(), HOME_HOLD, frames);
+        let Ok(()) = backoff::wait_home(&SystemClock, &REST, homes.as_ref(), HOME_HOLD, frames);
     }
 
     fn wait_minimised(&self, windows: &[u32], minimised: bool, limit: Duration) -> Vec<u32> {
@@ -1529,20 +1530,15 @@ impl Desktop for X11Desktop {
         for _ in 0..2 {
             self.apply(moves);
             let x = self.x()?;
-            let mut last = before.clone();
-            let done = crate::backoff::wait_until(
-                || {
-                    let now = frames(x);
-                    let done = x11::placed(&windows, &before, &last, &now);
-                    last = now;
-                    done
-                },
-                SETTLE,
-                POLL,
+            let settled = backoff::wait_settled(
+                &SystemClock,
+                &REST,
+                &before,
+                |now| x11::all_reached(&windows, now),
+                ASTRAY_HOLD,
+                || frames(x),
             );
-            if done {
-                let settled = frames(x);
-                crate::backoff::holds(|| frames(x) == settled, SETTLE_HOLD, POLL);
+            if settled {
                 return Ok(());
             }
         }
