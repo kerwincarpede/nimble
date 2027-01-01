@@ -16,7 +16,7 @@ import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
 import { repeatedGlyphs } from "./workspaceGlyphs";
-import { limitSlots, missedNotch, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
+import { limitSlots, missedNotch, linuxNotch, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
 import { PERCENTAGE_WIDGETS, widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
@@ -172,7 +172,7 @@ export function BarFace({
     if (wheelClicks) latestStep.current(missedNotch(travel.current, performance.now()));
   }, [wheelClicks]);
   const onWorkspaceWheel = still || !workspaces.managing ? undefined : (event: WheelEvent<HTMLElement>) => {
-    stepWorkspace(wheelSteps(travel.current, event, event.timeStamp, wheelClicks));
+    stepWorkspace(wheelSteps(travel.current, event, event.timeStamp, wheelClicks || (state.platform === "linux" && linuxNotch(event.nativeEvent))));
   };
   const rail = display.layout === "rail-left" || display.layout === "rail-right";
   const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;

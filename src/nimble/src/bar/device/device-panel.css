@@ -79,6 +79,6 @@
 .bar-device-output[data-pointed] { background: var(--p-fill); }
 .bar-device-output-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--p-fill-2); transition: background 160ms, color 160ms; }
 .bar-device-output[aria-pressed="true"] .bar-device-output-icon { background: var(--p-ink); color: var(--p-cur-ink); }
-.bar-device-output-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-device-output-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .bar-device-output-check { opacity: 0; transform: scale(0.6); transition: opacity 150ms, transform 220ms var(--motion-spring, var(--ease)); }
 .bar-device-output[aria-pressed="true"] .bar-device-output-check { opacity: 1; transform: none; }
