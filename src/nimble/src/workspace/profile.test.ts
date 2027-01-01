@@ -96,7 +96,7 @@ describe("items", () => {
   });
 
   it("lists the app IDs items open on a platform", () => {
-    expect(appsOf([figma, docs], "macos")).toEqual([{ kind: "bundleId", id: "com.figma.Desktop" }]);
+    expect(appsOf([figma, docs], "macos")).toEqual([{ app: { kind: "bundleId", id: "com.figma.Desktop" } }]);
     expect(appsOf([figma, docs], "linux")).toEqual([]);
   });
 

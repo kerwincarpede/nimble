@@ -9,8 +9,9 @@ import { useOpenAppRules } from "../app/openAppRules";
 import { Switch } from "../app/controls";
 import { fileManager, hereName } from "../app/platform";
 import { AppPicker, ArgumentsInput, AppTile, FolderInput, TargetFields } from "../runtime/TargetFields";
-import { blankTarget, changeApp, newShellCommand, takesArgs, takesFolder, type Action, type Platform, type Target } from "../runtime/types";
+import { blankTarget, newShellCommand, takesArgs, takesFolder, type Action, type Platform, type Target } from "../runtime/types";
 import type { Displays, Placement, Profile, RelativeRect, SavedLayout } from "./api";
+import { pickedTarget, useInstalledApps } from "./apps";
 import { BenchItemTile } from "./BenchOrder";
 import { displayGeometry, placementLabel, positionName, rectStyle } from "./benchMapGeometry";
 import { DisplayPreferences, WorkspacePicker } from "./Destinations";
@@ -186,6 +187,17 @@ function AppField({ item, platform, target, changeButton, onPick, onTarget }: {
   </>;
 }
 
+function OtherApp({ target, platform, onClose, onTarget }: {
+  target: Target;
+  platform: Platform;
+  onClose: () => void;
+  onTarget: (target: Target, name: string) => void;
+}) {
+  const installed = useInstalledApps() ?? [];
+  return <AppPicker bare platform={platform} title="Choose an app" onClose={onClose}
+    onPick={(name, app, args) => onTarget(pickedTarget(target, { app, args }, installed), name)} />;
+}
+
 export function EditAppDialog({ item, target, platform, startPicking, onClose, onName, onTarget }: {
   item: Action;
   target: Extract<Target, { type: "app" }>;
@@ -215,8 +227,8 @@ export function EditAppDialog({ item, target, platform, startPicking, onClose, o
       onClose={picking ? back : onClose}
       footer={<button type="button" className="btn" onClick={picking ? back : onClose}>{picking ? "Back" : "Done"}</button>}>
       <div className="dlg-body">
-        {picking ? <AppPicker bare platform={platform} title="Choose an app" onClose={back} onPick={(name, next) => {
-          onTarget(changeApp(target, next), name);
+        {picking ? <OtherApp target={target} platform={platform} onClose={back} onTarget={(next, name) => {
+          onTarget(next, name);
           back();
         }} /> : <>
           <div className="field">
@@ -321,8 +333,8 @@ export default function BenchDetails({ heading, ...props }: Props) {
       </section>
       {picking && createPortal(
         <Dialog title="Choose an app" eyebrow={item.label} className="bench-app-dialog" onClose={() => setPicking(false)}>
-          <div className="dlg-body"><AppPicker bare platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, next) => {
-            props.onTarget(changeApp(target, next), name);
+          <div className="dlg-body"><OtherApp target={target} platform={platform} onClose={() => setPicking(false)} onTarget={(next, name) => {
+            props.onTarget(next, name);
             setPicking(false);
           }} /></div>
         </Dialog>, document.body)}

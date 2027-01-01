@@ -58,19 +58,22 @@ pub(super) fn installed() -> Vec<InstalledApp> {
 
 fn listed(entry: ShellEntry) -> Option<InstalledApp> {
     let mut app = entry_app(&entry)?;
+    let mut args = Vec::new();
     if let AppId::Exe { path } = &mut app {
         if is_helper_program(path) {
             return None;
         }
-        let args = split_arguments(entry.arguments.as_deref().unwrap_or_default());
+        args = split_arguments(entry.arguments.as_deref().unwrap_or_default());
         if let Some(name) = started_by_updater(path, &args) {
             *path = newest_version(Path::new(path).parent()?, name)?;
+            args.clear();
         }
     }
     (!is_helper(&entry.name)).then_some(InstalledApp {
         name: entry.name,
         file_name: None,
         app,
+        args,
     })
 }
 
@@ -593,7 +596,30 @@ mod tests {
                 app: AppId::Exe {
                     path: current.to_str().unwrap().into(),
                 },
+                args: Vec::new(),
             })
+        );
+    }
+
+    #[test]
+    fn an_app_that_shares_a_program_keeps_its_own_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("prompt.exe");
+        std::fs::write(&program, "").unwrap();
+        let args = |arguments: Option<&str>| {
+            listed(ShellEntry {
+                name: "Prompt".into(),
+                parsing: "Prompt".into(),
+                target: program.to_str().map(Into::into),
+                arguments: arguments.map(Into::into),
+            })
+            .unwrap()
+            .args
+        };
+        assert!(args(None).is_empty());
+        assert_eq!(
+            args(Some(r#""/K" "C:\my conda\activate.bat" base"#)),
+            ["/K", "C:\\my conda\\activate.bat", "base"]
         );
     }
 

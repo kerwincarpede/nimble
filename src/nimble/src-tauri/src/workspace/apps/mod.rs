@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -23,6 +23,8 @@ pub(in crate::workspace) struct InstalledApp {
     #[serde(rename = "fileName", skip_serializing_if = "Option::is_none")]
     pub(in crate::workspace) file_name: Option<String>,
     pub(in crate::workspace) app: AppId,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::workspace) args: Vec<String>,
 }
 
 pub(super) fn installed() -> Vec<InstalledApp> {
@@ -87,8 +89,16 @@ pub(super) fn sorted(mut apps: Vec<InstalledApp>) -> Vec<InstalledApp> {
             .then_with(|| left.name.cmp(&right.name))
     });
     let mut seen = HashSet::new();
-    apps.retain(|app| seen.insert(identity_key(&app.app)));
+    apps.retain(|app| seen.insert((identity_key(&app.app), app.args.clone())));
     apps
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn program_names(mut apps: Vec<InstalledApp>) -> HashMap<String, String> {
+    apps.sort_by_key(|app| app.args.is_empty());
+    apps.into_iter()
+        .map(|app| (identity_key(&app.app), app.name))
+        .collect()
 }
 
 pub(super) fn identity_key(app: &AppId) -> String {
@@ -210,7 +220,44 @@ mod tests {
             name: name.into(),
             file_name: None,
             app,
+            args: Vec::new(),
         }
+    }
+
+    fn prompt(name: &str, path: &str, args: &[&str]) -> InstalledApp {
+        InstalledApp {
+            args: args.iter().map(|&arg| arg.into()).collect(),
+            ..app(name, AppId::Exe { path: path.into() })
+        }
+    }
+
+    #[test]
+    fn apps_that_share_a_program_are_each_listed_and_copies_are_not() {
+        let apps = sorted(vec![
+            prompt("Command Prompt", "C:/Windows/cmd.exe", &[]),
+            prompt("Anaconda Prompt", "C:\\Windows\\cmd.exe", &["/K", "conda"]),
+            prompt(
+                "Anaconda Prompt (copy)",
+                "C:\\Windows\\CMD.exe",
+                &["/K", "conda"],
+            ),
+            prompt("Command Prompt (copy)", "C:\\Windows\\cmd.exe", &[]),
+        ]);
+        let listed: Vec<&str> = apps.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(listed, ["Anaconda Prompt", "Command Prompt"]);
+    }
+
+    #[test]
+    fn a_running_program_is_named_after_its_plain_entry() {
+        let key = |path: &str| identity_key(&AppId::Exe { path: path.into() });
+        let names = program_names(sorted(vec![
+            prompt("Zsh Prompt", "C:\\cmd.exe", &["/K", "zsh"]),
+            prompt("Command Prompt", "C:\\cmd.exe", &[]),
+            prompt("Anaconda Prompt", "C:\\cmd.exe", &["/K", "conda"]),
+            prompt("Mail", "C:\\proxy.exe", &["--app-id=mail"]),
+        ]));
+        assert_eq!(names[&key("c:/cmd.exe")], "Command Prompt");
+        assert_eq!(names[&key("C:\\proxy.exe")], "Mail");
     }
 
     fn desktop(id: &str) -> AppId {

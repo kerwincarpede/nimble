@@ -138,7 +138,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
           const letter = own ?? letterFor(letters, app);
           const key = saved ? keyCap(saved.key, platform) : letter?.toUpperCase();
           return (
-            <li key={JSON.stringify(app.app)}><label title={saved ? "Already in your menu" : undefined}>
+            <li key={JSON.stringify([app.app, app.args])}><label title={saved ? "Already in your menu" : undefined}>
               <input type="checkbox" checked={!!own || !!saved} disabled={!!saved || !letter} onChange={() => toggle(app, letter)} />
               <AppTile name={app.name} app={app.app} />
               <span className="ob-app-name">{app.name}</span>

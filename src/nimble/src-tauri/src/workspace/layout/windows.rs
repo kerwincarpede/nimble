@@ -144,10 +144,7 @@ impl Desktop {
         if running.is_empty() {
             return Vec::new();
         }
-        let names: std::collections::HashMap<String, String> = apps::installed()
-            .into_iter()
-            .map(|installed| (apps::identity_key(&installed.app), installed.name))
-            .collect();
+        let names = apps::program_names(apps::installed());
         running
             .into_iter()
             .map(|app| RunningApp {

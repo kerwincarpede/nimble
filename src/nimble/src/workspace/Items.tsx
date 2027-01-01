@@ -4,6 +4,7 @@ import { Grip, Icon, type IconName } from "../app/icons";
 import { hereName, useHost } from "../app/platform";
 import { AppPicker, AppTile, TargetFields } from "../runtime/TargetFields";
 import { PLATFORM_NAMES, type Action } from "../runtime/types";
+import { targetFor } from "./apps";
 import type { Health } from "./health";
 import { canRerunOnSwitch, TARGET_ICONS, targetSummary } from "./profile";
 import { useItemOrder } from "./useItemOrder";
@@ -147,8 +148,8 @@ function ItemRow({ item, health, open, dragging, rerun, onToggle, onKey, onPoint
       )}
       {choosing && (
         <div className="fixrow column">
-          <AppPicker platform={platform} title="Choose another app" onClose={() => setChoosing(false)} onPick={(label, app) => {
-            onChange({ ...item, label, targets: { ...item.targets, [platform]: { type: "app", app } } }, false);
+          <AppPicker platform={platform} title="Choose another app" onClose={() => setChoosing(false)} onPick={(label, app, args) => {
+            onChange({ ...item, label, targets: { ...item.targets, [platform]: targetFor({ app, args }) } }, false);
             setChoosing(false);
           }} />
         </div>

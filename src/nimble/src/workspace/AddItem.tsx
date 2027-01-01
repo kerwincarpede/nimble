@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
+import { targetFor, type AppWithArgs } from "./apps";
 import { addKinds, type AddKind } from "./profile";
 import { runtime } from "../runtime/api";
 import { AppPicker, FolderInput } from "../runtime/TargetFields";
-import { addressProblem, newShellCommand, unavailableTargets, unquoted, type Action, type AppId, type Platform, type Target } from "../runtime/types";
+import { addressProblem, newShellCommand, unavailableTargets, unquoted, type Action, type Platform, type Target } from "../runtime/types";
 
 function addChoices(platform: Platform) {
   const manager = fileManager(platform);
@@ -76,7 +77,7 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
 
 interface AdderProps {
   kind: AddKind;
-  taken: AppId[];
+  taken: AppWithArgs[];
   onAdd: (action: Action) => void;
   onAddMany?: (actions: Action[]) => void;
   onClose: () => void;
@@ -103,8 +104,8 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
 
   if (kind === "app") {
     return <AppPicker bare={bare} platform={platform} title={onAddMany ? "Choose apps" : "Choose an app"} taken={taken} onClose={onClose}
-      onPick={(label, app) => add(label, { type: "app", app })}
-      onPickMany={onAddMany ? (apps) => onAddMany(apps.map(({ name, app }) => toAction(name, { type: "app", app }))) : undefined} />;
+      onPick={(label, app, args) => add(label, targetFor({ app, args }))}
+      onPickMany={onAddMany ? (apps) => onAddMany(apps.map((app) => toAction(app.name, targetFor(app)))) : undefined} />;
   }
   if (kind === "folder") {
     const submit = (event: FormEvent) => {

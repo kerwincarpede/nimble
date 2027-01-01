@@ -1147,7 +1147,7 @@ fn launch_shows_a_hidden_app_and_reopens_one_whose_windows_are_closed_or_unknown
     let menu_bar_only = apps::Presence::default();
     let closed = plan(Scripted::default(), &[]);
     assert!(back(&closed, Platform::Macos, IN_DOCK));
-    assert_eq!(requested.take(), [code_app()]);
+    assert_eq!(requested.take(), [(code_app(), Vec::new())]);
     assert_eq!(opened.0.take(), reopened);
     assert!(!back(&closed, Platform::Macos, menu_bar_only));
     assert!(!back(&closed, Platform::Linux, IN_DOCK));
@@ -1316,7 +1316,10 @@ fn the_home_folders_window_is_found_by_the_folders_real_name() {
 fn a_second_item_for_an_app_the_run_has_opened_waits_for_its_own_window() {
     let mail = item("mail", None);
     let docs = item("docs", None);
-    let run = |running: bool, requested: &mut Vec<AppId>, item: &Action, switch: bool| {
+    let run = |running: bool,
+               requested: &mut crate::workspace::activation::RequestedApps,
+               item: &Action,
+               switch: bool| {
         let opened = Opened::default();
         let result = if switch {
             execute_switch_action(

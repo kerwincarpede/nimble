@@ -175,7 +175,7 @@ function OverlayCard({ overlay, platform, apps, disabled, onChange }: {
       </span>
       {choosing && !disabled && (
         <div className="ar-overlay-pick" data-unfinished>
-          <AppPicker platform={platform} title="Choose the overlay app" manualEntry={false} onClose={close}
+          <AppPicker platform={platform} title="Choose the overlay app" programs manualEntry={false} onClose={close}
             onPick={(_, app) => void choose(app.kind === "exe" ? app.path : app.id)} />
           <OverlayText platform={platform} onSet={(app) => void choose(app)} />
         </div>

@@ -16,8 +16,7 @@ import { usePageEvent } from "../runtime/usePageEvent";
 import { blankTarget, type Permissions } from "../runtime/types";
 import type { Profile } from "../workspace/api";
 import { CAPS_LOCK_EVENT, leader as request } from "./api";
-import { useInstalledApps } from "../workspace/apps";
-import { sameAppIdentity } from "../workspace/layouts";
+import { installedFor, useInstalledApps } from "../workspace/apps";
 import { targetLabel } from "./targetLabel";
 import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedItem, withSnippet, workspaceLabel, type Kind } from "./keymap";
 import SnippetField from "./SnippetField";
@@ -422,7 +421,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
         <>
           <TargetFields target={item.action.targets[platform].type === "unavailable" ? blankTarget(kind === "cmd" ? "command" : kind === "folder" || kind === "url" ? kind : "app", platform) : item.action.targets[platform]} platform={platform} typeChoice={false} onChange={(target, pickedName) => {
             const next = { ...item, action: { ...item.action, targets: { ...item.action.targets, [platform]: target } } };
-            const known = target.type === "app" ? apps?.find((entry) => sameAppIdentity(entry.app, target.app))?.name : undefined;
+            const known = target.type === "app" ? installedFor(target, apps ?? [])?.name : undefined;
             onChange(followsTarget(item) ? namedItem(next, targetLabel(target, pickedName ?? known), true) : { ...next, autoLabel: false });
           }} />
           {kind === "app" && workspaces && (

@@ -41,6 +41,14 @@ describe("listing what shortcuts open", () => {
     expect(things.map(({ name, detail, cuts }) => [name, detail, cuts.length])).toEqual([["Project", "App · ~/project", 1], ["Visual Studio Code", "", 0]]);
   });
 
+  it("lists each app that shares a program, with its own shortcut", () => {
+    const app = { kind: "exe", path: "C:\\Chrome\\chrome_proxy.exe" } as const;
+    const mail: InstalledApp = { name: "Mail", app, args: ["--app-id=mail"] };
+    const maps: InstalledApp = { name: "Maps", app, args: ["--app-id=maps"] };
+    const things = listThings(lanesOf([leader("main", [appItem("m", maps, "windows")])], false), [mail, maps], [], [], "windows");
+    expect(things.map(({ name, detail, cuts }) => [name, detail, cuts.length])).toEqual([["Mail", "", 0], ["Maps", "", 1]]);
+  });
+
   it("keeps an app's shortcut after the app updates into a new version folder", () => {
     const discord = (version: string, args?: string[]): MenuItem => {
       const item = appItem("d", { name: "Discord", app: { kind: "exe", path: `C:\\Users\\Me\\AppData\\Local\\Discord\\${version}\\Discord.exe` } }, "windows");

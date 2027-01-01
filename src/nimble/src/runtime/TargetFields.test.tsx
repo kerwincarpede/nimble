@@ -75,6 +75,19 @@ describe("AppPicker", () => {
     expect(onPick).toHaveBeenCalledWith("Slack", { kind: "bundleId", id: "com.tinyspeck.slackmacgap" });
   });
 
+  it("gives an app's arguments with it, and lists its program once where they cannot be kept", async () => {
+    const user = userEvent.setup();
+    const app = { kind: "exe", path: "C:\\Windows\\System32\\cmd.exe" } as const;
+    backend({}, [{ name: "Anaconda Prompt", app, args: ["/K", "activate"] }, { name: "Command Prompt", app }]);
+    const onPick = vi.fn();
+    const { rerender } = render(<AppPicker platform="windows" title="Pick" onPick={onPick} onClose={() => {}} />);
+    await user.click(await appButton("Anaconda Prompt"));
+    expect(onPick).toHaveBeenCalledWith("Anaconda Prompt", app, ["/K", "activate"]);
+    rerender(<AppPicker platform="windows" title="Pick" programs onPick={onPick} onClose={() => {}} />);
+    expect(await appButton("Command Prompt")).toBeInTheDocument();
+    expect(screen.queryByText("Anaconda Prompt")).not.toBeInTheDocument();
+  });
+
   it("finds an app by the name macOS shows or the name of its file", async () => {
     const user = userEvent.setup();
     backend({}, [...APPS, { name: "Notizen", fileName: "Notes", app: { kind: "bundleId", id: "com.apple.Notes" } }]);
@@ -126,7 +139,7 @@ describe("AppPicker", () => {
   it("marks apps already in the list as added", async () => {
     backend();
     render(
-      <AppPicker platform="macos" title="Choose an app" taken={[{ kind: "bundleId", id: "com.figma.Desktop" }]} onPick={() => {}} onClose={() => {}} />,
+      <AppPicker platform="macos" title="Choose an app" taken={[{ app: { kind: "bundleId", id: "com.figma.Desktop" } }]} onPick={() => {}} onClose={() => {}} />,
     );
     const figma = await appButton("Figma");
     expect(figma).toBeDisabled();
