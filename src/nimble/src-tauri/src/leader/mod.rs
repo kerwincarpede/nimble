@@ -3589,6 +3589,50 @@ g = "Go"
         assert!(!save(&|config| config.leaders.clear()).contains("leaders"));
     }
 
+    #[test]
+    fn saving_leaders_keeps_what_nimble_cannot_read_in_the_file() {
+        if input::session() == input::Session::Wayland {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let folder = |name: &str| home.path().join(name);
+        let text = r#"version = 2
+
+[leaders.main]
+name = "Main"
+note = "mine"
+
+[leaders.main.trigger]
+key = "Control+Alt+KeyA"
+mode = "shortcut"
+
+[leaders.main.keys]
+t = { url = "https://example.com", label = "Example", note = "kept" }
+"#;
+        std::fs::create_dir_all(folder("nimble")).unwrap();
+        let file = folder("nimble").join("settings.toml");
+        std::fs::write(&file, text).unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .manage(RuntimeState::open_in(
+                folder("config"),
+                folder("data"),
+                folder("workspaces"),
+                &folder("nimble"),
+            ))
+            .manage(shortcut::FakeKeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let store = app.state::<RuntimeState>().store();
+        let mut config = saved_config(&store);
+        config.leaders[0].name = "Everything".into();
+        save_config(app.handle(), config, &store.current_revision().unwrap()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            text.replace("\"Main\"", "\"Everything\"")
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_tap_key_refused_after_startup_warns_only_on_its_leader() {

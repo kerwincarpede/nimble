@@ -213,6 +213,32 @@ it("gives a snippet a key in Leader Cuts and keeps the draft you left", async ()
   expect(await screen.findByLabelText("Text")).toHaveValue("1 Main Road!");
 });
 
+it("keeps unsaved Workspace shortcuts in step when a snippet is renamed on another page", async () => {
+  const user = userEvent.setup();
+  resetSettings({ autosave: false });
+  const items = [{ type: "snippet" as const, key: "e", snippet: "Email", label: "Email" }, { type: "snippets" as const, key: "s", label: "Snippets" }];
+  backend({
+    platform: "macos",
+    liveWorkspaces: { ...NOT_MANAGING, status: { ...NOT_MANAGING.status, ownership: "manager", enabled: true }, tiling: { shortcuts: { workspaceLayer: { enabled: true, modifier: "Alt", items } } } },
+  });
+  render(<App />);
+  await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+  await user.click(await screen.findByRole("button", { name: /Workspace shortcuts/ }));
+  const map = () => within(screen.getByRole("group", { name: "Keys in this menu" }));
+  await user.click(await waitFor(() => map().getByLabelText(/^S, /, { selector: "button" })));
+  const inspector = within(screen.getByRole("complementary", { name: "Inspector" }));
+  await user.click(inspector.getByRole("button", { name: "Delete…" }));
+  await user.click(inspector.getByRole("button", { name: "Delete" }));
+  expect(map().queryByLabelText(/^S, Snippets/, { selector: "button" })).toBeNull();
+  await user.click(within(sections()).getByRole("button", { name: "Snippets" }));
+  await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "r2", snippet: { kind: "renamed", from: "Email", to: "Address" } }));
+  await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+  await user.click(await screen.findByRole("button", { name: /Workspace shortcuts/ }));
+  expect(await screen.findByLabelText(/^E, .*Address/, { selector: "button" })).toBeInTheDocument();
+  expect(map().queryByLabelText(/^S, Snippets/, { selector: "button" })).toBeNull();
+  resetSettings();
+});
+
 it("goes from a cut with nothing to paste to the Snippets page", async () => {
   const user = userEvent.setup();
   backend();

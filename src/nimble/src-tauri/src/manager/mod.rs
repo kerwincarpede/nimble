@@ -14298,6 +14298,48 @@ mod tests {
     }
 
     #[test]
+    fn a_service_key_error_goes_once_the_file_is_fixed() {
+        let manager = Manager::with_config(
+            || Observation {
+                displays: isolated_displays(),
+                ..observation()
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(Fake(Arc::new(Mutex::new(Vec::new())))),
+        );
+        manager.update(|s| {
+            s.requested = true;
+            true
+        });
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let registrar = FakeRegistrar::default();
+        let mut keys = KeyLoop {
+            registrar: &registrar,
+            tx: &tx,
+            keys: shortcuts::Shortcuts::default(),
+            service_error: None,
+            service_checked: None,
+        };
+        let shortcuts = |service: &str| {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({ "shortcuts": {
+                "direct": { "Alt+1": "focus left" }, "service": { "J": service }
+            } })))
+            .unwrap()
+        };
+        let mut config = shortcuts("nonsense");
+        keys.sync(&manager, &config, shortcuts::Scope::All).unwrap();
+        let pressed =
+            keys.window_binding(&manager, Action::Service, &mut config, || unreachable!());
+        manager.complete_window_command(Action::Service, pressed, None, false);
+        assert_eq!(
+            snapshot(&manager)["keyActionError"],
+            "Unknown window command: nonsense"
+        );
+        let _ = keys.sync(&manager, &shortcuts("focus left"), shortcuts::Scope::All);
+        assert_eq!(snapshot(&manager)["keyActionError"], Value::Null);
+    }
+
+    #[test]
     fn a_service_key_mistake_is_reported_on_reload_and_goes_once_fixed() {
         let manager = Manager::with_config(
             || Observation {

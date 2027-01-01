@@ -209,16 +209,10 @@ fn apply_settings(
     (now, unix): (Instant, i64),
 ) -> Changes {
     let settings = settings(app);
-    *accounts = settings.tracked();
-    let data = app
-        .state::<crate::runtime::RuntimeState>()
-        .data_folder()
-        .to_path_buf();
-    for account in accounts.iter_mut() {
-        if let Some(profile) = &mut account.profile {
-            *profile = super::accounts::folder_of(&data, profile);
-        }
-    }
+    *accounts = tracked_on(
+        app.state::<crate::runtime::RuntimeState>().data_folder(),
+        &settings,
+    );
     *interval = Duration::from_secs(u64::from(settings.interval_minutes) * 60);
     configure(
         schedule,
@@ -226,6 +220,16 @@ fn apply_settings(
         &settings,
         (now, unix),
     )
+}
+
+fn tracked_on(data: &Path, settings: &AiUsageSettings) -> Vec<Tracked> {
+    let mut accounts = settings.tracked();
+    for account in &mut accounts {
+        if let Some(profile) = &mut account.profile {
+            *profile = super::accounts::folder_of(data, profile);
+        }
+    }
+    accounts
 }
 
 fn configure(
@@ -450,6 +454,25 @@ mod tests {
     #[test]
     fn a_recent_check_is_remembered_even_just_after_the_computer_starts() {
         assert!(clock().checked_sub(Duration::from_secs(30 * 60)).is_some());
+    }
+
+    #[test]
+    fn each_computer_checks_a_shared_account_with_its_own_sign_in() {
+        let [first, second] = [(); 2].map(|()| tempfile::tempdir().unwrap());
+        let own = |computer: &tempfile::TempDir| {
+            super::super::accounts::profile_folder(computer.path(), "codex-2").unwrap()
+        };
+        let saved_on_first = own(&first).to_string_lossy().into_owned();
+        for profile in [saved_on_first.as_str(), "codex-2"] {
+            let shared: AiUsageSettings = serde_json::from_value(serde_json::json!({
+                "accounts": [{ "id": "codex-2", "provider": "codex", "profile": profile }]
+            }))
+            .unwrap();
+            for computer in [&first, &second] {
+                let accounts = tracked_on(computer.path(), &shared);
+                assert_eq!(accounts[0].profile, Some(own(computer)), "{profile}");
+            }
+        }
     }
 
     #[test]

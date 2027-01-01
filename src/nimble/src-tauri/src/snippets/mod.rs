@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
 use crate::runtime::{self, RuntimeState, settings};
 pub(crate) use library::Library;
@@ -80,7 +80,7 @@ pub struct SavedSnippets {
     recovered_from: Option<String>,
 }
 
-fn used_file(app: &AppHandle) -> Result<PathBuf, String> {
+fn used_file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(app
         .path()
         .app_local_data_dir()
@@ -197,53 +197,60 @@ pub async fn snippets_request(
     request: SnippetRequest,
 ) -> Result<SavedSnippets, String> {
     runtime::blocking(move || {
-        let state = app.state::<RuntimeState>();
-        let store = state.store();
-        let used = used_file(&app)?;
-        let mut undone = None;
-        let mut changed = None;
-        let revision = match request {
-            SnippetRequest::Load => None,
-            SnippetRequest::Save { previous, snippet } => {
-                let snippet = snippet.tidy();
-                let revision = save(&store, previous.as_deref(), &snippet)?;
-                if let Some(previous) = previous.filter(|previous| *previous != snippet.name) {
-                    recent::rename(&used, &previous, &snippet.name);
-                    changed = Some(Changed::Renamed {
-                        from: previous,
-                        to: snippet.name,
-                    });
-                }
-                Some(revision)
-            }
-            SnippetRequest::Delete { name } => {
-                let (revision, undo) = delete(&store, &used, &name)?;
-                undone = undo;
-                changed = Some(Changed::Removed { name });
-                Some(revision)
-            }
-            SnippetRequest::Restore { undo } => {
-                let restored = Changed::Restored {
-                    name: undo.name.clone(),
-                    cuts: undo.cuts.clone(),
-                };
-                let revision = restore(&store, &used, undo)?;
-                changed = Some(restored);
-                Some(revision)
-            }
-        };
-        if let Some(revision) = revision {
-            match changed.and_then(|changed| serde_json::to_value(changed).ok()) {
-                Some(changed) => runtime::announce_snippet_change(&app, &revision, &changed),
-                None => runtime::announce_change(&app, &revision),
-            }
-        }
-        Ok(SavedSnippets {
-            undo: undone,
-            ..saved(&store, &used)?
-        })
+        let store = app.state::<RuntimeState>().store();
+        answer(&app, &store, &used_file(&app)?, request)
     })
     .await?
+}
+
+fn answer<R: Runtime>(
+    app: &AppHandle<R>,
+    store: &runtime::config::ConfigStore,
+    used: &Path,
+    request: SnippetRequest,
+) -> Result<SavedSnippets, String> {
+    let mut undone = None;
+    let mut changed = None;
+    let revision = match request {
+        SnippetRequest::Load => None,
+        SnippetRequest::Save { previous, snippet } => {
+            let snippet = snippet.tidy();
+            let revision = save(store, previous.as_deref(), &snippet)?;
+            if let Some(previous) = previous.filter(|previous| *previous != snippet.name) {
+                recent::rename(used, &previous, &snippet.name);
+                changed = Some(Changed::Renamed {
+                    from: previous,
+                    to: snippet.name,
+                });
+            }
+            Some(revision)
+        }
+        SnippetRequest::Delete { name } => {
+            let (revision, undo) = delete(store, used, &name)?;
+            undone = undo;
+            changed = Some(Changed::Removed { name });
+            Some(revision)
+        }
+        SnippetRequest::Restore { undo } => {
+            let restored = Changed::Restored {
+                name: undo.name.clone(),
+                cuts: undo.cuts.clone(),
+            };
+            let revision = restore(store, used, undo)?;
+            changed = Some(restored);
+            Some(revision)
+        }
+    };
+    if let Some(revision) = revision {
+        match changed.and_then(|changed| serde_json::to_value(changed).ok()) {
+            Some(changed) => runtime::announce_snippet_change(app, &revision, &changed),
+            None => runtime::announce_change(app, &revision),
+        }
+    }
+    Ok(SavedSnippets {
+        undo: undone,
+        ..saved(store, used)?
+    })
 }
 
 pub fn choices(
@@ -474,36 +481,57 @@ mod tests {
     }
 
     #[test]
-    fn a_change_to_a_snippet_says_which_cuts_it_touched() {
+    fn a_change_to_a_snippet_tells_the_window_which_cuts_it_touched() {
+        use tauri::Listener;
         let (folder, store) = store(
-            "version = 2\n\n[snippets]\nEmail = \"me\"\n\n[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\ne = { snippet = \"Email\" }\n",
+            "version = 2\n\n[snippets]\nMail = \"me\"\n\n[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\ne = { snippet = \"Mail\" }\n",
         );
         let used = folder.path().join(recent::FILE);
-        let (_, undo) = delete(&store, &used, "Email").unwrap();
-        let undo = undo.unwrap();
+        let app = tauri::test::mock_app();
+        let (told, changes) = std::sync::mpsc::channel();
+        app.listen(runtime::CONFIG_CHANGED_EVENT, move |event| {
+            told.send(serde_json::from_str::<Value>(event.payload()).unwrap())
+                .unwrap();
+        });
+        let ask = |request: Value| {
+            let request = serde_json::from_value(request).unwrap();
+            let answer = answer(app.handle(), &store, &used, request).unwrap();
+            let change = changes.try_recv().unwrap();
+            assert_eq!(change["revision"], store.current_revision().unwrap());
+            (answer, change["snippet"].clone())
+        };
+        let email = json!({ "name": "Email", "text": "me", "apps": [] });
+        let (_, renamed) = ask(json!({ "kind": "save", "previous": "Mail", "snippet": email }));
         assert_eq!(
-            serde_json::to_value([
-                Changed::Renamed {
-                    from: "Mail".into(),
-                    to: "Email".into(),
-                },
-                Changed::Removed {
-                    name: "Email".into(),
-                },
-                Changed::Restored {
-                    name: undo.name,
-                    cuts: undo.cuts,
-                },
-            ])
-            .unwrap(),
-            json!([
-                { "kind": "renamed", "from": "Mail", "to": "Email" },
-                { "kind": "removed", "name": "Email" },
-                { "kind": "restored", "name": "Email", "cuts": [{
-                    "leader": "main", "menu": [], "at": 0,
-                    "cut": { "type": "snippet", "key": "e", "label": "Email", "snippet": "Email" }
-                }] },
-            ])
+            renamed,
+            json!({ "kind": "renamed", "from": "Mail", "to": "Email" })
+        );
+        let (answer, removed) = ask(json!({ "kind": "delete", "name": "Email" }));
+        assert_eq!(removed, json!({ "kind": "removed", "name": "Email" }));
+        let (_, restored) = ask(json!({ "kind": "restore", "undo": answer.undo.unwrap() }));
+        assert_eq!(
+            restored,
+            json!({ "kind": "restored", "name": "Email", "cuts": [{
+                "leader": "main", "menu": [], "at": 0,
+                "cut": { "type": "snippet", "key": "e", "label": "Email", "snippet": "Email" }
+            }] })
+        );
+    }
+
+    #[test]
+    fn undo_brings_comments_back_after_edits_to_another_configuration() {
+        let text = "version = 2\n\n[snippets]\n# Personal\nEmail = \"me\" # home\n";
+        let (folder, mine) = store(text);
+        let used = folder.path().join(recent::FILE);
+        let (_, undo) = delete(&mine, &used, "Email").unwrap();
+        let (_other, other) = store("version = 2\n");
+        for name in ["A", "B", "C", "D", "E"] {
+            save(&other, None, &snippet(name, "x", &[])).unwrap();
+        }
+        restore(&mine, &used, undo.unwrap()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(mine.file("settings")).unwrap(),
+            text
         );
     }
 
