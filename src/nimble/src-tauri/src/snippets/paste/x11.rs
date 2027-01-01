@@ -15,6 +15,7 @@ use x11rb::rust_connection::RustConnection;
 
 use super::linux::{Content, HINT, Keys, TEXT_TYPES, UNANSWERED, let_others_read, wayland_front};
 use super::readers::{Asked, Reads, Watched};
+use super::selection::loses_its_selection;
 use super::{Front, System};
 use crate::x11_client::values;
 use crate::x11_keys::Mapping;
@@ -81,6 +82,7 @@ pub(super) struct Clipboard {
     app: Option<Window>,
     reads: Reads,
     asked: bool,
+    keeps_selection: bool,
     offered: Instant,
     keys: Keys,
     shift: u32,
@@ -174,6 +176,7 @@ impl Clipboard {
             app: None,
             reads: Reads::default(),
             asked: false,
+            keeps_selection: false,
             offered: Instant::now(),
             keys,
             shift: LEFT_SHIFT,
@@ -189,6 +192,32 @@ impl Clipboard {
             },
             ..self
         }
+    }
+
+    pub(super) fn keeping_selection(self, keeps_selection: bool) -> Self {
+        Self {
+            keeps_selection,
+            ..self
+        }
+    }
+
+    fn app_keeps_selection(&self) -> bool {
+        let owner = self
+            .conn
+            .get_selection_owner(AtomEnum::PRIMARY.into())
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map_or(x11rb::NONE, |reply| reply.owner);
+        if self.keys != Keys::X11 {
+            return self.keeps_selection && owner != x11rb::NONE;
+        }
+        self.app
+            .filter(|_| self.reads.is_app(owner))
+            .and_then(|app| {
+                let pid = self.atoms._NET_WM_PID;
+                values(&self.conn, app, pid, AtomEnum::CARDINAL).ok()?.pop()
+            })
+            .is_some_and(loses_its_selection)
     }
 
     pub(super) fn for_app(mut self, front: Front) -> Self {
@@ -635,15 +664,18 @@ impl System for Clipboard {
     fn offer(&mut self, text: &str) -> Result<(), String> {
         self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
         let [clipboard, primary] = [0, 1].map(|index| self.selections[index].atom);
+        let taken = if self.app_keeps_selection() { 1 } else { 2 };
         self.selections[0].saved = self
             .save(clipboard)
             .map_err(|Unanswered| UNANSWERED.to_owned())?;
-        self.selections[1].saved = self.save(primary).unwrap_or_default();
+        if taken == 2 {
+            self.selections[1].saved = self.save(primary).unwrap_or_default();
+        }
         self.taken_at = self.server_time().unwrap_or(x11rb::CURRENT_TIME);
         self.snippet = Some(text.as_bytes().to_vec());
         self.asked = false;
         self.offered_now();
-        for selection in &mut self.selections {
+        for selection in &mut self.selections[..taken] {
             self.conn
                 .set_selection_owner(self.window, selection.atom, self.taken_at)
                 .map_err(failed)?;

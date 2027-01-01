@@ -124,6 +124,17 @@ pub(super) fn wayland_front() -> Front {
     }
 }
 
+fn wayland_app_loses_its_selection(front: Front) -> bool {
+    let Front::App(id) = front else {
+        return false;
+    };
+    crate::wayland::compositor()
+        .and_then(|compositor| compositor.windows().ok())
+        .and_then(|windows| windows.into_iter().find(|window| window.id == id))
+        .and_then(|window| u32::try_from(window.pid).ok())
+        .is_some_and(super::selection::loses_its_selection)
+}
+
 pub(super) fn front() -> Front {
     if Keys::here() == Keys::X11 {
         super::x11::Clipboard::connect(Keys::X11)
@@ -229,9 +240,10 @@ pub(super) fn paste(snippet: Prepared, mut start: Start) -> Result<Outcome, Stri
     };
     let locks_to_give_back =
         here == Keys::Virtual && keys == Keys::Helper && super::keyboard::get_ready().is_ok();
+    let keeps_selection = keys != Keys::X11 && wayland_app_loses_its_selection(start.front);
     let outcome = serve(move |reply| {
         if keys != Keys::X11
-            && let Some(clipboard) = super::wayland::Clipboard::connect(keys)
+            && let Some(clipboard) = super::wayland::Clipboard::connect(keys, keeps_selection)
         {
             return work(clipboard, &snippet, start, reply);
         }
@@ -239,6 +251,7 @@ pub(super) fn paste(snippet: Prepared, mut start: Start) -> Result<Outcome, Stri
             Ok(clipboard) => work(
                 clipboard
                     .away_from_hyper(start.left_shift_is_hyper)
+                    .keeping_selection(keeps_selection)
                     .for_app(start.front),
                 &snippet,
                 start,

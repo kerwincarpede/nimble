@@ -53,6 +53,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "a snippet replaces the selected text",
+        snippet_over_selected_text,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "leader keys and Hyper keep the second keyboard layout",
         leader_second_layout,
     ),
@@ -4118,6 +4123,21 @@ fn snippet_hyper() -> Result<(), String> {
     expect_given_back(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")
+}
+
+#[cfg(target_os = "linux")]
+fn snippet_over_selected_text() -> Result<(), String> {
+    let system = System::open()?;
+    let (mut nimble, mut windows) = snippet_field(&system)?;
+    system.key("Shift", true)?;
+    let selected = system.tap("Home");
+    system.key("Shift", false)?;
+    selected?;
+    nimble.leader(json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 }))?;
+    expect_field(&mut windows, 2, "abcd")?;
+    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
+    system.tap("Z")?;
+    expect_field(&mut windows, 2, "abzcd")
 }
 
 #[cfg(target_os = "linux")]

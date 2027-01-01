@@ -238,6 +238,7 @@ pub(super) struct Clipboard {
     manager: Manager,
     device: Device,
     primary: bool,
+    keeps_selection: bool,
     saved: [Vec<Format>; 2],
     offered: Instant,
     keys: Keys,
@@ -275,7 +276,7 @@ fn read_all(from: OwnedFd) -> Option<Vec<u8>> {
 }
 
 impl Clipboard {
-    pub(super) fn connect(keys: Keys) -> Option<Self> {
+    pub(super) fn connect(keys: Keys, keeps_selection: bool) -> Option<Self> {
         let conn = Connection::connect_to_env().ok()?;
         let (globals, mut queue) = registry_queue_init::<State>(&conn).ok()?;
         let handle = queue.handle();
@@ -303,6 +304,7 @@ impl Clipboard {
             manager,
             device,
             primary,
+            keeps_selection,
             saved: [Vec::new(), Vec::new()],
             offered: Instant::now(),
             keys,
@@ -428,10 +430,12 @@ impl System for Clipboard {
         if self.keys == Keys::Virtual {
             let _ = keyboard::get_ready();
         }
-        self.saved = [
-            self.save(0).ok_or(UNANSWERED)?,
-            self.save(1).unwrap_or_default(),
-        ];
+        let takes_primary =
+            self.primary && !(self.keeps_selection && self.state.offers[1].is_some());
+        self.saved[0] = self.save(0).ok_or(UNANSWERED)?;
+        if takes_primary {
+            self.saved[1] = self.save(1).unwrap_or_default();
+        }
         let bytes = Arc::new(text.as_bytes().to_vec());
         let formats: Vec<Format> = TEXT_TYPES
             .iter()
@@ -441,7 +445,7 @@ impl System for Clipboard {
             .collect();
         self.offered_now();
         self.set(0, formats.clone(), true);
-        if self.primary {
+        if takes_primary {
             self.set(1, formats, true);
         }
         self.round()?;
