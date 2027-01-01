@@ -103,15 +103,17 @@ pub fn current() -> KeyLayout {
 
 #[cfg(target_os = "linux")]
 pub fn current() -> KeyLayout {
+    let layouts = crate::wayland_keys::current().unwrap_or_default();
     let layout = if crate::leader::menu::wayland() {
         KeyLayout {
-            typed: crate::wayland_keys::current().unwrap_or_default(),
+            typed: crate::wayland_keys::read(&layouts),
             ..KeyLayout::default()
         }
     } else {
         x11::current().unwrap_or_default()
     };
     KeyLayout {
+        characters: crate::wayland_keys::accents(&layouts),
         gnome: std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| names_gnome(&desktops)),
         ..layout
     }
@@ -187,6 +189,7 @@ pub(crate) mod macos {
     const NO_DEAD_KEYS: u32 = 1;
     const SHIFT: u32 = 2;
     const OPTION: u32 = 8;
+    const ISO_KEY: &str = "IntlBackslash";
     const TYPING_KEYS: std::ops::Range<u16> = 0..51;
 
     fn code(name: &str) -> Option<u16> {
@@ -238,6 +241,7 @@ pub(crate) mod macos {
             "K" => 0x28,
             "N" => 0x2d,
             "M" => 0x2e,
+            ISO_KEY => 0x0a,
             _ => return None,
         })
     }
@@ -413,6 +417,7 @@ pub(crate) mod macos {
             recorded: Default::default(),
             cut_places: cut_places_on(layout),
             characters: named_keys()
+                .chain([ISO_KEY])
                 .filter_map(|name| {
                     let key = code(name)?;
                     Some((
@@ -555,7 +560,7 @@ mod windows_keys {
         const CONTROL_AND_ALT: u8 = 6;
         let layout =
             unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)) };
-        read(&Keyboard {
+        let reported = read(&Keyboard {
             character: |key| unsafe { MapVirtualKeyExW(key, MAPVK_VK_TO_CHAR, Some(layout)) },
             scan_code: |key| unsafe { MapVirtualKeyExW(key, MAPVK_VK_TO_VSC, Some(layout)) },
             question: unsafe { VkKeyScanExW(u16::from(b'?'), layout) },
@@ -563,8 +568,102 @@ mod windows_keys {
                 let scan = unsafe { VkKeyScanExW(character, layout) };
                 scan != -1 && scan.to_be_bytes()[0] & CONTROL_AND_ALT == CONTROL_AND_ALT
             }),
-        })
+        });
+        KeyLayout {
+            characters: accents(layout),
+            ..reported
+        }
     }
+
+    #[cfg(target_os = "windows")]
+    fn accents(
+        layout: windows::Win32::UI::Input::KeyboardAndMouse::HKL,
+    ) -> std::collections::BTreeMap<&'static str, [String; 2]> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW, ToUnicodeEx, VK_SHIFT,
+        };
+
+        const LEAVE_WAITING_ACCENTS_ALONE: u32 = 4;
+        let typed = |scan_code: u32, shifted: bool| {
+            let mut state = [0_u8; 256];
+            if shifted {
+                state[usize::from(VK_SHIFT.0)] = 0x80;
+            }
+            let mut buffer = [0_u16; 8];
+            let waits = unsafe {
+                let key = MapVirtualKeyExW(scan_code, MAPVK_VSC_TO_VK_EX, Some(layout));
+                ToUnicodeEx(
+                    key,
+                    scan_code,
+                    &state,
+                    &mut buffer,
+                    LEAVE_WAITING_ACCENTS_ALONE,
+                    Some(layout),
+                ) < 0
+            };
+            char::from_u32(buffer[0].into())
+                .filter(|accent| waits && !accent.is_control())
+                .map(String::from)
+                .unwrap_or_default()
+        };
+        PLACES
+            .into_iter()
+            .map(|(scan_code, name)| (name, [false, true].map(|shifted| typed(scan_code, shifted))))
+            .filter(|(_, typed)| typed.iter().any(|accent| !accent.is_empty()))
+            .collect()
+    }
+
+    #[cfg(target_os = "windows")]
+    const PLACES: [(u32, &str); 48] = [
+        (0x02, "1"),
+        (0x03, "2"),
+        (0x04, "3"),
+        (0x05, "4"),
+        (0x06, "5"),
+        (0x07, "6"),
+        (0x08, "7"),
+        (0x09, "8"),
+        (0x0a, "9"),
+        (0x0b, "0"),
+        (0x0c, "Minus"),
+        (0x0d, "Equal"),
+        (0x10, "Q"),
+        (0x11, "W"),
+        (0x12, "E"),
+        (0x13, "R"),
+        (0x14, "T"),
+        (0x15, "Y"),
+        (0x16, "U"),
+        (0x17, "I"),
+        (0x18, "O"),
+        (0x19, "P"),
+        (0x1a, "BracketLeft"),
+        (0x1b, "BracketRight"),
+        (0x1e, "A"),
+        (0x1f, "S"),
+        (0x20, "D"),
+        (0x21, "F"),
+        (0x22, "G"),
+        (0x23, "H"),
+        (0x24, "J"),
+        (0x25, "K"),
+        (0x26, "L"),
+        (0x27, "Semicolon"),
+        (0x28, "Quote"),
+        (0x29, "Backquote"),
+        (0x2b, "Backslash"),
+        (0x2c, "Z"),
+        (0x2d, "X"),
+        (0x2e, "C"),
+        (0x2f, "V"),
+        (0x30, "B"),
+        (0x31, "N"),
+        (0x32, "M"),
+        (0x33, "Comma"),
+        (0x34, "Period"),
+        (0x35, "Slash"),
+        (0x56, "IntlBackslash"),
+    ];
 }
 
 #[cfg(target_os = "linux")]
@@ -604,12 +703,7 @@ mod x11 {
         match keysym {
             0x20..=0xff => char::from_u32(keysym),
             0x0100_0000..=0x0110_ffff => char::from_u32(keysym - 0x0100_0000),
-            0xfe50 => Some('`'),
-            0xfe51 => Some('´'),
-            0xfe52 => Some('^'),
-            0xfe53 => Some('~'),
-            0xfe57 => Some('¨'),
-            _ => None,
+            _ => crate::x11_keys::accent(keysym),
         }
     }
 
@@ -750,6 +844,20 @@ mod tests {
         assert!(!places("Greek").contains_key("Semicolon"));
         assert!(!places("Greek").contains_key("Q"));
         assert!(!places("French").contains_key("4"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn accent_keys_on_macos_say_what_they_are_marked_with() {
+        use super::macos::{named_layout, read};
+        let typed = |layout: &str, key: &str| {
+            let keys = read(&named_layout(layout)).characters;
+            keys[key].clone()
+        };
+        assert_eq!(typed("USInternational-PC", "Quote"), ["'", "\""]);
+        assert_eq!(typed("French", "BracketLeft"), ["^", "¨"]);
+        assert_eq!(typed("German", "Equal"), ["´", "`"]);
+        assert_eq!(typed("German", "IntlBackslash")[0], "^");
     }
 
     #[cfg(target_os = "macos")]

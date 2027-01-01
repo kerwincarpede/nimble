@@ -423,7 +423,7 @@ fn modified() -> bool {
 }
 
 fn typed_char(buffer: &[u16], count: i32) -> Option<char> {
-    let units = buffer.get(..usize::try_from(count).ok()?)?;
+    let units = buffer.get(..count.unsigned_abs() as usize)?;
     let mut chars = char::decode_utf16(units.iter().copied());
     match (chars.next(), chars.next()) {
         (Some(Ok(c)), None) if !c.is_control() => Some(c),
@@ -464,9 +464,13 @@ fn typed(event: KBDLLHOOKSTRUCT) -> Option<char> {
         event,
         |key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0,
     )
+    .map(|(typed, _)| typed)
 }
 
-fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<char> {
+fn typed_with(
+    event: KBDLLHOOKSTRUCT,
+    is_down: impl FnMut(VIRTUAL_KEY) -> bool,
+) -> Option<(char, bool)> {
     let mut buffer = [0_u16; 8];
     let count = unsafe {
         let state = menu_key_state(event.vkCode, is_down, |key| {
@@ -483,7 +487,7 @@ fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) 
             Some(layout),
         )
     };
-    typed_char(&buffer, count)
+    typed_char(&buffer, count).map(|typed| (typed, count < 0))
 }
 
 fn latin_letter(vk: u32) -> Option<char> {
@@ -493,7 +497,7 @@ fn latin_letter(vk: u32) -> Option<char> {
 fn menu_key(
     event: KBDLLHOOKSTRUCT,
     mut is_down: impl FnMut(VIRTUAL_KEY) -> bool,
-) -> Option<String> {
+) -> Option<(String, bool)> {
     let extended = event.flags.contains(LLKHF_EXTENDED);
     let key = match event.vkCode {
         0x08 => "Backspace",
@@ -513,13 +517,13 @@ fn menu_key(
         0x28 if extended => "ArrowDown",
         0x2d if extended => "Insert",
         0x2e if extended => "Delete",
-        0x60..=0x69 => return Some(format!("Numpad{}", event.vkCode - 0x60)),
+        0x60..=0x69 => return Some((format!("Numpad{}", event.vkCode - 0x60), false)),
         0x6a => "NumpadMultiply",
         0x6b => "NumpadAdd",
         0x6d => "NumpadSubtract",
         0x6e => "NumpadDecimal",
         0x6f => "NumpadDivide",
-        0x70..=0x87 => return Some(format!("F{}", event.vkCode - 0x6f)),
+        0x70..=0x87 => return Some((format!("F{}", event.vkCode - 0x6f), false)),
         0x92 => "NumpadEqual",
         0x21 => "Numpad9",
         0x22 => "Numpad3",
@@ -532,9 +536,11 @@ fn menu_key(
         0x0c => "Numpad5",
         0x2d => "Numpad0",
         0x2e => "NumpadDecimal",
-        _ => return typed_with(event, is_down).map(|key| key.to_string()),
+        _ => {
+            return typed_with(event, is_down).map(|(key, accent)| (key.to_string(), accent));
+        }
     };
-    Some(key.into())
+    Some((key.into(), false))
 }
 
 fn key_is_down(encoded: u32) -> bool {
@@ -1075,12 +1081,13 @@ impl Hook {
         }
         if event.vkCode == u32::from(VK_ESCAPE.0) {
             self.driver.close_menu(menu.id);
-        } else if let Some(key) = menu_key(event, is_down) {
+        } else if let Some((text, accent)) = menu_key(event, is_down) {
             (self.driver.menu_input)(
                 menu.id,
                 MenuInput::Key {
-                    key,
+                    key: text,
                     latin: latin_letter(event.vkCode),
+                    accent,
                 },
             );
         }
@@ -1856,10 +1863,10 @@ mod tests {
     #[test]
     fn tab_says_when_shift_is_held() {
         let tab = key_press(VIRTUAL_KEY(0x09), 0x0f);
-        assert_eq!(menu_key(tab, |_| false).as_deref(), Some("Tab"));
+        assert_eq!(menu_key(tab, |_| false), Some(("Tab".into(), false)));
         assert_eq!(
-            menu_key(tab, |key| key == VK_SHIFT).as_deref(),
-            Some("Shift+Tab")
+            menu_key(tab, |key| key == VK_SHIFT),
+            Some(("Shift+Tab".into(), false))
         );
     }
 
@@ -1871,11 +1878,12 @@ mod tests {
     }
 
     #[test]
-    fn reads_one_printable_unicode_character_and_ignores_dead_keys() {
+    fn reads_one_printable_unicode_character_and_what_an_accent_key_types() {
         assert_eq!(typed_char(&[b'f' as u16, 0], 1), Some('f'));
         assert_eq!(typed_char(&[0x00e9], 1), Some('é'));
         assert_eq!(typed_char(&[0xd83d, 0xde00], 2), Some('😀'));
-        assert_eq!(typed_char(&[0x00b4], -1), None);
+        assert_eq!(typed_char(&[0x00b4], -1), Some('´'));
+        assert_eq!(typed_char(&[0x0027], -1), Some('\''));
         assert_eq!(typed_char(&[0x0008], 1), None);
         assert_eq!(typed_char(&[0xd83d], 1), None);
         assert_eq!(typed_char(&[0x0061, 0x0062], 2), None);

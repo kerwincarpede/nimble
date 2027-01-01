@@ -40,7 +40,7 @@ function open({ selector = saved, capture, path = [], paste }: { selector?: Snip
   const menu = (nativeInput?: NativeMenuInput) => <Overlay leader={leader} platform="linux" capture={capture} initialPath={path} nativeInput={nativeInput} />;
   const { rerender } = render(menu());
   const sent = (kind: string) => calls.map(({ payload }) => (payload as { request?: { kind: string } }).request).filter((request) => request?.kind === kind);
-  const native = async (key: string) => { await act(async () => rerender(menu({ kind: "key", key }))); };
+  const native = async (key: string, accent?: boolean) => { await act(async () => rerender(menu({ kind: "key", key, accent }))); };
   return { sent, native };
 }
 
@@ -127,6 +127,17 @@ describe("the Snippets selector", () => {
     expect(chosen()).toHaveAccessibleName("Sign-off");
     await native("NumpadEnter");
     expect(sent("pasteSnippet")).toEqual([expect.objectContaining({ name: "Sign-off", capture: 4 })]);
+  });
+
+  it("finds a snippet by a letter with an accent while the app in front keeps focus", async () => {
+    const { native } = open({ capture: 4, path: ["s"] });
+    await screen.findAllByRole("option");
+    await native("r");
+    await native("´", true);
+    await native("e");
+    await native("p");
+    expect(screen.getByRole("combobox")).toHaveValue("rep");
+    expect(chosen()).toHaveAccessibleName("Réponse");
   });
 
   it.each([["typed", undefined], ["captured", 4]])("offers a new snippet when there are none and keys are %s", async (_, capture) => {

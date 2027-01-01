@@ -27,7 +27,7 @@ use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind,
     NativeInput, X11Keys, X11Status, lock,
 };
-use crate::x11_keys::PLACES;
+use crate::x11_keys::{PLACES, accent, accent_key};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -537,7 +537,23 @@ impl Keyboard {
 
     fn typed(&self, event: KeyPressEvent, trigger: u8) -> Option<char> {
         let state = u16::from(self.state_without(trigger, event.state));
-        keysym(self.symbols.get(&event.detail)?, &self.types, state).and_then(keysym_char)
+        let symbol = keysym(self.symbols.get(&event.detail)?, &self.types, state)?;
+        self.character(symbol, state)
+    }
+
+    fn character(&self, symbol: u32, state: u16) -> Option<char> {
+        let group = usize::from((state >> 13) & 0x03);
+        keysym_char(symbol).or_else(|| {
+            accent_key(symbol, |quote| {
+                self.symbols.values().any(|map| {
+                    let groups = usize::from(map.group_info & 0x0f).max(1);
+                    map.syms
+                        .chunks(usize::from(map.width).max(1))
+                        .nth(group % groups)
+                        .is_some_and(|levels| levels.iter().take(2).any(|typed| *typed == quote))
+                })
+            })
+        })
     }
 
     fn kind(&self, key: u8) -> KeyKind {
@@ -577,14 +593,18 @@ impl Keyboard {
             })
     }
 
-    fn menu_key(&self, event: KeyPressEvent) -> Option<String> {
+    fn menu_key(&self, event: KeyPressEvent) -> Option<(String, bool)> {
         let map = self.symbols.get(&event.detail)?;
         if let Some(key) = map.syms.iter().find_map(|&symbol| numpad_key(symbol)) {
-            return Some(key);
+            return Some((key, false));
         }
         let state = u16::from(event.state) & !u16::from(ModMask::LOCK);
         let symbol = keysym(map, &self.types, state)?;
-        named_menu_key(symbol).or_else(|| keysym_char(symbol).map(|key| key.to_string()))
+        if let Some(key) = named_menu_key(symbol) {
+            return Some((key, false));
+        }
+        let key = self.character(symbol, state)?;
+        Some((key.to_string(), accent(symbol).is_some()))
     }
 
     fn restore_xkb_state(&self, state: XkbLockState) -> Result<()> {
@@ -1570,20 +1590,14 @@ impl MenuGrab {
                 down,
             });
         }
-        match keyboard.menu_key(event).as_deref() {
-            Some("Escape") => MenuKeyResult::Dismiss,
-            Some(key) => {
+        match keyboard.menu_key(event) {
+            Some((key, _)) if key == "Escape" => MenuKeyResult::Dismiss,
+            Some((key, accent)) => {
                 let latin = keyboard
                     .symbols
                     .get(&event.detail)
                     .and_then(|map| latin_letter(&map.syms, event.detail));
-                (driver.menu_input)(
-                    self.menu.id,
-                    MenuInput::Key {
-                        key: key.into(),
-                        latin,
-                    },
-                );
+                (driver.menu_input)(self.menu.id, MenuInput::Key { key, latin, accent });
                 MenuKeyResult::Continue
             }
             None => MenuKeyResult::Continue,

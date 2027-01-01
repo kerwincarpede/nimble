@@ -135,6 +135,8 @@ pub(super) enum MenuInput {
         key: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         latin: Option<char>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        accent: bool,
     },
     #[cfg(target_os = "windows")]
     Pointer { down: bool, x: f64, y: f64 },

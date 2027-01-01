@@ -38,7 +38,7 @@ export default function OverlayWindow() {
   }, []);
 
   useEffect(() => {
-    if (system !== "macos") return;
+    if (!system) return;
     const read = () => void readKeyLayout().catch(() => {});
     read();
     window.addEventListener("focus", read);

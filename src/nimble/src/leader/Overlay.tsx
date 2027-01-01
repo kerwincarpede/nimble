@@ -227,8 +227,8 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   };
 
   const applyNativeInput = useEffectEvent((input: NativeMenuInput) => {
-    if (input.kind === "key") press(input.key === "Shift+Tab" && !selecting ? "Tab" : input.key, latinKeyOf(input.key, input.latin));
-    else {
+    if (input.kind === "key" && !(selecting && input.accent)) press(input.key === "Shift+Tab" && !selecting ? "Tab" : input.key, latinKeyOf(input.key, input.latin));
+    else if (input.kind === "pointer") {
       const hit = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight);
       const button = hit?.closest("button");
       if (input.down && hit && hit === root.current) press("Escape");
