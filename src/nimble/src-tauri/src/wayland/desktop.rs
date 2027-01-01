@@ -37,7 +37,8 @@ const LATE_SIZE_CORRECTIONS: u8 = 3;
 
 struct Asked {
     frame: Rect,
-    /// The size the window had before Nimble asked for this frame.
+    /// On Sway, the size the window had before Nimble asked for this frame.
+    /// Elsewhere a window that keeps its size can't take the new one.
     before: Option<(i32, i32)>,
     settled: Option<Rect>,
     arrived: bool,
@@ -623,6 +624,10 @@ impl Desktop for WaylandDesktop {
         self.released = false;
         let at = Instant::now();
         let known = &self.known;
+        let goes_back = self
+            .link
+            .get()
+            .is_some_and(|compositor| compositor.session() == super::Session::Sway);
         self.asked
             .get_mut()
             .unwrap_or_else(|p| p.into_inner())
@@ -631,6 +636,7 @@ impl Desktop for WaylandDesktop {
                     frame: change.frame,
                     before: known
                         .get(&change.id)
+                        .filter(|_| goes_back)
                         .map(|window| (window.frame.width, window.frame.height)),
                     settled: None,
                     arrived: false,
@@ -1056,6 +1062,7 @@ mod tests {
         let mut tiled = window(2, 40, "editor");
         tiled.frame = frame(427, 8, 427, 800);
         let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), tiled]);
+        *fake.session.lock().unwrap() = Some(crate::wayland::Session::Sway);
         desktop.windows().unwrap();
         let target = Rect {
             x: 432,
@@ -1091,10 +1098,52 @@ mod tests {
     }
 
     #[test]
+    fn the_other_tiles_make_room_for_a_window_too_wide_for_its_tile() {
+        use crate::{
+            tiling::{Command, Screen, Tiler, TilingConfig},
+            wayland::Session,
+        };
+        for session in [Session::Kde, Session::Gnome] {
+            let mut wide = window(4, 43, "editor");
+            wide.frame = frame(300, 100, 360, 300);
+            let (fake, desktop) = desktop(vec![
+                window(1, 40, "terminal"),
+                window(2, 41, "terminal"),
+                window(3, 42, "terminal"),
+                wide,
+            ]);
+            *fake.session.lock().unwrap() = Some(session);
+            fake.narrowest.lock().unwrap().insert(4, 360);
+            let screens: Vec<Screen> = serde_json::from_value(serde_json::json!([{
+                "id": "display", "name": "Display", "primary": true,
+                "workArea": {"x": 0, "y": 0, "width": 1280, "height": 800},
+            }]))
+            .unwrap();
+            let config: TilingConfig =
+                serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0})).unwrap();
+            let mut tiler = Tiler::new(Box::new(desktop));
+            let mut tick = |times| {
+                for _ in 0..times {
+                    tiler
+                        .run(Command::Tick { active: true }, &screens, &config)
+                        .unwrap();
+                }
+            };
+            tick(20);
+            let last = fake.windows.lock().unwrap()[3].frame;
+            assert_eq!((last.x, last.width), (920, 360), "{session:?}");
+            fake.moves.lock().unwrap().clear();
+            tick(20);
+            assert!(fake.moves.lock().unwrap().is_empty(), "{session:?}");
+        }
+    }
+
+    #[test]
     fn a_window_resized_to_another_size_after_it_arrived_is_left_alone() {
         let mut tiled = window(2, 40, "editor");
         tiled.frame = frame(427, 8, 427, 800);
         let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), tiled]);
+        *fake.session.lock().unwrap() = Some(crate::wayland::Session::Sway);
         desktop.windows().unwrap();
         let target = Rect {
             x: 432,
