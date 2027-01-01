@@ -278,6 +278,21 @@ impl Win32Desktop {
         candidate.arriving(self.restored.get(&id).map(Instant::elapsed))
     }
 
+    fn same_window(&self, identity: &Identity) -> Option<Candidate> {
+        let id = WindowId::from(identity.number);
+        let window = hwnd(id);
+        let pid = u32::try_from(identity.pid).unwrap_or_default();
+        if !unsafe { IsWindow(Some(window)) }.as_bool()
+            || window_pid(window) != pid
+            || process_start(pid) != Some(identity.started)
+            || class_name(window) != identity.identifier
+        {
+            return None;
+        }
+        let candidate = Self::candidate(None, window, pid);
+        (candidate.recoverable(true) || self.arriving(id, &candidate)).then_some(candidate)
+    }
+
     fn learn_with_starts(
         &mut self,
         window: HWND,
@@ -795,17 +810,9 @@ impl Desktop for Win32Desktop {
         let id = WindowId::from(identity.number);
         let window = hwnd(id);
         let pid = u32::try_from(identity.pid).unwrap_or_default();
-        if !unsafe { IsWindow(Some(window)) }.as_bool()
-            || window_pid(window) != pid
-            || process_start(pid) != Some(identity.started)
-            || class_name(window) != identity.identifier
-        {
+        let Some(candidate) = self.same_window(identity) else {
             return Ok(None);
-        }
-        let candidate = Self::candidate(None, window, pid);
-        if !candidate.recoverable(true) && !self.arriving(id, &candidate) {
-            return Ok(None);
-        }
+        };
         let out_of_sight = win32::still_hidden(candidate.iconic, candidate.visible);
         if out_of_sight
             && self
@@ -828,6 +835,10 @@ impl Desktop for Win32Desktop {
             .frame(window)
             .ok_or_else(|| IdentityError::Read("Could not read a hidden window's frame.".into()))?;
         Ok(Some((id, frame)))
+    }
+
+    fn isolation_window_open(&mut self, identity: &Identity) -> bool {
+        self.same_window(identity).is_some()
     }
 
     fn isolation_window_visible(&self, identity: &Identity, _: &Topology) -> bool {

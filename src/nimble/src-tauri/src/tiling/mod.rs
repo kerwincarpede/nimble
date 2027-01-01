@@ -3581,6 +3581,9 @@ pub trait Desktop: Send {
     ) -> Result<Option<(WindowId, Rect)>, isolation::IdentityError> {
         self.resolve_isolation(identity)
     }
+    fn isolation_window_open(&mut self, identity: &isolation::Identity) -> bool {
+        !matches!(self.resolve_isolation(identity), Ok(None))
+    }
     fn isolation_window_visible(&self, _: &isolation::Identity, _: &isolation::Topology) -> bool {
         false
     }
