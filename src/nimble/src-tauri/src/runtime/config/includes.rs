@@ -4,6 +4,7 @@ use std::path::Component;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use super::moves::{Moved, moves};
 use super::*;
 use crate::bar::bar_presets;
 
@@ -68,6 +69,22 @@ pub(super) struct Graph {
     merged: Arc<toml::Table>,
     revision: Option<String>,
     merged_text: Option<Arc<str>>,
+}
+
+struct PastEdit {
+    before: Parts,
+    merged: Arc<toml::Table>,
+    writes: Vec<WorkspaceWrite>,
+}
+
+const PAST_EDIT_LIMIT: usize = 4;
+static PAST_EDITS: std::sync::Mutex<Vec<PastEdit>> = std::sync::Mutex::new(Vec::new());
+
+fn remember_edit(edit: PastEdit) {
+    let mut edits = PAST_EDITS.lock().unwrap_or_else(|p| p.into_inner());
+    edits.push(edit);
+    let extra = edits.len().saturating_sub(PAST_EDIT_LIMIT);
+    edits.drain(..extra);
 }
 
 const CACHE_LIMIT: usize = if cfg!(test) { 1024 } else { 16 };
@@ -907,13 +924,20 @@ impl Graph {
                 desired.insert(section.into(), toml::Value::Table(fields));
             }
         }
-        let mut tables = self
+        let mut moves = moves(&self.merged, &desired);
+        moves.retain(|moved| {
+            !self.sources.iter().any(|source| {
+                source.mount.len() > moved.within.len() && source.mount.starts_with(&moved.within)
+            })
+        });
+        let renamed = self.with_moves(&moves);
+        let mut tables = renamed
             .sources
             .iter()
             .map(|entry| (*entry.table).clone())
             .collect::<Vec<_>>();
-        self.distribute(&self.merged, &desired, &mut Vec::new(), &mut tables);
-        let moved = crate::runtime::leaders_file::moved_keys(&self.merged, &desired);
+        renamed.distribute(&renamed.merged, &desired, &mut Vec::new(), &mut tables);
+        let moved = crate::runtime::leaders_file::moved_keys(&renamed.merged, &desired);
         let writes = self
             .sources
             .iter()
@@ -929,6 +953,11 @@ impl Graph {
                 for key in ["version", "include"] {
                     if let Some(value) = raw.remove(key) {
                         fields.insert(key.into(), value);
+                    }
+                }
+                for moved in &moves {
+                    if let Some(within) = moved.within.strip_prefix(entry.mount.as_slice()) {
+                        moved.apply_to_document(&mut doc, within);
                     }
                 }
                 merge_table(doc.as_table_mut(), &fields, 1);
@@ -952,6 +981,64 @@ impl Graph {
             .collect::<Result<Vec<_>, ConfigError>>()?;
         self.verify_writes(&writes, root, desired)?;
         Ok(writes)
+    }
+
+    fn with_moves(&self, moves: &[Moved]) -> Self {
+        let mut merged = (*self.merged).clone();
+        for moved in moves {
+            moved.apply(&mut merged, &moved.within);
+        }
+        let sources = self
+            .sources
+            .iter()
+            .map(|source| {
+                let mut table = (*source.table).clone();
+                for moved in moves {
+                    if let Some(within) = moved.within.strip_prefix(source.mount.as_slice()) {
+                        moved.apply(&mut table, within);
+                    }
+                }
+                Source {
+                    path: source.path.clone(),
+                    bytes: Vec::new(),
+                    table: Arc::new(table),
+                    mount: source.mount.clone(),
+                    children: source.children.clone(),
+                }
+            })
+            .collect();
+        Self {
+            sources,
+            merged: Arc::new(merged),
+            ..Self::default()
+        }
+    }
+
+    fn take_back(&self, root: &Path, after: &Parts) -> Option<Vec<WorkspaceWrite>> {
+        let edits = PAST_EDITS.lock().unwrap_or_else(|p| p.into_inner());
+        edits.iter().rev().find_map(|edit| {
+            if edit.before != *after {
+                return None;
+            }
+            let writes = edit
+                .writes
+                .iter()
+                .map(|write| {
+                    let as_left = self.sources.iter().any(|source| {
+                        write.path.as_ref() == Some(&source.path) && source.bytes == write.after
+                    });
+                    as_left.then(|| WorkspaceWrite {
+                        name: write.name.clone(),
+                        path: write.path.clone(),
+                        before: Some(write.after.clone()),
+                        after: write.before.clone().unwrap_or_default(),
+                    })
+                })
+                .collect::<Option<Vec<_>>>()?;
+            self.verify_writes(&writes, root, (*edit.merged).clone())
+                .is_ok()
+                .then_some(writes)
+        })
     }
 
     fn distribute(
@@ -1171,7 +1258,16 @@ impl ConfigStore {
         let before = result.map_err(|e| ConfigError::Broken(e.to_string()))?;
         let mut after = before.clone();
         edit(&mut after)?;
-        let mut writes = graph.writes(&self.folder.join(ROOT), &before, &after)?;
+        let root = self.folder.join(ROOT);
+        let mut writes = match graph.take_back(&root, &after) {
+            Some(writes) => writes,
+            None => graph.writes(&root, &before, &after)?,
+        };
+        let past = PastEdit {
+            before,
+            merged: graph.merged.clone(),
+            writes: writes.clone(),
+        };
         if let (Some(data), Some(after)) = (data, prepare()?) {
             writes.push(WorkspaceWrite {
                 name: RECOVERY_JOURNAL.into(),
@@ -1200,6 +1296,7 @@ impl ConfigStore {
         } else {
             self.finish_workspace_edit(&self.folder, &writes, || Ok(()))?;
         }
+        remember_edit(past);
         set_edit_notice(None);
         Ok(self.include_snapshot(true)?.revision)
     }

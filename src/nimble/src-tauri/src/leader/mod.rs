@@ -3456,6 +3456,87 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_moved_to_another_key_takes_its_comments_along() {
+        let text = r#"version = 2
+
+[leaders.main]
+name = "Main"
+
+[leaders.main.trigger]
+key = "F7"
+mode = "tap"
+
+[leaders.main.keys]
+# Every day
+t = { url = "https://example.com", label = "Example" } # home
+w = { snippets = true } # words
+# Deep
+"g h" = { url = "https://example.org", label = "Other" } # far
+
+[leaders.main.menus]
+g = "Go" # out
+"#;
+        let moved = |change: &dyn Fn(&mut Vec<MenuItem>)| {
+            let home = tempfile::tempdir().unwrap();
+            let file = home.path().join("settings.toml");
+            std::fs::write(&file, text).unwrap();
+            let store = runtime::config::ConfigStore::new(home.path());
+            let mut config = saved_config(&store);
+            change(&mut config.leaders[0].items);
+            let edited = serde_json::to_value(&config).unwrap();
+            store
+                .update_namespace("leader", &store.current_revision().unwrap(), |raw| {
+                    Ok(keep_unread(raw, edited))
+                })
+                .unwrap();
+            assert_eq!(saved_config(&store), config);
+            std::fs::read_to_string(&file).unwrap()
+        };
+        fn rekey(item: &mut MenuItem, to: &str) {
+            match item {
+                MenuItem::Action { key, .. }
+                | MenuItem::Snippets { key, .. }
+                | MenuItem::Submenu { key, .. } => *key = to.into(),
+                _ => unreachable!(),
+            }
+        }
+        assert_eq!(
+            moved(&|items| rekey(&mut items[0], "x")),
+            text.replace(
+                "t = { url = \"https://example.com\", label = \"Example\" }",
+                "x = { url = \"https://example.com\", label = \"Example\", id = \"main:t\" }"
+            )
+        );
+        let swapped = moved(&|items| {
+            rekey(&mut items[0], "w");
+            rekey(&mut items[1], "t");
+        });
+        assert!(
+            swapped.contains("# Every day\nw = ")
+                && swapped.contains("t = { snippets = true } # words"),
+            "{swapped}"
+        );
+        let menu = moved(&|items| rekey(&mut items[2], "k"));
+        assert!(
+            menu.contains("# Deep\n\"k h\" = ")
+                && menu.contains("} # far")
+                && menu.contains("k = \"Go\" # out"),
+            "{menu}"
+        );
+        let relabelled = moved(&|items| {
+            rekey(&mut items[0], "x");
+            let MenuItem::Action { action, .. } = &mut items[0] else {
+                unreachable!();
+            };
+            action.label = "Home page".into();
+        });
+        assert!(
+            relabelled.contains("# Every day\nx = ") && relabelled.contains("} # home"),
+            "{relabelled}"
+        );
+    }
+
+    #[test]
     fn renaming_a_leader_changes_only_its_name_in_the_file() {
         let home = tempfile::tempdir().unwrap();
         let file = home.path().join("settings.toml");

@@ -392,6 +392,92 @@ mod tests {
     }
 
     #[test]
+    fn a_snippet_keeps_its_comments_when_it_is_renamed_or_gains_and_loses_apps() {
+        let text =
+            "version = 2\n\n[snippets]\n# Work\nBye = \"Bye\"\n# Personal\nEmail = \"me\" # home\n";
+        let (_folder, store) = store(text);
+        let saved = |previous: &str, next: &Snippet| {
+            save(&store, Some(previous), next).unwrap();
+            std::fs::read_to_string(store.file("settings")).unwrap()
+        };
+        let renamed = text.replace("Email", "Another");
+        assert_eq!(saved("Email", &snippet("Another", "me", &[])), renamed);
+        let edited = renamed.replace("Another = \"me\"", "Mail = \"you\"");
+        assert_eq!(saved("Another", &snippet("Mail", "you", &[])), edited);
+        assert_eq!(
+            saved("Mail", &snippet("Mail", "you", &["Slack"])),
+            "version = 2\n\n[snippets]\n# Work\nBye = \"Bye\"\n\n# Personal\n[snippets.Mail] # home\napps = [\"Slack\"]\ntext = \"you\"\n"
+        );
+        assert_eq!(
+            saved("Mail", &snippet("Mail", "me", &["Slack", "Mail"])),
+            "version = 2\n\n[snippets]\n# Work\nBye = \"Bye\"\n\n# Personal\n[snippets.Mail] # home\napps = [\"Slack\", \"Mail\"]\ntext = \"me\"\n"
+        );
+        assert_eq!(
+            saved("Mail", &snippet("Email", "me", &[])),
+            text.replace("Mail", "Email")
+        );
+    }
+
+    #[test]
+    fn undoing_a_deleted_snippet_puts_its_comments_and_cuts_back_as_they_were() {
+        for text in [
+            "version = 2\n\n# All mine\n[snippets] # here\n# Personal\nEmail = \"me\" # home\n",
+            "version = 2\n\n[snippets]\n# Personal\nEmail = \"me\" # home\nBye = \"Bye\"\n\n[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\n# Often\ne = { snippet = \"Email\" } # quick\ns = { snippets = true }\n",
+        ] {
+            let (folder, store) = store(text);
+            let used = folder.path().join(recent::FILE);
+            let (_, undo) = delete(&store, &used, "Email").unwrap();
+            assert!(
+                !std::fs::read_to_string(store.file("settings"))
+                    .unwrap()
+                    .contains("Email")
+            );
+            restore(&store, &used, undo.unwrap()).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(store.file("settings")).unwrap(),
+                text
+            );
+        }
+    }
+
+    #[test]
+    fn undo_keeps_a_change_made_to_the_file_since() {
+        let text = "version = 2\n\n[snippets]\nEmail = \"me\"\nBye = \"Bye\"\n";
+        let (folder, store) = store(text);
+        let used = folder.path().join(recent::FILE);
+        let (_, undo) = delete(&store, &used, "Email").unwrap();
+        let file = store.file("settings");
+        let left = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, left.replace("Bye = ", "# Since\nBye = ")).unwrap();
+        restore(&store, &used, undo.unwrap()).unwrap();
+        let back = std::fs::read_to_string(&file).unwrap();
+        assert!(back.contains("# Since\nBye"), "{back}");
+        assert_eq!(library(&store).0.len(), 2);
+    }
+
+    #[test]
+    fn a_snippet_stays_in_its_own_file_when_two_files_have_snippets() {
+        let root = "version = 2\ninclude = [\"own.toml\"]\n\n[snippets]\nBye = \"Bye\"\n";
+        let own = "[snippets]\n# Personal\nEmail = \"me\" # home\n";
+        let (folder, store) = store(root);
+        let own_file = store.file("settings").with_file_name("own.toml");
+        std::fs::write(&own_file, own).unwrap();
+        let used = folder.path().join(recent::FILE);
+        let (_, undo) = delete(&store, &used, "Email").unwrap();
+        restore(&store, &used, undo.unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(&own_file).unwrap(), own);
+        save(&store, Some("Email"), &snippet("Mail", "you", &[])).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&own_file).unwrap(),
+            "[snippets]\n# Personal\nMail = \"you\" # home\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(store.file("settings")).unwrap(),
+            root
+        );
+    }
+
+    #[test]
     fn undo_never_replaces_a_snippet_made_since_with_the_same_name() {
         let (folder, store) = store("version = 2\n\n[snippets]\nEmail = \"old\"\n");
         let used = folder.path().join(recent::FILE);
