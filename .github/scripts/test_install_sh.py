@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -32,12 +34,21 @@ MANIFEST = {
         for kind, ending in (("deb", "deb"), ("rpm", "rpm"), ("appimage", "AppImage"))
     },
 }
-TOOLS = ["sh", "awk", "cat", "chmod", "cp", "grep", "head", "jq", "mkdir", "mktemp", "mv", "python3", "rm", "sed", "tar"]
+TOOLS = ["sh", "awk", "cat", "chmod", "cp", "grep", "head", "jq", "mkdir", "mktemp", "mv", "python3", "rm", "sed", "sort", "tail", "tar"]
+RECORD = 'printf "%s %s\\n" "${0##*/}" "$*" >>"$HOME/ran"; '
+
+
+def deb_installed(version: str) -> str:
+    return f'case "$*" in *nimble*) echo "installed {version}" ;; esac'
+
+
+def rpm_installed(version: str) -> str:
+    return f'{RECORD}case "$*" in "-q "*) echo {version} ;; esac'
 
 
 @unittest.skipUnless(sys.platform == "linux", "the script's Linux installs run on Linux")
 class InstallScript(unittest.TestCase):
-    def install(self, **commands: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+    def install(self, **commands: str | None) -> tuple[subprocess.CompletedProcess[str], Path]:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
@@ -52,6 +63,8 @@ class InstallScript(unittest.TestCase):
         for name, body in {**STUBS, **{name.replace("_", "-"): body for name, body in commands.items()}}.items():
             stub = path / name
             stub.unlink(missing_ok=True)
+            if body is None:
+                continue
             stub.write_text(f"#!/bin/sh\n{body}\n")
             stub.chmod(0o755)
         manifest = root / "manifest.json"
@@ -86,15 +99,75 @@ class InstallScript(unittest.TestCase):
         self.assertNotIn("AppImage", ran.stdout)
         self.assertFalse(appimage.exists())
 
+    def ran(self, appimage: Path) -> str:
+        record = appimage.parents[2] / "ran"
+        return record.read_text() if record.exists() else ""
+
+    def test_a_newer_installed_package_is_kept(self) -> None:
+        for commands in (
+            {"apt_get": f"{RECORD}exit 100", "dpkg_query": deb_installed("1.10.0")},
+            {"dnf": f"{RECORD}exit 0", "rpm": rpm_installed("1.10.0"), "dpkg": None},
+            {"zypper": f"{RECORD}exit 0", "rpm": rpm_installed("1.10.0"), "dpkg": None},
+            {"sudo": None, "dpkg_query": deb_installed("1.10.0")},
+        ):
+            with self.subTest(commands):
+                ran, appimage = self.install(**commands)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertIn("Nimble 1.10.0 is already installed", ran.stdout)
+                self.assertNotIn("Downloading", ran.stdout)
+                self.assertNotIn(" install ", self.ran(appimage))
+                self.assertFalse(appimage.exists())
+
+    def test_an_older_installed_package_is_updated(self) -> None:
+        for commands, expected in (
+            ({"apt_get": RECORD, "dpkg_query": deb_installed("1.2.2")}, "apt-get install -y /"),
+            ({"dnf": RECORD, "rpm": rpm_installed("1.2.2"), "dpkg": None}, "dnf install -y /"),
+        ):
+            with self.subTest(expected):
+                ran, appimage = self.install(**commands)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertIn(expected, self.ran(appimage))
+                self.assertIn("Nimble 1.2.3 is installed.", ran.stdout)
+
+    def test_the_same_version_is_installed_again(self) -> None:
+        for commands, expected in (
+            ({"apt_get": RECORD, "dpkg_query": deb_installed("1.2.3")}, "apt-get install -y --reinstall /"),
+            ({"dnf": RECORD, "rpm": rpm_installed("1.2.3"), "dpkg": None}, "rpm -U --replacepkgs "),
+            ({"zypper": RECORD, "rpm": rpm_installed("1.2.3"), "dpkg": None}, "rpm -U --replacepkgs "),
+        ):
+            with self.subTest(expected):
+                ran, appimage = self.install(**commands)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertIn(expected, self.ran(appimage))
+                self.assertFalse(appimage.exists())
+
+    def test_a_package_that_cannot_be_updated_gets_no_second_copy(self) -> None:
+        for commands in ({"apt_get": "exit 100"}, {"sudo": None}):
+            with self.subTest(commands):
+                ran, appimage = self.install(dpkg_query=deb_installed("1.2.2"), **commands)
+                self.assertEqual(ran.returncode, 1, ran.stdout)
+                self.assertIn("Nimble 1.2.2", ran.stderr)
+                self.assertFalse(appimage.exists())
+
+    def test_a_removed_package_or_another_rpm_message_is_not_an_installed_copy(self) -> None:
+        for commands in (
+            {"apt_get": "exit 0", "dpkg_query": 'echo "config-files 9.0.0"'},
+            {"dnf": "exit 0", "rpm": 'case "$*" in "-q "*) echo "package nimble is not installed"; exit 1 ;; esac', "dpkg": None},
+        ):
+            with self.subTest(commands):
+                ran, _ = self.install(**commands)
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertIn("Nimble 1.2.3 is installed.", ran.stdout)
+
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS reads the manifest with osascript")
 class InstallScriptOnMac(unittest.TestCase):
-    def test_a_mac_without_jq_or_developer_tools_reads_the_manifest(self) -> None:
+    def install(self, url: str, **commands: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             path = root / "bin"
             path.mkdir()
-            for tool in ("cat", "cp", "mktemp", "osascript", "rm"):
+            for tool in ("cat", "cp", "head", "mktemp", "osascript", "rm", "sort"):
                 found = next(Path(place) / tool for place in ("/usr/bin", "/bin") if (Path(place) / tool).exists())
                 (path / tool).symlink_to(found)
             stubs = {
@@ -102,18 +175,31 @@ class InstallScriptOnMac(unittest.TestCase):
                 "python3": 'echo "xcode-select: note: No developer tools were found" >&2; exit 1',
                 "tar": "exit 1",
                 "curl": 'case "$*" in *latest.json) cp "$FAKE_MANIFEST" "$5" ;; *) exit 22 ;; esac',
+                "open": 'echo "opened $*"',
+                "defaults": "exit 1",
+                **commands,
             }
             for name, body in stubs.items():
                 (path / name).write_text(f"#!/bin/sh\n{body}\n")
                 (path / name).chmod(0o755)
             manifest = root / "manifest.json"
-            url = "https://example.invalid/nimble.app.tar.gz"
             manifest.write_text(json.dumps({"version": "1.2.3", "platforms": {"darwin-aarch64-app": {"url": url}}}))
             env = {"PATH": str(path), "HOME": folder, "FAKE_MANIFEST": str(manifest), "TMPDIR": folder}
-            ran = subprocess.run(["/bin/sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
-            self.assertNotIn("xcode-select", ran.stderr)
-            self.assertIn("Downloading Nimble 1.2.3", ran.stdout)
-            self.assertIn(f"could not download {url}", ran.stderr)
+            return subprocess.run(["/bin/sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=60)
+
+    def test_a_mac_without_jq_or_developer_tools_reads_the_manifest(self) -> None:
+        url = "https://example.invalid/nimble.app.tar.gz"
+        ran = self.install(url)
+        self.assertNotIn("xcode-select", ran.stderr)
+        self.assertIn("Downloading Nimble 1.2.3", ran.stdout)
+        self.assertIn(f"could not download {url}", ran.stderr)
+
+    def test_a_newer_installed_app_is_kept(self) -> None:
+        ran = self.install("https://example.invalid/nimble.app.tar.gz", defaults="echo 1.10.0")
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("Nimble 1.10.0 is already installed", ran.stdout)
+        self.assertNotIn("Downloading", ran.stdout)
+        self.assertIn("opened /Applications/Nimble.app", ran.stdout)
 
 
 if __name__ == "__main__":
