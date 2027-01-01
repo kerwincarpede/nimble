@@ -10,6 +10,13 @@ function place(window, frame) {
   window.frameGeometry = frame;
 }
 
+function minimise(window, minimised) {
+  window.minimized = minimised;
+  open
+    .filter((own) => own.transientFor && number(own.transientFor) === number(window))
+    .forEach((own) => minimise(own, minimised));
+}
+
 function activate(window) {
   window.minimized = false;
   if (!here(window)) {
@@ -33,7 +40,7 @@ for (const step of steps) {
     window.keepAbove = true;
   }
   if (step.frame) place(window, step.frame);
-  if (step.minimised !== undefined) window.minimized = step.minimised;
+  if (step.minimised !== undefined) minimise(window, step.minimised);
   if (step.focus) activate(window);
   if (step.handBack && ownSurface(workspace.activeWindow) && !window.minimized && here(window)) {
     workspace.activeWindow = window;

@@ -40,6 +40,13 @@ pub const CASES: &[(&str, Case)] = &[
         || on_gnome(wayland::switching),
     ),
     (
+        "GNOME: a full screen window hides and returns with its Workspace",
+        || on_gnome(wayland::full_screen_switch),
+    ),
+    ("GNOME: a dialog hides and returns with its app", || {
+        on_gnome(wayland::dialogs_follow_their_app)
+    }),
+    (
         "GNOME: windows on other GNOME workspaces are left alone",
         || on_gnome(wayland::elsewhere),
     ),
@@ -150,7 +157,8 @@ const FIRST_WORKSPACE: &str = "[aria-label='Workspace 1']:not([aria-current])";
 const SECOND_WORKSPACE: &str = "[aria-label='Workspace 2']:not([aria-current])";
 const PRELUDE: &str = "const {Clutter, GLib, Meta} = imports.gi;\n\
     const every = global.get_window_actors().map(actor => actor.meta_window);\n\
-    const all = every.filter(window => window.get_window_type() === Meta.WindowType.NORMAL);\n\
+    const {NORMAL, DIALOG, MODAL_DIALOG} = Meta.WindowType;\n\
+    const all = every.filter(window => [NORMAL, DIALOG, MODAL_DIALOG].includes(window.get_window_type()));\n\
     const find = title => every.find(window => window.get_title() === title);\n\
     const frame = window => { const r = window.get_frame_rect(); return [r.x, r.y, r.width, r.height]; };\n\
     const here = window => window.is_on_all_workspaces() || window.get_workspace() === global.workspace_manager.get_active_workspace();\n\
@@ -252,7 +260,7 @@ impl Shell for Gnome {
 
     fn windows(&self) -> Result<Vec<Seen>, String> {
         let Value::Array(windows) = run(
-            "return all.map(window => ({ title: window.get_title() ?? '', minimised: window.minimized,\
+            "return all.map(window => ({ title: window.get_title() ?? '', minimised: !window.showing_on_its_workspace(),\
              active: global.display.focus_window === window, frame: frame(window) }));",
         )?
         else {

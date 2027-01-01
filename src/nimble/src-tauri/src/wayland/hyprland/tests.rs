@@ -627,3 +627,157 @@ fn a_paste_gives_back_the_layout_and_locks_of_the_keyboard_last_typed_on() {
     );
     assert_eq!(locks(json!("none")), None);
 }
+
+#[test]
+fn a_full_screen_window_hides_and_comes_back_full_screen() {
+    let mut covering = client(1, workspace(1), false, &[]);
+    covering["fullscreen"] = json!(2);
+    let (fake, hyprland) = hyprland(vec![covering.clone()]);
+    hyprland.set_all_minimised(&[id(1)], true).unwrap();
+    assert!(
+        !sent(&fake)
+            .iter()
+            .any(|step| step.contains("fullscreen_state"))
+    );
+    covering["workspace"] = special("special:nimble");
+    covering["floating"] = json!(true);
+    covering["tags"] = json!(["nimble_tile", "nimble_hidden"]);
+    *fake.clients.lock().unwrap() = vec![covering];
+    let hidden = hyprland.windows().unwrap();
+    assert!(hidden[0].fullscreen && hidden[0].hidden_by_nimble);
+    hyprland.set_all_minimised(&[id(1)], false).unwrap();
+    assert_eq!(
+        sent(&fake),
+        [
+            "window.move workspace = \"1\", follow = false, on \"10\"",
+            "window.tag tag = \"-nimble_hidden\", on \"10\"",
+        ]
+    );
+}
+
+#[test]
+fn a_dialog_hides_and_returns_with_its_app() {
+    let of_app = |mut client: Value| {
+        client["pid"] = json!(41);
+        client
+    };
+    let (fake, hyprland) = hyprland(vec![
+        client(1, workspace(1), true, &["nimble_tile"]),
+        of_app(client(2, workspace(1), true, &[])),
+    ]);
+    hyprland.set_all_minimised(&[id(1)], true).unwrap();
+    let mark = format!("nimble_dialog_{}", id(1));
+    assert_eq!(
+        sent(&fake)[2..],
+        [
+            format!("window.tag tag = \"+{mark}\", on \"20\""),
+            "window.move workspace = \"special:nimble\", follow = false, on \"20\"".into(),
+        ]
+    );
+    *fake.clients.lock().unwrap() = vec![
+        client(
+            1,
+            special("special:nimble"),
+            true,
+            &["nimble_tile", "nimble_hidden"],
+        ),
+        of_app(client(2, special("special:nimble"), true, &[&mark])),
+    ];
+    let windows = hyprland.windows().unwrap();
+    assert!(windows[1].transient && !windows[1].hidden_by_nimble);
+    hyprland.set_all_minimised(&[id(1)], false).unwrap();
+    let shown = sent(&fake);
+    assert!(shown.contains(&"window.move workspace = \"1\", follow = false, on \"20\"".into()));
+    assert!(shown.contains(&format!("window.tag tag = \"-{mark}\", on \"20\"")));
+}
+
+#[test]
+fn windows_left_alone_go_back_above_the_tile_that_covers_them() {
+    let (fake, hyprland) = hyprland(vec![
+        client(2, workspace(1), true, &[]),
+        client(1, workspace(1), true, &["nimble_tile"]),
+    ]);
+    assert_eq!(hyprland.keep_above_tiles(), Ok(true));
+    assert_eq!(
+        sent(&fake),
+        ["window.alter_zorder mode = \"top\", on \"20\""]
+    );
+    fake.clients.lock().unwrap().reverse();
+    assert_eq!(hyprland.keep_above_tiles(), Ok(true));
+    assert!(sent(&fake).is_empty());
+}
+
+#[test]
+fn a_window_left_out_floats_until_management_ends() {
+    let (fake, hyprland) = hyprland(vec![client(1, workspace(1), false, &[])]);
+    hyprland.float_above_tiles(&[id(1)]).unwrap();
+    assert_eq!(
+        sent(&fake),
+        [
+            "window.float action = \"enable\", on \"10\"",
+            "window.tag tag = \"+nimble_above\", on \"10\"",
+            "window.alter_zorder mode = \"top\", on \"10\"",
+        ]
+    );
+    *fake.clients.lock().unwrap() = vec![client(1, workspace(1), true, &["nimble_above"])];
+    hyprland.release(None).unwrap();
+    assert_eq!(
+        sent(&fake),
+        [
+            "window.float action = \"disable\", on \"10\"",
+            "window.tag tag = \"-nimble_above\", on \"10\"",
+        ]
+    );
+}
+
+#[test]
+fn an_unplugged_displays_windows_join_the_workspace_in_view() {
+    let (fake, hyprland) = hyprland(vec![
+        client(1, workspace(2), true, &["nimble_tile"]),
+        client(2, workspace(2), true, &[]),
+    ]);
+    hyprland.bring_displaced_windows().unwrap();
+    fake.monitors
+        .lock()
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    hyprland.bring_displaced_windows().unwrap();
+    assert_eq!(
+        sent(&fake),
+        ["window.move workspace = \"1\", follow = false, on \"10\""]
+    );
+    hyprland.bring_displaced_windows().unwrap();
+    assert!(sent(&fake).is_empty());
+}
+
+#[test]
+fn a_maximised_window_comes_back_maximised_and_is_not_resized() {
+    let mut maximised = client(
+        1,
+        special("special:nimble"),
+        true,
+        &["nimble_tile", "nimble_hidden"],
+    );
+    maximised["fullscreen"] = json!(1);
+    let (fake, hyprland) = hyprland(vec![maximised.clone()]);
+    hyprland.set_all_minimised(&[id(1)], false).unwrap();
+    assert_eq!(
+        sent(&fake),
+        [
+            "window.move workspace = \"1\", follow = false, on \"10\"",
+            "window.tag tag = \"-nimble_hidden\", on \"10\"",
+        ]
+    );
+    maximised["workspace"] = workspace(1);
+    maximised["tags"] = json!(["nimble_tile"]);
+    *fake.clients.lock().unwrap() = vec![maximised];
+    hyprland
+        .move_windows(&[Move {
+            id: id(1),
+            frame: FRAME,
+        }])
+        .unwrap();
+    assert!(sent(&fake).is_empty());
+}
