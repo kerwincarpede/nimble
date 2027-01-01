@@ -4090,17 +4090,22 @@ impl Tiler {
                         continue;
                     }
                     if !hidden {
-                        returned.push(Move {
-                            id: window.id,
-                            frame: *parked,
-                        });
+                        let small = window.frame.width * 2 < parked.width
+                            && window.frame.height * 2 < parked.height;
+                        returned.push((
+                            Move {
+                                id: window.id,
+                                frame: *parked,
+                            },
+                            small,
+                        ));
                     }
                 }
                 window.frame = *logical;
             }
         }
         self.out_of_place
-            .retain(|id, _| returned.iter().any(|window| window.id == *id));
+            .retain(|id, _| returned.iter().any(|(window, _)| window.id == *id));
         if !returned.is_empty() {
             self.hide_again(&returned, topology.flatten().as_ref())?;
         }
@@ -4109,23 +4114,26 @@ impl Tiler {
 
     fn hide_again(
         &mut self,
-        returned: &[Move],
+        returned: &[(Move, bool)],
         topology: Option<&isolation::Topology>,
     ) -> Result<(), String> {
         let can_hide = self.hides_again
             && topology.is_some_and(|topology| {
                 returned
                     .iter()
-                    .all(|window| isolation::hidden(window.frame, topology))
+                    .all(|(window, _)| isolation::hidden(window.frame, topology))
             });
         let now = std::time::Instant::now();
+        let mut stage_manager = None;
         let mut moves = Vec::new();
-        for window in returned {
+        for (window, small) in returned {
             let place = self
                 .out_of_place
                 .entry(window.id)
                 .or_insert(OutOfPlace::Since(now));
-            if matches!(place, OutOfPlace::Thumbnail) && !self.desktop.stage_manager() {
+            let mut thumbnail =
+                || *small && *stage_manager.get_or_insert_with(|| self.desktop.stage_manager());
+            if matches!(place, OutOfPlace::Thumbnail) && !thumbnail() {
                 *place = OutOfPlace::Since(now);
             }
             match *place {
@@ -4133,7 +4141,7 @@ impl Tiler {
                 OutOfPlace::Since(since) if can_hide && now - since < HIDE_AGAIN => {
                     moves.push(*window);
                 }
-                OutOfPlace::Since(_) if can_hide && self.desktop.stage_manager() => {
+                OutOfPlace::Since(_) if can_hide && thumbnail() => {
                     *place = OutOfPlace::Thumbnail;
                 }
                 _ => return Err("Could not confirm the parked windows' current frames.".into()),
