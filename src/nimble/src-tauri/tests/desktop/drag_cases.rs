@@ -929,6 +929,7 @@ pub fn minimised() -> Result<(), String> {
     )
 }
 
+#[cfg(target_os = "windows")]
 pub fn resized_by_its_app() -> Result<(), String> {
     let desk = Desk::open("", false)?;
     let (left, right) = (desk.left, desk.right);

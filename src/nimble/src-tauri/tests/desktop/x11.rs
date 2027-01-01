@@ -1044,18 +1044,6 @@ impl System {
         }))
     }
 
-    pub fn resize(&self, title: &str, width: i32) -> Result<(), String> {
-        let width = u32::try_from(width).map_err(text)?;
-        self.conn
-            .configure_window(
-                self.require(title)?,
-                &ConfigureWindowAux::new().width(width),
-            )
-            .map_err(text)?
-            .check()
-            .map_err(text)
-    }
-
     pub fn maximise(&self, title: &str, on: bool) -> Result<(), String> {
         self.message(
             self.require(title)?,
