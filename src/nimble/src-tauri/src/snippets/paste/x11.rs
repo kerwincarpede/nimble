@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -87,6 +88,24 @@ pub(super) struct Clipboard {
 
 struct Unanswered;
 
+struct Answer<'a> {
+    kind: Atom,
+    width: u8,
+    bytes: Cow<'a, [u8]>,
+    is_snippet: bool,
+}
+
+impl<'a> Answer<'a> {
+    fn new(kind: Atom, width: u8, bytes: impl Into<Cow<'a, [u8]>>) -> Self {
+        Self {
+            kind,
+            width,
+            bytes: bytes.into(),
+            is_snippet: false,
+        }
+    }
+}
+
 static ONLY_PASTE: Mutex<BTreeSet<Window>> = Mutex::new(BTreeSet::new());
 
 fn only_paste() -> MutexGuard<'static, BTreeSet<Window>> {
@@ -100,6 +119,10 @@ fn failed(error: impl std::fmt::Display) -> String {
 impl Clipboard {
     pub(super) fn connect(keys: Keys) -> Result<Self, String> {
         let (conn, root) = crate::x11_client::connect(None).map_err(failed)?;
+        Self::over(conn, root, keys)
+    }
+
+    fn over(conn: RustConnection, root: Window, keys: Keys) -> Result<Self, String> {
         let atoms = Atoms::new(&conn).map_err(failed)?.reply().map_err(failed)?;
         let intern = |name: &str| -> Result<Atom, String> {
             Ok(conn
@@ -353,130 +376,137 @@ impl Clipboard {
         })
     }
 
-    fn put(&self, request: &SelectionRequestEvent, kind: Atom, width: u8, bytes: &[u8]) -> bool {
-        let unit = usize::from(width.max(8) / 8);
+    fn give(&self, request: &SelectionRequestEvent, answer: &Answer) -> bool {
+        let property = property_of(request);
+        let width = answer.width.max(8);
+        let unit = usize::from(width / 8);
         let most = (self.conn.maximum_request_bytes().saturating_sub(256) / 4 * 4).max(1024);
         let mut mode = PropMode::REPLACE;
-        let mut rest = bytes;
+        let mut rest = &answer.bytes[..];
         loop {
             let (part, after) = rest.split_at(rest.len().min(most));
-            let sent = self
-                .conn
-                .change_property(
-                    mode,
-                    request.requestor,
-                    property_of(request),
-                    kind,
-                    width.max(8),
-                    (part.len() / unit) as u32,
-                    part,
-                )
-                .is_ok_and(|cookie| cookie.check().is_ok());
-            if !sent || after.is_empty() {
-                return sent;
+            let put = self.conn.change_property(
+                mode,
+                request.requestor,
+                property,
+                answer.kind,
+                width,
+                (part.len() / unit) as u32,
+                part,
+            );
+            if after.is_empty() {
+                self.tell(request, property);
+                return put.is_ok_and(|cookie| cookie.check().is_ok());
+            }
+            if !put.is_ok_and(|cookie| cookie.check().is_ok()) {
+                self.tell(request, x11rb::NONE);
+                return false;
             }
             mode = PropMode::APPEND;
             rest = after;
         }
     }
 
-    fn answer(&mut self, request: &SelectionRequestEvent) -> bool {
-        let Some(index) = self
-            .selections
+    fn tell(&self, request: &SelectionRequestEvent, property: Atom) {
+        let _ = self.conn.send_event(
+            false,
+            request.requestor,
+            EventMask::NO_EVENT,
+            SelectionNotifyEvent {
+                response_type: SELECTION_NOTIFY_EVENT,
+                sequence: 0,
+                time: request.time,
+                requestor: request.requestor,
+                selection: request.selection,
+                target: request.target,
+                property,
+            },
+        );
+        let _ = self.conn.flush();
+    }
+
+    fn owned(&self, atom: Atom) -> Option<&Selection> {
+        self.selections
             .iter()
-            .position(|selection| selection.atom == request.selection && selection.owned)
-        else {
-            return false;
-        };
-        let atom_kind = Atom::from(AtomEnum::ATOM);
+            .find(|selection| selection.atom == atom && selection.owned)
+    }
+
+    fn answer(&self, request: &SelectionRequestEvent) -> Option<Answer<'_>> {
+        let selection = self.owned(request.selection)?;
         if request.target == self.atoms.TIMESTAMP {
-            return self.put(
-                request,
-                AtomEnum::INTEGER.into(),
-                32,
-                &self.taken_at.to_ne_bytes(),
-            );
+            let time = self.taken_at.to_ne_bytes().to_vec();
+            return Some(Answer::new(AtomEnum::INTEGER.into(), 32, time));
         }
         if request.target == self.atoms.TARGETS {
-            self.asked |= request.selection == self.atoms.CLIPBOARD;
             let mut targets = vec![self.atoms.TARGETS, self.atoms.TIMESTAMP];
             if self.snippet.is_some() {
                 targets.extend(&self.text_targets);
                 targets.push(self.hint);
             } else {
-                targets.extend(
-                    self.selections[index]
-                        .saved
-                        .iter()
-                        .map(|saved| saved.target),
-                );
+                targets.extend(selection.saved.iter().map(|saved| saved.target));
             }
             let bytes: Vec<u8> = targets
                 .into_iter()
                 .flat_map(|target| target.to_ne_bytes())
                 .collect();
-            return self.put(request, atom_kind, 32, &bytes);
+            return Some(Answer::new(AtomEnum::ATOM.into(), 32, bytes));
         }
-        self.reads.asked(request.requestor);
         let Some(snippet) = &self.snippet else {
-            return self.selections[index]
+            let saved = selection
                 .saved
                 .iter()
-                .find(|saved| saved.target == request.target)
-                .is_some_and(|saved| self.put(request, saved.kind, saved.width, &saved.bytes));
+                .find(|saved| saved.target == request.target)?;
+            return Some(Answer::new(saved.kind, saved.width, &saved.bytes));
         };
         if request.target == self.hint {
-            return self.put(request, self.hint, 8, b"secret");
+            return Some(Answer::new(self.hint, 8, &b"secret"[..]));
         }
         if !self.text_targets.contains(&request.target) {
-            return false;
+            return None;
         }
         let latin = AtomEnum::STRING.into();
-        let (kind, bytes) = if request.target == latin {
-            let text = String::from_utf8_lossy(snippet);
-            let Some(bytes) = text
+        let text = if request.target == latin {
+            let bytes = String::from_utf8_lossy(snippet)
                 .chars()
                 .map(|character| u8::try_from(u32::from(character)).ok())
-                .collect::<Option<Vec<u8>>>()
-            else {
-                return false;
-            };
-            (latin, bytes)
+                .collect::<Option<Vec<u8>>>()?;
+            Answer::new(latin, 8, bytes)
         } else if request.target == self.atoms.TEXT {
-            (self.atoms.UTF8_STRING, snippet.clone())
+            Answer::new(self.atoms.UTF8_STRING, 8, snippet)
         } else {
-            (request.target, snippet.clone())
+            Answer::new(request.target, 8, snippet)
         };
-        let sent = self.put(request, kind, 8, &bytes);
-        if sent {
-            self.reads.got_the_text(request.requestor);
+        Some(Answer {
+            is_snippet: true,
+            ..text
+        })
+    }
+
+    fn note(&mut self, request: &SelectionRequestEvent) {
+        if self.owned(request.selection).is_none() {
+            return;
         }
-        sent
+        if request.target == self.atoms.TARGETS {
+            self.asked |= request.selection == self.atoms.CLIPBOARD;
+        } else if request.target != self.atoms.TIMESTAMP {
+            self.reads.asked(request.requestor);
+        }
     }
 
     fn handle(&mut self, event: Event) {
         match event {
             Event::SelectionRequest(request) => {
-                let property = if self.answer(&request) {
-                    property_of(&request)
-                } else {
-                    x11rb::NONE
+                self.note(&request);
+                let got_the_text = match self.answer(&request) {
+                    Some(answer) => self.give(&request, &answer) && answer.is_snippet,
+                    None => {
+                        self.tell(&request, x11rb::NONE);
+                        false
+                    }
                 };
-                let _ = self.conn.send_event(
-                    false,
-                    request.requestor,
-                    EventMask::NO_EVENT,
-                    SelectionNotifyEvent {
-                        response_type: SELECTION_NOTIFY_EVENT,
-                        sequence: 0,
-                        time: request.time,
-                        requestor: request.requestor,
-                        selection: request.selection,
-                        target: request.target,
-                        property,
-                    },
-                );
-                let _ = self.conn.flush();
+                if got_the_text {
+                    self.reads.got_the_text(request.requestor);
+                }
             }
             Event::SelectionClear(cleared) => {
                 for selection in &mut self.selections {
@@ -731,4 +761,143 @@ impl System for Clipboard {
     }
 
     fn keep(&mut self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use x11rb::rust_connection::DefaultStream;
+
+    use super::*;
+
+    struct SlowServer {
+        answers: Arc<AtomicBool>,
+    }
+
+    impl SlowServer {
+        fn connect() -> Option<(Self, RustConnection, Window)> {
+            let (_, screen) = x11rb::connect(None).ok()?;
+            let number: String = std::env::var("DISPLAY")
+                .ok()?
+                .strip_prefix(':')?
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            let server = UnixStream::connect(format!("/tmp/.X11-unix/X{number}")).ok()?;
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            let answers = Arc::new(AtomicBool::new(true));
+            let always = Arc::new(AtomicBool::new(true));
+            for (from, to, open) in [
+                (&theirs, &server, always),
+                (&server, &theirs, answers.clone()),
+            ] {
+                let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                std::thread::spawn(move || {
+                    let mut bytes = vec![0; 64 * 1024];
+                    while let Ok(read @ 1..) = from.read(&mut bytes) {
+                        while !open.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        if to.write_all(&bytes[..read]).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+            let (stream, _) = DefaultStream::from_unix_stream(ours).unwrap();
+            let conn = RustConnection::connect_to_stream(stream, screen).ok()?;
+            let root = conn.setup().roots[screen].root;
+            Some((Self { answers }, conn, root))
+        }
+    }
+
+    #[test]
+    fn an_app_is_told_the_text_is_ready_without_waiting_for_the_x_server() {
+        let Some((server, conn, root)) = SlowServer::connect() else {
+            return;
+        };
+        let mut clipboard = Clipboard::over(conn, root, Keys::X11).unwrap();
+        clipboard.snippet = Some(b"the snippet".to_vec());
+        clipboard.selections[0].owned = true;
+
+        let (app, _) = crate::x11_client::connect(None).unwrap();
+        let window = app.generate_id().unwrap();
+        app.create_window(
+            0,
+            window,
+            root,
+            0,
+            0,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_ONLY,
+            0,
+            &CreateWindowAux::new(),
+        )
+        .unwrap()
+        .check()
+        .unwrap();
+        let request = SelectionRequestEvent {
+            response_type: 30,
+            sequence: 0,
+            time: 7,
+            owner: clipboard.window,
+            requestor: window,
+            selection: clipboard.atoms.CLIPBOARD,
+            target: clipboard.atoms.UTF8_STRING,
+            property: clipboard.atoms.NIMBLE_SNIPPET,
+        };
+
+        server.answers.store(false, Ordering::SeqCst);
+        let answering = std::thread::spawn(move || {
+            clipboard.handle(Event::SelectionRequest(request));
+            clipboard.reads.pasted
+        });
+        let until = Instant::now() + Duration::from_secs(2);
+        let mut told = None;
+        while told.is_none() && Instant::now() < until {
+            told = app.poll_for_event().unwrap();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        server.answers.store(true, Ordering::SeqCst);
+        assert_eq!(answering.join().unwrap(), 1, "the paste is counted");
+        let Some(Event::SelectionNotify(told)) = told else {
+            panic!("The app waits for the X server to answer Nimble.");
+        };
+        assert_eq!(told.property, request.property);
+        let text = app
+            .get_property(false, window, told.property, AtomEnum::ANY, 0, 100)
+            .unwrap()
+            .reply()
+            .unwrap();
+        assert_eq!(text.value, b"the snippet");
+    }
+
+    #[test]
+    fn text_given_to_a_window_that_is_gone_is_not_counted_as_pasted() {
+        let Some((_, conn, root)) = SlowServer::connect() else {
+            return;
+        };
+        let mut clipboard = Clipboard::over(conn, root, Keys::X11).unwrap();
+        clipboard.snippet = Some(b"the snippet".to_vec());
+        clipboard.selections[0].owned = true;
+        let gone = clipboard.conn.generate_id().unwrap();
+        let request = SelectionRequestEvent {
+            response_type: 30,
+            sequence: 0,
+            time: 7,
+            owner: clipboard.window,
+            requestor: gone,
+            selection: clipboard.atoms.CLIPBOARD,
+            target: clipboard.atoms.UTF8_STRING,
+            property: clipboard.atoms.NIMBLE_SNIPPET,
+        };
+        clipboard.handle(Event::SelectionRequest(request));
+        assert_eq!(clipboard.reads.pasted, 0);
+    }
 }
