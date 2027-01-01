@@ -2833,6 +2833,11 @@ impl Desktop for AxDesktop {
                 },
             );
         }
+        self.raise_unfocused(id)
+    }
+
+    fn raise_unfocused(&self, id: WindowId) -> Result<(), String> {
+        let known = self.known.get(&id).ok_or("The window has closed.")?;
         let element = known.element.clone();
         let result = ax_write(&known.element, move || {
             perform_action(&element, &CFString::new("AXRaise"))
@@ -3041,20 +3046,25 @@ impl Desktop for AxDesktop {
         self.known.get(&id)?.number
     }
     fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+        self.front_to_back(candidates).first().copied()
+    }
+    fn front_to_back(&self, ids: &[WindowId]) -> Vec<WindowId> {
         use core_graphics::window::{
             create_window_list, kCGNullWindowID, kCGWindowListOptionOnScreenOnly,
         };
-        let numbers: HashMap<_, _> = candidates
+        let numbers: HashMap<_, _> = ids
             .iter()
             .filter_map(|&id| Some((self.window_number(id)?, id)))
             .collect();
         if numbers.is_empty() {
-            return None;
+            return Vec::new();
         }
-        let order = create_window_list(kCGWindowListOptionOnScreenOnly, kCGNullWindowID)?;
+        let order = create_window_list(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
         order
             .iter()
-            .find_map(|number| numbers.get(&*number).copied())
+            .flatten()
+            .filter_map(|number| numbers.get(&*number).copied())
+            .collect()
     }
     fn drag_frame(&self, id: WindowId) -> Option<Rect> {
         self.window_number(id)

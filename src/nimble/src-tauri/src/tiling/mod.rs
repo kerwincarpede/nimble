@@ -4,6 +4,7 @@ mod backend;
 pub mod built_in;
 pub(crate) mod drag;
 pub mod dropzone;
+mod float_order;
 pub mod gestures;
 mod glide;
 pub(crate) mod history;
@@ -3505,6 +3506,12 @@ pub trait Desktop: Send {
             let _ = self.raise(*id);
         }
     }
+    fn raise_unfocused(&self, id: WindowId) -> Result<(), String> {
+        self.raise(id)
+    }
+    fn front_to_back(&self, _: &[WindowId]) -> Vec<WindowId> {
+        Vec::new()
+    }
     fn raises_arrive_late(&self) -> bool {
         false
     }
@@ -3710,6 +3717,7 @@ pub struct Tiler {
     dialog_rules: DialogRules,
     key_display: Option<KeyDisplay>,
     focus_layout_fresh: Option<String>,
+    float_raises: float_order::FloatRaises,
 }
 
 /// A display with no window to focus that a key stepped onto. Keys act on it
@@ -3779,6 +3787,7 @@ impl Tiler {
             dialog_rules: DialogRules::default(),
             key_display: None,
             focus_layout_fresh: None,
+            float_raises: float_order::FloatRaises::default(),
         }
     }
 
@@ -6108,6 +6117,7 @@ impl Tiler {
                 let moves = self.engine.step(screens, &windows, config);
                 self.apply_moves(&moves, config);
                 self.record_tiles(&moves);
+                self.keep_floats_above(screens, &windows);
                 self.settle_history(screens);
                 self.observed = windows;
                 Ok(self.engine.tiled())
