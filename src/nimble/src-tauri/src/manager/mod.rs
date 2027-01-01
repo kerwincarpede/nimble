@@ -3493,7 +3493,9 @@ impl Manager {
                 state.desks.prune(known);
                 state.desks.update_exclusions(&tiler.observed, &config);
                 state.desks.update_placements(&tiler.observed, &config);
-                state.desks.note_shapes(|| tiler.shapes(&screens));
+                if !screens.is_empty() {
+                    state.desks.note_shapes(|| tiler.shapes(&screens));
+                }
                 adopt_reassigned(tiler, &mut state.desks, &screens);
                 if tiler.take_zone_placement_changed() {
                     save_layout(tiler, state, &screens, " after dropping a window");
@@ -10116,6 +10118,76 @@ mod tests {
         });
         assert_eq!(failed, Err("GNOME Shell did not answer.".into()));
         assert_eq!(*fake.reads.lock().unwrap(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn wayland_manager(
+        windows: Vec<crate::wayland::model::Window>,
+    ) -> (
+        Arc<crate::wayland::fake::Fake>,
+        Arc<Mutex<Observation>>,
+        Manager,
+        tempfile::TempDir,
+    ) {
+        use crate::wayland::fake::{desktop, display, frame};
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, desktop) = desktop(windows);
+        *fake.displays.lock().unwrap() = vec![
+            display(0, frame(0, 0, 1000, 800)),
+            display(1, frame(1000, 0, 800, 500)),
+        ];
+        *fake.focused.lock().unwrap() = 1;
+        let observation = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let seen = observation.clone();
+        let manager = Manager::with_config(
+            move || seen.lock().unwrap().clone(),
+            || {
+                let mut config = desks::Config::legacy();
+                config.named[1].id = "mail".into();
+                config.named[1].name = "Post".into();
+                Ok(config)
+            },
+            Box::new(desktop),
+        );
+        let journal = dir.path().join("recovery.json");
+        manager.update(|state| {
+            state.requested = true;
+            state.isolation = Isolation::open(Ok(journal));
+            true
+        });
+        manager.refresh();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        (fake, observation, manager, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nimble_waits_while_no_display_is_connected() {
+        use crate::wayland::fake::window;
+        let (fake, observation, manager, _dir) =
+            wayland_manager(vec![window(1, 40, "terminal"), window(2, 41, "browser")]);
+        let config = || {
+            crate::tiling::TilingConfig::from_namespace(Some(
+                &json!({"rules": [{"title": "terminal", "manage": "float"}]}),
+            ))
+            .unwrap()
+        };
+        let tick = || manager.tile(&mut config(), || Ok(config()));
+        tick();
+        let displays = std::mem::take(&mut *fake.displays.lock().unwrap());
+        let seen = std::mem::take(&mut observation.lock().unwrap().displays);
+        manager.refresh();
+        tick();
+
+        *fake.displays.lock().unwrap() = displays;
+        observation.lock().unwrap().displays = seen;
+        manager.refresh();
+        tick();
+        assert_eq!(manager.state.lock().unwrap().tiling_error, None);
+        assert_eq!(manager.state.lock().unwrap().desks.member(1), Some("1"));
     }
 
     #[test]

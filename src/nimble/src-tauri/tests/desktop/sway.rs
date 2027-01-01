@@ -145,6 +145,9 @@ pub const CASES: &[(&str, Case)] = &[
         "Sway: a fullscreen window stays fullscreen after a Workspace switch and back",
         || on_sway(fullscreen_after_switch),
     ),
+    ("Sway: Nimble waits while no display is connected", || {
+        on_sway(no_display)
+    }),
     (
         "Sway: sending a window away and straight back keeps it tiled",
         || on_sway(wayland::send_and_back),
@@ -416,6 +419,30 @@ fn fullscreen_after_switch(shell: &dyn Shell) -> Result<(), String> {
         return Err("Window 3 left fullscreen after the switch back.".into());
     }
     Ok(())
+}
+
+fn no_display(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed_with_rules(
+        "\n[[rules]]\ntitle = \"Test window 1\"\nmanage = \"float\"\n",
+    )?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let status = |tiled: usize| {
+        wait_until(&format!("{tiled} windows are tiled"), || {
+            Ok(nimble.cli(&["status"])?["tiledWindows"] == tiled)
+        })
+        .map_err(|error| wayland::explain(shell, &error))
+    };
+    status(2)?;
+    swaymsg(&["-r", "output * disable"])?;
+    std::thread::sleep(Duration::from_secs(4));
+    let waiting = nimble.cli(&["status"]);
+    swaymsg(&["-r", "output * enable"])?;
+    drawn("HEADLESS-2")?;
+    waiting?;
+    status(2)?;
+    wait_until("every window is back", || {
+        wayland::all_shown(shell, &wayland::numbers(3))
+    })
 }
 
 fn highlight_after_unplug(shell: &dyn Shell) -> Result<(), String> {
