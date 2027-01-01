@@ -663,6 +663,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "X11 a mirrored display keeps Workspaces apart",
+        x11_mirrored_display,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "X11 bar stays when Nimble's own window covers the display",
         x11_bar_own_fullscreen,
     ),
@@ -745,6 +750,19 @@ fn x11_choosing_hidden_windows() -> Result<(), String> {
         expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_mirrored_display() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed_with_bars_on("LAPTOP=1280x800+0+0 PROJECTOR=1280x800+0+0")?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let [first, second] = [1, 2].map(title);
+    system.focus(&second)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    expect_workspace(&system, &nimble, "2", &[&second], &[&first])
 }
 
 #[cfg(target_os = "linux")]

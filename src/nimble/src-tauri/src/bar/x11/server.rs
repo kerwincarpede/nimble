@@ -15,7 +15,7 @@ use super::geometry::has_fullscreen;
 use crate::bar::front_app::FrontApp;
 use crate::tiling::Rect;
 use crate::tiling::x11_desktop::top_level;
-use crate::x11_displays::{self, Output, Strut};
+use crate::x11_displays::{self, Strut};
 
 x11rb::atom_manager! {
     pub(super) Atoms: AtomCookies {
@@ -259,7 +259,9 @@ impl Connected {
     pub(super) fn measure(&self) -> Option<(View, BTreeSet<u32>)> {
         let found = x11_displays::read(&self.conn, self.root, &self.displays).ok()?;
         let (windows, bounds): (BTreeSet<u32>, Vec<Rect>) = self.fullscreen().into_iter().unzip();
-        let areas = distinct(found.outputs.clone())
+        let mut outputs = found.outputs.clone();
+        outputs.sort_by_key(|output| !output.primary);
+        let areas = outputs
             .into_iter()
             .map(|output| Area {
                 clear: found.beside_other_panels(output.bounds),
@@ -400,17 +402,6 @@ fn rectangles(areas: &[Rect]) -> Vec<Rectangle> {
         .collect()
 }
 
-fn distinct(mut outputs: Vec<Output>) -> Vec<Output> {
-    outputs.sort_by_key(|output| !output.primary);
-    let mut kept: Vec<Output> = Vec::new();
-    for output in outputs {
-        if !kept.iter().any(|other| other.bounds == output.bounds) {
-            kept.push(output);
-        }
-    }
-    kept
-}
-
 fn app_name(class: &[u8]) -> Option<String> {
     let mut parts = class
         .split(|byte| *byte == 0)
@@ -423,31 +414,6 @@ fn app_name(class: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn output(id: &str, x: i32, primary: bool) -> Output {
-        Output {
-            id: id.into(),
-            output: 0,
-            bounds: Rect {
-                x,
-                y: 0,
-                width: 1920,
-                height: 1080,
-            },
-            primary,
-        }
-    }
-
-    #[test]
-    fn mirrored_displays_share_one_bar() {
-        let shown = distinct(vec![
-            output("HDMI-1", 0, false),
-            output("eDP-1", 0, true),
-            output("DP-2", 1920, false),
-        ]);
-        let ids: Vec<_> = shown.iter().map(|output| output.id.as_str()).collect();
-        assert_eq!(ids, ["eDP-1", "DP-2"]);
-    }
 
     #[test]
     fn the_front_app_is_named_by_its_window_class() {

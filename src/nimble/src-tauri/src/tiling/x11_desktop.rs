@@ -1842,7 +1842,7 @@ fn display_topology(x: &Connected) -> Result<Topology, String> {
         return Err("No display is available for Workspace recovery.".into());
     }
     topology.sort_unstable_by_key(|&(id, _)| id);
-    Ok(topology)
+    Ok(x11::without_mirrors(topology))
 }
 
 /// The tiling window manager running in this X11 session, if any, from the

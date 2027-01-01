@@ -374,6 +374,16 @@ pub(crate) fn reached(frame: Rect, target: Rect) -> bool {
         && frame.height <= target.height + 2
 }
 
+pub(crate) fn without_mirrors(topology: Vec<(u32, Rect)>) -> Vec<(u32, Rect)> {
+    let mut kept: Vec<(u32, Rect)> = Vec::new();
+    for (id, bounds) in topology {
+        if kept.iter().all(|(_, other)| *other != bounds) {
+            kept.push((id, bounds));
+        }
+    }
+    kept
+}
+
 pub(crate) fn all_reached(targets: &[(u32, Rect)], now: &[Option<Rect>]) -> bool {
     targets
         .iter()
@@ -864,6 +874,15 @@ mod tests {
             &[(1, target), (2, target)],
             &[Some(target), Some(away)]
         ));
+    }
+
+    #[test]
+    fn a_mirrored_display_is_listed_once() {
+        let (left, right) = (rect(0, 0, 800, 600), rect(800, 0, 800, 600));
+        assert_eq!(
+            without_mirrors(vec![(1, left), (2, left), (3, right)]),
+            [(1, left), (3, right)]
+        );
     }
 
     #[test]
