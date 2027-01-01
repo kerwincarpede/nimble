@@ -2632,7 +2632,11 @@ impl Manager {
         if _layout_change.is_none() {
             _layout_change = tiler.desktop().layout_change();
         }
-        let mut overlay_error = None;
+        let (overlay_moves, transfers) = switch
+            .moves
+            .iter()
+            .copied()
+            .partition::<Vec<_>, _>(|movement| desks.member(movement.id).is_none());
         if let Some(topology) = &topology {
             let view = desks.view(&screens);
             let candidates = tiler.isolation_candidates(&effective_config);
@@ -2694,27 +2698,21 @@ impl Manager {
                 .copied()
                 .collect::<Vec<_>>();
             tiler.record_transfers(&transferred);
-            let overlay_moves = switch
-                .moves
-                .iter()
-                .filter(|movement| !view.members.contains_key(&movement.id))
-                .copied()
-                .collect::<Vec<_>>();
-            if let Err(error) = tiler.place(&overlay_moves, &screens) {
-                overlay_error = Some(match tiler.undo(&overlay_moves) {
-                    Ok(()) => error,
-                    Err(undo) => format!(
-                        "{error} Could not undo the transfer: {undo} Choose Bring all windows back to retry recovery."
-                    ),
-                });
-            }
-        } else if let Err(error) = tiler.place(&switch.moves, &screens) {
-            return match tiler.undo(&switch.moves) {
+        } else if let Err(error) = tiler.place(&transfers, &screens) {
+            return match tiler.undo(&transfers) {
                 Ok(()) => Err(error),
                 Err(undo) => Err(format!(
                     "{error} Could not undo the transfer: {undo} Choose Bring all windows back to retry recovery."
                 )),
             };
+        }
+        let stale = tiler.desktop().stale();
+        let overlay_moves = overlay_moves
+            .into_iter()
+            .filter(|movement| !stale.contains(&movement.id))
+            .collect::<Vec<_>>();
+        if tiler.place(&overlay_moves, &screens).is_err() {
+            let _ = tiler.undo(&overlay_moves);
         }
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         self.bar_rows.show_early(|| desks.bar_rows(&screens));
@@ -2816,7 +2814,7 @@ impl Manager {
             DeskRequest::Window { .. } => focus_result?,
             _ => drop(focus_result),
         }
-        overlay_error.map_or(Ok(DeskOutcome::Done), Err)
+        Ok(DeskOutcome::Done)
     }
 
     #[cfg(test)]
@@ -3479,6 +3477,7 @@ impl Manager {
             active: state.tiling(),
         };
         let mut tick_focus = None;
+        let mut follow_error = None;
         let result = tiler.run(command, &screens, &config).and_then(|tiled| {
             tick_focus = tiler.tick_focus();
             if state.ownership() == Ownership::Manager
@@ -3534,13 +3533,16 @@ impl Manager {
                 }
                 if !state.paused {
                     state.desks.set_laid_out(tiler.windows_in_strips());
-                    let mut moves = state
-                        .desks
-                        .follow(&screens, &tiler.managed_observed(&config));
+                    let stale = tiler.desktop().stale();
+                    let mut moves = state.desks.follow_answering(
+                        &screens,
+                        &tiler.managed_observed(&config),
+                        &stale,
+                    );
                     moves.retain(|m| {
                         !tiler.just_tiled(m.id) && state.isolation.parked_frame(m.id).is_none()
                     });
-                    tiler.place(&moves, &screens)?;
+                    follow_error = tiler.place(&moves, &screens).err();
                 }
                 if let Some(topology) = &topology {
                     Self::report_desk_visibility(state, tiler, &screens, topology);
@@ -3560,7 +3562,7 @@ impl Manager {
                 error = Some(e);
             }
         }
-        state.tiling_error = error;
+        state.tiling_error = error.or(follow_error);
         let pointer_moves = tiler.desktop().pointer_moves();
         let pointer_changed = pointer_moves != state.pointer_moves;
         state.pointer_moves = pointer_moves;
@@ -8162,6 +8164,83 @@ mod tests {
         assert_eq!(journey.workspace(), "2");
         assert!(journey.in_view(2) && journey.in_view(3));
         assert!(!journey.in_view(1));
+    }
+
+    fn open_overlay_on_the_first_display(journey: &FocusJourney) {
+        journey.desktop.lock().unwrap().windows.extend([
+            observed_win(4, "com.example.Side", "Side", 1100, 60, 300, 300),
+            observed_win(9, "com.example.Whispr", "OpenWhispr", 300, 300, 200, 80),
+        ]);
+        journey.wait_and_tick();
+        journey.focus(4);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("6"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(journey.parked(2));
+    }
+
+    #[test]
+    fn an_overlay_busy_as_focus_crosses_displays_follows_later_and_keeps_workspaces_hidden() {
+        for noticed in [false, true] {
+            let journey = FocusJourney::start();
+            open_overlay_on_the_first_display(&journey);
+            let written = {
+                let mut desktop = journey.desktop.lock().unwrap();
+                desktop.focused = Some(4);
+                desktop.motion.immovable = Some(9);
+                if noticed {
+                    desktop.stale = [9].into();
+                }
+                desktop.written.len()
+            };
+            journey.wait_and_tick();
+            assert!(journey.parked(2) && !journey.in_view(2));
+            {
+                let mut desktop = journey.desktop.lock().unwrap();
+                let tried = desktop.written[written..].iter().any(|m| m.id == 9);
+                assert_eq!(tried, !noticed);
+                desktop.motion.immovable = None;
+                desktop.stale.clear();
+            }
+            for _ in 0..3 {
+                journey.wait_and_tick();
+            }
+            assert!(frame_in(&journey.desktop, 9).x >= 1000);
+            assert!(journey.parked(2) && !journey.in_view(2));
+        }
+    }
+
+    #[test]
+    fn an_overlay_that_keeps_its_place_is_left_there_and_lets_workspaces_switch() {
+        let journey = FocusJourney::start();
+        open_overlay_on_the_first_display(&journey);
+        journey.desktop.lock().unwrap().motion.immovable = Some(9);
+        let tries = || {
+            let desktop = journey.desktop.lock().unwrap();
+            desktop.written.iter().filter(|m| m.id == 9).count()
+        };
+        journey.focus(4);
+        for _ in 0..4 {
+            journey.wait_and_tick();
+        }
+        let given_up = tries();
+        journey.wait_and_tick();
+        assert_eq!(tries(), given_up);
+        assert!(journey.parked(2) && !journey.in_view(2));
+
+        for (workspace, hidden) in [("7", 2), ("2", 1), ("7", 1), ("1", 2)] {
+            journey.switch(workspace);
+            journey.wait_and_tick();
+            assert_eq!(journey.workspace(), workspace);
+            assert!(
+                journey.parked(hidden) && !journey.in_view(hidden),
+                "{workspace}"
+            );
+        }
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
     }
 
     #[test]
