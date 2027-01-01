@@ -605,7 +605,12 @@ const focusOn = (id, type) => {
 };
 
 /* ---------- Chapters follow the scroll ---------- */
-let wanted = null; // what someone chose from another section, for when that section arrives
+// What someone chose from another section, for when that section arrives. Scrolling somewhere else drops it.
+let wanted = null;
+const forget = (e) => {
+  if (e.type !== 'keydown' || ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab'].includes(e.key)) wanted = null;
+};
+['wheel', 'touchstart', 'keydown'].forEach((type) => addEventListener(type, forget, { capture: true, passive: true }));
 const enter = (ch) => {
   const first = !st.ch,
     from = st.ch;
@@ -645,10 +650,10 @@ const enter = (ch) => {
       openMenu();
       st.auto = true;
     }, 520);
-  const todo = wanted?.ch === ch && scroller?.target === ch ? wanted.then : null;
-  wanted = null;
-  if (todo) {
-    todo();
+  if (wanted?.ch === ch) {
+    const { then } = wanted;
+    wanted = null;
+    then();
     return;
   }
   if (ch === 'hyper' && !st.shown) enter.t = setTimeout(showHyper, 700);
@@ -1746,6 +1751,36 @@ const inside = () =>
 const outside = () => $$(TABS).filter((n) => !space.contains(n) && (n.matches('.gate') || seen(n))),
   gates = {};
 let heading = 0;
+// Focus moves first, and the page follows if the windows come to rest with the control out of sight.
+const reach = (n) => {
+  n.focus({ preventScroll: true });
+  clearTimeout(reach.t);
+  const until = performance.now() + 1200;
+  let was = NaN;
+  const look = () => {
+    // A bar that shrinks for this section can drop the control that had the focus.
+    if (document.activeElement === document.body && !seen(n)) {
+      const [first] = inside();
+      if (first) reach(first);
+      return;
+    }
+    if (document.activeElement !== n) return;
+    const r = n.getBoundingClientRect();
+    if (Math.abs(r.top - was) > 0.5 || Number.isNaN(was)) {
+      was = r.top;
+      reach.t = setTimeout(look, 120);
+      return;
+    }
+    const head = $('header').getBoundingClientRect().bottom + 8,
+      low = r.bottom - innerHeight + 16,
+      by = r.top < head ? r.top - head : low > 0 ? Math.min(low, r.top - head) : 0;
+    if (performance.now() < until) reach.t = setTimeout(look, 200);
+    if (Math.abs(by) < 1) return;
+    root.classList.remove('snaps'); // the page would go straight back
+    scrollBy({ top: by, behavior: W.reduced ? 'instant' : 'smooth' });
+  };
+  look();
+};
 CH.forEach((id) => {
   const g = (gates[id] = div('gate'));
   g.tabIndex = 0;
@@ -1754,8 +1789,9 @@ CH.forEach((id) => {
     const f = e.relatedTarget,
       back = heading ? heading < 0 : f && g.compareDocumentPosition(f) & 4 && !space.contains(f);
     heading = 0;
+    const top = id === 'home' ? 0 : $(`#${id}`).offsetTop;
+    if (Math.abs(scrollY - top) > 1) scrollTo({ top, behavior: 'instant' });
     if (st.ch !== id) {
-      scrollTo({ top: id === 'home' ? 0 : $(`#${id}`).offsetTop, behavior: 'instant' });
       if (st.ch !== id) enter(id);
       if (id === 'zones') {
         const z = zones2.objs.zo,
@@ -1766,7 +1802,7 @@ CH.forEach((id) => {
       }
     }
     const all = inside();
-    if (all.length) (back ? all.at(-1) : all[0]).focus({ preventScroll: true });
+    if (all.length) reach(back ? all.at(-1) : all[0]);
     else over(back ? -1 : 1);
   });
 });
@@ -1783,7 +1819,7 @@ space.addEventListener('keydown', (e) => {
   if (i < 0) return;
   e.preventDefault();
   const n = all[i + (e.shiftKey ? -1 : 1)];
-  if (n) n.focus({ preventScroll: true });
+  if (n) reach(n);
   else over(e.shiftKey ? -1 : 1);
 });
 [edge0, edge1].forEach((g) =>
