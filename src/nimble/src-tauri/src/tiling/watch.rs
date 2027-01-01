@@ -2,7 +2,7 @@ use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
     ptr,
-    sync::Once,
+    sync::{Mutex, Once},
     time::{Duration, Instant},
 };
 
@@ -48,11 +48,57 @@ const MODIFIER_STATE: i32 = if cfg!(feature = "simulated-keys") {
 const GEOMETRY: *mut c_void = ptr::null_mut();
 const LIFECYCLE: *mut c_void = ptr::without_provenance_mut(1);
 const DESTROYED: *mut c_void = ptr::without_provenance_mut(2);
+const RESIZED: *mut c_void = ptr::without_provenance_mut(3);
+const HAND_LIFE: Duration = Duration::from_secs(3);
 
 /// Whether a button is down. The move key's event tap swallows the press,
 /// so a move-key drag counts too.
 pub(crate) fn button_down() -> bool {
     super::pointer::dragging() || unsafe { CGEventSourceButtonState(0, 0) }
+}
+
+struct Resized {
+    element: CFType,
+    at: Instant,
+}
+
+unsafe impl Send for Resized {}
+
+#[derive(Default)]
+struct ByHand(Vec<Resized>);
+
+impl ByHand {
+    fn note(&mut self, element: CFType, at: Instant) {
+        self.0
+            .retain(|held| held.element != element && at.duration_since(held.at) < HAND_LIFE);
+        self.0.push(Resized { element, at });
+    }
+
+    fn keep(&mut self, now: Instant) {
+        self.0
+            .retain(|held| now.duration_since(held.at) < HAND_LIFE);
+        for held in &mut self.0 {
+            held.at = now;
+        }
+    }
+
+    fn holds(&self, element: &CFType, now: Instant) -> bool {
+        self.0
+            .iter()
+            .any(|held| held.element == *element && now.duration_since(held.at) < HAND_LIFE)
+    }
+}
+
+static BY_HAND: Mutex<ByHand> = Mutex::new(ByHand(Vec::new()));
+
+pub(super) fn resized_by_hand<'a, T>(
+    windows: impl Iterator<Item = (T, &'a CFType)>,
+) -> impl Iterator<Item = T> {
+    let held = BY_HAND.lock().unwrap_or_else(|held| held.into_inner());
+    let now = Instant::now();
+    windows
+        .filter(move |(_, element)| held.holds(element, now))
+        .map(|(id, _)| id)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -82,9 +128,15 @@ unsafe extern "C" fn on_notification(
     }
     let _ = HEARD.try_with(|heard| {
         let mut pending = heard.get();
-        if tag == GEOMETRY {
+        if tag == GEOMETRY || tag == RESIZED {
             pending.geometry = true;
             if !element.is_null() && button_down() {
+                if tag == RESIZED
+                    && let Ok(mut held) = BY_HAND.lock()
+                {
+                    let element = unsafe { CFType::wrap_under_get_rule(element) };
+                    held.note(element, Instant::now());
+                }
                 let _ = MOVED.try_with(|moved| {
                     moved.replace(Some(unsafe { CFType::wrap_under_get_rule(element) }));
                 });
@@ -153,7 +205,7 @@ impl Settling {
 
 const NOTIFICATIONS: [(&str, *mut c_void); 6] = [
     ("AXWindowMoved", GEOMETRY),
-    ("AXWindowResized", GEOMETRY),
+    ("AXWindowResized", RESIZED),
     ("AXWindowCreated", LIFECYCLE),
     ("AXUIElementDestroyed", DESTROYED),
     ("AXWindowMiniaturized", LIFECYCLE),
@@ -285,6 +337,9 @@ fn run(wanted: &dyn Fn() -> bool) {
         }
         unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode as *const c_void, SLICE, 0) };
         let down = button_down();
+        if down && let Ok(mut held) = BY_HAND.lock() {
+            held.keep(Instant::now());
+        }
         let heard = HEARD.with(Cell::take);
         let moved = MOVED.with(RefCell::take);
         settling.hear(heard, Instant::now());
@@ -329,6 +384,26 @@ mod tests {
         assert_eq!(asked, vec![0]);
         assert!(missing.is_empty());
         assert_eq!(register_missing(&all[..2], |_| -25204), (vec![0, 1], false));
+    }
+
+    #[test]
+    fn a_window_counts_as_resized_by_hand_for_three_seconds() {
+        use core_foundation::{base::TCFType, string::CFString};
+        let element = |name: &str| CFString::new(name).as_CFType();
+        let start = Instant::now();
+        let mut held = ByHand::default();
+        held.note(element("first"), start);
+        held.note(element("second"), start + Duration::from_secs(2));
+        let now = start + Duration::from_secs(2);
+        assert!(held.holds(&element("first"), now));
+        assert!(!held.holds(&element("other"), now));
+        let later = start + HAND_LIFE;
+        assert!(!held.holds(&element("first"), later));
+        assert!(held.holds(&element("second"), later));
+        held.note(element("second"), later);
+        assert_eq!(held.0.len(), 1);
+        held.keep(later + Duration::from_secs(2));
+        assert!(held.holds(&element("second"), later + Duration::from_secs(4)));
     }
 
     #[test]

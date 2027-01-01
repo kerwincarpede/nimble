@@ -41,6 +41,10 @@ impl Listener {
         self.take(&header, Message::Moved, token, json);
     }
 
+    fn resized(&self, #[zbus(header)] header: zbus::message::Header<'_>, token: &str, json: &str) {
+        self.take(&header, Message::Resized, token, json);
+    }
+
     fn done(&self, #[zbus(header)] header: zbus::message::Header<'_>, token: &str, json: &str) {
         self.take(&header, Message::Done, token, json);
     }

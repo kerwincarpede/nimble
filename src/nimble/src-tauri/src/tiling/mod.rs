@@ -304,6 +304,7 @@ struct Tracked {
     retries: u8,
     float_moved: bool,
     learned: bool,
+    sent_back: Option<(std::time::Instant, u8)>,
     resting_size: Option<(i32, i32)>,
     waiting: bool,
     smallest: (i32, i32),
@@ -342,6 +343,19 @@ impl Tracked {
         self.retries = 0;
         self.learned = false;
         self.resting_size = None;
+    }
+
+    fn send_back(&mut self) -> bool {
+        let (since, times) = self
+            .sent_back
+            .filter(|(since, _)| since.elapsed() < SEND_BACK_LIFE)
+            .unwrap_or_else(|| (std::time::Instant::now(), 0));
+        let again = times < SEND_BACKS;
+        self.sent_back = Some((since, times.saturating_add(1)));
+        self.settled = false;
+        self.learned = false;
+        self.retries = if again { 1 } else { RETRIES };
+        again
     }
 
     fn resting_place(&self) -> Option<Rect> {
@@ -394,6 +408,7 @@ impl Tracked {
             retries: 0,
             float_moved: false,
             learned: false,
+            sent_back: None,
             resting_size: None,
             waiting: false,
             smallest: (frame.width, frame.height),
@@ -403,6 +418,8 @@ impl Tracked {
 }
 
 const RETRIES: u8 = 2;
+const SEND_BACKS: u8 = 4;
+const SEND_BACK_LIFE: std::time::Duration = std::time::Duration::from_secs(3);
 
 fn resized(frame: Rect, target: Rect) -> bool {
     (frame.width - target.width).abs() > TOLERANCE
@@ -562,6 +579,7 @@ pub struct Engine {
     covering: BTreeSet<WindowId>,
     finished: Vec<(WindowId, Rect)>,
     by_hand: Option<BTreeSet<WindowId>>,
+    unshown: BTreeSet<WindowId>,
     alive: BTreeSet<WindowId>,
     minimised: strip::Minimised,
     held: bool,
@@ -1444,8 +1462,6 @@ impl Engine {
         ids
     }
 
-    /// Saves the layout of each tree whose windows are all in `closed`, which
-    /// is sorted, and returns the keys of those trees.
     fn save_emptied(
         &mut self,
         screens: &[Screen],
@@ -1568,6 +1584,10 @@ impl Engine {
             member,
             dropped,
         )
+    }
+
+    fn waits_to_show(&self, id: WindowId) -> bool {
+        self.unshown.contains(&id) && !self.windows.contains_key(&id) && !self.parked.contains(&id)
     }
 
     fn refresh_tiles(
@@ -1956,7 +1976,7 @@ impl Engine {
         }
         let mut ordered: Vec<&Observed> = observed
             .iter()
-            .filter(|w| !excluded.contains(&w.id))
+            .filter(|w| !excluded.contains(&w.id) && !self.waits_to_show(w.id))
             .collect();
         if !ordered.is_sorted_by_key(|w| w.id) {
             ordered.sort_by_key(|w| w.id);
@@ -2450,10 +2470,8 @@ impl Engine {
                 && self.dropped.as_ref().is_none_or(|drop| drop.id != id)
                 && resized(window.frame, place)
                 && self.desks.display(&key) == here
+                && tracked.send_back()
             {
-                tracked.settled = false;
-                tracked.learned = false;
-                tracked.retries = 1;
                 again.push(Move { id, frame: target });
             } else if tracked.settled {
                 tracked.unsettle();
@@ -3671,6 +3689,9 @@ pub trait Desktop: Send {
     fn resized_by_hand(&self) -> Option<BTreeSet<WindowId>> {
         None
     }
+    fn unshown(&self) -> BTreeSet<WindowId> {
+        BTreeSet::new()
+    }
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
         Vec::new()
     }
@@ -4391,6 +4412,7 @@ impl Tiler {
         self.engine.gliding = self.desktop.gliding();
         self.engine.covering = self.desktop.covering();
         self.engine.by_hand = self.desktop.resized_by_hand();
+        self.engine.unshown = self.desktop.unshown();
         self.engine.alive = self.desktop.known_ids().unwrap_or_default();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, &windows, config);
@@ -4624,6 +4646,14 @@ impl Tiler {
             .map(|window| window.id)
             .filter(|id| !self.engine.seen.contains(id))
             .collect()
+    }
+
+    pub(crate) fn unshown(&self) -> BTreeSet<WindowId> {
+        if self.active {
+            self.desktop.unshown()
+        } else {
+            BTreeSet::new()
+        }
     }
 
     /// Whether the user holds a tiled window. On the first pickup, with the
@@ -5003,6 +5033,7 @@ impl Tiler {
         self.engine.gliding = self.desktop.gliding();
         self.engine.covering = self.desktop.covering();
         self.engine.by_hand = self.desktop.resized_by_hand();
+        self.engine.unshown = self.desktop.unshown();
         self.engine.alive = self.desktop.known_ids().unwrap_or_default();
         self.engine.finished = self.desktop.finished_glides();
         let moves = self.engine.step(screens, observed, config);
@@ -6091,6 +6122,7 @@ impl Tiler {
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.covering = self.desktop.covering();
                 self.engine.by_hand = self.desktop.resized_by_hand();
+                self.engine.unshown = self.desktop.unshown();
                 self.engine.alive = self.desktop.known_ids().unwrap_or_default();
                 self.engine.finished = self.desktop.finished_glides();
                 if self.desktop.keeps() {
@@ -14536,6 +14568,83 @@ mod tests {
 
             let order = scenario.engine.trees["A"].windows();
             assert_eq!(order, vec![3, 2, 4, 1], "noted first: {noted_first}");
+        }
+    }
+
+    #[test]
+    fn a_window_that_takes_its_own_size_a_moment_late_leaves_the_others_even() {
+        for own in [(700, 600), (300, 600), (400, 300)] {
+            let mut scenario = Scenario::new(
+                vec![screen("A", "Built-in", rect(0, 0, 1600, 600), true)],
+                [1, 2]
+                    .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                    .into(),
+                no_gaps(),
+            );
+            scenario.engine.by_hand = Some(BTreeSet::new());
+            for _ in 0..3 {
+                scenario.step();
+            }
+            let even = scenario.step().1;
+            for _ in 0..3 {
+                scenario
+                    .windows
+                    .push(window(3, "Password", rect(600, 100, own.0, own.1)));
+                scenario.step();
+                let mut moves = Vec::new();
+                for _ in 0..40 {
+                    let asked = scenario.windows[2].frame;
+                    moves = scenario.step().0;
+                    let now = &mut scenario.windows[2].frame;
+                    if *now == asked {
+                        now.x += (now.width - own.0) / 2;
+                        (now.width, now.height) = own;
+                    }
+                }
+                assert!(moves.is_empty(), "the window takes {own:?}: {moves:?}");
+                scenario.windows.pop();
+                for _ in 0..3 {
+                    scenario.step();
+                }
+                let frames = scenario.step().1;
+                assert!(
+                    even.iter().all(|(id, tile)| frames[id].near(*tile, 2)),
+                    "the window takes {own:?}: {frames:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tiles_stay_equal_when_the_system_puts_windows_back_after_the_screen_area_changes() {
+        let areas = [(25, 575), (0, 600)].map(|(y, height)| rect(0, y, 1000, height));
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", areas[0], true)],
+            [1, 2]
+                .map(|id| window(id, "Editor", rect(10 * id as i32, 40, 300, 300)))
+                .into(),
+            no_gaps(),
+        );
+        scenario.engine.by_hand = Some(BTreeSet::new());
+        for _ in 0..3 {
+            scenario.step();
+        }
+        for area in [areas[1], areas[0], areas[1]] {
+            scenario.screens = vec![screen("A", "Built-in", area, true)];
+            for late in [false, true] {
+                if late {
+                    scenario.step();
+                }
+                scenario.windows[0].frame = rect(0, area.y, 87, 300);
+                scenario.windows[1].frame = rect(87, area.y, 913, 300);
+                for _ in 0..4 {
+                    scenario.step();
+                }
+                let (_, frames) = scenario.step();
+                let half = |x| rect(x, area.y, 500, area.height);
+                assert_eq!(frames[&1], half(0), "late: {late}");
+                assert_eq!(frames[&2], half(500), "late: {late}");
+            }
         }
     }
 

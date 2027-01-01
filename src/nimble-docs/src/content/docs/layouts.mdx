@@ -69,9 +69,9 @@ Before you let go, a highlight covers the window you’d swap with, or the half 
 
 On Windows, a tiled window you let go at a screen edge goes back to its tile instead of staying snapped. Your Windows Snap settings don't change.
 
-On Windows, maximising a tiled window with its **Maximise** button, a double-click on its title bar or `Win ↑` fills the display and leaves the other tiles where they are. Restore it and it goes back to its own tile.
+On Windows and Linux, maximising a tiled window with its **Maximise** button, a double-click on its title bar or your desktop's own key, such as `Win ↑`, fills the display and leaves the other tiles where they are. Restore it and it goes back to its own tile. On KDE Plasma this needs Plasma 6.3; on earlier versions the window goes back to its tile at once.
 
-On Windows, an app that resizes its own tiled window goes back to its tile. Drag the border to change its size.
+An app that resizes its own tiled window goes back to its tile, and so does a window your desktop moves with its own tiling keys, such as `Meta ←` on KDE. Drag the border to change its size. Sway and Hyprland don't tell Nimble who changed a size, so there a tiled window that changes its size more than a second after Nimble placed it keeps the new one.
 
 In Tiles, a window you minimise gives its space to the others. Restore it and it goes back to its own place at its own size. In Zones it goes back to its zone, and in Main and stack to the main area or its place in the stack. A window you float and tile again does the same. When you visit another virtual desktop, or show the desktop with `Win D` and press it again, your tiles come back in the same order and sizes.
 

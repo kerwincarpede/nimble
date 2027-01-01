@@ -546,17 +546,17 @@ pub const CASES: &[(&str, Case)] = &[
         "a minimised tile comes back to its own place",
         crate::drag_cases::minimised,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "an app that resizes itself goes back to its tile",
         crate::drag_cases::resized_by_its_app,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a maximised tile leaves the other alone and comes back to its own",
         crate::drag_cases::maximised,
     ),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a tile maximised after a glide leaves the other alone",
         crate::drag_cases::maximised_after_a_glide,

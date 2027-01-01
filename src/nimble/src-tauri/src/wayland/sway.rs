@@ -161,6 +161,8 @@ fn collect(node: Node, workspace: &Workspace, floating: bool, found: &mut Vec<He
                 resizable: true,
                 fixed_size: false,
                 fullscreen: node.fullscreen_mode != 0,
+                maximised: false,
+                resized_by_hand: None,
                 nimble: pid == workspace.own,
                 current_workspace: Some(workspace.showing || hidden_by_nimble || cut),
                 shown: Some(true),

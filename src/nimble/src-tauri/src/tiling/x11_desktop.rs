@@ -131,7 +131,8 @@ pub(crate) struct X11Desktop {
     homes: BTreeMap<WindowId, Rect>,
     /// The frame Nimble last asked each window to take.
     requested_frames: BTreeMap<WindowId, Rect>,
-    /// Listed windows that were fullscreen at the last scan.
+    /// Listed windows that were fullscreen, or maximised after Nimble placed
+    /// them, at the last scan.
     covering: BTreeSet<WindowId>,
     glides: Glides<X11Glider>,
     app: Option<tauri::AppHandle>,
@@ -318,6 +319,8 @@ impl Connected {
             transient: transient.first().is_some_and(|owner| *owner != 0),
             skip_taskbar: states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR),
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
+            maximised: states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_HORZ)
+                && states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_VERT),
             hidden: states.contains(&self.atoms._NET_WM_STATE_HIDDEN),
             desktop,
             fixed_size: false,
@@ -336,6 +339,8 @@ impl Connected {
                 .is_some_and(|owner| owner != 0),
             skip_taskbar: states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR),
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
+            maximised: states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_HORZ)
+                && states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_VERT),
             hidden: states.contains(&self.atoms._NET_WM_STATE_HIDDEN),
             desktop: self.first(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL),
             fixed_size: false,
@@ -943,7 +948,9 @@ impl X11Desktop {
             if candidate.listed(current, hidden)
                 || (dialog && candidate.listed_dialog(current, hidden))
             {
-                if candidate.fullscreen {
+                if candidate.fullscreen
+                    || (candidate.maximised && self.requested_frames.contains_key(&id))
+                {
                     self.covering.insert(id);
                 }
                 listed.push((window, known, fixed_size, dialog));
@@ -1003,6 +1010,10 @@ impl Desktop for X11Desktop {
 
     fn covering(&self) -> BTreeSet<WindowId> {
         self.covering.clone()
+    }
+
+    fn resized_by_hand(&self) -> Option<BTreeSet<WindowId>> {
+        super::x11_watch::held_by_hand()
     }
 
     fn set_dialog_rules(&mut self, rules: super::DialogRules) {

@@ -15,6 +15,10 @@ use crate::{
 type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
+    (
+        "KDE: the desktop's own tile and maximise keys leave the neighbour alone",
+        || on_kwin(|shell| wayland::desktop_keys(shell, tile_left, maximise)),
+    ),
     ("KDE Plasma: Workspace layouts", || {
         on_kwin(wayland::layouts)
     }),
@@ -91,6 +95,9 @@ pub const CASES: &[(&str, Case)] = &[
 ];
 
 pub const DRAWN_CASES: &[(&str, Case)] = &[
+    ("KDE: dragging a border shares the space", || {
+        on_kwin(|shell| wayland::border_drag(shell, 1, drag))
+    }),
     (
         "KDE Plasma: a snippet is copied when Nimble can't press keys",
         || on_kwin(wayland::snippet_copy),
@@ -432,6 +439,29 @@ fn xdotool(args: &[&str]) -> Result<(), String> {
     } else {
         Err(format!("xdotool {} failed.", args.join(" ")))
     }
+}
+
+fn tile_left(title: &str) -> Result<(), String> {
+    tell(
+        title,
+        "workspace.activeWindow = window;\nworkspace.slotWindowQuickTileLeft();",
+    )
+}
+
+fn maximise(title: &str, on: bool) -> Result<(), String> {
+    tell(title, &format!("window.setMaximize({on}, {on});"))
+}
+
+fn drag(from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
+    pointer_to(from.0, from.1)?;
+    xdotool(&["mousedown", "1"])?;
+    for step in 1..=12 {
+        std::thread::sleep(Duration::from_millis(20));
+        let along = |from: i32, to: i32| from + (to - from) * step / 12;
+        pointer_to(along(from.0, to.0), along(from.1, to.1))?;
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    xdotool(&["mouseup", "1"])
 }
 
 fn escape() -> Result<(), String> {

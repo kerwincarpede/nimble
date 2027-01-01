@@ -80,8 +80,6 @@ pub(super) enum Return {
 pub(super) struct Minimised {
     pub(super) slots: BTreeMap<WindowId, String>,
     pub(super) before: BTreeMap<String, Container>,
-    /// The order each Main and stack tree read in after a window last left it
-    /// or came back. Its stacks read in another order once one is shorter.
     pub(super) stacked: BTreeMap<String, Vec<WindowId>>,
 }
 

@@ -2514,12 +2514,18 @@ impl Manager {
         {
             return Err("Excluded · not positioned".into());
         }
+        let waiting = desks.waiting(
+            &tiler.observed,
+            &screens,
+            tiler.held_newcomers(),
+            tiler.unshown(),
+        );
         desks.observe_with_mode(
             &tiler.observed,
             focused,
             &screens,
             topology.is_some(),
-            &tiler.held_newcomers(),
+            &waiting,
         );
         if bench
             && sent.is_some_and(|id| {
@@ -2932,12 +2938,18 @@ impl Manager {
             desks.prune(tiler.known_ids());
             desks.update_exclusions(&tiler.observed, tiling_config);
             desks.update_placements(&tiler.observed, tiling_config);
+            let waiting = desks.waiting(
+                &tiler.observed,
+                &screens,
+                tiler.held_newcomers(),
+                tiler.unshown(),
+            );
             desks.observe_with_mode(
                 &tiler.observed,
                 tiler.focused(),
                 &screens,
                 topology.is_some(),
-                &tiler.held_newcomers(),
+                &waiting,
             );
         }
         if let Some(id) = id
@@ -3514,12 +3526,18 @@ impl Manager {
                     state.desks.acknowledge_focus(None);
                     tiler.leave_key_display();
                 }
+                let waiting = state.desks.waiting(
+                    &tiler.observed,
+                    &screens,
+                    tiler.held_newcomers(),
+                    tiler.unshown(),
+                );
                 let shown_by_focus = state.desks.observe_with_mode(
                     &tiler.observed,
                     focused,
                     &screens,
                     topology.is_some(),
-                    &tiler.held_newcomers(),
+                    &waiting,
                 );
                 state.reselect_current |= shown_by_focus && topology.is_some();
                 if !state.paused
@@ -14565,6 +14583,96 @@ mod tests {
     fn chat_frame(journey: &ChatJourney, id: crate::tiling::WindowId) -> crate::tiling::Rect {
         let state = journey.desktop.lock().unwrap();
         state.windows.iter().find(|w| w.id == id).unwrap().frame
+    }
+
+    #[cfg(target_os = "linux")]
+    fn writer_opens_before_gnome_shows_it(
+        rules: Value,
+    ) -> (
+        Arc<crate::wayland::fake::Fake>,
+        Manager,
+        impl FnMut(&Manager),
+        tempfile::TempDir,
+    ) {
+        use crate::wayland::fake::{desktop, display, frame, window};
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, gnome) = desktop(vec![window(1, 40, "editor"), window(2, 41, "writer")]);
+        *fake.displays.lock().unwrap() = vec![
+            display(0, frame(0, 0, 1000, 800)),
+            display(1, frame(1000, 0, 800, 500)),
+        ];
+        *fake.focused.lock().unwrap() = 1;
+        let observation = Observation {
+            displays: isolated_displays(),
+            ..observation()
+        };
+        let manager = Manager::with_config(
+            move || observation.clone(),
+            || Ok(desks::Config::legacy()),
+            Box::new(gnome),
+        );
+        let journal = dir.path().join("recovery.json");
+        manager.update(|state| {
+            state.requested = true;
+            state.isolation = Isolation::open(Ok(journal));
+            true
+        });
+        manager.refresh();
+        let ruled = rules != json!([]);
+        let mut config = Default::default();
+        let mut tick = move |manager: &Manager| {
+            let next = crate::tiling::TilingConfig::from_namespace(Some(
+                &json!({"inner": 0, "outer": 0, "rules": rules}),
+            ));
+            for _ in 0..3 {
+                manager.tile(&mut config, || Ok(next.clone().unwrap()));
+            }
+        };
+        tick(&manager);
+        if !ruled {
+            *fake.focused.lock().unwrap() = 2;
+            tick(&manager);
+            manager
+                .desk_command(DeskVerb::Send, Some("2"), false)
+                .unwrap();
+            tick(&manager);
+        }
+        fake.windows.lock().unwrap().retain(|window| window.id != 2);
+        *fake.focused.lock().unwrap() = 1;
+        tick(&manager);
+        let mut opening = window(3, 41, "writer");
+        opening.shown = Some(false);
+        opening.frame = frame(0, 0, 0, 0);
+        fake.windows.lock().unwrap().push(opening);
+        tick(&manager);
+        (fake, manager, tick, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nimble_follows_a_reopened_app_to_its_workspace_once_gnome_shows_it() {
+        let (fake, manager, mut tick, _dir) = writer_opens_before_gnome_shows_it(json!([]));
+        assert!(!fake.windows.lock().unwrap()[1].minimised);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
+        {
+            let mut windows = fake.windows.lock().unwrap();
+            windows[1].shown = Some(true);
+            windows[1].frame = crate::wayland::fake::frame(200, 100, 640, 480);
+        }
+        *fake.focused.lock().unwrap() = 3;
+        tick(&manager);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
+        let windows = fake.windows.lock().unwrap();
+        assert!(windows[0].minimised && !windows[1].minimised);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_rule_hides_a_window_before_gnome_shows_it() {
+        let rules = json!([{"desktopId": "writer", "manage": "tile", "workspace": "2"}]);
+        let (fake, manager, _, _dir) = writer_opens_before_gnome_shows_it(rules);
+        assert!(fake.windows.lock().unwrap()[1].minimised);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
     }
 
     #[test]
