@@ -13,6 +13,7 @@ pub const TIME: &str = "{time}";
 pub struct Placed {
     pub text: String,
     pub left: usize,
+    pub over_lines: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +109,12 @@ impl Prepared {
                 .take(MOST_LEFT + 1)
                 .count()
         });
-        Placed { text, left }
+        let over_lines = cursor.is_some_and(|cursor| text[cursor..].contains('\n'));
+        Placed {
+            text,
+            left,
+            over_lines,
+        }
     }
 }
 
@@ -138,7 +144,7 @@ mod tests {
     });
 
     fn placed(text: &str, clipboard: &str) -> (String, usize) {
-        let Placed { text, left } = prepared(text, NOW).placed(clipboard);
+        let Placed { text, left, .. } = prepared(text, NOW).placed(clipboard);
         (text, left)
     }
 
@@ -151,6 +157,15 @@ mod tests {
         assert_eq!(placed("Hi {cursor}, thanks", ""), ("Hi , thanks".into(), 8));
         assert_eq!(placed("No marker", ""), ("No marker".into(), 0));
         assert_eq!(left("At the end{cursor}"), 0);
+    }
+
+    #[test]
+    fn a_line_break_counts_only_after_the_cursor() {
+        let over_lines = |text: &str| prepared(text, None).placed("x\ny").over_lines;
+        assert!(over_lines("a{cursor}\nb"));
+        assert!(over_lines("{cursor}{clipboard}"));
+        assert!(!over_lines("a\nb{cursor}c"));
+        assert!(!over_lines("a\nb"));
     }
 
     #[test]

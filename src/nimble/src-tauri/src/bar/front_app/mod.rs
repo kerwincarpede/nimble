@@ -12,7 +12,7 @@ use serde::Serialize;
 #[cfg(target_os = "linux")]
 use linux::front_names;
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{note, report, wanted};
+pub(crate) use linux::{front_window, note, report, wanted};
 #[cfg(target_os = "macos")]
 use macos::front_names;
 #[cfg(target_os = "macos")]

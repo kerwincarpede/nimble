@@ -94,7 +94,7 @@ fn before_menu() -> std::sync::MutexGuard<'static, Noted> {
         .unwrap_or_else(|poison| poison.into_inner())
 }
 
-fn front_window() -> Option<Window> {
+pub(crate) fn front_window() -> Option<Window> {
     if crate::x11_client::local_display().is_some() {
         return x11_window();
     }
@@ -117,6 +117,10 @@ fn x11_window() -> Option<Window> {
         AtomEnum::WM_CLASS.into(),
         AtomEnum::STRING.into(),
     );
+    let title = bytes(&conn, window, atoms._NET_WM_NAME, atoms.UTF8_STRING);
+    let pid = values(&conn, window, atoms._NET_WM_PID, AtomEnum::CARDINAL)
+        .ok()
+        .and_then(|found| i32::try_from(*found.first()?).ok());
     let mut parts = class
         .split(|byte| *byte == 0)
         .map(|part| String::from_utf8_lossy(part).into_owned());
@@ -124,6 +128,8 @@ fn x11_window() -> Option<Window> {
     Some(Window {
         wm_class: parts.next().unwrap_or_default(),
         app_id: instance,
+        title: String::from_utf8_lossy(&title).into_owned(),
+        pid: pid.unwrap_or_default(),
         ..Window::default()
     })
 }

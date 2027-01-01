@@ -1,3 +1,4 @@
+mod destination;
 #[cfg(target_os = "linux")]
 mod keyboard;
 #[cfg(target_os = "linux")]
@@ -69,6 +70,12 @@ trait System {
     }
     fn send_paste(&mut self) -> Result<(), String>;
     fn reads(&self) -> usize;
+    #[cfg(target_os = "macos")]
+    fn left_leaves_the_text(&mut self, over_lines: bool) -> bool;
+    #[cfg(not(target_os = "macos"))]
+    fn left_leaves_the_text(&mut self, over_lines: bool) -> bool {
+        destination::here().left_leaves_the_text(over_lines, destination::runs_vim)
+    }
     fn send_left(&mut self, count: usize) -> Result<(), String>;
     fn hold_typing(&mut self, _: Hold) -> bool {
         false
@@ -164,8 +171,10 @@ fn offer_and_paste(
         && wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down())
         && system.prepare().is_ok()
         && comes_to_front(system, front);
-    let moves = (1..=MOST_LEFT).contains(&placed.left);
-    let holds = ready && moves && system.hold_typing(Hold::Everything);
+    let moves = ready
+        && (1..=MOST_LEFT).contains(&placed.left)
+        && !system.left_leaves_the_text(placed.over_lines);
+    let holds = moves && system.hold_typing(Hold::Everything);
     let before = system.reads();
     let pressed = ready && system.send_paste().is_ok();
     if cfg!(feature = "desktop-tests") {
@@ -290,6 +299,7 @@ mod tests {
         reads_after_keys: bool,
         held_for: usize,
         refuses_keys: bool,
+        in_a_spreadsheet: bool,
         unprepared: bool,
         readers: Option<Readers>,
         managers_read_after: Vec<Duration>,
@@ -363,6 +373,9 @@ mod tests {
         }
         fn reads(&self) -> usize {
             self.reads.pasted
+        }
+        fn left_leaves_the_text(&mut self, _: bool) -> bool {
+            self.in_a_spreadsheet
         }
         fn send_left(&mut self, count: usize) -> Result<(), String> {
             self.log.push(format!("left {count}"));
@@ -463,6 +476,20 @@ mod tests {
         );
         assert_eq!(system.clipboard, "Hello");
         assert_eq!(system.log, ["offer", "paste", "left 3", "restore"]);
+    }
+
+    #[test]
+    fn a_snippet_in_a_spreadsheet_is_pasted_without_moving_to_another_cell() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            in_a_spreadsheet: true,
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &hello(3), false, AT_APP),
+            Ok(Outcome::Pasted)
+        );
+        assert_eq!(system.log, ["offer", "paste", "restore"]);
     }
 
     #[test]
@@ -859,6 +886,9 @@ mod tests {
         }
         fn reads(&self) -> usize {
             self.reads
+        }
+        fn left_leaves_the_text(&mut self, _: bool) -> bool {
+            false
         }
         fn send_left(&mut self, count: usize) -> Result<(), String> {
             self.pump(Duration::from_millis(self.lefts_take));
