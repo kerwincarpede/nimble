@@ -55,6 +55,22 @@ pub struct Undo {
     used: Option<u64>,
 }
 
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Changed {
+    Renamed {
+        from: String,
+        to: String,
+    },
+    Removed {
+        name: String,
+    },
+    Restored {
+        name: String,
+        cuts: Vec<cuts::Removed>,
+    },
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedSnippets {
@@ -185,6 +201,7 @@ pub async fn snippets_request(
         let store = state.store();
         let used = used_file(&app)?;
         let mut undone = None;
+        let mut changed = None;
         let revision = match request {
             SnippetRequest::Load => None,
             SnippetRequest::Save { previous, snippet } => {
@@ -192,18 +209,34 @@ pub async fn snippets_request(
                 let revision = save(&store, previous.as_deref(), &snippet)?;
                 if let Some(previous) = previous.filter(|previous| *previous != snippet.name) {
                     recent::rename(&used, &previous, &snippet.name);
+                    changed = Some(Changed::Renamed {
+                        from: previous,
+                        to: snippet.name,
+                    });
                 }
                 Some(revision)
             }
             SnippetRequest::Delete { name } => {
                 let (revision, undo) = delete(&store, &used, &name)?;
                 undone = undo;
+                changed = Some(Changed::Removed { name });
                 Some(revision)
             }
-            SnippetRequest::Restore { undo } => Some(restore(&store, &used, undo)?),
+            SnippetRequest::Restore { undo } => {
+                let restored = Changed::Restored {
+                    name: undo.name.clone(),
+                    cuts: undo.cuts.clone(),
+                };
+                let revision = restore(&store, &used, undo)?;
+                changed = Some(restored);
+                Some(revision)
+            }
         };
         if let Some(revision) = revision {
-            runtime::announce_change(&app, &revision);
+            match changed.and_then(|changed| serde_json::to_value(changed).ok()) {
+                Some(changed) => runtime::announce_snippet_change(&app, &revision, &changed),
+                None => runtime::announce_change(&app, &revision),
+            }
         }
         Ok(SavedSnippets {
             undo: undone,
@@ -438,6 +471,40 @@ mod tests {
                 text
             );
         }
+    }
+
+    #[test]
+    fn a_change_to_a_snippet_says_which_cuts_it_touched() {
+        let (folder, store) = store(
+            "version = 2\n\n[snippets]\nEmail = \"me\"\n\n[leaders.main]\nname = \"Main\"\n\n[leaders.main.keys]\ne = { snippet = \"Email\" }\n",
+        );
+        let used = folder.path().join(recent::FILE);
+        let (_, undo) = delete(&store, &used, "Email").unwrap();
+        let undo = undo.unwrap();
+        assert_eq!(
+            serde_json::to_value([
+                Changed::Renamed {
+                    from: "Mail".into(),
+                    to: "Email".into(),
+                },
+                Changed::Removed {
+                    name: "Email".into(),
+                },
+                Changed::Restored {
+                    name: undo.name,
+                    cuts: undo.cuts,
+                },
+            ])
+            .unwrap(),
+            json!([
+                { "kind": "renamed", "from": "Mail", "to": "Email" },
+                { "kind": "removed", "name": "Email" },
+                { "kind": "restored", "name": "Email", "cuts": [{
+                    "leader": "main", "menu": [], "at": 0,
+                    "cut": { "type": "snippet", "key": "e", "label": "Email", "snippet": "Email" }
+                }] },
+            ])
+        );
     }
 
     #[test]

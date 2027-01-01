@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { mockCommands } from "../test/mockCommands";
 import { TRIGGER_STATUS_EVENT, type LeaderRequest } from "./api";
-import type { Leader, LeaderConfig, LeaderStatus, LoadedConfig } from "./types";
+import type { SnippetChange } from "./snippetCuts";
+import type { Leader, LeaderConfig, LeaderStatus, LoadedConfig, MenuItem } from "./types";
 import { useLeaderStore } from "./useLeaders";
 
 function status(error: string | null = null): LeaderStatus {
@@ -491,5 +492,83 @@ describe("useLeaderStore", () => {
     await act(async () => held[0]());
     expect(result.current.config).toEqual(config("Outside"));
     expect(result.current.saved).toEqual(config("Outside"));
+  });
+
+  describe("with unsaved edits, when Nimble changes a snippet", () => {
+    const cut = (key: string, snippet: string, label = snippet): MenuItem => ({ type: "snippet", key, snippet, label });
+    const holding = (...items: MenuItem[]): LeaderConfig => ({ leaders: [{ ...leader("Main"), items }] });
+    const other: MenuItem = { type: "snippets", key: "s", label: "Snippets" };
+
+    async function editing(saved: LeaderConfig, draft: LeaderConfig) {
+      const disk = { config: saved, revision: "rev-1" };
+      const store = await loadedStore({ load: () => ({ ...disk, recoveredFrom: null }), revision: () => disk.revision });
+      act(() => store.result.current.edit(draft));
+      const change = async (config: LeaderConfig, revision: string, snippet?: SnippetChange) => {
+        const before = store.loads();
+        Object.assign(disk, { config, revision });
+        await act(() => emit(CONFIG_CHANGED_EVENT, { revision, snippet }));
+        await waitFor(() => expect(store.loads()).toBeGreaterThan(before));
+      };
+      return { ...store, change };
+    }
+
+    it("renames it in the edits and saves over the new revision", async () => {
+      const menu = (...items: MenuItem[]): MenuItem => ({ type: "submenu", key: "t", label: "Text", items });
+      const { result, change, requests } = await editing(holding(menu(cut("e", "Email")), other), holding(menu(cut("e", "Email"), cut("w", "Email", "Work")), { ...other, label: "Mine" }));
+      await change(holding(menu(cut("e", "Address")), other), "rev-2", { kind: "renamed", from: "Email", to: "Address" });
+      const edited = holding(menu(cut("e", "Address"), cut("w", "Address", "Work")), { ...other, label: "Mine" });
+      await waitFor(() => expect(result.current.config).toEqual(edited));
+      expect(result.current).toMatchObject({ dirty: true, changedOutside: false, error: null });
+      await act(async () => { await result.current.save(); });
+      expect(requests()[requests().length - 1]).toEqual({ kind: "saveConfig", config: edited, basedOn: "rev-2" });
+    });
+
+    it("removes it from the edits, and Undo brings the edits back as they were", async () => {
+      const saved = holding(cut("e", "Email"), other);
+      const draft = holding(cut("x", "Email", "Mine"), { ...other, label: "All" });
+      const { result, change } = await editing(saved, draft);
+      await change(holding(other), "rev-2", { kind: "removed", name: "Email" });
+      await waitFor(() => expect(result.current.config).toEqual(holding({ ...other, label: "All" })));
+      expect(result.current.changedOutside).toBe(false);
+      const cuts = [{ leader: "main", menu: [], at: 0, cut: cut("e", "Email") }];
+      await change(saved, "rev-3", { kind: "restored", name: "Email", cuts });
+      await waitFor(() => expect(result.current.config).toEqual(draft));
+      expect(result.current).toMatchObject({ saved, dirty: true, changedOutside: false });
+    });
+
+    it("puts restored cuts beside edits made after the delete", async () => {
+      const saved = holding(cut("e", "Email"), other);
+      const { result, change } = await editing(saved, holding(cut("e", "Email"), { ...other, label: "All" }));
+      await change(holding(other), "rev-2", { kind: "removed", name: "Email" });
+      await waitFor(() => expect(result.current.config?.leaders[0].items).toHaveLength(1));
+      act(() => result.current.edit(holding({ ...other, label: "Every one" })));
+      await change(saved, "rev-3", { kind: "restored", name: "Email", cuts: [{ leader: "main", menu: [], at: 0, cut: cut("e", "Email") }] });
+      await waitFor(() => expect(result.current.config).toEqual(holding(cut("e", "Email"), { ...other, label: "Every one" })));
+      expect(result.current.changedOutside).toBe(false);
+    });
+
+    it("still reports a change made outside Nimble at the same time", async () => {
+      const draft = holding(cut("e", "Email"), { ...other, label: "All" });
+      const { result, change } = await editing(holding(cut("e", "Email"), other), draft);
+      await change(holding(cut("e", "Address"), { ...other, label: "Theirs" }), "rev-2", { kind: "renamed", from: "Email", to: "Address" });
+      await waitFor(() => expect(result.current.changedOutside).toBe(true));
+      expect(result.current.config).toEqual(draft);
+    });
+
+    it("accepts the change when the file watcher reports it first", async () => {
+      const { result, change } = await editing(holding(cut("e", "Email"), other), holding(cut("e", "Email"), { ...other, label: "All" }));
+      await change(holding(cut("e", "Address"), other), "rev-2");
+      await waitFor(() => expect(result.current.changedOutside).toBe(true));
+      await change(holding(cut("e", "Address"), other), "rev-2", { kind: "renamed", from: "Email", to: "Address" });
+      await waitFor(() => expect(result.current.changedOutside).toBe(false));
+      expect(result.current.config).toEqual(holding(cut("e", "Address"), { ...other, label: "All" }));
+    });
+
+    it("renames a snippet only the edits use", async () => {
+      const { result, change } = await editing(holding(other), holding(other, cut("e", "Email")));
+      await change(holding(other), "rev-2", { kind: "renamed", from: "Email", to: "Address" });
+      await waitFor(() => expect(result.current.config).toEqual(holding(other, cut("e", "Address"))));
+      expect(result.current.changedOutside).toBe(false);
+    });
   });
 });
