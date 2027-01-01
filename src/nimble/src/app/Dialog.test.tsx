@@ -263,4 +263,29 @@ describe("Dialog", () => {
     await user.tab();
     expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
   });
+
+  it("stops Tab on text that scrolls, then goes on to the buttons", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return this.className === "dlg-body" ? 900 : 0; });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) { return this.className === "dlg-body" ? 300 : 0; });
+    const user = userEvent.setup();
+    render(
+      <Dialog title="Suggested keys" onClose={() => {}} footer={<button type="button">Add</button>}>
+        <div className="dlg-body"><p>A long list</p></div>
+      </Dialog>,
+    );
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("group", { name: "Suggested keys" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Add" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("group", { name: "Suggested keys" })).toHaveFocus();
+  });
+
+  it("adds no stop when everything fits", async () => {
+    const user = userEvent.setup();
+    render(<Dialog title="Short" onClose={() => {}} footer={<button type="button">Add</button>}><div className="dlg-body"><p>Short</p></div></Dialog>);
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Add" })).toHaveFocus();
+  });
 });

@@ -609,6 +609,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .dlg-head .icon-btn { margin-left: auto; margin-top: -2px; }
 .dlg-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 20px 22px; display: flex; flex-direction: column; gap: 16px; }
 .dlg-body > * { flex: none; }
+:is(.dlg-body, .upd-changes):focus-visible { outline-offset: -2px; }
 .dlg-body h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .dlg-foot { flex: none; display: flex; align-items: center; gap: 8px; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .why { margin: 0 auto 0 0; color: var(--ink-3); font-size: 12.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
