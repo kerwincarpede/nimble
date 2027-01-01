@@ -1,7 +1,9 @@
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { emit } from "@tauri-apps/api/event";
 import { mockCommands } from "../test/mockCommands";
+import { ERROR_EVENT } from "./api";
 import Overlay from "./Overlay";
 import type { SnippetSelector } from "./snippetFilter";
 import type { Leader, NativeMenuInput } from "./types";
@@ -127,6 +129,17 @@ describe("the Snippets selector", () => {
     expect(chosen()).toHaveAccessibleName("Sign-off");
     await native("NumpadEnter");
     expect(sent("pasteSnippet")).toEqual([expect.objectContaining({ name: "Sign-off", capture: 4 })]);
+  });
+
+  it("closes the notice after a pasted snippet with Escape", async () => {
+    const user = userEvent.setup();
+    const { sent } = open({ path: ["s"] });
+    await screen.findAllByRole("option");
+    await user.keyboard("{Enter}");
+    await act(() => emit(ERROR_EVENT, "Copied. Press Ctrl V to paste it."));
+    expect(screen.getByRole("status")).toHaveTextContent("Copied. Press Ctrl V to paste it.");
+    await user.keyboard("{Escape}");
+    expect(sent("dismiss")).toHaveLength(1);
   });
 
   it("finds a snippet by a letter with an accent while the app in front keeps focus", async () => {
