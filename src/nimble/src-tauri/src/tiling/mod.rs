@@ -53,7 +53,7 @@ pub(crate) mod watch;
 #[cfg(any(windows, test))]
 pub(crate) mod win32;
 #[cfg(windows)]
-mod win32_desktop;
+pub(crate) mod win32_desktop;
 #[cfg(windows)]
 mod win32_drag;
 #[cfg(windows)]

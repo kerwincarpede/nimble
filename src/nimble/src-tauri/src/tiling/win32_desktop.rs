@@ -1153,6 +1153,11 @@ fn frame_style(window: HWND) -> win32::FrameStyle {
     }
 }
 
+pub(crate) fn may_open_before_the_main_window(window: HWND) -> bool {
+    let fills_screen = unsafe { IsZoomed(window) }.as_bool() || covers_monitor(window);
+    frame_style(window).may_open_before_the_main_window(fills_screen)
+}
+
 pub(super) fn passing(window: HWND) -> bool {
     let extended = unsafe { GetWindowLongW(window, GWL_EXSTYLE) } as u32;
     win32::passing(&class_name(window), extended & WS_EX_TOOLWINDOW.0 != 0)

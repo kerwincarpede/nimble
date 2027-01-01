@@ -59,6 +59,7 @@ use crate::{
     tiling::{
         WindowHandle, WindowId,
         win32::{APP_FRAME, CORE_WINDOW, WindowOwner, window_app, window_matches},
+        win32_desktop,
     },
     workspace::apps::{
         self,
@@ -556,10 +557,12 @@ impl WindowAccess for Desktop {
     fn kind(&self, (window, _, _): &Self::Handle) -> super::WindowKind {
         if unsafe { IsIconic(*window) }.as_bool() && !hidden_by_nimble(*window) {
             super::WindowKind::Minimised
-        } else if normal_window(*window) {
-            super::WindowKind::Main
-        } else {
+        } else if !normal_window(*window) {
             super::WindowKind::Other
+        } else if win32_desktop::may_open_before_the_main_window(*window) {
+            super::WindowKind::Fixed
+        } else {
+            super::WindowKind::Main
         }
     }
 
