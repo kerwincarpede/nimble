@@ -674,12 +674,10 @@ impl Sway {
             .filter(stranded)
             .filter(|held| own(held) || (held.window.transient && apps.contains(&held.window.pid)))
             .filter_map(|held| {
-                let display = tree
-                    .workspaces
-                    .get(&held.workspace)
-                    .map(|display| quoted(display))?;
-                let step = format!("move container to output {display}");
-                Some(on(held.window.id, &[step]))
+                let in_view = tree.shown.get(tree.workspaces.get(&held.workspace)?)?;
+                let mut steps = vec![format!("move container to workspace {}", quoted(in_view))];
+                steps.extend(held.focused.then(|| "focus".to_owned()));
+                Some(on(held.window.id, &steps))
             })
             .collect();
         self.run(&commands)
@@ -1640,7 +1638,7 @@ mod tests {
         sway.bring_displaced_windows().unwrap();
         assert_eq!(
             sent(&fake),
-            ["[con_id=1] move container to output \"eDP-1\""]
+            ["[con_id=1] move container to workspace \"1\", focus"]
         );
         sway.bring_displaced_windows().unwrap();
         assert!(sent(&fake).is_empty());
