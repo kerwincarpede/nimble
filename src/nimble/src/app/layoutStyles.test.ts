@@ -28,3 +28,10 @@ it("wraps a long output name instead of cutting off its end", () => {
   expect(name.whiteSpace).toBe("normal");
   expect(name.overflow).not.toBe("hidden");
 });
+
+it("marks switches and selections in a contrast theme", () => {
+  const contrast = readFileSync("src/App.css", "utf8").split("@media (forced-colors: active) {")[1] ?? "";
+  for (const part of [".sw {", '.sw[aria-checked="true"] {', '[aria-pressed="true"]', '[aria-current]:not([aria-current="false"])']) {
+    expect(contrast).toContain(part);
+  }
+});

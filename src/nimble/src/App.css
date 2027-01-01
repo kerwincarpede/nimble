@@ -675,3 +675,11 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+@media (forced-colors: active) {
+  .sw { border: 1px solid ButtonText; }
+  .sw::after { top: 1px; left: 1px; background: ButtonText; forced-color-adjust: none; }
+  .sw[aria-checked="true"] { background: Highlight; forced-color-adjust: none; }
+  .sw[aria-checked="true"]::after { background: HighlightText; }
+  button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"])):not([role="switch"]) { forced-color-adjust: none; color: ButtonText !important; border-color: ButtonText; background: linear-gradient(Highlight, Highlight) bottom / 100% 3px no-repeat, ButtonFace !important; }
+  button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"])):not([role="switch"]) > * { forced-color-adjust: auto; }
+}
