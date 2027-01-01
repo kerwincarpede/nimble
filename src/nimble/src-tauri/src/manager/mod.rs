@@ -13429,6 +13429,41 @@ mod tests {
     }
 
     #[test]
+    fn an_app_opens_on_the_empty_workspace_switched_to_on_another_display() {
+        for takes_focus in [true, false] {
+            let setup = two_display_setup();
+            settle_with(&setup, &plain_config());
+            setup
+                .manager
+                .desk_command(DeskVerb::Switch, Some("Media"), false)
+                .unwrap();
+            settle_with(&setup, &plain_config());
+            {
+                let mut desktop = setup.desktop.lock().unwrap();
+                desktop.windows.push(observed_win(
+                    4,
+                    "com.example.four",
+                    "Four",
+                    20,
+                    40,
+                    300,
+                    300,
+                ));
+                if takes_focus {
+                    desktop.focused = Some(4);
+                }
+            }
+            settle_with(&setup, &plain_config());
+            assert_eq!(
+                members_of(&setup)[&4],
+                "Media",
+                "takes focus: {takes_focus}"
+            );
+            assert_eq!(current_desk(&setup).0, "Media");
+        }
+    }
+
+    #[test]
     fn display_commands_work_on_a_display_without_a_workspace() {
         let setup = EditorSetup::new(
             "version = 1\n[workspaces]\nnamed = [{ name = '1' }, { name = '2' }, { name = '3' }, { name = '4' }]\n",

@@ -544,6 +544,7 @@ pub struct Engine {
     float_slots: BTreeMap<WindowId, FloatSlot>,
     focus: Option<WindowId>,
     focus_display: Option<String>,
+    stepped_onto: Option<String>,
     seen: BTreeSet<WindowId>,
     reused: BTreeSet<WindowId>,
     recheck_rules: bool,
@@ -1882,6 +1883,11 @@ impl Engine {
                 .map(|window| screen_for(screens, window.frame))
                 .or_else(|| screens.iter().find(|screen| screen.id == previous))
         });
+        let opening_display = self
+            .stepped_onto
+            .as_deref()
+            .and_then(|stepped| screens.iter().find(|screen| screen.id == stepped))
+            .or(opening_display);
         let mut dirty: BTreeSet<Arc<str>> = BTreeSet::new();
         self.strips.start_step();
         if !config_same {
@@ -3786,6 +3792,7 @@ pub struct Tiler {
     titles: std::sync::Mutex<title_latch::TitleLatch>,
     dialog_rules: DialogRules,
     key_display: Option<KeyDisplay>,
+    opening: Option<KeyDisplay>,
     focus_layout_fresh: Option<String>,
 }
 
@@ -3841,6 +3848,7 @@ impl Tiler {
             titles: std::sync::Mutex::default(),
             dialog_rules: DialogRules::default(),
             key_display: None,
+            opening: None,
             focus_layout_fresh: None,
         }
     }
@@ -4008,7 +4016,7 @@ impl Tiler {
             self.step_onto(screen);
             return Ok(());
         };
-        self.key_display = None;
+        self.leave_key_display();
         self.desktop.focus(id)
     }
 
@@ -5254,7 +5262,7 @@ impl Tiler {
         config: &TilingConfig,
     ) -> Result<(), String> {
         self.desktop.focus(target)?;
-        self.key_display = None;
+        self.leave_key_display();
         self.engine.focus = Some(target);
         if self.engine.scrolls(to) {
             self.engine.tree_focus.insert(to.to_owned(), target);
@@ -5321,10 +5329,48 @@ impl Tiler {
             focus: self.engine.focus,
             pointer: self.desktop.pointer(),
         });
+        self.opening.clone_from(&self.key_display);
+        self.engine.stepped_onto = Some(screen.id.clone());
     }
 
     pub(crate) fn leave_key_display(&mut self) {
         self.key_display = None;
+        self.opening = None;
+        self.engine.stepped_onto = None;
+    }
+
+    /// Lets go of the empty display a key stepped onto once another window
+    /// has focus. New windows still open there while the one with focus is
+    /// new itself, or until the pointer moves on another display.
+    fn follow_focus_off_key_display(
+        &mut self,
+        windows: &[Observed],
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) {
+        let focus = self.engine.focus;
+        let taken = |key: &KeyDisplay| focus.is_some() && focus != key.focus;
+        self.key_display.take_if(|key| taken(key));
+        let Some(key) = &self.opening else {
+            return;
+        };
+        let opened = || {
+            windows
+                .iter()
+                .any(|window| Some(window.id) == focus && self.engine.is_new(window, config))
+        };
+        let pointer = self.desktop.pointer();
+        let pointed_away = pointer != key.pointer
+            && pointer.is_some_and(|(x, y)| {
+                screens.iter().any(|screen| {
+                    screen.id != key.display
+                        && screen.bounds.unwrap_or(screen.work_area).contains(x, y)
+                })
+            });
+        if pointed_away || (taken(key) && !opened()) {
+            self.opening = None;
+            self.engine.stepped_onto = None;
+        }
     }
 
     /// The empty display a key stepped onto, while no window has taken
@@ -6118,6 +6164,7 @@ impl Tiler {
                 }
                 self.engine.focus = self.desktop.focused().ok();
                 self.tick_focus = Some(self.engine.focus);
+                self.follow_focus_off_key_display(&windows, screens, config);
                 self.engine.button = self.desktop.button_down();
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.covering = self.desktop.covering();
@@ -10132,6 +10179,72 @@ mod tests {
             .unwrap();
         assert_eq!(tiler.key_display(), Some("B"));
         (state, tiler, screens)
+    }
+
+    #[test]
+    fn keys_go_back_to_a_window_that_took_focus_again_after_an_empty_display() {
+        use actions::Action;
+        let config = no_gaps();
+        let (state, mut tiler, screens) = stepped_onto_empty_display(&config);
+        settle_ticks(&mut tiler, &screens, &config);
+        assert_eq!(tiler.key_display(), Some("B"), "nothing else took focus");
+        for focused in [2, 1] {
+            state.lock().unwrap().focused = focused;
+            settle_ticks(&mut tiler, &screens, &config);
+        }
+        assert_eq!(tiler.key_display(), None);
+        assert_eq!(tiler.action(Action::Float, &screens, &config), Ok(()));
+        assert!(!tiler.holds(1), "the window floats");
+    }
+
+    #[test]
+    fn new_windows_open_on_the_empty_display_stepped_onto() {
+        let config = no_gaps();
+        for (takes_focus, pointer, opens_on) in [
+            (true, (50, 50), "B"),
+            (false, (50, 50), "B"),
+            (true, (1000, 60), "B"),
+            (true, (60, 60), "A"),
+        ] {
+            let (state, mut tiler, screens) = stepped_onto_empty_display(&config);
+            settle_ticks(&mut tiler, &screens, &config);
+            state.lock().unwrap().pointer = Some(pointer);
+            settle_ticks(&mut tiler, &screens, &config);
+            {
+                let mut state = state.lock().unwrap();
+                state
+                    .windows
+                    .push(window(3, "Notes", rect(20, 20, 300, 300)));
+                if takes_focus {
+                    state.focused = 3;
+                }
+            }
+            settle_ticks(&mut tiler, &screens, &config);
+            let frame = state.lock().unwrap().windows[2].frame;
+            assert_eq!(
+                display_of(&screens, frame).unwrap().id,
+                opens_on,
+                "takes focus: {takes_focus}, pointer: {pointer:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn new_windows_open_beside_the_window_that_took_focus_after_an_empty_display() {
+        let config = no_gaps();
+        let (state, mut tiler, screens) = stepped_onto_empty_display(&config);
+        for focused in [2, 1] {
+            state.lock().unwrap().focused = focused;
+            settle_ticks(&mut tiler, &screens, &config);
+        }
+        state
+            .lock()
+            .unwrap()
+            .windows
+            .push(window(3, "Notes", rect(1000, 20, 300, 300)));
+        settle_ticks(&mut tiler, &screens, &config);
+        let frame = state.lock().unwrap().windows[2].frame;
+        assert_eq!(display_of(&screens, frame).unwrap().id, "A");
     }
 
     #[test]
