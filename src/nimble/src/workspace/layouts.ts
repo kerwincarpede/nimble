@@ -308,8 +308,24 @@ export function folderName(folder: string): string {
 export function namesFolder(title: string, folder: string): boolean {
   const plain = (text: string) => text.normalize("NFC").toLowerCase().replace(/ [—–] /g, " - ");
   const name = plain(folderName(folder));
-  const padded = ` - ${plain(title.trim())} - `;
-  return !!name && [" - ", "/", "\\"].some((before) => padded.includes(`${before}${name} - `));
+  const shown = plain(title.trim());
+  const padded = ` - ${shown} - `;
+  return !!name && ([" - ", "/", "\\"].some((before) => padded.includes(`${before}${name} - `)) || listsFolder(shown, name));
+}
+
+// Sublime Text lists a window's folders in brackets before its own name: "main.rs (site, docs) - Sublime Text".
+function listsFolder(title: string, name: string): boolean {
+  const head = title.slice(0, Math.max(0, title.lastIndexOf(" - ")));
+  if (!head.endsWith(")")) return false;
+  let depth = 0;
+  for (let at = head.length - 1; at >= 0; at -= 1) {
+    if (head[at] === ")") depth += 1;
+    if (head[at] === "(") depth -= 1;
+    if (depth === 0) {
+      return (at === 0 || head[at - 1] === " ") && `, ${head.slice(at + 1, -1)}, `.includes(`, ${name}, `);
+    }
+  }
+  return false;
 }
 
 function slotsClash(left: { title: string; folder?: string | null }, right: { title: string; folder?: string | null }): boolean {

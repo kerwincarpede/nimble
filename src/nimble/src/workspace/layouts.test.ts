@@ -897,6 +897,13 @@ describe("folder windows", () => {
     for (const title of ["mod.rs — nimble", "nimble", "● mod.rs — nimble"]) expect(namesFolder(title, "/dev/nimble")).toBe(true);
     expect(namesFolder("main.rs — Caf\u00e9", "/Users/me/Cafe\u0301")).toBe(true);
     expect(namesFolder("mod.rs — nimble-docs", "/dev/nimble")).toBe(false);
+    for (const title of ["main.rs (nimble) - Sublime Text", "main.rs • (docs, nimble) - Sublime Text (UNREGISTERED)", "untitled (nimble, docs) — Sublime Text"]) {
+      expect(namesFolder(title, "/dev/nimble"), title).toBe(true);
+    }
+    expect(namesFolder("a.rs (site (old)) - Sublime Text", "/dev/site (old)")).toBe(true);
+    for (const title of ["nimble (docs) - Sublime Text", "a.rs (nimble-docs) - Sublime Text", "a (nimble).rs (docs) - Sublime Text", "a(nimble) - Sublime Text", "main.rs (nimble)"]) {
+      expect(namesFolder(title, "/dev/nimble"), title).toBe(false);
+    }
     const layout = { platform: "macos" as const, displays: ["d1"], displayWorkAreas: { d1: { x: 0, y: 0, width: 100, height: 100 } },
       placements: [place("one"), place("two")] };
     const bench = { id: "b", name: "B", items: [item("one", "/dev/one"), item("two", "/dev/two")], layouts: [layout] };
