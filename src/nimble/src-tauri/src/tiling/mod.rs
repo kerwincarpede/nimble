@@ -3793,6 +3793,8 @@ pub struct Tiler {
     dialog_rules: DialogRules,
     key_display: Option<KeyDisplay>,
     opening: Option<KeyDisplay>,
+    unlisted: BTreeMap<WindowId, Option<std::time::Instant>>,
+    returned: Option<WindowId>,
     focus_layout_fresh: Option<String>,
 }
 
@@ -3804,6 +3806,10 @@ struct KeyDisplay {
     focus: Option<WindowId>,
     pointer: Option<(i32, i32)>,
 }
+
+/// How long after a window is back in view its focus still counts as the
+/// user choosing it.
+const RETURN_FOCUS: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Stands in for the focused window when a key leaves a display with none.
 const NO_WINDOW: WindowId = WindowId::MAX;
@@ -3849,6 +3855,8 @@ impl Tiler {
             dialog_rules: DialogRules::default(),
             key_display: None,
             opening: None,
+            unlisted: BTreeMap::new(),
+            returned: None,
             focus_layout_fresh: None,
         }
     }
@@ -5020,7 +5028,8 @@ impl Tiler {
         self.raise_centre();
     }
 
-    pub(crate) fn restored_by_user(&self) -> Option<WindowId> {
+    pub(crate) fn restored_by_user(&mut self) -> Option<WindowId> {
+        let returned = self.returned.take();
         if self.desktop.hiding() != Hiding::Minimise {
             return None;
         }
@@ -5029,6 +5038,32 @@ impl Tiler {
             .iter()
             .copied()
             .find(|&id| self.desktop.minimised(id) == Ok(false))
+            .or(returned)
+    }
+
+    /// Notes a window of a Workspace that isn't showing that comes back into
+    /// view with focus, such as one you minimised or left on another virtual
+    /// desktop. Nimble never hid it, so it isn't parked.
+    fn note_returned(&mut self, windows: &[Observed]) {
+        if self.desktop.hiding() != Hiding::Minimise {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let engine = &self.engine;
+        let hidden = |id: &WindowId| !engine.parked.contains(id) && !engine.shows(*id);
+        self.unlisted.retain(|id, since| {
+            hidden(id) && since.is_none_or(|since| now.duration_since(since) < RETURN_FOCUS)
+        });
+        for id in engine.desks.members.keys().filter(|id| hidden(id)) {
+            if !windows.iter().any(|window| window.id == *id) {
+                self.unlisted.insert(*id, None);
+            } else if let Some(since) = self.unlisted.get_mut(id) {
+                since.get_or_insert(now);
+            }
+        }
+        self.returned = engine.focus.filter(|id| {
+            self.unlisted.get(id).is_some_and(Option::is_some) && self.unlisted.remove(id).is_some()
+        });
     }
 
     fn apply_action_layout(
@@ -6165,6 +6200,7 @@ impl Tiler {
                 self.engine.focus = self.desktop.focused().ok();
                 self.tick_focus = Some(self.engine.focus);
                 self.follow_focus_off_key_display(&windows, screens, config);
+                self.note_returned(&windows);
                 self.engine.button = self.desktop.button_down();
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.covering = self.desktop.covering();

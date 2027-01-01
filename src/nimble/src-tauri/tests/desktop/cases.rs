@@ -254,6 +254,16 @@ pub const CASES: &[(&str, Case)] = &[
         "restoring a hidden window shows its Workspace",
         workspace_restored_window,
     ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "restoring a window you minimised shows its Workspace",
+        workspace_restored_minimised_window,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "going back to a virtual desktop shows the Workspace of the window in focus",
+        workspace_after_another_desktop,
+    ),
     #[cfg(target_os = "linux")]
     (
         "window keys start from the last window after you click the desktop",
@@ -2023,6 +2033,48 @@ fn workspace_restored_window() -> Result<(), String> {
         return Err(format!("Workspace 1 is not shown: {status}"));
     }
     Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn workspace_restored_minimised_window() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows are tiled", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    windows.tell("minimise 1")?;
+    wait_until("you minimised window 1", || system.minimised(&title(1)))?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("window 2 is hidden", || system.minimised(&title(2)))?;
+    windows.tell("restore 1")?;
+    system.focus(&title(1))?;
+    wait_until("restoring window 1 shows all of Workspace 1", || {
+        Ok(shown(&system, 1)? && shown(&system, 2)? && active_workspace(&nimble)? == "1")
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn workspace_after_another_desktop() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows are tiled", || {
+        Ok(side_by_side(&system)?.is_some())
+    })?;
+    let away = system.virtual_desktop(&title(1))?;
+    wait_until("Nimble lets go of the windows on the other desktop", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 0)
+    })?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 2 is current", || {
+        Ok(active_workspace(&nimble)? == "2")
+    })?;
+    away.finish()?;
+    system.focus(&title(1))?;
+    wait_until("Workspace 1 is current again", || {
+        Ok(active_workspace(&nimble)? == "1" && shown(&system, 1)? && shown(&system, 2)?)
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

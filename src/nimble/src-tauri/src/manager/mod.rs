@@ -9727,6 +9727,53 @@ mod tests {
         assert!(minimised().is_empty());
     }
 
+    #[test]
+    fn a_window_back_from_the_taskbar_or_another_virtual_desktop_switches_to_its_workspace() {
+        for focus_lags in [false, true] {
+            let (desktop, manager, _dir) = minimising_manager(vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.example.Notes", "Notes", 20, 40, 300, 300),
+                observed_win(3, "com.example.Mail", "Mail", 30, 40, 300, 300),
+            ]);
+            let mut config = rider_config(false);
+            let mut tick = || {
+                manager.tile(&mut config, || Ok(rider_config(false)));
+                manager.show_restored_window();
+                manager.state.lock().unwrap().desks.focus().0.to_owned()
+            };
+            tick();
+            manager
+                .desk_command(DeskVerb::Send, Some("Post"), false)
+                .unwrap();
+            desktop.lock().unwrap().focused = Some(2);
+            tick();
+            desktop.lock().unwrap().hidden_or_protected = [2].into();
+            desktop.lock().unwrap().focused = Some(3);
+            tick();
+            manager
+                .desk_command(DeskVerb::Switch, Some("Post"), false)
+                .unwrap();
+            assert_eq!(tick(), "Post");
+            assert_eq!(tick(), "Post");
+            assert_eq!(desktop.lock().unwrap().minimised, Some([3].into()));
+
+            desktop.lock().unwrap().hidden_or_protected.clear();
+            if focus_lags {
+                desktop.lock().unwrap().focused = Some(1);
+                assert_eq!(
+                    tick(),
+                    "Post",
+                    "a window that only comes back takes nothing"
+                );
+            }
+            desktop.lock().unwrap().focused = Some(2);
+            assert_eq!(tick(), "1", "focus lags: {focus_lags}");
+            assert_eq!(desktop.lock().unwrap().focused, Some(2));
+            assert_eq!(desktop.lock().unwrap().minimised, Some([1].into()));
+            assert_eq!(tick(), "1");
+        }
+    }
+
     fn minimising_manager(
         windows: Vec<crate::tiling::Observed>,
     ) -> (Arc<Mutex<IsolatedDesktopState>>, Manager, tempfile::TempDir) {
