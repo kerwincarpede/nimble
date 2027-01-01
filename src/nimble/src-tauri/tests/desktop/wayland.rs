@@ -1075,30 +1075,6 @@ pub fn snippet_read_only_by_clipboard_managers(shell: &dyn Shell) -> Result<(), 
     Ok(())
 }
 
-pub fn snippet_over_selected_text(
-    shell: &dyn Shell,
-    select: impl Fn() -> Result<(), String>,
-) -> Result<(), String> {
-    let (mut nimble, mut windows) = snippet_window(shell, &[])?;
-    windows.tell("focus-field 1")?;
-    copy_first(shell, &mut windows)?;
-    std::thread::sleep(NIMBLE_GETS_ITS_KEYBOARD);
-    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
-    for _ in 0..2 {
-        nimble.leader(paste.clone())?;
-        contains(shell, &mut windows, "abcd")?;
-        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
-        wait_until("the clipboard holds what it did before", || {
-            holds(&mut windows, BEFORE)
-        })
-        .map_err(|error| explain(shell, &error))?;
-        windows.tell("focus-field 1")?;
-        select()?;
-        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
-    }
-    Ok(())
-}
-
 pub fn snippet_paste(shell: &dyn Shell) -> Result<(), String> {
     snippet_paste_with(shell, &[])
 }

@@ -114,7 +114,7 @@ impl Reads {
         }
     }
 
-    pub(super) fn is_app(&self, window: u32) -> bool {
+    fn is_app(&self, window: u32) -> bool {
         self.app
             .is_some_and(|(app, client)| app & client == window & client)
     }

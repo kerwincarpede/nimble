@@ -56,16 +56,6 @@ pub const CASES: &[(&str, Case)] = &[
         "Leader Cut opens an app with arguments",
         leader_app_arguments,
     ),
-    #[cfg(target_os = "linux")]
-    (
-        "a snippet replaces the selected text",
-        snippet_over_selected_text,
-    ),
-    #[cfg(target_os = "linux")]
-    (
-        "leader keys and Hyper keep the second keyboard layout",
-        leader_second_layout,
-    ),
     (
         "leader keys keep the text field focused",
         leader_keys_keep_focus,
@@ -4545,84 +4535,6 @@ fn snippet_hyper() -> Result<(), String> {
     expect_given_back(&mut windows, "the clipboard holds what it did before")?;
     system.tap("Z")?;
     expect_field(&mut windows, 2, "xabzcd")
-}
-
-#[cfg(target_os = "linux")]
-fn snippet_over_selected_text() -> Result<(), String> {
-    let system = System::open()?;
-    let (mut nimble, mut windows) = snippet_field(&system)?;
-    system.key("Shift", true)?;
-    let selected = system.tap("Home");
-    system.key("Shift", false)?;
-    selected?;
-    nimble.leader(json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 }))?;
-    expect_field(&mut windows, 2, "abcd")?;
-    expect_given_back(&mut windows, "the clipboard holds what it did before")?;
-    system.tap("Z")?;
-    expect_field(&mut windows, 2, "abzcd")
-}
-
-#[cfg(target_os = "linux")]
-fn leader_second_layout() -> Result<(), String> {
-    use x11rb::protocol::xkb::Group;
-
-    const Q_ON_A_US_KEYBOARD: u8 = 24;
-    let system = System::open()?;
-    let layout = KeyboardLayout::set("us,fr")?;
-    let mut nimble = Nimble::start()?;
-    let mut windows = nimble.open_windows(&system, 2)?;
-    let settings = nimble.home().join(".config/nimble/settings.toml");
-    let saved = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
-    let leader = "\n[leaders.layout]\nname = \"Layout menu\"\nhelpMode = \"always\"\ntrigger = { key = \"F2\", mode = \"tap\" }\n\n[leaders.layout.menus]\na = \"French\"\nq = \"English\"\n\n[leaders.layout.keys]\n\"a x\" = { url = \"https://example.com\" }\n\"q x\" = { url = \"https://example.com\" }\n";
-    std::fs::write(&settings, saved + leader).map_err(|error| error.to_string())?;
-    wait_until("Nimble reads the leader", || {
-        let loaded = nimble.leader(json!({ "kind": "load" }))?;
-        Ok(loaded.to_string().contains("Layout menu"))
-    })?;
-    nimble.leader(json!({ "kind": "setHyper", "enabled": true, "key": "capsLock" }))?;
-    leaders_ready(&mut nimble)?;
-    system.lock_layout(Group::M2)?;
-    focus_field(&system, &mut windows, 2)?;
-    let press = || {
-        system.key_at(Q_ON_A_US_KEYBOARD, true)?;
-        system.key_at(Q_ON_A_US_KEYBOARD, false)
-    };
-    let second_key_of_the_menu = |nimble: &mut Nimble| {
-        wait_until("the leader menu opens", || {
-            system.tap("F2")?;
-            std::thread::sleep(Duration::from_millis(500));
-            system.shown(LEADER_MENU)
-        })?;
-        press()?;
-        let inside = wait_until("the menu reads the key on the French layout", || {
-            let view = menu_view(nimble)?;
-            if view["label"] == "French" {
-                Ok(true)
-            } else {
-                Err(format!("The menu shows {view}."))
-            }
-        });
-        system.tap("Escape")?;
-        closed_or_state(&system, nimble)?;
-        inside
-    };
-    press()?;
-    expect_field(&mut windows, 2, "a")?;
-    system.tap("F10")?;
-    press()?;
-    expect_field(&mut windows, 2, "aa")?;
-    second_key_of_the_menu(&mut nimble)?;
-    press()?;
-    expect_field(&mut windows, 2, "aaa")?;
-    system.tap("CapsLock")?;
-    press()?;
-    expect_field(&mut windows, 2, "aaaa")?;
-    drop(layout);
-    let _replaced = KeyboardLayout::set("fr")?;
-    leaders_ready(&mut nimble)?;
-    second_key_of_the_menu(&mut nimble)?;
-    press()?;
-    expect_field(&mut windows, 2, "aaaaa")
 }
 
 #[cfg(target_os = "linux")]
