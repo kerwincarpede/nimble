@@ -277,6 +277,19 @@ describe("zone editor", () => {
     expect(area.getByRole("button", { name: /^Zone 2,/ })).toBeVisible();
   });
 
+  it("splits and undoes with the keys of another script", async () => {
+    const user = userEvent.setup();
+    render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);
+    const area = within(screen.getByRole("dialog"));
+    await user.click(area.getByRole("radio", { name: "Halves" }));
+    const zone = area.getByRole("button", { name: /^Zone 1,/ });
+    zone.focus();
+    fireEvent.keyDown(zone, { key: "м", code: "KeyV" });
+    expect(area.getByRole("button", { name: /^Zone 3,/ })).toBeVisible();
+    fireEvent.keyDown(area.getByRole("button", { name: /^Zone 1,/ }), { key: "я", code: "KeyZ", ctrlKey: true });
+    expect(area.queryByRole("button", { name: /^Zone 3,/ })).toBeNull();
+  });
+
   it("leaves undo in the Layout name field to the field", async () => {
     const user = userEvent.setup();
     render(<ZoneEditor snapshot={base} target={{ level: { workspace: null, display: home.id } }} onApply={vi.fn()} onClose={vi.fn()} />);

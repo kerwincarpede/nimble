@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { rememberCharacters } from "../app/keys";
-import { MENU_KEY_NAMES, RESERVED_ITEM_KEYS, isNamedKey, isReservedKey, keyCap, keySpoken, keyText, menuKeyOf, menuKeyProblem } from "./menuKeys";
+import { MENU_KEY_NAMES, RESERVED_ITEM_KEYS, isNamedKey, isReservedKey, keyCap, keySpoken, keyText, menuKeyOf, menuKeyProblem, shortcutKey } from "./menuKeys";
 
 describe("menuKeyOf", () => {
   it("keeps printable characters, shifted punctuation included", () => {
@@ -52,6 +52,19 @@ describe("menuKeyOf", () => {
     expect(pressed("Digit6", { shiftKey: true })).toBe("^");
     expect(pressed("Backquote", { shiftKey: true })).toBe("~");
     expect(pressed("KeyE", platform === "macos" ? { altKey: true } : { getModifierState: (key: string) => key === "AltGraph" })).toBeNull();
+  });
+});
+
+describe("shortcutKey", () => {
+  it("reads a shortcut by its place only in another script", () => {
+    expect(shortcutKey({ key: "ы", code: "KeyS" })).toBe("s");
+    expect(shortcutKey({ key: "Ω", code: "KeyV" })).toBe("v");
+    expect(shortcutKey({ key: "б", code: "Comma" })).toBe(",");
+    expect(shortcutKey({ key: "z", code: "KeyY" })).toBe("z");
+    expect(shortcutKey({ key: "W", code: "KeyZ" })).toBe("w");
+    expect(shortcutKey({ key: "w", code: "Comma" })).toBe("w");
+    expect(shortcutKey({ key: "Backspace", code: "Backspace" })).toBe("backspace");
+    expect(shortcutKey({ key: "S" })).toBe("s");
   });
 });
 

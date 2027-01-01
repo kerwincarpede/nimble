@@ -93,6 +93,11 @@ export function letterPlace(code: string): string | undefined {
   return /^Key([A-Z])$/.exec(code)?.[1];
 }
 
+export function shortcutKey(event: { key: string; code?: string }): string {
+  const place = event.code === "Comma" ? "," : letterPlace(event.code ?? "");
+  return (latinKeyOf(event.key, place) ?? event.key).toLowerCase();
+}
+
 const NUMPAD_SIGNS: Record<string, string> = {
   NumpadDecimal: ".",
   NumpadAdd: "+",

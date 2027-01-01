@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { shortcutKey } from "./menuKeys";
 import type { MenuItem } from "./types";
 
 let copied: MenuItem | null = null;
@@ -23,10 +24,10 @@ export function typingAt(target: EventTarget | null): boolean {
   return !!element?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], .dlg, .kc.lg, .kc.xl");
 }
 
-export function clipboardCommand(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, mac: boolean): "copy" | "cut" | "paste" | null {
+export function clipboardCommand(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & { code?: string }, mac: boolean): "copy" | "cut" | "paste" | null {
   const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (!modifier || event.altKey || event.shiftKey) return null;
-  switch (event.key.toLowerCase()) {
+  switch (shortcutKey(event)) {
     case "c":
       return "copy";
     case "x":

@@ -6,6 +6,7 @@ import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { useNarrowerThan } from "../app/useNarrowerThan";
 import type { LeaderFocus } from "../leader/LeaderPage";
+import { shortcutKey } from "../leader/menuKeys";
 import { matching } from "../leader/snippetFilter";
 import { remember, remembered } from "../leader/storage";
 import { useLeaders } from "../leader/useLeaders";
@@ -273,7 +274,7 @@ export default function SnippetsPage({ draftState, onShowLeader, asked = null, o
       const bare = !event.metaKey && !event.ctrlKey;
       const modifier = !event.shiftKey && (platform === "macos" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
       const writing = event.target instanceof Element && !!event.target.closest("input, textarea, [role=listbox], [role=menu]");
-      const run = bare && event.key === "/" && !writing ? findSnippet : modifier ? keys.current[event.key.toLowerCase()] : undefined;
+      const run = bare && event.key === "/" && !writing ? findSnippet : modifier ? keys.current[shortcutKey(event)] : undefined;
       if (!run) return;
       event.preventDefault();
       if (!event.repeat) run();

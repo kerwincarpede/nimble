@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT, type BarSettingsStatus } from "./bar/api";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { resetSettings } from "./runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -651,6 +651,14 @@ describe("App", () => {
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     await user.keyboard("{Control>},{/Control}");
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("opens Settings with the comma key in another script", async () => {
+    backend({ platform: "linux" });
+    render(<App />);
+    await ready("Ctrl+,");
+    fireEvent.keyDown(window, { key: "б", code: "Comma", ctrlKey: true });
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   });
 
   it("leaves Ctrl , to a key being recorded instead of opening Settings", async () => {
