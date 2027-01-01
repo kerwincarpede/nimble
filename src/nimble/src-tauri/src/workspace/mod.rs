@@ -52,7 +52,7 @@ use profiles::{Profile, WorkspaceConfig, WorkspaceSnapshot};
 use run::{Run, Settled};
 
 #[cfg(target_os = "macos")]
-pub(crate) use apps::macos::bundle_path;
+pub(crate) use apps::macos::{bundle_path, names_at};
 
 const NO_LAYOUT_DESK: &str =
     "Workspace layout unchanged: choose a Workspace for a window, or a landing Workspace.";
@@ -249,6 +249,7 @@ fn last_app() -> Option<apps::InstalledApp> {
         layout::last_app().map(|(name, id)| apps::InstalledApp {
             name,
             file_name: None,
+            other_names: Vec::new(),
             app: AppId::BundleId { id },
         })
     }
@@ -256,6 +257,7 @@ fn last_app() -> Option<apps::InstalledApp> {
     crate::manager::last_local_app().map(|(name, app)| apps::InstalledApp {
         name,
         file_name: None,
+        other_names: Vec::new(),
         app,
     })
 }

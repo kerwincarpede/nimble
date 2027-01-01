@@ -19,6 +19,7 @@ pub(super) fn installed() -> Vec<InstalledApp> {
             Some(InstalledApp {
                 name: info.display_name().to_string(),
                 file_name: None,
+                other_names: Vec::new(),
                 app: AppId::DesktopId {
                     id: desktop_id(&id).to_owned(),
                 },

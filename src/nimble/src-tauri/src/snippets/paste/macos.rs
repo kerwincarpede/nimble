@@ -15,15 +15,14 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSData, NSObjectProtocol, NSString};
 use tauri::{AppHandle, Manager};
 
+use super::destination::{Destination, runs_vim};
 use super::{Front, Start, System, another_snippet_waits};
 use crate::leader::OVERLAY;
 use crate::leader::input::{Hold, REPLAY_TAG, a_paste_waits, hold_typing};
 
 const TRANSIENT: &str = "org.nspasteboard.TransientType";
 const COMBINED_SESSION: i32 = 0;
-const ANY_KEYBOARD: u32 = 0;
 const LETTER_V: u16 = 9;
-const TYPING_KEYS: std::ops::Range<u16> = 0..51;
 const LEFT_AT_ONCE: usize = 16;
 const LEFT_PAUSE: Duration = Duration::from_millis(8);
 const MENU_LIMIT: Duration = Duration::from_secs(1);
@@ -109,12 +108,7 @@ fn mark(item: &NSPasteboardItem) {
 }
 
 fn paste_key() -> u16 {
-    TYPING_KEYS
-        .into_iter()
-        .find(|key| {
-            crate::runtime::key_layout::macos::typed_by(*key, false, ANY_KEYBOARD) == Some('v')
-        })
-        .unwrap_or(LETTER_V)
+    crate::runtime::key_layout::macos::paste_key().unwrap_or(LETTER_V)
 }
 
 fn key_events(keys: &[(u16, bool, CGEventFlags)]) -> Result<Vec<CGEvent>, String> {
@@ -211,6 +205,33 @@ fn app_has_its_keys_back(
     menu_gone_for >= MENU_GONE_FOR
         || start.menu_seen_with_keys
             && matches!((start.front, with_the_keys()), (Front::App(app), Some(now)) if app == u64::from(now))
+}
+
+fn destination() -> Destination {
+    let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
+        return Destination::default();
+    };
+    let process = app.processIdentifier();
+    let element = crate::macos_ax::application_element(process);
+    if let Some(element) = &element {
+        crate::macos_ax::set_messaging_timeout(element, KEYS_ANSWER);
+    }
+    let text_of = |part: &'static str, name: &'static str| {
+        let attribute = CFString::from_static_string;
+        let (_, part) = crate::macos_ax::copy_attribute(element.as_ref()?, &attribute(part));
+        let (_, text) = crate::macos_ax::copy_attribute(&part?, &attribute(name));
+        text?.downcast::<CFString>().map(|text| text.to_string())
+    };
+    Destination {
+        names: [app.localizedName(), app.bundleIdentifier()]
+            .into_iter()
+            .flatten()
+            .map(|name| name.to_string())
+            .collect(),
+        title: text_of("AXFocusedWindow", "AXTitle").unwrap_or_default(),
+        role: text_of("AXFocusedUIElement", "AXRole"),
+        process,
+    }
 }
 
 pub(super) fn front(app: &AppHandle) -> Front {
@@ -315,6 +336,11 @@ impl System for Mac {
         }
         let key = self.on_main(paste_key).unwrap_or(LETTER_V);
         press(CGEventTapLocation::HID, &command_and(key))
+    }
+
+    fn left_leaves_the_text(&mut self, over_lines: bool) -> bool {
+        self.on_main(destination)
+            .is_some_and(|there| there.left_leaves_the_text(over_lines, runs_vim))
     }
 
     fn reads(&self) -> usize {

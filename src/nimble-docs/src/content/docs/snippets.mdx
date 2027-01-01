@@ -63,6 +63,11 @@ The buttons under the text add these for you. You can also type them:
 
 To paste one of these as it's written, add a `!`: `{!time}` pastes `{time}`. Code such as `${time}` and `{{time}}`, and anything else in curly brackets, pastes as you typed it.
 
+Nimble moves the cursor by pressing `←`, so in two places it leaves the cursor at the end instead:
+
+- **Spreadsheets**, such as Excel, LibreOffice Calc, Numbers and Google Sheets. There `←` can move to another cell, even while you edit one.
+- **Vim**, when there's a line break after `{cursor}`. In a terminal, Nimble looks for Vim or Neovim running on this computer, or its name in the window's title. Over `ssh` it may not see it.
+
 ### Delete a snippet
 
 Deleting a snippet also frees any key you gave it. If you delete one by mistake, choose **Undo** to put both back.
