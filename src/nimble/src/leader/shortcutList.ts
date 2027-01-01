@@ -3,6 +3,7 @@ import { appItem, LETTERS } from "../onboarding/setup";
 import { validUrl, newShellCommand, type Platform, type Target } from "../runtime/types";
 import type { InstalledApp, OpenWindow, Profile } from "../workspace/api";
 import { appMatches, hasOpenWindow } from "../workspace/apps";
+import { plainAppId } from "../workspace/layouts";
 import { hyperKey, hyperShortcutKey } from "./hyperShortcuts";
 import { itemAt, kindOf, KINDS, labelOf, newItem, pasted, removeAt, snippetDetail, workspaceLabel, type Kind } from "./keymap";
 import { keyCap, keySpoken, MENU_KEY_NAMES } from "./menuKeys";
@@ -87,7 +88,9 @@ export function idOf(item: MenuItem, platform: Platform): string {
   if (item.type === "workspace") return `bench:${item.mode}:${item.profileId}`;
   const target = item.action.targets[platform];
   if (target.type === "unavailable") return `elsewhere:${stable(item.action.targets)}`;
-  return target.type === "app" && !target.folder && !target.args?.length ? `app:${stable(target.app)}` : `${target.type}:${stable(target)}`;
+  if (target.type !== "app") return `${target.type}:${stable(target)}`;
+  const app = plainAppId(target.app);
+  return `app:${stable(!target.folder && !target.args?.length ? app : { ...target, app })}`;
 }
 
 function detailOf(item: MenuItem, kind: Kind, platform: Platform): string {
