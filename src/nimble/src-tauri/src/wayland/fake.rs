@@ -30,6 +30,8 @@ pub(crate) struct Fake {
     pub bars: Mutex<Vec<Bar>>,
     pub reserved: Mutex<BTreeMap<String, Rect>>,
     pub redrawing: Mutex<BTreeMap<WindowId, (usize, Frame)>>,
+    pub session: Mutex<Option<Session>>,
+    pub narrowest: Mutex<BTreeMap<WindowId, i32>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,7 +50,7 @@ pub(crate) enum Step {
 
 impl Compositor for Fake {
     fn session(&self) -> Session {
-        Session::Gnome
+        self.session.lock().unwrap().unwrap_or(Session::Gnome)
     }
 
     fn displays(&self) -> Result<Vec<Display>, String> {
@@ -153,8 +155,10 @@ impl Compositor for Fake {
 
     fn move_windows(&self, moves: &[Move]) -> Result<(), String> {
         let mut windows = self.windows.lock().unwrap();
-        for &Move { id, frame } in moves {
+        for &Move { id, mut frame } in moves {
             self.moves.lock().unwrap().push((id, frame));
+            let narrowest = self.narrowest.lock().unwrap().get(&id).copied();
+            frame.width = frame.width.max(narrowest.unwrap_or(0));
             let window = windows.iter_mut().find(|w| w.id == id).ok_or("gone")?;
             match *self.redraw.lock().unwrap() {
                 0 => window.frame = frame.into(),

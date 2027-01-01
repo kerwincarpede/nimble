@@ -435,7 +435,7 @@ fn change_login_entry<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), St
     };
     changed.map_err(|error| error.to_string())?;
     #[cfg(target_os = "linux")]
-    login_entry::follow_the_app(app)?;
+    login_entry::start_this_app(app)?;
     Ok(())
 }
 

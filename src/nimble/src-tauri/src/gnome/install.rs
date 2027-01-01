@@ -57,8 +57,11 @@ pub fn remove(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Reads `gsettings get org.gnome.shell enabled-extensions` output.
-pub fn enabled_list(text: &str) -> Vec<String> {
+const ENABLED: &str = "enabled-extensions";
+const DISABLED: &str = "disabled-extensions";
+
+/// Reads the list `gsettings get` prints for either key.
+pub fn listed(text: &str) -> Vec<String> {
     let text = text.trim().trim_start_matches("@as").trim();
     text.trim_start_matches('[')
         .trim_end_matches(']')
@@ -72,18 +75,46 @@ pub fn enabled_list(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The GVariant text for the list with the extension added or removed.
-pub fn with_enabled(list: &[String], enabled: bool) -> String {
+/// The GVariant text for a list with the extension added or removed.
+pub fn with_extension(list: &[String], added: bool) -> String {
     let mut items: Vec<&str> = list
         .iter()
         .map(String::as_str)
         .filter(|item| *item != UUID)
         .collect();
-    if enabled {
+    if added {
         items.push(UUID);
     }
     let quoted: Vec<String> = items.iter().map(|item| format!("'{item}'")).collect();
     format!("[{}]", quoted.join(", "))
+}
+
+fn holds(list: &[String]) -> bool {
+    list.iter().any(|item| item == UUID)
+}
+
+/// GNOME loads an extension at sign-in when it is in the enabled list and not
+/// in the disabled one.
+pub fn turned_on(read: impl Fn(&str) -> Option<Vec<String>>) -> bool {
+    read(ENABLED).is_some_and(|list| holds(&list))
+        && !read(DISABLED).is_some_and(|list| holds(&list))
+}
+
+pub fn switch(
+    on: bool,
+    read: impl Fn(&str) -> Option<Vec<String>>,
+    mut write: impl FnMut(&str, &str) -> bool,
+) -> bool {
+    if on
+        && let Some(disabled) = read(DISABLED).filter(|list| holds(list))
+        && !write(DISABLED, &with_extension(&disabled, false))
+    {
+        return false;
+    }
+    write(
+        ENABLED,
+        &with_extension(&read(ENABLED).unwrap_or_default(), on),
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -110,34 +141,29 @@ mod system {
         super::super::shell_major(&output("gnome-shell", &["--version"])?)
     }
 
+    fn read(key: &str) -> Option<Vec<String>> {
+        output("gsettings", &["get", "org.gnome.shell", key]).map(|text| listed(&text))
+    }
+
     pub fn enabled() -> bool {
-        output(
-            "gsettings",
-            &["get", "org.gnome.shell", "enabled-extensions"],
-        )
-        .is_some_and(|list| enabled_list(&list).iter().any(|item| item == UUID))
+        turned_on(read)
     }
 
     /// GNOME refuses `gnome-extensions enable` for an extension it has not
-    /// loaded yet, so write the setting it reads at the next sign-in.
+    /// loaded yet, so write the settings it reads at the next sign-in.
     pub fn set_enabled(enabled: bool) -> Result<(), String> {
         let verb = if enabled { "enable" } else { "disable" };
         if output("gnome-extensions", &[verb, UUID]).is_some() {
             return Ok(());
         }
-        let list = output(
-            "gsettings",
-            &["get", "org.gnome.shell", "enabled-extensions"],
-        )
-        .map(|text| enabled_list(&text))
-        .unwrap_or_default();
-        let value = with_enabled(&list, enabled);
-        output(
-            "gsettings",
-            &["set", "org.gnome.shell", "enabled-extensions", &value],
-        )
-        .map(|_| ())
-        .ok_or_else(|| format!("Could not {verb} Nimble's GNOME extension."))
+        let write = |key: &str, value: &str| {
+            output("gsettings", &["set", "org.gnome.shell", key, value]).is_some()
+        };
+        if switch(enabled, read, write) {
+            Ok(())
+        } else {
+            Err(format!("Could not {verb} Nimble's GNOME extension."))
+        }
     }
 }
 
@@ -196,18 +222,50 @@ mod tests {
     }
 
     #[test]
-    fn edits_the_enabled_extensions_setting() {
-        assert!(enabled_list("@as []").is_empty());
-        let list = enabled_list("['a@b', 'c@d']\n");
+    fn edits_an_extension_list() {
+        assert!(listed("@as []").is_empty());
+        let list = listed("['a@b', 'c@d']\n");
         assert_eq!(list, vec!["a@b", "c@d"]);
         assert_eq!(
-            with_enabled(&list, true),
+            with_extension(&list, true),
             format!("['a@b', 'c@d', '{UUID}']")
         );
-        let on = enabled_list(&with_enabled(&list, true));
-        assert_eq!(with_enabled(&on, true), with_enabled(&list, true));
-        assert_eq!(with_enabled(&on, false), "['a@b', 'c@d']");
-        assert_eq!(with_enabled(&[], false), "[]");
+        let on = listed(&with_extension(&list, true));
+        assert_eq!(with_extension(&on, true), with_extension(&list, true));
+        assert_eq!(with_extension(&on, false), "['a@b', 'c@d']");
+        assert_eq!(with_extension(&[], false), "[]");
+    }
+
+    #[test]
+    fn installing_after_a_removal_runs_the_extension_at_the_next_sign_in() {
+        use std::{cell::RefCell, collections::BTreeMap};
+
+        // What GNOME's own "disable" leaves once Remove has run.
+        let settings = RefCell::new(BTreeMap::from([
+            (ENABLED.to_string(), "['a@b']".to_string()),
+            (DISABLED.to_string(), format!("['c@d', '{UUID}']")),
+        ]));
+        let read = |key: &str| settings.borrow().get(key).map(|text| listed(text));
+        let write = |key: &str, value: &str| {
+            settings.borrow_mut().insert(key.into(), value.into());
+            true
+        };
+        assert!(switch(true, read, write));
+        assert!(turned_on(read));
+        assert_eq!(settings.borrow()[DISABLED], "['c@d']");
+        assert_eq!(settings.borrow()[ENABLED], format!("['a@b', '{UUID}']"));
+
+        assert!(switch(false, read, write));
+        assert!(!turned_on(read));
+        assert_eq!(settings.borrow()[DISABLED], "['c@d']");
+    }
+
+    #[test]
+    fn an_extension_in_both_lists_is_off() {
+        let both = |_: &str| Some(vec![UUID.to_string()]);
+        assert!(!turned_on(both));
+        let without_the_disabled_key = |key: &str| (key == ENABLED).then(|| vec![UUID.into()]);
+        assert!(turned_on(without_the_disabled_key));
     }
 
     #[test]
