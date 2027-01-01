@@ -210,6 +210,15 @@ fn apply_settings(
 ) -> Changes {
     let settings = settings(app);
     *accounts = settings.tracked();
+    let data = app
+        .state::<crate::runtime::RuntimeState>()
+        .data_folder()
+        .to_path_buf();
+    for account in accounts.iter_mut() {
+        if let Some(profile) = &mut account.profile {
+            *profile = super::accounts::folder_of(&data, profile);
+        }
+    }
     *interval = Duration::from_secs(u64::from(settings.interval_minutes) * 60);
     configure(
         schedule,

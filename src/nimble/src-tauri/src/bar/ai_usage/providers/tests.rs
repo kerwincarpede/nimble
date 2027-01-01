@@ -373,6 +373,14 @@ fn browser_sign_in_keeps_the_login_in_its_own_profile_and_can_be_cancelled() {
 }
 
 #[test]
+fn a_shared_account_with_no_sign_in_on_this_computer_asks_for_one() {
+    let mut fake = Fake::with_tool("codex", "login");
+    fake.machine.codex_home = Some(fake.folder.path().join("codex-1"));
+    assert!(matches!(codex::check(&fake.machine), Err(Error::SignIn)));
+    assert!(!fake.folder.path().join("codex-1").exists());
+}
+
+#[test]
 fn a_refused_sign_in_leaves_the_account_signed_in_as_before() {
     let mut fake = Fake::with_tool("codex", "login");
     let profiles = fake.folder.path().join("profiles");
@@ -403,7 +411,8 @@ fn a_refused_sign_in_leaves_the_account_signed_in_as_before() {
         fs::read_to_string(profile.join("auth.json")).unwrap(),
         before
     );
-    sign_in(None).unwrap();
+    let connected = serde_json::to_value(sign_in(None).unwrap()).unwrap();
+    assert_eq!(connected["profile"], "codex-1");
     assert_eq!(
         codex::identity(&profile).unwrap().account.as_deref(),
         Some("ws-team")

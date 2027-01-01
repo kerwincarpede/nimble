@@ -16,10 +16,17 @@ import {
 import { ProviderMark } from "./ai-usage/ProviderMark";
 import { AI_DISPLAYS, AI_INTERVALS, AI_PROVIDERS, accountName, aiUsageSettings, distinctName, newId, providerOf, type AiUsageSettings } from "./aiAccounts";
 
+function ownProfile(profile: string): string | null {
+  return /^(?:.*[\\/]ai-usage[\\/]codex[\\/])?([\w-]+)$/.exec(profile)?.[1] ?? null;
+}
+
+function sameProfile(one: string | undefined, other: string): boolean {
+  return one !== undefined && (one === other || (ownProfile(one) !== null && ownProfile(one) === ownProfile(other)));
+}
+
 function connection(account: AiAccount): string {
   if (account.provider !== "codex" || !account.profile) return `Uses your ${providerOf(account.provider).login} sign-in.`;
-  const ownFolder = `/ai-usage/codex/${account.id}`;
-  return account.profile.replace(/\\/g, "/").endsWith(ownFolder)
+  return ownProfile(account.profile)
     ? "Signed in through Nimble, apart from your Codex CLI."
     : "Uses the Codex profile folder you chose.";
 }
@@ -46,7 +53,7 @@ function CodexSetup({ accounts, reconnect, onConnected, onClose }: {
     const current = savedAccounts();
     const others = current.filter((account) => account.id !== reconnect?.id);
     const kept = current.find((account) => account.id === reconnect?.id) ?? reconnect;
-    const twin = others.find((account) => account.profile === connected.profile
+    const twin = others.find((account) => sameProfile(account.profile, connected.profile)
       || (connected.identity !== null && account.identity === connected.identity));
     if (twin) {
       setProblem(`This subscription is already tracked as ${accountName(twin)}.`);
@@ -136,7 +143,7 @@ function AccountDialog({ account, attention, onChange, onRemove, onReconnect, on
         </section>
         <Disclosure className="ai-account-connection" title="Connection details">
           <p>{connection(account)}</p>
-          {account.profile && <p>Profile: <code>{account.profile}</code></p>}
+          {account.profile && !ownProfile(account.profile) && <p>Profile: <code>{account.profile}</code></p>}
           {account.provider === "codex" && account.profile && !attention && (
             <button type="button" className="btn sm" onClick={onReconnect}>Reconnect</button>
           )}
