@@ -1542,6 +1542,28 @@ impl Nimble {
         })
     }
 
+    #[cfg(target_os = "windows")]
+    pub fn save_bench_filling_the_display(&mut self) -> Result<(), String> {
+        let display = self.main_display()?;
+        let bench = json!({
+            "id": BENCH,
+            "name": "Desktop tests",
+            "items": [{ "id": "windows", "label": "Test windows", "targets": test_app_targets() }],
+            "layouts": [{
+                "platform": std::env::consts::OS,
+                "displays": [display["id"]],
+                "placements": [{
+                    "id": "place-1",
+                    "itemId": "windows",
+                    "title": title(1),
+                    "displayId": display["id"],
+                    "rect": { "x": 0, "y": 0, "width": 100, "height": 100 },
+                }],
+            }],
+        });
+        self.save_config(json!([bench])).map(drop)
+    }
+
     #[cfg(target_os = "macos")]
     pub fn start_in(home: PathBuf) -> Result<Self, String> {
         Self::start_binary(home, Path::new(env!("CARGO_BIN_EXE_nimble")))

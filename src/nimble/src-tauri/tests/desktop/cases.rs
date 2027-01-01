@@ -32,6 +32,11 @@ pub const CASES: &[(&str, Case)] = &[
     ("bench capture", bench_capture),
     ("minimised windows are skipped", minimised_windows),
     ("bench placement and focus", bench_placement),
+    #[cfg(target_os = "windows")]
+    (
+        "a Bench places a maximised window",
+        bench_places_a_maximised_window,
+    ),
     ("focus highlight", focus_highlight),
     ("tap leader runs a bench", tap_leader),
     (
@@ -3729,6 +3734,33 @@ fn bench_placement() -> Result<(), String> {
         }
     }
     focused
+}
+
+#[cfg(target_os = "windows")]
+fn bench_places_a_maximised_window() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let bench = nimble.save_bench()?;
+    system.maximise(&title(1), true)?;
+    wait_until("Test window 1 is maximised", || system.maximised(&title(1)))?;
+    let run = nimble.run_bench("restore")?;
+    expect_placed(&system, &bench).map_err(|error| format!("{error} Nimble reported {run}"))?;
+    if system.maximised(&title(1))? {
+        return Err("Test window 1 is still maximised.".into());
+    }
+    nimble.save_bench_filling_the_display()?;
+    system.maximise(&title(1), true)?;
+    wait_until("Test window 1 is maximised again", || {
+        system.maximised(&title(1))
+    })?;
+    let run = nimble.run_bench("restore")?;
+    if !system.maximised(&title(1))? {
+        return Err(format!(
+            "A window saved maximised lost that state. Nimble reported {run}"
+        ));
+    }
+    Ok(())
 }
 
 pub fn highlighted(system: &System, around: Frame) -> Result<bool, String> {

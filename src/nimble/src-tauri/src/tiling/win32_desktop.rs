@@ -1117,7 +1117,7 @@ fn rectangle(rect: RECT) -> Rect {
 
 /// Whether `window` fills its monitor without a title bar, as a fullscreen
 /// app does, so the manager leaves it where it is.
-fn covers_monitor(window: HWND) -> bool {
+pub(crate) fn covers_monitor(window: HWND) -> bool {
     let Some(outer) = outer_frame(window) else {
         return false;
     };
