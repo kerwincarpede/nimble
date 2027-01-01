@@ -632,6 +632,22 @@ fn hold_recipe<D>(
     (!routing).then(crate::manager::reserve_recipe)
 }
 
+/// Whether the manager is on and places this Bench's windows itself. A Bench that took placement
+/// away from it would bring every hidden window back and drop the Workspace actions in hand.
+fn manager_places<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    managing: impl FnOnce() -> bool,
+) -> bool {
+    match plan {
+        LayoutPlan::Selected { desktop, .. } => desktop.manages_desks(),
+        _ => managing(),
+    }
+}
+
+fn manager_is_on() -> bool {
+    crate::manager::desks_unavailable().is_none()
+}
+
 pub(crate) fn bench_count(store: &crate::runtime::config::ConfigStore) -> usize {
     profiles::load(store).map_or(0, |saved| saved.config.profiles.len())
 }
@@ -660,7 +676,7 @@ fn begin_activate(
             id: run_id,
             generation,
         };
-        let routing = run::routes(run.mode, false, || joins_desks(&profile, &plan));
+        let routing = run::routes(run.mode, false, || manager_places(&plan, manager_is_on));
         let reserved = hold_recipe(&plan, routing);
         let mut requested_apps = Vec::new();
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
@@ -961,11 +977,6 @@ fn bench_desks<'a, D: WindowAccess>(
     desks
 }
 
-fn joins_desks<D: WindowAccess>(profile: &Profile, plan: &LayoutPlan<'_, D>) -> bool {
-    matches!(plan, LayoutPlan::Selected { desktop, .. } if desktop.manages_desks())
-        && !bench_desks(profile, plan).is_empty()
-}
-
 fn apply_desk_layout<D: WindowAccess>(
     activations: &Activations,
     profile: &Profile,
@@ -1089,7 +1100,7 @@ async fn begin_restore(
             id: progress.id,
             generation,
         };
-        let routing = run::routes(run.mode, reapply, || joins_desks(&profile, &plan));
+        let routing = run::routes(run.mode, reapply, || manager_places(&plan, manager_is_on));
         let reserved = hold_recipe(&plan, routing);
         announce_blocking(&app);
         (hooks.started)();
