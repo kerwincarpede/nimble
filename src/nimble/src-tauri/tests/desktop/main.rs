@@ -44,6 +44,8 @@ mod tray;
 mod watcher;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "windows")]
+mod windows_cases;
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 fn main() {
