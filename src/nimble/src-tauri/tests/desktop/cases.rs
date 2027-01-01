@@ -14,7 +14,7 @@ use crate::watcher::ClipboardManager;
 use crate::{
     login_start::MAIN_WINDOW,
     session::TEAMS_WINDOW,
-    system::{Edge, KeyboardLayout},
+    system::{AppWindow, Edge, KeyboardLayout, Process},
 };
 use crate::{
     scrolling::{self, Strip},
@@ -646,7 +646,52 @@ pub const CASES: &[(&str, Case)] = &[
         "X11 Open Teams raises a covered window and one minimised on another Workspace",
         x11_open_teams,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 windows without a known process hide with their Workspace",
+        x11_unknown_process,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 a window that changes its class still hides with its Workspace",
+        x11_changed_class,
+    ),
 ];
+
+#[cfg(target_os = "linux")]
+fn x11_unknown_process() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let _missing = AppWindow::open(&system, "No process", Process::Missing)?;
+    let _unknown = AppWindow::open(&system, "Sandboxed process", Process::Unknown)?;
+    nimble.keeps_tiling(3)?;
+    let first = title(1);
+    let windows = [&first as &str, "No process", "Sandboxed process"];
+    nimble.cli(&["workspace-switch", "2"])?;
+    expect_workspace(&system, &nimble, "2", &[], &windows)?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    expect_workspace(&system, &nimble, "1", &windows, &[])
+}
+
+#[cfg(target_os = "linux")]
+fn x11_changed_class() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let app = AppWindow::open(&system, "Document", Process::Known)?;
+    nimble.keeps_tiling(2)?;
+    app.set_class("nimble-test-document")?;
+    let first = title(1);
+    nimble.cli(&["workspace-switch", "2"])?;
+    expect_workspace(&system, &nimble, "2", &[], &[&first, "Document"])?;
+    app.set_class("nimble-test-hidden-document")?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    expect_workspace(&system, &nimble, "1", &[&first, "Document"], &[])?;
+    system.focus("Document")?;
+    nimble.cli(&["workspace-send", "2"])?;
+    expect_workspace(&system, &nimble, "1", &[&first], &["Document"])
+}
 
 #[cfg(target_os = "linux")]
 const BAR: &str = "Workspace bar";

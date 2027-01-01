@@ -14,9 +14,11 @@ use std::{
 use x11rb::{
     CURRENT_TIME,
     connection::Connection,
+    cookie::Cookie,
     protocol::{
         Event,
         randr::ConnectionExt as _,
+        res::{self, ClientIdMask, ClientIdSpec, ConnectionExt as _},
         shape::{ConnectionExt as _, SK},
         xinput::{self, ConnectionExt as _, Device, XIEventMask},
         xproto::{
@@ -61,6 +63,11 @@ struct Known {
 }
 
 impl Known {
+    fn belongs_to(&self, owner: x11::Process, same_class: impl FnOnce(&str) -> bool) -> bool {
+        (self.pid, self.started) == owner
+            && (self.pid != x11::NO_PROCESS || same_class(&self.class))
+    }
+
     /// Watches the title of a window that just appeared: reads it again only
     /// in the window's first [`SETTLE`](super::title_latch::SETTLE), so a
     /// retile or focus move of an older window reads no title.
@@ -75,6 +82,7 @@ pub(super) struct Connected {
     conn: RustConnection,
     root: u32,
     atoms: Atoms,
+    names_processes: bool,
     /// The way of restoring that last worked with this window manager,
     /// tried first next time.
     restore_first: std::cell::Cell<Restore>,
@@ -91,6 +99,23 @@ enum Restore {
     State,
 }
 
+struct OwnerCookies<'a> {
+    server: Option<Cookie<'a, RustConnection, res::QueryClientIdsReply>>,
+    property: Option<Cookie<'a, RustConnection, GetPropertyReply>>,
+}
+
+impl OwnerCookies<'_> {
+    fn read(self) -> Option<x11::Process> {
+        let server = self
+            .server
+            .and_then(|cookie| cookie.reply().ok())
+            .and_then(|reply| reply.ids.iter().find_map(|id| id.value.first().copied()));
+        let property = self.property?.reply().ok()?;
+        let property = property.value32().and_then(|mut values| values.next());
+        Some(x11::owner(server, property, process_start))
+    }
+}
+
 impl Connected {
     pub(super) fn new((conn, root, atoms): (RustConnection, u32, Atoms)) -> Self {
         let supported =
@@ -103,10 +128,16 @@ impl Connected {
         ]
         .iter()
         .all(|atom| supported.contains(atom));
+        let names_processes = conn
+            .res_query_version(1, 2)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|version| (version.server_major, version.server_minor) >= (1, 2));
         Self {
             conn,
             root,
             atoms,
+            names_processes,
             restore_first: std::cell::Cell::new(Restore::Map),
             support: Support {
                 management: ewmh,
@@ -226,9 +257,36 @@ impl Connected {
         )
     }
 
-    fn pid(&self, window: u32) -> u32 {
+    fn stated_pid(&self, window: u32) -> Option<u32> {
         self.first(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
-            .unwrap_or_default()
+    }
+
+    fn owner(&self, window: u32) -> Option<x11::Process> {
+        self.ask_owner(window).read()
+    }
+
+    fn ask_owner(&self, window: u32) -> OwnerCookies<'_> {
+        let specs = [ClientIdSpec {
+            client: window,
+            mask: ClientIdMask::LOCAL_CLIENT_PID,
+        }];
+        OwnerCookies {
+            server: self
+                .names_processes
+                .then(|| self.conn.res_query_client_ids(&specs).ok())
+                .flatten(),
+            property: self
+                .conn
+                .get_property(
+                    false,
+                    window,
+                    self.atoms._NET_WM_PID,
+                    AtomEnum::CARDINAL,
+                    0,
+                    1,
+                )
+                .ok(),
+        }
     }
 
     fn states(&self, window: u32) -> Vec<u32> {
@@ -247,7 +305,7 @@ impl Connected {
     /// The process and candidate facts for every window, with every request
     /// sent before any reply is read, so a scan costs one round trip rather
     /// than several per window.
-    fn facts(&self, windows: &[u32]) -> Vec<(u32, u32, Candidate)> {
+    fn facts(&self, windows: &[u32]) -> Vec<Facts> {
         let request = |window: u32, property: Atom, kind: AtomEnum| {
             self.conn
                 .get_property(false, window, property, kind, 0, 1024)
@@ -258,7 +316,8 @@ impl Connected {
             .map(|&window| {
                 (
                     window,
-                    request(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL),
+                    self.ask_owner(window),
+                    request(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING),
                     request(window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM),
                     request(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM),
                     request(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW),
@@ -283,24 +342,28 @@ impl Connected {
         };
         pending
             .into_iter()
-            .filter_map(|(window, pid, kinds, states, transient, desktop, shape)| {
-                let pid = values(pid).first().copied().unwrap_or_default();
-                let kinds = values(kinds);
-                let states = values(states);
-                let transient = values(transient);
-                let desktop = values(desktop).first().copied();
-                let [hints, motif, shadow] = shape.map(values);
-                (pid != 0).then(|| {
-                    (
+            .filter_map(
+                |(window, owner, class, kinds, states, transient, desktop, shape)| {
+                    let class = class
+                        .and_then(|cookie| cookie.reply().ok())
+                        .map_or_else(String::new, |reply| x11::wm_class(&reply.value));
+                    let kinds = values(kinds);
+                    let states = values(states);
+                    let transient = values(transient);
+                    let desktop = values(desktop).first().copied();
+                    let [hints, motif, shadow] = shape.map(values);
+                    let owner = owner.read()?;
+                    Some(Facts {
                         window,
-                        pid,
-                        Candidate {
+                        owner,
+                        class,
+                        candidate: Candidate {
                             fixed_size: x11::fixed_size(&hints, &motif, &shadow),
-                            ..self.candidate_from(pid, &kinds, &states, &transient, desktop)
+                            ..self.candidate_from(owner.0, &kinds, &states, &transient, desktop)
                         },
-                    )
-                })
-            })
+                    })
+                },
+            )
             .collect()
     }
 
@@ -589,11 +652,12 @@ impl Connected {
             .facts(&stacking)
             .into_iter()
             .rev()
-            .filter(|(_, _, window)| {
-                !window.hidden
-                    && (window.desktop == Some(x11::ALL_DESKTOPS) || window.on_desktop(current))
+            .filter(|Facts { candidate, .. }| {
+                !candidate.hidden
+                    && (candidate.desktop == Some(x11::ALL_DESKTOPS)
+                        || candidate.on_desktop(current))
             })
-            .map(|(window, _, _)| window)
+            .map(|facts| facts.window)
             .collect();
         let frames = self.frames(&shown);
         shown
@@ -785,18 +849,13 @@ impl Connected {
             .map(crate::bar::x11_app_behind)
     }
 
-    fn describe(&self, window: u32, pid: u32, started: (u64, u64)) -> Known {
-        let class = self.class(window);
+    fn describe(&self, window: u32, (pid, started): x11::Process, class: String) -> Known {
         let title = self.title(window);
         let app = crate::workspace::app_of_pid(pid);
-        let entry = match &app {
-            Some(AppId::DesktopId { id }) => Some(id.as_str()),
-            _ => None,
-        };
         Known {
             pid,
             started,
-            name: x11::app_name(entry, &class),
+            name: app_name(app.as_ref(), &class),
             app,
             class,
             title,
@@ -831,8 +890,23 @@ fn extents_from(values: Vec<u32>) -> [i32; 4] {
         .unwrap_or_default()
 }
 
+fn app_name(app: Option<&AppId>, class: &str) -> String {
+    let entry = match app {
+        Some(AppId::DesktopId { id }) => Some(id.as_str()),
+        _ => None,
+    };
+    x11::app_name(entry, class)
+}
+
 fn process_start(pid: u32) -> Option<(u64, u64)> {
     x11::start_time(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+struct Facts {
+    window: u32,
+    owner: x11::Process,
+    class: String,
+    candidate: Candidate,
 }
 
 /// A window one scan lists: its handle, what Nimble knows about it, and
@@ -873,19 +947,21 @@ impl X11Desktop {
             .ok_or_else(|| "Nimble could not reach the X11 display.".into())
     }
 
-    fn learn(&mut self, window: u32, pid: u32) -> Option<Known> {
+    fn learn(&mut self, window: u32, owner: x11::Process, class: String) -> Option<Known> {
         let id = WindowId::from(window);
-        let started = process_start(pid)?;
         if let Some(known) = self.known.get_mut(&id)
-            && known.pid == pid
-            && known.started == started
+            && known.belongs_to(owner, |known| known == class)
         {
             if let Some(x) = self.x.as_ref() {
                 known.watch_title(std::time::Instant::now(), || x.title(window));
             }
+            if known.class != class {
+                known.name = app_name(known.app.as_ref(), &class);
+                known.class = class;
+            }
             return Some(known.clone());
         }
-        let known = self.x.as_ref()?.describe(window, pid, started);
+        let known = self.x.as_ref()?.describe(window, owner, class);
         self.known.insert(id, known.clone());
         Some(known)
     }
@@ -904,7 +980,13 @@ impl X11Desktop {
         let mut live = BTreeSet::new();
         let mut dialogs = BTreeSet::new();
         self.covering.clear();
-        for (window, pid, candidate) in found {
+        for Facts {
+            window,
+            owner,
+            class,
+            candidate,
+        } in found
+        {
             let id = WindowId::from(window);
             let mut hidden = self.hidden.contains(&id);
             let requested = self.requested.get(&id).map(Instant::elapsed);
@@ -923,7 +1005,7 @@ impl X11Desktop {
             if dialog && let Some(held) = self.dialogs.remove(&id) {
                 self.known.entry(id).or_insert(held);
             }
-            let Some(known) = self.learn(window, pid) else {
+            let Some(known) = self.learn(window, owner, class) else {
                 continue;
             };
             let fixed_size = candidate.fixed_size && !candidate.fullscreen;
@@ -960,7 +1042,10 @@ impl X11Desktop {
             .ok_or("The window is no longer known.")?;
         let window = window(id).ok_or("The window is no longer known.")?;
         let x = self.x()?;
-        if x.pid(window) != known.pid || process_start(known.pid) != Some(known.started) {
+        let same = x
+            .owner(window)
+            .is_some_and(|owner| known.belongs_to(owner, |class| x.class(window) == class));
+        if !same {
             return Err("The window closed.".into());
         }
         Ok(window)
@@ -1111,7 +1196,13 @@ impl Desktop for X11Desktop {
             .ok_or("Window identity is unavailable.")?;
         let pid = u32::try_from(pid).map_err(|_| "Window identity is unavailable.")?;
         let window = window(id).ok_or("Window identity is unavailable.")?;
-        self.learn(window, pid)
+        let x = self.x()?;
+        let owner = x
+            .owner(window)
+            .filter(|owner| owner.0 == pid || x.stated_pid(window) == Some(pid))
+            .ok_or("Window identity is unavailable.")?;
+        let class = x.class(window);
+        self.learn(window, owner, class)
             .ok_or("Window identity is unavailable.")?;
         Ok(id)
     }
@@ -1150,11 +1241,11 @@ impl Desktop for X11Desktop {
         let x = self.x.as_ref()?;
         let window = x.active()?;
         let id = WindowId::from(window);
-        let pid = x.pid(window);
-        if self.known.contains_key(&id) || !x.candidate(window, pid).dialog() {
+        let owner = x.owner(window)?;
+        if self.known.contains_key(&id) || !x.candidate(window, owner.0).dialog() {
             return None;
         }
-        let known = x.describe(window, pid, process_start(pid)?);
+        let known = x.describe(window, owner, x.class(window));
         Some(Self::observed(id, &known, false, true, Rect::default()))
     }
 
@@ -1164,18 +1255,12 @@ impl Desktop for X11Desktop {
         let id = WindowId::from(window);
         let known = self.known.get(&id);
         let app = known.map_or_else(
-            || crate::workspace::app_of_pid(x.pid(window)),
+            || crate::workspace::app_of_pid(x.owner(window)?.0),
             |known| known.app.clone(),
         );
         let class = known.map_or_else(|| x.class(window), |known| known.class.clone());
         let name = known.map_or_else(
-            || {
-                let entry = match &app {
-                    Some(AppId::DesktopId { id }) => Some(id.as_str()),
-                    _ => None,
-                };
-                x11::app_name(entry, &class)
-            },
+            || app_name(app.as_ref(), &class),
             |known| known.name.clone(),
         );
         Some(FocusedWindowApp {
@@ -1353,9 +1438,8 @@ impl Desktop for X11Desktop {
         };
         let window = identity.number;
         if !x.clients().contains(&window)
-            || x.pid(window) != pid
-            || process_start(pid) != Some(identity.started)
-            || x.class(window) != identity.identifier
+            || x.owner(window) != Some((pid, identity.started))
+            || (pid == x11::NO_PROCESS && x.class(window) != identity.identifier)
             || !x.candidate(window, pid).recoverable_or_dialog()
         {
             return Ok(None);
@@ -1363,7 +1447,8 @@ impl Desktop for X11Desktop {
         // A window recovery recorded and still minimised is one Nimble hid,
         // including after a restart and on another virtual desktop.
         let hidden = x.minimised(window);
-        if self.learn(window, pid).is_none() {
+        let class = x.class(window);
+        if self.learn(window, (pid, identity.started), class).is_none() {
             return Ok(None);
         }
         if hidden {

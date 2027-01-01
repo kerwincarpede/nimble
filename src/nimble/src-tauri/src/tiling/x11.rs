@@ -305,6 +305,23 @@ pub(crate) fn conflict<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<S
     })
 }
 
+pub(crate) const NO_PROCESS: u32 = i32::MAX as u32;
+
+pub(crate) type Process = (u32, (u64, u64));
+
+pub(crate) fn owner(
+    server: Option<u32>,
+    property: Option<u32>,
+    started: impl Fn(u32) -> Option<(u64, u64)>,
+) -> Process {
+    [server, property]
+        .into_iter()
+        .flatten()
+        .filter(|&pid| pid != 0)
+        .find_map(|pid| Some((pid, started(pid)?)))
+        .unwrap_or((NO_PROCESS, (0, 0)))
+}
+
 /// The process start time from `/proc/<pid>/stat`, in clock ticks after
 /// boot, as the pair recovery stores. The command name may hold spaces and
 /// brackets, so fields are counted after its last `)`.
@@ -474,6 +491,18 @@ mod tests {
     use super::*;
     use crate::tiling::rules::{AppRef, AppRule};
     use crate::tiling::tests::rect;
+
+    #[test]
+    fn a_window_belongs_to_the_process_the_x_server_names() {
+        let running = |pid: u32| (pid < 100).then_some((u64::from(pid) * 10, 0));
+        assert_eq!(owner(Some(7), Some(2), running), (7, (70, 0)));
+        assert_eq!(owner(Some(7), None, running), (7, (70, 0)));
+        assert_eq!(owner(Some(700), Some(8), running), (8, (80, 0)));
+        assert_eq!(owner(None, Some(8), running), (8, (80, 0)));
+        for (server, property) in [(None, None), (Some(0), Some(0)), (None, Some(700))] {
+            assert_eq!(owner(server, property, running), (NO_PROCESS, (0, 0)));
+        }
+    }
 
     #[test]
     fn the_smallest_frame_is_the_apps_smallest_size_with_its_decorations() {

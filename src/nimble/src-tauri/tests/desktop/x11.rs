@@ -35,6 +35,7 @@ x11rb::atom_manager! {
         _NET_REQUEST_FRAME_EXTENTS,
         _NET_SUPPORTING_WM_CHECK,
         _NET_WM_NAME,
+        _NET_WM_PID,
         _NET_WM_STATE,
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_MAXIMIZED_HORZ,
@@ -43,6 +44,7 @@ x11rb::atom_manager! {
         _NET_WM_STRUT_PARTIAL,
         _NET_WM_WINDOW_TYPE,
         _NET_WM_WINDOW_TYPE_DOCK,
+        _OPENBOX_PID,
         UTF8_STRING,
         WM_DELETE_WINDOW,
         WM_PROTOCOLS,
@@ -750,7 +752,7 @@ impl System {
     }
 
     pub fn pause_window_manager(&self, time: Duration) -> Result<(), String> {
-        let pid = std::env::var("NIMBLE_DESKTOP_WINDOW_MANAGER_PID").map_err(text)?;
+        let pid = self.window_manager_pid()?;
         let stopped = std::process::Command::new("kill")
             .args(["-STOP", &pid])
             .status()
@@ -768,8 +770,26 @@ impl System {
             .map_err(text)
     }
 
+    pub fn window_manager(&self) -> Result<String, String> {
+        let check = self.atoms._NET_SUPPORTING_WM_CHECK;
+        self.values(self.root, check, AtomEnum::WINDOW)
+            .first()
+            .map(|window| self.title(*window))
+            .ok_or_else(|| "No window manager is running.".into())
+    }
+
+    fn window_manager_pid(&self) -> Result<String, String> {
+        match self
+            .values(self.root, self.atoms._OPENBOX_PID, AtomEnum::CARDINAL)
+            .first()
+        {
+            Some(pid) => Ok(pid.to_string()),
+            None => std::env::var("NIMBLE_DESKTOP_WINDOW_MANAGER_PID").map_err(text),
+        }
+    }
+
     pub fn window_manager_runs(&self) -> Result<bool, String> {
-        let pid = std::env::var("NIMBLE_DESKTOP_WINDOW_MANAGER_PID").map_err(text)?;
+        let pid = self.window_manager_pid()?;
         let status = std::fs::read_to_string(format!("/proc/{pid}/status")).map_err(text)?;
         Ok(!status.contains("State:\tT"))
     }
@@ -1182,5 +1202,178 @@ impl VirtualDesktop<'_> {
 impl Drop for VirtualDesktop<'_> {
     fn drop(&mut self) {
         let _ = self.system.switch_desktop(self.original);
+    }
+}
+
+pub enum Process {
+    Known,
+    Missing,
+    Unknown,
+}
+
+pub struct AppWindow {
+    conn: std::sync::Arc<RustConnection>,
+    window: Window,
+    atoms: Atoms,
+}
+
+impl AppWindow {
+    pub fn open(system: &System, title: &str, process: Process) -> Result<Self, String> {
+        let (conn, screen) = RustConnection::connect(None).map_err(text)?;
+        let screen = &conn.setup().roots[screen];
+        let (root, visual, pixel) = (screen.root, screen.root_visual, screen.white_pixel);
+        let window = conn.generate_id().map_err(text)?;
+        conn.create_window(
+            COPY_DEPTH_FROM_PARENT,
+            window,
+            root,
+            40,
+            40,
+            400,
+            280,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            visual,
+            &CreateWindowAux::new()
+                .background_pixel(pixel)
+                .event_mask(EventMask::PROPERTY_CHANGE),
+        )
+        .map_err(text)?;
+        conn.change_property8(
+            PropMode::REPLACE,
+            window,
+            system.atoms._NET_WM_NAME,
+            system.atoms.UTF8_STRING,
+            title.as_bytes(),
+        )
+        .map_err(text)?;
+        conn.change_property32(
+            PropMode::REPLACE,
+            window,
+            AtomEnum::WM_HINTS,
+            AtomEnum::WM_HINTS,
+            &[1, 1, 0, 0, 0, 0, 0, 0, 0],
+        )
+        .map_err(text)?;
+        let pid = match process {
+            Process::Known => Some(std::process::id()),
+            Process::Unknown => Some(u32::MAX / 2),
+            Process::Missing => None,
+        };
+        if let Some(pid) = pid {
+            conn.change_property32(
+                PropMode::REPLACE,
+                window,
+                system.atoms._NET_WM_PID,
+                AtomEnum::CARDINAL,
+                &[pid],
+            )
+            .map_err(text)?;
+        }
+        let app = Self {
+            conn: std::sync::Arc::new(conn),
+            window,
+            atoms: system.atoms,
+        };
+        app.set_class("nimble-test-app")?;
+        app.conn.map_window(window).map_err(text)?;
+        app.conn.sync().map_err(text)?;
+        wait_until(&format!("{title} opens"), || system.shown(title))?;
+        Ok(app)
+    }
+
+    pub fn set_class(&self, class: &str) -> Result<(), String> {
+        self.conn
+            .change_property8(
+                PropMode::REPLACE,
+                self.window,
+                AtomEnum::WM_CLASS,
+                AtomEnum::STRING,
+                format!("{class}\0{class}\0").as_bytes(),
+            )
+            .map_err(text)?;
+        self.conn.sync().map_err(text)
+    }
+
+    pub fn blocked_behind(&self, other: Option<&Self>) -> Result<(), String> {
+        let property = AtomEnum::WM_TRANSIENT_FOR;
+        match other {
+            Some(other) => self.conn.change_property32(
+                PropMode::REPLACE,
+                self.window,
+                property,
+                AtomEnum::WINDOW,
+                &[other.window],
+            ),
+            None => self.conn.delete_property(self.window, property.into()),
+        }
+        .map_err(text)?;
+        self.conn.sync().map_err(text)
+    }
+
+    pub fn leaves_for_the_tray_when_minimised(&self) {
+        let conn = self.conn.clone();
+        let (window, state, hidden) = (
+            self.window,
+            self.atoms._NET_WM_STATE,
+            self.atoms._NET_WM_STATE_HIDDEN,
+        );
+        std::thread::spawn(move || {
+            while let Ok(event) = conn.wait_for_event() {
+                let x11rb::protocol::Event::PropertyNotify(change) = event else {
+                    continue;
+                };
+                let minimised = change.atom == state
+                    && conn
+                        .get_property(false, window, state, AtomEnum::ATOM, 0, 64)
+                        .ok()
+                        .and_then(|cookie| cookie.reply().ok())
+                        .is_some_and(|reply| {
+                            reply
+                                .value32()
+                                .is_some_and(|mut states| states.any(|state| state == hidden))
+                        });
+                if minimised {
+                    let _ = x11rb::protocol::xproto::ConnectionExt::unmap_window(&*conn, window);
+                    let _ = conn.send_event(
+                        false,
+                        conn.setup().roots[0].root,
+                        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                        x11rb::protocol::xproto::UnmapNotifyEvent {
+                            response_type: x11rb::protocol::xproto::UNMAP_NOTIFY_EVENT,
+                            sequence: 0,
+                            event: conn.setup().roots[0].root,
+                            window,
+                            from_configure: false,
+                        },
+                    );
+                    let _ = conn.flush();
+                }
+            }
+        });
+    }
+
+    pub fn opens_from_the_tray(&self) -> Result<(), String> {
+        self.conn.map_window(self.window).map_err(text)?;
+        self.conn.sync().map_err(text)?;
+        wait_until("the app opens from the tray", || self.mapped())
+    }
+
+    pub fn mapped(&self) -> Result<bool, String> {
+        Ok(self
+            .conn
+            .get_window_attributes(self.window)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?
+            .map_state
+            == MapState::VIEWABLE)
+    }
+}
+
+impl Drop for AppWindow {
+    fn drop(&mut self) {
+        let _ = self.conn.destroy_window(self.window);
+        let _ = self.conn.flush();
     }
 }
