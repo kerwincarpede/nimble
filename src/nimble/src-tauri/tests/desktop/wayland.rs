@@ -920,6 +920,84 @@ fn holds(windows: &mut TestWindows, text: &str) -> Result<bool, String> {
     }
 }
 
+pub fn leader_hides_the_app_in_front_from_the_menu(
+    shell: &dyn Shell,
+    press: impl Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut nimble = Nimble::start()?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    nimble.open_other_shell_app(shell)?;
+    let app = title(1);
+    for time in ["first", "second"] {
+        shell.focus(&app)?;
+        wait_until("the app has focus", || Ok(shell.focused()? == app))?;
+        nimble.leader(json!({ "kind": "open", "leaderId": "main" }))?;
+        wait_until(
+            "the menu takes the keyboard",
+            || Ok(shell.focused()? != app),
+        )?;
+        std::thread::sleep(NIMBLE_GETS_ITS_KEYBOARD);
+        press("o")?;
+        wait_until(&format!("the {time} cut puts the app away"), || {
+            Ok(shell.require(&app)?.hidden)
+        })
+        .map_err(|error| explain(shell, &error))?;
+    }
+    Ok(())
+}
+
+pub fn bar_panel_gives_the_keyboard_back(
+    shell: &dyn Shell,
+    capture: fn() -> Result<Image, String>,
+    press: impl Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut nimble = Nimble::start_with_settings(BAR_ON)?;
+    let mut windows = nimble.open_shell_windows(shell, 1)?;
+    nimble.open_other_shell_app(shell)?;
+    windows.tell("focus-field 1")?;
+    let app = title(1);
+    let spot = Frame {
+        x: 80,
+        y: 320,
+        width: 420,
+        height: 300,
+    };
+    settle_at(shell, &app, spot)?;
+    shell.focus(&app)?;
+    wait_until("the app has focus", || Ok(shell.focused()? == app))?;
+    let highlight_stays = |when: &str| {
+        wait_until(&format!("the app is highlighted {when}"), || {
+            Ok(highlighted(&capture()?, shell.require(&app)?.frame))
+        })
+    };
+    for expected in ["a", "aa"] {
+        highlight_stays("before the panel opens")?;
+        wait_within(Duration::from_secs(20), "the clock panel opens", || {
+            nimble
+                .request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))
+                .map(|_| true)
+        })?;
+        wait_until("the panel takes the keyboard", || {
+            Ok(shell.focused()? != app)
+        })?;
+        std::thread::sleep(NIMBLE_GETS_ITS_KEYBOARD);
+        highlight_stays("while the panel is open")?;
+        wait_until("the panel closes on Escape", || {
+            press("Escape")?;
+            std::thread::sleep(Duration::from_millis(200));
+            let state = nimble.request(&json!({ "probe": "barState" }))?;
+            Ok(state["open"].as_array().is_some_and(Vec::is_empty))
+        })?;
+        wait_until("the app has the keyboard again", || {
+            Ok(shell.focused()? == app)
+        })
+        .map_err(|error| explain(shell, &error))?;
+        press("a")?;
+        contains(shell, &mut windows, expected)?;
+    }
+    Ok(())
+}
+
 pub fn snippet_copy(shell: &dyn Shell) -> Result<(), String> {
     let (mut nimble, mut windows) = snippet_window(shell, &[])?;
     windows.tell("focus-field 1")?;

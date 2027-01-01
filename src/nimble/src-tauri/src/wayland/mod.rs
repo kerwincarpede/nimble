@@ -27,7 +27,7 @@ pub(crate) use connection::{
     compositor, connection, manages, ready, reconnect, session, stop, support,
 };
 #[cfg(target_os = "linux")]
-pub(crate) use own_windows::{place_own_window, zone_reference_windows};
+pub(crate) use own_windows::{give_focus_back, place_own_window, zone_reference_windows};
 #[cfg(target_os = "linux")]
 pub(crate) use watch::start;
 
@@ -100,6 +100,9 @@ pub(crate) trait Compositor: Send + Sync {
     fn pointer(&self) -> Result<(i32, i32), String>;
     fn move_windows(&self, moves: &[Move]) -> Result<(), String>;
     fn focus(&self, id: WindowId) -> Result<(), String>;
+    fn give_focus_back(&self) -> Result<(), String> {
+        Ok(())
+    }
     fn raise(&self, id: WindowId) -> Result<(), String>;
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String>;
     fn set_all_minimised(&self, ids: &[WindowId], minimised: bool) -> Result<(), String> {

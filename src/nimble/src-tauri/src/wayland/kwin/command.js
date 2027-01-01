@@ -35,6 +35,9 @@ for (const step of steps) {
   if (step.frame) place(window, step.frame);
   if (step.minimised !== undefined) window.minimized = step.minimised;
   if (step.focus) activate(window);
+  if (step.handBack && ownSurface(workspace.activeWindow) && !window.minimized && here(window)) {
+    workspace.activeWindow = window;
+  }
   if (step.raise) workspace.raiseWindow(window);
   if (step.close) window.closeWindow();
 }
