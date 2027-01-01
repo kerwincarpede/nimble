@@ -1864,9 +1864,11 @@ const re = () => {
       keyed = size;
       board.size();
       board.O.jump({ w, h });
+      board.O.size({ w, h }); // now, because the keys are placed by measuring them
       board.size();
     }
     watch();
+    zones2.fit();
     W.look(sets[st.ch].eye);
     arrange();
     if (st.menu && st.ch !== 'themes') menuO.to({ x: innerWidth / 2, y: menuY() });
