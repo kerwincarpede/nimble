@@ -36,7 +36,7 @@ if (tool === "helper") {
         const authUrl = "https://auth.openai.com/oauth/authorize?fixture";
         print({ id, result: { type: "chatgpt", loginId: "login-1", authUrl } });
         if (mode !== "login") return;
-        const tokens = { account_id: "ws-team" };
+        const tokens = { account_id: "ws-team", access_token: "secret" };
         writeFileSync(join(process.env.CODEX_HOME, "auth.json"), JSON.stringify({ tokens }));
         print({ method: "account/login/completed", params: { loginId: "login-1", success: true } });
       }
@@ -413,6 +413,9 @@ fn a_refused_sign_in_leaves_the_account_signed_in_as_before() {
     );
     let connected = serde_json::to_value(sign_in(None).unwrap()).unwrap();
     assert_eq!(connected["profile"], "codex-1");
+    let login = fs::read_to_string(profile.join("auth.json")).unwrap();
+    assert!(login.contains("secret"));
+    assert!(!connected.to_string().contains("secret"), "{connected}");
     assert_eq!(
         codex::identity(&profile).unwrap().account.as_deref(),
         Some("ws-team")

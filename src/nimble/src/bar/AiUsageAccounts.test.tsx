@@ -274,6 +274,10 @@ it("saves only the account when Reconnect replaces another computer's path", asy
   await user.click(await screen.findByRole("button", { name: `Reconnect ${team.name}` }));
   await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
   await waitFor(() => expect(last(saves(calls))).toEqual([{ ...elsewhere, profile: "codex-2" }]));
+  await user.click(await screen.findByRole("button", { name: `Configure ${team.name}` }));
+  await user.click(screen.getByText("Connection details"));
+  expect(screen.getByText("Signed in through Nimble, apart from your Codex CLI.")).toBeInTheDocument();
+  expect(screen.queryByText(/^Profile:/)).toBeNull();
 });
 
 it("refuses a folder Nimble made for an account saved with its full path", async () => {
