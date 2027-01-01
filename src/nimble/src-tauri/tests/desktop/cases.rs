@@ -556,7 +556,7 @@ pub const CASES: &[(&str, Case)] = &[
         "a minimised tile comes back to its own place",
         crate::drag_cases::minimised,
     ),
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(target_os = "windows")]
     (
         "an app that resizes itself goes back to its tile",
         crate::drag_cases::resized_by_its_app,

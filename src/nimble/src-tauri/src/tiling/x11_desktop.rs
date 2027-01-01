@@ -1012,10 +1012,6 @@ impl Desktop for X11Desktop {
         self.covering.clone()
     }
 
-    fn resized_by_hand(&self) -> Option<BTreeSet<WindowId>> {
-        super::x11_watch::held_by_hand()
-    }
-
     fn set_dialog_rules(&mut self, rules: super::DialogRules) {
         self.dialog_rules = rules;
     }
