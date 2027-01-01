@@ -33,6 +33,7 @@ x11rb::atom_manager! {
         _NET_WM_DESKTOP,
         _NET_FRAME_EXTENTS,
         _NET_REQUEST_FRAME_EXTENTS,
+        _NET_SUPPORTED,
         _NET_SUPPORTING_WM_CHECK,
         _NET_WM_NAME,
         _NET_WM_PID,
@@ -788,6 +789,53 @@ impl System {
         }
     }
 
+    pub fn restart_openbox(&self, time: Duration) -> Result<(), String> {
+        let windows = self.window_count();
+        let pid = self.window_manager_pid()?;
+        self.stop_openbox()?;
+        std::thread::sleep(time);
+        start_openbox_after(Duration::ZERO)?;
+        wait_until("Openbox runs again", || {
+            let listed = self.window_count();
+            if self.window_manager_pid()? != pid && listed >= windows {
+                return Ok(true);
+            }
+            Err(format!("It lists {listed} of {windows} windows."))
+        })
+    }
+
+    pub fn log_in_with_a_late_openbox(&self, time: Duration) -> Result<(), String> {
+        self.stop_openbox()?;
+        for property in [
+            self.atoms._NET_SUPPORTED,
+            self.atoms._NET_SUPPORTING_WM_CHECK,
+        ] {
+            self.conn
+                .delete_property(self.root, property)
+                .map_err(text)?
+                .check()
+                .map_err(text)?;
+        }
+        start_openbox_after(time)
+    }
+
+    fn stop_openbox(&self) -> Result<(), String> {
+        let pid = self.window_manager_pid()?;
+        let killed = std::process::Command::new("kill")
+            .args(["-KILL", &pid])
+            .status()
+            .map_err(text)?;
+        if !killed.success() {
+            return Err("Could not stop Openbox.".into());
+        }
+        let list = self.atoms._NET_CLIENT_LIST;
+        self.conn
+            .change_property32(PropMode::REPLACE, self.root, list, AtomEnum::WINDOW, &[])
+            .map_err(text)?
+            .check()
+            .map_err(text)
+    }
+
     pub fn window_manager_runs(&self) -> Result<bool, String> {
         let pid = self.window_manager_pid()?;
         let status = std::fs::read_to_string(format!("/proc/{pid}/status")).map_err(text)?;
@@ -1128,6 +1176,20 @@ impl Drop for KeyboardLayout {
     fn drop(&mut self) {
         let _ = set_keyboard_layout("us");
     }
+}
+
+fn start_openbox_after(time: Duration) -> Result<(), String> {
+    std::process::Command::new("sh")
+        .args([
+            "-c",
+            "sleep \"$0\"; exec openbox --config-file /etc/xdg/openbox/rc.xml",
+            &time.as_secs_f32().to_string(),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(text)
 }
 
 fn set_keyboard_layout(layout: &str) -> Result<(), String> {

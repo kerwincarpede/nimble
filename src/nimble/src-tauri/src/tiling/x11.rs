@@ -102,11 +102,11 @@ pub(crate) enum Unlisted {
 }
 
 pub(crate) fn unlisted(wm_state: Option<u32>, mapped: bool) -> Unlisted {
-    const WITHDRAWN: u32 = 0;
-    if !mapped && wm_state.unwrap_or(WITHDRAWN) == WITHDRAWN {
-        Unlisted::Withdrawn
-    } else {
+    const ICONIC: u32 = 3;
+    if mapped || wm_state == Some(ICONIC) {
         Unlisted::Unclaimed
+    } else {
+        Unlisted::Withdrawn
     }
 }
 
@@ -498,14 +498,12 @@ mod tests {
     use crate::tiling::tests::rect;
 
     #[test]
-    fn an_unlisted_window_is_withdrawn_only_once_it_is_unmapped_without_a_state() {
-        for state in [None, Some(0)] {
+    fn an_unlisted_window_waits_for_a_window_manager_unless_its_app_took_it_away() {
+        for state in [None, Some(0), Some(1)] {
             assert_eq!(unlisted(state, false), Unlisted::Withdrawn);
             assert_eq!(unlisted(state, true), Unlisted::Unclaimed);
         }
-        for state in [Some(1), Some(3)] {
-            assert_eq!(unlisted(state, false), Unlisted::Unclaimed);
-        }
+        assert_eq!(unlisted(Some(3), false), Unlisted::Unclaimed);
     }
 
     #[test]
@@ -845,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn a_placement_finishes_when_windows_arrive_or_stop_moving() {
+    fn a_placement_finishes_when_every_open_window_arrives() {
         let target = Rect {
             x: 0,
             y: 0,

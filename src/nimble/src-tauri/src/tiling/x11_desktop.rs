@@ -84,6 +84,7 @@ pub(super) struct Connected {
     root: u32,
     atoms: Atoms,
     names_processes: bool,
+    manager_selection: Atom,
     /// The way of restoring that last worked with this window manager,
     /// tried first next time.
     restore_first: std::cell::Cell<Restore>,
@@ -119,16 +120,18 @@ impl OwnerCookies<'_> {
 
 impl Connected {
     pub(super) fn new((conn, root, atoms): (RustConnection, u32, Atoms)) -> Self {
-        let supported =
-            crate::x11_client::values(&conn, root, atoms._NET_SUPPORTED, AtomEnum::ATOM)
-                .unwrap_or_default();
-        let ewmh = [
-            atoms._NET_CLIENT_LIST,
-            atoms._NET_MOVERESIZE_WINDOW,
-            atoms._NET_ACTIVE_WINDOW,
-        ]
-        .iter()
-        .all(|atom| supported.contains(atom));
+        let ewmh = supports_windows(&conn, root, &atoms);
+        let screen = conn
+            .setup()
+            .roots
+            .iter()
+            .position(|screen| screen.root == root)
+            .unwrap_or_default();
+        let manager_selection = conn
+            .intern_atom(false, format!("WM_S{screen}").as_bytes())
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map_or(x11rb::NONE, |reply| reply.atom);
         let names_processes = conn
             .res_query_version(1, 2)
             .ok()
@@ -139,6 +142,7 @@ impl Connected {
             root,
             atoms,
             names_processes,
+            manager_selection,
             restore_first: std::cell::Cell::new(Restore::Map),
             support: Support {
                 management: ewmh,
@@ -157,6 +161,7 @@ pub(crate) struct X11Desktop {
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
     hidden: BTreeSet<WindowId>,
+    unclaimed_since: Option<Instant>,
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
@@ -181,6 +186,9 @@ pub(super) static ASKED_FOCUS: x11::AskedFocus = x11::AskedFocus::new();
 /// move a window.
 const SETTLE: Duration = Duration::from_millis(600);
 const MINIMISE_LIMIT: Duration = Duration::from_secs(2);
+const START_LIMIT: Duration = Duration::from_secs(30);
+const SUPPORT_LIMIT: Duration = Duration::from_secs(2);
+const UNCLAIMED_LIMIT: Duration = Duration::from_secs(5);
 const STEP: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(15);
 const SETTLE_HOLD: Duration = Duration::from_millis(60);
@@ -206,6 +214,29 @@ pub(crate) fn connect() -> Option<(RustConnection, u32, Atoms)> {
     let (conn, root) = crate::x11_client::connect(None).ok()?;
     let atoms = Atoms::new(&conn).ok()?.reply().ok()?;
     Some((conn, root, atoms))
+}
+
+fn supports_windows(conn: &RustConnection, root: u32, atoms: &Atoms) -> bool {
+    let supported = crate::x11_client::values(conn, root, atoms._NET_SUPPORTED, AtomEnum::ATOM)
+        .unwrap_or_default();
+    [
+        atoms._NET_CLIENT_LIST,
+        atoms._NET_MOVERESIZE_WINDOW,
+        atoms._NET_ACTIVE_WINDOW,
+    ]
+    .iter()
+    .all(|atom| supported.contains(atom))
+}
+
+pub(crate) fn wait_for_window_manager() {
+    let Some(x) = connect().map(Connected::new) else {
+        return;
+    };
+    if x.support.management || !backoff::wait_until(|| x.managed(), START_LIMIT, STEP) {
+        return;
+    }
+    let ready = || supports_windows(&x.conn, x.root, &x.atoms);
+    backoff::wait_until(ready, SUPPORT_LIMIT, POLL);
 }
 
 fn wait_for_each(windows: &[u32], limit: Duration, mut done: impl FnMut(u32) -> bool) -> Vec<u32> {
@@ -303,6 +334,20 @@ impl Connected {
     fn minimised(&self, window: u32) -> bool {
         self.states(window)
             .contains(&self.atoms._NET_WM_STATE_HIDDEN)
+    }
+
+    fn managed(&self) -> bool {
+        let owned = self
+            .conn
+            .get_selection_owner(self.manager_selection)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|reply| reply.owner != x11rb::NONE);
+        let check = self.atoms._NET_SUPPORTING_WM_CHECK;
+        owned
+            || self
+                .first(self.root, check, AtomEnum::WINDOW)
+                .is_some_and(|window| self.first(window, check, AtomEnum::WINDOW) == Some(window))
     }
 
     fn unlisted(&self, window: u32) -> Option<x11::Unlisted> {
@@ -940,6 +985,7 @@ impl X11Desktop {
             x: connect().map(Connected::new),
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            unclaimed_since: None,
             requested: BTreeMap::new(),
             homes: BTreeMap::new(),
             requested_frames: BTreeMap::new(),
@@ -983,12 +1029,12 @@ impl X11Desktop {
         Some(known)
     }
 
-    fn unlisted_hidden(&self, clients: &[u32]) -> Vec<u32> {
+    fn unclaimed(&self, clients: &[u32]) -> Vec<u32> {
         let Some(x) = self.x.as_ref() else {
             return Vec::new();
         };
-        self.hidden
-            .iter()
+        self.known
+            .keys()
             .filter_map(|&id| window(id))
             .filter(|window| !clients.contains(window))
             .filter(|&window| x.unlisted(window) == Some(x11::Unlisted::Unclaimed))
@@ -1003,18 +1049,23 @@ impl X11Desktop {
         let Some(clients) = self.x.as_ref().map(Connected::clients) else {
             return (Vec::new(), BTreeSet::new());
         };
-        let unlisted = self.unlisted_hidden(&clients);
+        let unclaimed = self.unclaimed(&clients);
         let Some(x) = self.x.as_ref() else {
             return (Vec::new(), BTreeSet::new());
         };
         let current = x.current_desktop();
         let mut found = x.facts(&clients);
-        found.extend(x.facts(&unlisted).into_iter().map(|mut facts| {
+        let unclaimed_hidden: Vec<u32> = unclaimed
+            .iter()
+            .copied()
+            .filter(|&window| self.hidden.contains(&WindowId::from(window)))
+            .collect();
+        found.extend(x.facts(&unclaimed_hidden).into_iter().map(|mut facts| {
             facts.candidate.hidden = true;
             facts
         }));
         let mut listed = Vec::new();
-        let mut live = BTreeSet::new();
+        let mut live = BTreeSet::from_iter(unclaimed.into_iter().map(WindowId::from));
         let mut dialogs = BTreeSet::new();
         self.covering.clear();
         for Facts {
@@ -1218,6 +1269,28 @@ impl Desktop for X11Desktop {
         };
         x.wait_still(&shown);
         Ok(true)
+    }
+
+    fn away(&mut self) -> bool {
+        let Some(x) = self.x.as_ref().filter(|x| x.support.management) else {
+            return false;
+        };
+        if !x.managed() {
+            return true;
+        }
+        if self.unclaimed(&x.clients()).is_empty() {
+            self.unclaimed_since = None;
+            return false;
+        }
+        let since = *self.unclaimed_since.get_or_insert_with(Instant::now);
+        since.elapsed() < UNCLAIMED_LIMIT
+    }
+
+    fn still_open(&self, id: WindowId) -> bool {
+        let Some((x, window)) = self.x.as_ref().zip(window(id)) else {
+            return false;
+        };
+        !x.clients().contains(&window) && x.unlisted(window) == Some(x11::Unlisted::Unclaimed)
     }
 
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {

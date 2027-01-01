@@ -663,6 +663,16 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "X11 hidden windows come back after the window manager restarts",
+        x11_window_manager_restart,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 windows are managed when the window manager starts after Nimble",
+        x11_late_window_manager,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "X11 a window that changes its class still hides with its Workspace",
         x11_changed_class,
     ),
@@ -725,6 +735,57 @@ fn x11_choosing_hidden_windows() -> Result<(), String> {
         expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_window_manager_restart() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 4)?;
+    let [first, second, third, fourth] = [1, 2, 3, 4].map(title);
+    windows.tell("minimise 4")?;
+    wait_until("you minimised window 4", || system.minimised(&fourth))?;
+    for window in [&first, &second] {
+        system.focus(window)?;
+        nimble.cli(&["workspace-send", "2"])?;
+    }
+    expect_workspace(
+        &system,
+        &nimble,
+        "1",
+        &[&third],
+        &[&first, &second, &fourth],
+    )?;
+    for stopped in [0, 300, 1500] {
+        system.restart_openbox(Duration::from_millis(stopped))?;
+        std::thread::sleep(Duration::from_millis(1500));
+        nimble.cli(&["workspace-switch", "2"])?;
+        expect_workspace(
+            &system,
+            &nimble,
+            "2",
+            &[&first, &second],
+            &[&third, &fourth],
+        )?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        expect_workspace(
+            &system,
+            &nimble,
+            "1",
+            &[&third],
+            &[&first, &second, &fourth],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_late_window_manager() -> Result<(), String> {
+    let system = System::open()?;
+    system.log_in_with_a_late_openbox(Duration::from_secs(4))?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    nimble.keeps_tiling(2)
 }
 
 #[cfg(target_os = "linux")]
