@@ -196,7 +196,7 @@ import { PRESETS } from '../../../nimble/src/live-workspaces/zones/presets';
     box-shadow: inset 0 0 0 2px var(--desk);
     border-radius: 5px;
   }
-  .canvas :global(.zone[aria-pressed="true"]) { background: var(--accent-soft); }
+  .canvas :global(.zone[aria-pressed="true"]) { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--surface); }
   .canvas :global(.zone:focus-visible) { outline-offset: -4px; z-index: 1; }
   .canvas :global(.window) {
     width: 100%;
