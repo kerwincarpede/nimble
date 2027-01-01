@@ -3506,7 +3506,7 @@ pub trait Desktop: Send {
             let _ = self.raise(*id);
         }
     }
-    fn raise_unfocused(&self, id: WindowId) -> Result<(), String> {
+    fn raise_unfocused(&self, id: WindowId, _focused: WindowId) -> Result<(), String> {
         self.raise(id)
     }
     fn front_to_back(&self, _: &[WindowId]) -> Vec<WindowId> {

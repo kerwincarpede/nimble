@@ -149,14 +149,14 @@ impl Tiler {
         let order = self.desktop.front_to_back(&ids);
         if fills {
             if order.first().is_some_and(|front| *front != tile) {
-                let _ = self.desktop.raise_unfocused(tile);
+                let _ = self.desktop.raise_unfocused(tile, tile);
             }
             return;
         }
         let beneath = beneath_tiles(&order, &floats, &tiles);
         if self.float_raises.allow(tile, &beneath) {
             for id in beneath {
-                let _ = self.desktop.raise_unfocused(id);
+                let _ = self.desktop.raise_unfocused(id, tile);
             }
         }
     }

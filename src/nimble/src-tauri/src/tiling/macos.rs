@@ -1524,6 +1524,18 @@ fn running_apps(overlay: &str) -> Vec<App> {
     })
 }
 
+fn perform_raise(known: &Known) -> Result<(), String> {
+    let element = known.element.clone();
+    let result = ax_write(&known.element, move || {
+        perform_action(&element, &CFString::new("AXRaise"))
+    });
+    match result {
+        0 => Ok(()),
+        API_DISABLED => Err(ACCESSIBILITY.into()),
+        _ => Err("The window did not rise.".into()),
+    }
+}
+
 impl AxDesktop {
     pub(super) fn new(app: tauri::AppHandle) -> Self {
         Self {
@@ -2833,20 +2845,20 @@ impl Desktop for AxDesktop {
                 },
             );
         }
-        self.raise_unfocused(id)
+        perform_raise(known)
     }
 
-    fn raise_unfocused(&self, id: WindowId) -> Result<(), String> {
+    fn raise_unfocused(&self, id: WindowId, focused: WindowId) -> Result<(), String> {
         let known = self.known.get(&id).ok_or("The window has closed.")?;
-        let element = known.element.clone();
-        let result = ax_write(&known.element, move || {
-            perform_action(&element, &CFString::new("AXRaise"))
-        });
-        match result {
-            0 => Ok(()),
-            API_DISABLED => Err(ACCESSIBILITY.into()),
-            _ => Err("The window did not rise.".into()),
+        let takes_focus = id != focused
+            && self
+                .known
+                .get(&focused)
+                .is_some_and(|focused| focused.pid == known.pid);
+        if takes_focus {
+            return Ok(());
         }
+        perform_raise(known)
     }
 
     fn raise_windows(&self, ids: &[WindowId], focus: Option<WindowId>) {
