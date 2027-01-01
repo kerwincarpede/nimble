@@ -42,6 +42,8 @@ enum Command {
     OpenLimited,
     #[cfg(target_os = "windows")]
     OpenDialog(usize, (i32, i32)),
+    #[cfg(target_os = "linux")]
+    OpenDialog(usize),
     Close(usize),
     Minimise(usize),
     Maximise(usize),
@@ -81,6 +83,8 @@ fn parse(line: &str) -> Option<Command> {
             let y = parts.next()?.parse().ok()?;
             Some(Command::OpenDialog(index, (x, y)))
         }
+        #[cfg(target_os = "linux")]
+        "open-dialog" => number().map(Command::OpenDialog),
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "maximise" => number().map(Command::Maximise),
@@ -175,6 +179,26 @@ fn build_unfocused_window(
     window
 }
 
+#[cfg(target_os = "linux")]
+fn build_dialog(
+    target: &EventLoopWindowTarget<Command>,
+    prefix: &str,
+    index: usize,
+    owner: &Window,
+) -> Window {
+    use gtk::prelude::*;
+    use tao::platform::unix::{WindowBuilderExtUnix, WindowExtUnix};
+
+    let window = window_builder(prefix, index)
+        .with_transient_for(owner.gtk_window())
+        .with_visible(false)
+        .build(target)
+        .expect("a test dialog");
+    window.gtk_window().set_modal(true);
+    window.gtk_window().show_all();
+    window
+}
+
 fn main() {
     let count = match std::env::args().nth(1).map(|count| count.parse::<usize>()) {
         None => 1,
@@ -208,7 +232,7 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, open-limited, open-dialog <n> <x> <y> (Windows), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
+                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, open-limited, open-dialog <n> (Linux), open-dialog <n> <x> <y> (Windows), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
         }
@@ -257,6 +281,13 @@ fn main() {
             Event::UserEvent(Command::OpenDialog(index, centre)) => {
                 if let Some(Some(window)) = windows.get(index) {
                     dialog::open(window, centre);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Event::UserEvent(Command::OpenDialog(owner)) => {
+                if let Some(Some(window)) = windows.get(owner) {
+                    let dialog = build_dialog(target, &prefix, windows.len(), window);
+                    windows.push(Some(dialog));
                 }
             }
             Event::UserEvent(Command::Close(index)) => {

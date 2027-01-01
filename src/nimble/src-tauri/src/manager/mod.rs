@@ -1711,9 +1711,11 @@ impl Manager {
         config: &crate::tiling::TilingConfig,
     ) {
         let isolation = &state.isolation;
-        let mut sent = state.desks.sent_to_hide(&tiler.observed, screens, |id| {
-            isolation.parked_frame(id).is_some()
-        });
+        let mut sent = state
+            .desks
+            .sent_to_hide(&tiler.with_full_screen(), screens, |id| {
+                isolation.parked_frame(id).is_some()
+            });
         let stale = tiler.desktop().stale();
         sent.retain(|(id, ..)| !stale.contains(id));
         if sent.is_empty() {
@@ -1723,7 +1725,7 @@ impl Manager {
         for (id, display, movement) in sent {
             by_display.entry(display).or_default().push((id, movement));
         }
-        let candidates = tiler.isolation_candidates(config);
+        let candidates = tiler.isolation_candidates(config, screens);
         let view = state.desks.view(screens);
         for (display, windows) in by_display {
             if !windows
@@ -1777,7 +1779,7 @@ impl Manager {
         } else if state.isolation.visible_inactive_windows(
             topology,
             &view,
-            &tiler.isolation_candidates(&state.tiling_config),
+            &tiler.isolation_candidates(&state.tiling_config, screens),
         ) {
             Some(
                 "An inactive Workspace has a visible window. Switch to its Workspace to reconcile."
@@ -2500,8 +2502,9 @@ impl Manager {
             tiler.set_parked(&state.isolation);
         }
         desks.prune(known_windows);
-        desks.update_exclusions(&tiler.observed, &effective_config);
-        desks.update_placements(&tiler.observed, &effective_config);
+        let windows = tiler.with_full_screen().into_owned();
+        desks.update_exclusions(&windows, &effective_config);
+        desks.update_placements(&windows, &effective_config);
         desks.set_laid_out(tiler.windows_in_strips());
         let focused = tiler.focused();
         if bench
@@ -2515,8 +2518,8 @@ impl Manager {
             return Err("Excluded · not positioned".into());
         }
         desks.observe_with_mode(
-            &tiler.observed,
-            focused,
+            &windows,
+            focused.or_else(|| tiler.focused_full_screen()),
             &screens,
             topology.is_some(),
             &tiler.held_newcomers(),
@@ -2561,7 +2564,7 @@ impl Manager {
                 command,
                 target,
                 no_wrap,
-                &tiler.observed,
+                &windows,
                 sent.or(focused),
                 &screens,
             ),
@@ -2569,7 +2572,7 @@ impl Manager {
                 let Some(desk) = desks.member(window).map(str::to_owned) else {
                     return Ok(DeskOutcome::Done);
                 };
-                desks.switch_to_window(&desk, window, &tiler.observed, &screens)
+                desks.switch_to_window(&desk, window, &windows, &screens)
             }
             _ => {
                 let wanted = |window: &crate::tiling::Observed| match request {
@@ -2623,19 +2626,22 @@ impl Manager {
                     }));
                 }
                 let desk = desk.to_owned();
-                desks.switch_to_window(&desk, window, &tiler.observed, &screens)
+                desks.switch_to_window(&desk, window, &windows, &screens)
             }
         }?;
-        let Some(switch) = switch else {
+        let Some(mut switch) = switch else {
             return Ok(DeskOutcome::Done);
         };
+        switch
+            .moves
+            .retain(|movement| tiler.observed.iter().any(|window| window.id == movement.id));
         if _layout_change.is_none() {
             _layout_change = tiler.desktop().layout_change();
         }
         let mut overlay_error = None;
         if let Some(topology) = &topology {
             let view = desks.view(&screens);
-            let candidates = tiler.isolation_candidates(&effective_config);
+            let candidates = tiler.isolation_candidates(&effective_config, &screens);
             if sent.is_some_and(|id| {
                 !desks.is_excluded(id) && !candidates.iter().any(|window| window.id == id)
             }) {
@@ -2739,7 +2745,7 @@ impl Manager {
         } else {
             tiler.focused()
         };
-        desks.acknowledge_focus(focused);
+        desks.acknowledge_focus(focused.or_else(|| tiler.focused_full_screen()));
         tiler.set_desks(desks.view(&screens));
         if state.tiling() {
             let retiled = if topology.is_some() && switch.moves.is_empty() {
@@ -3336,14 +3342,14 @@ impl Manager {
             state.reselect_current = false;
             let screens = state.screens().to_vec();
             let current = state.desks.focus().0.to_owned();
-            let focus_hides = self
-                .tiler
-                .lock()
-                .unwrap()
+            let tiler = self.tiler.lock().unwrap();
+            let focus_hides = tiler
                 .focused()
+                .or_else(|| tiler.focused_full_screen())
                 .filter(|id| !state.desks.is_excluded(*id))
                 .and_then(|id| state.desks.member(id))
                 .is_some_and(|desk| !state.desks.is_selected(desk, &screens));
+            drop(tiler);
             let mut desks = state
                 .desks
                 .view(&screens)
@@ -3492,8 +3498,11 @@ impl Manager {
                     tiler.set_parked(&state.isolation);
                 }
                 state.desks.prune(known);
-                state.desks.update_exclusions(&tiler.observed, &config);
-                state.desks.update_placements(&tiler.observed, &config);
+                {
+                    let windows = tiler.with_full_screen();
+                    state.desks.update_exclusions(&windows, &config);
+                    state.desks.update_placements(&windows, &config);
+                }
                 if !screens.is_empty() {
                     state.desks.note_shapes(|| tiler.shapes(&screens));
                 }
@@ -3503,8 +3512,9 @@ impl Manager {
                 }
                 layout_change = tiler.take_layout_change();
                 let focused = tick_focus.unwrap_or_else(|| tiler.focused());
+                let in_front = focused.or_else(|| tiler.focused_full_screen());
                 if restoring && tiler.restart.pending.is_none() {
-                    state.desks.acknowledge_focus(focused);
+                    state.desks.acknowledge_focus(in_front);
                 }
                 if let Some((x, y)) = state.click.take()
                     && let Some(kept) = state.desks.focus_off_current(&screens)
@@ -3518,8 +3528,8 @@ impl Manager {
                     tiler.leave_key_display();
                 }
                 let shown_by_focus = state.desks.observe_with_mode(
-                    &tiler.observed,
-                    focused,
+                    &tiler.with_full_screen(),
+                    in_front,
                     &screens,
                     topology.is_some(),
                     &tiler.held_newcomers(),
@@ -10162,6 +10172,71 @@ mod tests {
         manager.refresh();
         manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
         (fake, observation, manager, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn hidden_for_a_workspace(fake: &crate::wayland::fake::Fake) -> Vec<crate::tiling::WindowId> {
+        let windows = fake.windows.lock().unwrap();
+        let hidden = windows.iter().filter(|w| w.minimised && w.hidden_by_nimble);
+        hidden.map(|w| w.id).collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_screen_window_hides_and_returns_with_its_workspace() {
+        use crate::wayland::fake::{frame, window};
+        let mut opened_full_screen = window(3, 42, "game");
+        opened_full_screen.fullscreen = true;
+        opened_full_screen.frame = frame(1000, 0, 800, 500);
+        let (fake, _, manager, _dir) = wayland_manager(vec![
+            window(1, 40, "terminal"),
+            window(2, 41, "browser"),
+            opened_full_screen,
+        ]);
+        let tick = || manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        let switch = |desk: &str| {
+            manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+                .unwrap();
+            tick();
+        };
+        {
+            let mut windows = fake.windows.lock().unwrap();
+            windows[1].fullscreen = true;
+            windows[1].frame = frame(0, 0, 1000, 800);
+        }
+        *fake.focused.lock().unwrap() = 2;
+        tick();
+        fake.moves.lock().unwrap().clear();
+
+        switch("mail");
+        assert_eq!(hidden_for_a_workspace(&fake), [1, 2]);
+        switch("1");
+        assert!(hidden_for_a_workspace(&fake).is_empty());
+        assert_eq!(*fake.focused.lock().unwrap(), 2);
+        let moved = |id| fake.moves.lock().unwrap().iter().any(|(at, _)| *at == id);
+        assert!(!moved(2), "a full screen window keeps its place");
+
+        let other = manager
+            .state
+            .lock()
+            .unwrap()
+            .desks
+            .member(3)
+            .unwrap()
+            .to_owned();
+        assert_ne!(other, "1", "the second display has its own Workspace");
+        manager.refresh();
+        assert!(!moved(3));
+
+        switch("mail");
+        fake.windows.lock().unwrap()[1].fullscreen = false;
+        tick();
+        assert_eq!(
+            hidden_for_a_workspace(&fake),
+            [1, 2],
+            "it stays hidden when it leaves full screen"
+        );
     }
 
     #[cfg(target_os = "linux")]

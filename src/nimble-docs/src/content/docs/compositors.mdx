@@ -26,13 +26,16 @@ A Bench that already has a compositor command keeps running it, and Nimble doesn
 ## How it behaves
 
 - Nimble Workspaces sit within the workspace or virtual desktop showing on each display. Windows on your desktop's other workspaces are left alone.
+- A window in full screen hides with its Workspace and comes back in full screen. An app's dialogs hide and come back with its windows.
 - In the [Scrolling layout](/nimble/layouts/#scroll-through-windows), a window you click at the side moves to the centre as soon as you press it. These desktops don't tell Nimble when you release the button. If focus follows your mouse, the default on Sway and Hyprland, pointing at a side window does the same.
 - If Nimble stops unexpectedly, it brings hidden windows back the next time it starts in the same session. Until then you can reach them yourself, as below.
 - Dragging tiled windows to rearrange them and animating them aren't available. Tap, Hold and Hyper leaders need the [keyboard helper](/nimble/wayland-keyboard-helper/).
 
 ### Sway
 
-- Nimble floats only the windows it manages or a Bench places. Managed windows tile again in Sway when you turn window management off.
+- While window management is on, Nimble floats the windows it manages, the apps your rules leave alone and its own window. They tile again in Sway when you turn it off. It also floats the windows a Bench places.
+- Dialogs and other floating windows that Nimble doesn't arrange stay above the tiled windows.
+- When you unplug a display, the windows Nimble manages on it move to the workspace showing on a display that's left.
 - Hidden windows go to the scratchpad, where `swaymsg scratchpad show` reaches them. Windows you put there yourself stay there.
 
 ### KDE Plasma
@@ -42,7 +45,9 @@ A Bench that already has a compositor command keeps running it, and Nimble doesn
 
 ### Hyprland
 
-- Nimble floats only the windows it manages or a Bench places. Managed windows tile again in Hyprland when you turn window management off.
+- While window management is on, Nimble floats the windows it manages, the apps your rules leave alone and its own window. They tile again in Hyprland when you turn it off. It also floats the windows a Bench places.
+- Dialogs and other floating windows that Nimble doesn't arrange stay above the tiled windows.
+- When you unplug a display, the windows Nimble manages on it move to the workspace showing on a display that's left.
 - Hidden windows go to a special workspace named `nimble`. To show it yourself, run `hyprctl dispatch 'hl.dsp.workspace.toggle_special("nimble")'`.
 
 ## Workspace keys

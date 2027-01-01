@@ -82,6 +82,7 @@ pub(crate) struct WaylandDesktop {
     link: OnceLock<Arc<dyn Compositor>>,
     known: BTreeMap<WindowId, Window>,
     kept: BTreeSet<WindowId>,
+    above: BTreeSet<WindowId>,
     asked: Mutex<BTreeMap<WindowId, Asked>>,
     released: bool,
     clock: Box<dyn Clock>,
@@ -108,6 +109,7 @@ impl Default for WaylandDesktop {
             link: OnceLock::new(),
             known: BTreeMap::new(),
             kept: BTreeSet::new(),
+            above: BTreeSet::new(),
             asked: Mutex::default(),
             released: false,
             clock: Box::new(SystemClock),
@@ -196,6 +198,7 @@ impl WaylandDesktop {
             .collect();
         let known = &self.known;
         self.kept.retain(|id| known.contains_key(id));
+        self.above.retain(|id| known.contains_key(id));
         self.asked
             .get_mut()
             .unwrap_or_else(|p| p.into_inner())
@@ -290,6 +293,19 @@ impl WaylandDesktop {
         let mut observed = super::apps::observed(window);
         observed.traits.title.clone_from(title);
         self.dialog_rules.floats(observed.app())
+    }
+
+    fn full_screen(window: &Window) -> bool {
+        window.fullscreen
+            && window.normal
+            && !window.transient
+            && !window.nimble
+            && !window.left_alone()
+            && (!window.minimised || window.hidden_by_nimble)
+    }
+
+    fn is_full_screen(&self, id: WindowId) -> bool {
+        self.known.get(&id).is_some_and(|window| window.fullscreen)
     }
 
     fn started(&self, pid: i32) -> Option<(u64, u64)> {
@@ -395,6 +411,25 @@ impl Desktop for WaylandDesktop {
         let id = self.compositor().ok()?.focused().ok()?;
         let window = self.fresh(id).ok()?;
         (window.dialog() && !self.listable(&window)).then(|| super::apps::observed(&window))
+    }
+
+    fn full_screen_outside_layout(&self) -> Vec<Observed> {
+        self.known
+            .values()
+            .filter(|window| Self::full_screen(window))
+            .map(super::apps::observed)
+            .collect()
+    }
+
+    fn focused_full_screen(&self) -> Option<WindowId> {
+        if !self.known.values().any(Self::full_screen) {
+            return None;
+        }
+        let id = self.compositor().ok()?.focused().ok()?;
+        self.known
+            .get(&id)
+            .is_some_and(Self::full_screen)
+            .then_some(id)
     }
 
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
@@ -557,7 +592,10 @@ impl Desktop for WaylandDesktop {
             return;
         }
         match self.changing().and_then(|compositor| compositor.keep(&new)) {
-            Ok(()) => self.kept.extend(new),
+            Ok(()) => {
+                self.above.retain(|id| !new.contains(id));
+                self.kept.extend(new);
+            }
             Err(error) => eprintln!("Nimble could not take over a window. {error}"),
         }
     }
@@ -567,6 +605,7 @@ impl Desktop for WaylandDesktop {
             None if self.released => return,
             None => {
                 self.kept.clear();
+                self.above.clear();
                 let result = self
                     .changing()
                     .and_then(|compositor| compositor.release(None));
@@ -591,10 +630,39 @@ impl Desktop for WaylandDesktop {
         }
     }
 
+    fn leave_out(&mut self, windows: &[WindowId]) {
+        self.release(Some(windows));
+        let above: Vec<WindowId> = self
+            .known
+            .values()
+            .filter(|window| window.main_window_of_nimble() || windows.contains(&window.id))
+            .filter(|window| {
+                !window.fullscreen
+                    && !window.minimised
+                    && window.on_current_workspace()
+                    && !self.above.contains(&window.id)
+            })
+            .map(|window| window.id)
+            .collect();
+        if above.is_empty() {
+            return;
+        }
+        match self
+            .changing()
+            .and_then(|compositor| compositor.float_above_tiles(&above))
+        {
+            Ok(()) => {
+                self.released = false;
+                self.above.extend(above);
+            }
+            Err(error) => eprintln!("Nimble could not keep a window above the tiles. {error}"),
+        }
+    }
+
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
         let targets: BTreeMap<WindowId, Rect> = moves
             .iter()
-            .filter(|change| !self.elsewhere(change.id))
+            .filter(|change| !self.elsewhere(change.id) && !self.is_full_screen(change.id))
             .map(|change| (change.id, change.frame))
             .collect();
         let placed = |window: &Window| targets.contains_key(&window.id);
@@ -614,7 +682,7 @@ impl Desktop for WaylandDesktop {
     fn apply(&mut self, moves: &[Move]) {
         let moves: Vec<Move> = moves
             .iter()
-            .filter(|change| !self.elsewhere(change.id))
+            .filter(|change| !self.elsewhere(change.id) && !self.is_full_screen(change.id))
             .copied()
             .collect();
         if moves.is_empty() {

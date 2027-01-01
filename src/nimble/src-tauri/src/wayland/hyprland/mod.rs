@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -9,6 +9,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{
     Compositor, Event, Locks, Refusal, Session,
+    beside::{AppWindow, Layer, Role, ShownWorkspaces, Stacking, dialogs_leaving, stacking},
     model::{Display, Frame, Window, dialogs, display_of},
     socket,
 };
@@ -19,12 +20,16 @@ const NEEDS: &str = "Nimble manages windows on Hyprland 0.55 or later with a Lua
 const PARKED: &str = "special:nimble";
 
 const FOCUS_MOVED: &[u8] = b"activewindowv2>>";
+const WORKSPACE_MOVED: &[u8] = b"workspacev2>>";
+const DISPLAY_REMOVED: &[u8] = b"monitorremoved>>";
 
 const TILE_AGAIN: &str = "nimble_tile";
 const FREE: &str = "nimble_free";
 const BENCH: &str = "nimble_bench";
 const HIDDEN: &str = "nimble_hidden";
 const CUT: &str = "nimble_cut";
+const ABOVE: &str = "nimble_above";
+const DIALOG: &str = "nimble_dialog_";
 const VIRTUAL: &str = "hl-virtual-keyboard";
 const CAPS_LOCK: u32 = 1 << 1;
 const NUM_LOCK: u32 = 1 << 4;
@@ -96,6 +101,14 @@ impl Client {
         self.tags
             .iter()
             .any(|own| own.strip_suffix('*').unwrap_or(own) == tag)
+    }
+
+    fn hidden_dialog_of(&self) -> Option<WindowId> {
+        self.tags
+            .iter()
+            .filter(|_| self.workspace.parked())
+            .map(|own| own.strip_suffix('*').unwrap_or(own))
+            .find_map(|own| own.strip_prefix(DIALOG)?.parse().ok())
     }
 
     fn kept(&self) -> bool {
@@ -188,6 +201,38 @@ impl Desk {
                 .any(|monitor| monitor.active_workspace.selector() == here)
     }
 
+    fn stacking(&self, raised: Option<WindowId>) -> Stacking {
+        let layers: Vec<Layer> = self
+            .clients
+            .iter()
+            .filter(|client| client.floating || client.fullscreen >= 2)
+            .filter(|client| !client.pinned && !client.hidden && self.showing(client))
+            .map(|client| Layer {
+                id: client.id(),
+                pid: client.pid,
+                frame: client.frame(),
+                workspace: client.workspace.selector(),
+                role: if !client.kept() {
+                    Role::LeftAlone
+                } else if client.tagged(TILE_AGAIN) {
+                    Role::Tile
+                } else {
+                    Role::Managed
+                },
+                fullscreen: client.fullscreen >= 2,
+            })
+            .collect();
+        stacking(&layers, raised)
+    }
+
+    fn raise_above_tiles(&self, windows: &[WindowId]) -> Vec<String> {
+        windows
+            .iter()
+            .filter_map(|id| self.find(*id).ok())
+            .map(to_top)
+            .collect()
+    }
+
     fn workspace_under(&self, frame: Frame) -> Option<String> {
         display_of(&self.monitors, frame, |monitor| {
             read_display(0, monitor).frame
@@ -223,6 +268,7 @@ pub(crate) struct Hyprland {
     own: i32,
     started: u64,
     stash: Mutex<BTreeMap<WindowId, Frame>>,
+    shown: Mutex<ShownWorkspaces>,
 }
 
 pub(crate) fn connect() -> Result<Arc<dyn Compositor>, Refusal> {
@@ -370,6 +416,9 @@ fn take_over(client: &Client) -> Vec<String> {
     if client.kept() {
         return Vec::new();
     }
+    if client.tagged(ABOVE) {
+        return vec![tag(client, '-', ABOVE), tag(client, '+', TILE_AGAIN)];
+    }
     vec![tag(client, '+', FREE)]
 }
 
@@ -381,6 +430,7 @@ impl Hyprland {
             own: i32::try_from(std::process::id()).unwrap_or_default(),
             started,
             stash: Mutex::default(),
+            shown: Mutex::default(),
         }
     }
 
@@ -436,7 +486,7 @@ impl Hyprland {
             (
                 client.pid,
                 client.floating && !client.workspace.parked(),
-                client.kept(),
+                client.kept() || client.tagged(ABOVE),
             )
         }));
         let stash = self.stash();
@@ -460,7 +510,8 @@ impl Hyprland {
                     monitor: 0,
                     minimised: parked,
                     normal: true,
-                    transient,
+                    transient: (transient && !client.tagged(ABOVE))
+                        || client.hidden_dialog_of().is_some(),
                     resizable: true,
                     fixed_size: false,
                     fullscreen: client.fullscreen >= 2,
@@ -485,7 +536,7 @@ impl Hyprland {
             .map(|workspace| send(client, &workspace))
             .into_iter()
             .collect();
-        if client.floating {
+        if client.floating && client.fullscreen == 0 {
             steps.extend(place(client, frame));
         }
         steps.extend(
@@ -494,7 +545,91 @@ impl Hyprland {
                 .filter(|name| client.tagged(name))
                 .map(|name| tag(client, '-', name)),
         );
+        if let Some(owner) = client.hidden_dialog_of() {
+            steps.push(tag(client, '-', &format!("{DIALOG}{owner}")));
+        }
         steps
+    }
+
+    fn park_dialogs(&self, desk: &Desk, leaving: &[WindowId]) -> Vec<String> {
+        let in_view: Vec<AppWindow> = self
+            .describe(desk)
+            .iter()
+            .filter(|window| !window.minimised && window.on_current_workspace())
+            .map(|window| AppWindow {
+                id: window.id,
+                pid: window.pid,
+                dialog: window.transient,
+            })
+            .collect();
+        dialogs_leaving(&in_view, leaving)
+            .into_iter()
+            .filter_map(|(dialog, owner)| Some((desk.find(dialog).ok()?, owner)))
+            .flat_map(|(dialog, owner)| {
+                [
+                    tag(dialog, '+', &format!("{DIALOG}{owner}")),
+                    self.park(dialog),
+                ]
+            })
+            .collect()
+    }
+
+    fn show_dialogs(&self, desk: &Desk, shown: impl Fn(WindowId) -> bool) -> Vec<String> {
+        desk.clients
+            .iter()
+            .filter(|client| {
+                client
+                    .hidden_dialog_of()
+                    .is_some_and(|owner| shown(owner) || desk.find(owner).is_err())
+            })
+            .flat_map(|client| self.show(desk, client))
+            .collect()
+    }
+
+    fn bring_displaced_windows(&self) -> Result<(), String> {
+        let desk = self.desk()?;
+        let now = desk
+            .monitors
+            .iter()
+            .map(|monitor| (monitor.name.clone(), monitor.active_workspace.selector()))
+            .collect();
+        let displaced = {
+            let mut shown = self.shown.lock().unwrap_or_else(|p| p.into_inner());
+            shown.displaced(now)
+        };
+        if displaced.is_empty() {
+            return Ok(());
+        }
+        let dialogs: BTreeSet<WindowId> = self
+            .describe(&desk)
+            .iter()
+            .filter(|window| window.transient)
+            .map(|window| window.id)
+            .collect();
+        let own = |client: &Client| client.kept() || client.tagged(ABOVE);
+        let stranded: Vec<&Client> = desk
+            .clients
+            .iter()
+            .filter(|client| {
+                !desk.showing(client) && displaced.contains(&client.workspace.selector())
+            })
+            .collect();
+        let apps: BTreeSet<i32> = stranded
+            .iter()
+            .filter(|client| own(client))
+            .map(|client| client.pid)
+            .collect();
+        let steps: Vec<String> = stranded
+            .iter()
+            .filter(|client| {
+                own(client) || (dialogs.contains(&client.id()) && apps.contains(&client.pid))
+            })
+            .filter_map(|client| {
+                let workspace = desk.workspace_under(client.frame())?;
+                Some(send(client, &workspace))
+            })
+            .collect();
+        self.eval(&steps)
     }
 
     fn park(&self, client: &Client) -> String {
@@ -666,7 +801,13 @@ impl Compositor for Hyprland {
             if client.tagged(FREE) {
                 steps.push(tag(client, '-', FREE));
             }
+            if client.tagged(ABOVE) {
+                steps.extend([float(client, false), tag(client, '-', ABOVE)]);
+            }
         }
+        steps.extend(self.show_dialogs(&desk, |owner| {
+            windows.is_none_or(|windows| windows.contains(&owner))
+        }));
         self.eval(&steps)
     }
 
@@ -674,13 +815,16 @@ impl Compositor for Hyprland {
         let desk = self.desk()?;
         let client = desk.find(id)?;
         let mut steps = if client.workspace.parked() {
-            self.show(&desk, client)
+            let mut steps = self.show(&desk, client);
+            steps.extend(self.show_dialogs(&desk, |owner| owner == id));
+            steps
         } else {
             Vec::new()
         };
         steps.push(dispatch("focus", client, ""));
         if client.floating {
             steps.push(to_top(client));
+            steps.extend(desk.raise_above_tiles(&desk.stacking(Some(id)).raise));
         }
         self.eval(&steps)
     }
@@ -691,7 +835,33 @@ impl Compositor for Hyprland {
         if !client.floating || client.workspace.parked() {
             return Ok(());
         }
-        self.eval(&[to_top(client)])
+        let mut steps = vec![to_top(client)];
+        steps.extend(desk.raise_above_tiles(&desk.stacking(Some(id)).raise));
+        self.eval(&steps)
+    }
+
+    fn float_above_tiles(&self, windows: &[WindowId]) -> Result<(), String> {
+        let desk = self.desk()?;
+        let steps: Vec<String> = desk
+            .clients
+            .iter()
+            .filter(|client| windows.contains(&client.id()) && !client.floating)
+            .flat_map(|client| {
+                unmaximise(client).into_iter().chain([
+                    float(client, true),
+                    tag(client, '+', ABOVE),
+                    to_top(client),
+                ])
+            })
+            .collect();
+        self.eval(&steps)
+    }
+
+    fn keep_above_tiles(&self) -> Result<bool, String> {
+        let desk = self.desk()?;
+        let found = desk.stacking(None);
+        self.eval(&desk.raise_above_tiles(&found.raise))?;
+        Ok(found.can_be_covered)
     }
 
     fn set_minimised(&self, id: WindowId, minimised: bool) -> Result<(), String> {
@@ -716,6 +886,11 @@ impl Compositor for Hyprland {
                 steps.extend(self.show(&desk, client));
             }
         }
+        steps.extend(if minimised {
+            self.park_dialogs(&desk, ids)
+        } else {
+            self.show_dialogs(&desk, |owner| ids.contains(&owner))
+        });
         self.eval(&steps)
     }
 
@@ -730,6 +905,7 @@ impl Compositor for Hyprland {
         if !client.workspace.parked() {
             steps.push(self.park(client));
         }
+        steps.extend(self.park_dialogs(&desk, &[id]));
         self.eval(&steps)
     }
 
@@ -753,6 +929,9 @@ impl Compositor for Hyprland {
             )
         };
         let mut steps = vec![float(client, true), bare("border_size"), bare("rounding")];
+        if client.tagged(ABOVE) {
+            steps.push(tag(client, '-', ABOVE));
+        }
         steps.extend(place(client, frame.into()));
         self.eval(&steps)
     }
@@ -765,11 +944,18 @@ impl Compositor for Hyprland {
         let lost = |error: std::io::Error| format!("The connection to Hyprland closed. {error}");
         let stream = socket::open(&self.events).map_err(lost)?;
         stream.set_read_timeout(None).map_err(lost)?;
+        let _ = self.bring_displaced_windows();
         listener(Event::Displays);
         for line in BufReader::new(stream).split(b'\n') {
             let line = line.map_err(lost)?;
             if line.starts_with(FOCUS_MOVED) {
                 let _ = self.raise_focused();
+            }
+            if [WORKSPACE_MOVED, DISPLAY_REMOVED]
+                .iter()
+                .any(|event| line.starts_with(event))
+            {
+                let _ = self.bring_displaced_windows();
             }
             for event in events(&String::from_utf8_lossy(&line)) {
                 listener(*event);

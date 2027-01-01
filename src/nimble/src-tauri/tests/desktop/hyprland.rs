@@ -81,6 +81,24 @@ pub const CASES: &[(&str, Case)] = &[
     ("Hyprland: a fullscreen window is left alone", || {
         on_hyprland(fullscreen_stays_alone)
     }),
+    (
+        "Hyprland: a full screen window hides and returns with its Workspace",
+        || on_hyprland(wayland::full_screen_switch),
+    ),
+    ("Hyprland: a dialog hides and returns with its app", || {
+        on_hyprland(wayland::dialogs_follow_their_app)
+    }),
+    ("Hyprland: a dialog stays above the tiles you click", || {
+        on_hyprland(wayland::dialogs_stay_above_tiles)
+    }),
+    (
+        "Hyprland: Nimble's own window stays above the tiles",
+        || on_hyprland(wayland::main_window_stays_above_tiles),
+    ),
+    (
+        "Hyprland: the windows of an unplugged display move to the one that is left",
+        || on_hyprland(|shell| wayland::unplugged_display(shell, second_display)),
+    ),
     ("Hyprland: the highlight follows the focused window", || {
         on_hyprland(|shell| wayland::highlight(shell, capture))
     }),

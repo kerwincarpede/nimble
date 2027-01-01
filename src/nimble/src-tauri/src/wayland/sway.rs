@@ -1,16 +1,17 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Deserialize;
 
 use super::{
     Compositor, Event, Refusal, Session,
+    beside::{AppWindow, Layer, Role, ShownWorkspaces, Stacking, dialogs_leaving, stacking},
     model::{Display, Frame, Window, dialogs, display_of},
     socket,
 };
@@ -39,6 +40,9 @@ const HIDDEN: &str = "_nimble_hidden_";
 const CUT: &str = "_nimble_cut_";
 const CUT_TILED: &str = "_nimble_cut_tiled_";
 const FULLSCREEN: &str = "_nimble_fullscreen_";
+const ABOVE: &str = "_nimble_above_";
+const DIALOG: &str = "_nimble_dialog_";
+const RAISE_AGAIN: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -78,9 +82,42 @@ struct Held {
     focused: bool,
     marks: Vec<String>,
     stashed: Option<bool>,
+    workspace: String,
 }
 
 impl Held {
+    fn hidden_dialog_of(&self) -> Option<WindowId> {
+        let prefix = format!("{}_", name(DIALOG, self.window.id));
+        self.marks
+            .iter()
+            .filter(|_| self.window.minimised)
+            .find_map(|mark| mark.strip_prefix(&prefix)?.parse().ok())
+    }
+
+    fn fills_display_when_shown(&self) -> bool {
+        self.window.minimised && self.marked(HIDDEN) && self.marked(FULLSCREEN)
+    }
+
+    fn layer(&self) -> Option<Layer> {
+        let window = &self.window;
+        let role = if !self.kept() {
+            Role::LeftAlone
+        } else if self.marked(TILE_AGAIN) {
+            Role::Tile
+        } else {
+            Role::Managed
+        };
+        let stacks = self.floating || window.fullscreen;
+        (stacks && !window.minimised && window.on_current_workspace()).then(|| Layer {
+            id: window.id,
+            pid: window.pid,
+            frame: window.frame,
+            workspace: self.workspace.clone(),
+            role,
+            fullscreen: window.fullscreen,
+        })
+    }
+
     fn marked(&self, mark: &str) -> bool {
         let own = name(mark, self.window.id);
         self.marks.contains(&own)
@@ -92,6 +129,7 @@ impl Held {
 
     fn stashed_by_you(&self) -> bool {
         self.stashed()
+            && self.hidden_dialog_of().is_none()
             && ![HIDDEN, CUT, CUT_TILED]
                 .iter()
                 .any(|mark| self.marked(mark))
@@ -106,6 +144,8 @@ impl Held {
 
 #[derive(Debug, Default)]
 struct Tree {
+    shown: BTreeMap<String, String>,
+    workspaces: BTreeMap<String, String>,
     displays: Vec<Display>,
     windows: Vec<Held>,
 }
@@ -116,6 +156,68 @@ impl Tree {
             .iter()
             .find(|held| held.window.id == id)
             .ok_or_else(|| "The window closed.".into())
+    }
+
+    fn dialogs_leaving(&self, leaving: &[WindowId]) -> Vec<(WindowId, Vec<String>)> {
+        let in_view: Vec<AppWindow> = self
+            .windows
+            .iter()
+            .map(|held| &held.window)
+            .filter(|window| !window.minimised && window.on_current_workspace())
+            .map(|window| AppWindow {
+                id: window.id,
+                pid: window.pid,
+                dialog: window.transient,
+            })
+            .collect();
+        dialogs_leaving(&in_view, leaving)
+            .into_iter()
+            .map(|(dialog, owner)| {
+                let mark = format!("mark --add {}_{owner}", name(DIALOG, dialog));
+                (dialog, vec![mark, "move scratchpad".to_owned()])
+            })
+            .collect()
+    }
+
+    fn dialogs_returning(&self, shown: impl Fn(WindowId) -> bool) -> Vec<(WindowId, Vec<String>)> {
+        self.windows
+            .iter()
+            .filter(|held| {
+                held.hidden_dialog_of()
+                    .is_some_and(|owner| shown(owner) || self.find(owner).is_err())
+            })
+            .map(|held| (held.window.id, show(self, held)))
+            .collect()
+    }
+
+    fn stacking(&self, raised: Option<WindowId>) -> Stacking {
+        let layers: Vec<Layer> = self.windows.iter().filter_map(Held::layer).collect();
+        stacking(&layers, raised)
+    }
+
+    fn raise_above_tiles(&self, windows: &[WindowId]) -> Vec<String> {
+        windows
+            .iter()
+            .filter_map(|id| self.find(*id).ok())
+            .filter_map(|held| {
+                let steps = if held.stashed() {
+                    let beside = self
+                        .windows
+                        .iter()
+                        .filter(|tile| tile.kept() && tile.workspace == held.workspace)
+                        .flat_map(|tile| &tile.marks)
+                        .find(|mark| mark.starts_with("_nimble_"))?;
+                    vec![
+                        "move scratchpad".to_owned(),
+                        format!("move container to mark {beside}"),
+                        position(held.window.frame),
+                    ]
+                } else {
+                    leave_scratchpad(held.window.frame).into()
+                };
+                Some(on(held.window.id, &steps))
+            })
+            .collect()
     }
 
     fn display_of(&self, frame: Frame) -> Option<&Display> {
@@ -160,7 +262,7 @@ fn collect(node: Node, workspace: &Workspace, floating: bool, found: &mut Vec<He
                 transient: false,
                 resizable: true,
                 fixed_size: false,
-                fullscreen: node.fullscreen_mode != 0,
+                fullscreen: node.fullscreen_mode != 0 || (hidden_by_nimble && marked(FULLSCREEN)),
                 nimble: pid == workspace.own,
                 current_workspace: Some(workspace.showing || hidden_by_nimble || cut),
                 shown: Some(true),
@@ -174,6 +276,7 @@ fn collect(node: Node, workspace: &Workspace, floating: bool, found: &mut Vec<He
                 .as_deref()
                 .map(|state| state != "none"),
             marks: node.marks,
+            workspace: workspace.name.clone(),
         });
         return;
     }
@@ -186,6 +289,7 @@ fn collect(node: Node, workspace: &Workspace, floating: bool, found: &mut Vec<He
 }
 
 struct Workspace {
+    name: String,
     showing: bool,
     hidden: bool,
     own: i32,
@@ -207,12 +311,16 @@ fn read_tree(json: &[u8], own: i32, stash: &mut BTreeSet<WindowId>) -> Result<Tr
         let mut area = output.rect;
         for workspace in output.nodes {
             let showing = !scratch && workspace.name == output.current_workspace;
+            let on_it = workspace.name.clone().unwrap_or_default();
+            tree.workspaces.insert(on_it.clone(), display.clone());
             if showing {
                 area = workspace.rect;
+                tree.shown.insert(display.clone(), on_it.clone());
             }
             collect(
                 workspace,
                 &Workspace {
+                    name: on_it,
                     showing,
                     hidden: scratch,
                     own,
@@ -265,15 +373,16 @@ fn remember_stashed(windows: &mut [Held], stash: &mut BTreeSet<WindowId>) {
 }
 
 fn mark_dialogs(windows: &mut [Held]) {
-    let beside_a_tile = dialogs(
-        windows
-            .iter()
-            .map(|held| (held.window.pid, held.floating, held.kept())),
-    );
+    let beside_a_tile = dialogs(windows.iter().map(|held| {
+        let held_by_nimble = held.kept() || held.marked(ABOVE);
+        (held.window.pid, held.floating, held_by_nimble)
+    }));
     for (held, dialog) in windows.iter_mut().zip(beside_a_tile) {
         let visible = !held.window.minimised;
         held.window.everywhere |= visible && held.stashed_by_you() && !held.kept();
-        held.window.transient = visible && dialog && !held.window.everywhere;
+        held.window.transient =
+            (visible && dialog && !held.window.everywhere && !held.marked(ABOVE))
+                || held.hidden_dialog_of().is_some();
     }
 }
 
@@ -315,6 +424,9 @@ fn take_over(held: &Held) -> Vec<String> {
     if held.kept() {
         return Vec::new();
     }
+    if held.marked(ABOVE) {
+        return vec![remove(ABOVE, id), add(TILE_AGAIN, id)];
+    }
     vec![add(FREE, id)]
 }
 
@@ -347,7 +459,22 @@ fn show(tree: &Tree, held: &Held) -> Vec<String> {
             .filter(|mark| held.marked(mark))
             .map(|mark| remove(mark, id)),
     );
+    if let Some(owner) = held.hidden_dialog_of() {
+        commands.push(format!("unmark {}_{owner}", name(DIALOG, id)));
+    }
     commands
+}
+
+fn hide(held: &Held) -> Vec<String> {
+    let id = held.window.id;
+    let mut steps = take_over(held);
+    if held.window.fullscreen {
+        steps.push(add(FULLSCREEN, id));
+    } else if held.marked(FULLSCREEN) {
+        steps.push(remove(FULLSCREEN, id));
+    }
+    steps.extend([add(HIDDEN, id), "move scratchpad".to_owned()]);
+    steps
 }
 
 /// Sway ends a fullscreen view when another window lands on its workspace,
@@ -411,12 +538,19 @@ impl Ipc for Socket {
     }
 }
 
+struct Raised {
+    windows: Vec<WindowId>,
+    at: Instant,
+}
+
 pub(crate) struct Sway {
     ipc: Arc<dyn Ipc>,
     events: PathBuf,
     own: i32,
     started: u64,
     stash: Arc<Mutex<BTreeSet<WindowId>>>,
+    shown: Arc<Mutex<ShownWorkspaces>>,
+    raised: Arc<Mutex<Option<Raised>>>,
 }
 
 pub(crate) fn connect() -> Result<Arc<dyn Compositor>, Refusal> {
@@ -452,6 +586,8 @@ impl Sway {
             own: i32::try_from(std::process::id()).unwrap_or_default(),
             started,
             stash: Arc::default(),
+            shown: Arc::default(),
+            raised: Arc::default(),
         }
     }
 
@@ -464,19 +600,13 @@ impl Sway {
         read_tree(&reply, self.own, &mut self.stash())
     }
 
-    fn change(&self, id: WindowId, steps: &[String]) -> Result<(), String> {
-        self.run(&[on(id, steps)])?;
-        self.left_scratchpad(id, steps);
-        Ok(())
-    }
-
     fn left_scratchpad(&self, id: WindowId, steps: &[String]) {
         if steps.iter().any(|step| step == "floating disable") {
             self.stash().remove(&id);
         }
     }
 
-    fn hold_bench_size(&self, id: WindowId, asked: Frame, pause: impl Fn(Duration)) {
+    fn hold_size_while(&self, mark: &str, id: WindowId, asked: Frame, pause: impl Fn(Duration)) {
         let short = |now: i32, asked: i32| (0..SIZE_STEP).contains(&(asked - now));
         let mut corrections = 0;
         for _ in 0..LATE_TILE_CHECKS {
@@ -487,7 +617,7 @@ impl Sway {
             let Ok(held) = tree.find(id) else {
                 return;
             };
-            if !held.marked(BENCH) || held.marked(TILE_AGAIN) || held.window.minimised {
+            if !held.marked(mark) || held.marked(TILE_AGAIN) || held.window.minimised {
                 return;
             }
             let now = held.window.frame;
@@ -500,6 +630,59 @@ impl Sway {
                 return;
             }
         }
+    }
+
+    fn hold_size(&self, mark: &'static str, id: WindowId, frame: Frame) {
+        let sway = Self {
+            ipc: self.ipc.clone(),
+            events: self.events.clone(),
+            stash: self.stash.clone(),
+            shown: self.shown.clone(),
+            raised: self.raised.clone(),
+            ..*self
+        };
+        let _ = std::thread::Builder::new()
+            .name("nimble-sway-size".into())
+            .spawn(move || sway.hold_size_while(mark, id, frame, std::thread::sleep));
+    }
+
+    fn bring_displaced_windows(&self) -> Result<(), String> {
+        let tree = self.tree()?;
+        let displaced = {
+            let mut shown = self.shown.lock().unwrap_or_else(|p| p.into_inner());
+            shown.displaced(tree.shown.clone())
+        };
+        if displaced.is_empty() {
+            return Ok(());
+        }
+        let stranded = |held: &&Held| {
+            !held.window.minimised
+                && !held.window.on_current_workspace()
+                && displaced.contains(&held.workspace)
+        };
+        let own = |held: &Held| held.kept() || held.marked(ABOVE);
+        let apps: BTreeSet<i32> = tree
+            .windows
+            .iter()
+            .filter(stranded)
+            .filter(|held| own(held))
+            .map(|held| held.window.pid)
+            .collect();
+        let commands: Vec<String> = tree
+            .windows
+            .iter()
+            .filter(stranded)
+            .filter(|held| own(held) || (held.window.transient && apps.contains(&held.window.pid)))
+            .filter_map(|held| {
+                let display = tree
+                    .workspaces
+                    .get(&held.workspace)
+                    .map(|display| quoted(display))?;
+                let step = format!("move container to output {display}");
+                Some(on(held.window.id, &[step]))
+            })
+            .collect();
+        self.run(&commands)
     }
 
     fn run(&self, commands: &[String]) -> Result<(), String> {
@@ -596,17 +779,52 @@ impl Compositor for Sway {
         steps.extend([resize(frame), position(frame)]);
         self.run(&[on(id, &steps)])?;
         if !held.floating {
-            let sway = Self {
-                ipc: self.ipc.clone(),
-                events: self.events.clone(),
-                stash: self.stash.clone(),
-                ..*self
-            };
-            let _ = std::thread::Builder::new()
-                .name("nimble-sway-bench".into())
-                .spawn(move || sway.hold_bench_size(id, frame, std::thread::sleep));
+            self.hold_size(BENCH, id, frame);
         }
         Ok(())
+    }
+
+    fn float_above_tiles(&self, windows: &[WindowId]) -> Result<(), String> {
+        let tree = self.tree()?;
+        let ids: Vec<WindowId> = tree
+            .windows
+            .iter()
+            .filter(|held| windows.contains(&held.window.id) && !held.floating)
+            .map(|held| held.window.id)
+            .collect();
+        let commands: Vec<String> = ids
+            .iter()
+            .map(|&id| on(id, &["floating enable".to_owned(), add(ABOVE, id)]))
+            .collect();
+        self.run(&commands)?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let floated = self.tree()?;
+        for id in ids {
+            if let Ok(held) = floated.find(id) {
+                self.hold_size(ABOVE, id, held.window.frame);
+            }
+        }
+        Ok(())
+    }
+
+    fn keep_above_tiles(&self) -> Result<bool, String> {
+        let tree = self.tree()?;
+        let found = tree.stacking(None);
+        let mut raised = self.raised.lock().unwrap_or_else(|p| p.into_inner());
+        let just_raised = raised
+            .as_ref()
+            .is_some_and(|last| last.windows == found.raise && last.at.elapsed() < RAISE_AGAIN);
+        if !found.raise.is_empty() && !just_raised {
+            let commands = tree.raise_above_tiles(&found.raise);
+            *raised = Some(Raised {
+                windows: found.raise,
+                at: Instant::now(),
+            });
+            self.run(&commands)?;
+        }
+        Ok(found.can_be_covered)
     }
 
     fn keep(&self, windows: &[WindowId]) -> Result<(), String> {
@@ -632,6 +850,9 @@ impl Compositor for Sway {
                 continue;
             }
             let mut steps = Vec::new();
+            if held.marked(ABOVE) {
+                steps.extend(["floating disable".to_owned(), remove(ABOVE, id)]);
+            }
             if held.marked(HIDDEN) {
                 if held.window.minimised {
                     steps.extend(show(&tree, held));
@@ -656,10 +877,22 @@ impl Compositor for Sway {
                     steps.extend(leave_scratchpad(held.window.frame));
                 }
             }
+            if held.fills_display_when_shown() {
+                steps.push("fullscreen enable".into());
+            }
+            if held.marked(FULLSCREEN) {
+                steps.push(remove(FULLSCREEN, id));
+            }
             if !steps.is_empty() {
                 commands.push(on(id, &steps));
                 self.left_scratchpad(id, &steps);
             }
+        }
+        for (id, steps) in
+            tree.dialogs_returning(|owner| windows.is_none_or(|windows| windows.contains(&owner)))
+        {
+            commands.push(on(id, &steps));
+            self.left_scratchpad(id, &steps);
         }
         self.run(&commands)
     }
@@ -673,16 +906,28 @@ impl Compositor for Sway {
         } else {
             Vec::new()
         };
-        let kept = tree
-            .windows
-            .iter()
-            .find(|other| other.marked(FULLSCREEN) && !other.window.minimised);
+        let kept = tree.windows.iter().find(|other| {
+            other.marked(FULLSCREEN) && other.window.fullscreen && !other.window.minimised
+        });
         let Some(kept) = kept else {
             steps.push("focus".into());
+            if showing && held.fills_display_when_shown() {
+                steps.extend(["fullscreen enable".to_owned(), remove(FULLSCREEN, id)]);
+            }
             let mut commands = vec![on(id, &steps)];
             commands.extend(showing.then(|| keep_fullscreen(&tree, id)).flatten());
+            let dialogs = if showing {
+                tree.dialogs_returning(|owner| owner == id)
+            } else {
+                Vec::new()
+            };
+            commands.extend(dialogs.iter().map(|(id, steps)| on(*id, steps)));
+            commands.extend(tree.raise_above_tiles(&tree.stacking(Some(id)).raise));
             self.run(&commands)?;
             self.left_scratchpad(id, &steps);
+            for (id, steps) in &dialogs {
+                self.left_scratchpad(*id, steps);
+            }
             return Ok(());
         };
         let covering = kept.window.id;
@@ -722,6 +967,7 @@ impl Compositor for Sway {
         if focused.window.id != id {
             commands.push(focus(focused.window.id));
         }
+        commands.extend(tree.raise_above_tiles(&tree.stacking(Some(id)).raise));
         self.run(&commands)
     }
 
@@ -739,9 +985,7 @@ impl Compositor for Sway {
                 continue;
             }
             let steps = if minimised {
-                let mut steps = take_over(held);
-                steps.extend([add(HIDDEN, id), "move scratchpad".to_owned()]);
-                steps
+                hide(held)
             } else if held.stashed_by_you() {
                 vec!["scratchpad show".to_owned()]
             } else {
@@ -750,10 +994,22 @@ impl Compositor for Sway {
             };
             changes.push((id, steps));
         }
+        changes.extend(if minimised {
+            tree.dialogs_leaving(ids)
+        } else {
+            tree.dialogs_returning(|owner| ids.contains(&owner))
+        });
+        let filling = ids.iter().filter(|&&id| {
+            !minimised
+                && tree
+                    .find(id)
+                    .is_ok_and(|held| held.fills_display_when_shown())
+        });
         let commands: Vec<String> = changes
             .iter()
             .map(|(id, steps)| on(*id, steps))
             .chain(fullscreen)
+            .chain(filling.map(|&id| on(id, &["fullscreen enable".to_owned()])))
             .collect();
         self.run(&commands)?;
         for (id, steps) in &changes {
@@ -780,7 +1036,10 @@ impl Compositor for Sway {
         if !held.window.minimised {
             steps.push("move scratchpad".into());
         }
-        self.change(id, &steps)
+        let mut commands = vec![on(id, &steps)];
+        let dialogs = tree.dialogs_leaving(&[id]);
+        commands.extend(dialogs.iter().map(|(id, steps)| on(*id, steps)));
+        self.run(&commands)
     }
 
     fn close(&self, id: WindowId) -> Result<(), String> {
@@ -794,15 +1053,16 @@ impl Compositor for Sway {
             .iter()
             .find(|held| held.window.nimble && held.window.title == title)
             .ok_or("The window is not open yet.")?;
-        self.run(&[on(
-            own.window.id,
-            &[
-                "floating enable".to_owned(),
-                "border none".to_owned(),
-                resize(frame.into()),
-                position(frame.into()),
-            ],
-        )])
+        let mut steps = vec![
+            "floating enable".to_owned(),
+            "border none".to_owned(),
+            resize(frame.into()),
+            position(frame.into()),
+        ];
+        if own.marked(ABOVE) {
+            steps.push(remove(ABOVE, own.window.id));
+        }
+        self.run(&[on(own.window.id, &steps)])
     }
 
     fn session_started(&self) -> u64 {
@@ -820,11 +1080,15 @@ impl Compositor for Sway {
         .map_err(lost)?;
         receive(&mut stream).map_err(lost)?;
         stream.set_read_timeout(None).map_err(lost)?;
+        let _ = self.bring_displaced_windows();
         listener(Event::Displays);
         loop {
             let (kind, payload) = receive(&mut stream).map_err(lost)?;
             if kind == SHUTDOWN_EVENT {
                 return Err("Sway closed.".into());
+            }
+            if kind == WORKSPACE_EVENT || kind == OUTPUT_EVENT {
+                let _ = self.bring_displaced_windows();
             }
             for event in events(kind, &payload) {
                 listener(*event);
@@ -1017,7 +1281,7 @@ mod tests {
         let placed = with(600, 500, &["_nimble_bench_1"]);
         let (fake, sway) = sway(placed.clone());
         let checks = Mutex::new(0);
-        sway.hold_bench_size(1, asked, |_| {
+        sway.hold_size_while(BENCH, 1, asked, |_| {
             let mut checks = checks.lock().unwrap();
             *checks += 1;
             *fake.tree.lock().unwrap() = match *checks {
@@ -1035,12 +1299,12 @@ mod tests {
         assert_eq!(*checks.lock().unwrap(), LATE_TILE_CHECKS);
 
         *fake.tree.lock().unwrap() = with(900, 700, &["_nimble_bench_1"]);
-        sway.hold_bench_size(1, asked, |_| {});
+        sway.hold_size_while(BENCH, 1, asked, |_| {});
         assert_eq!(sent(&fake).len(), LATE_TILE_CORRECTIONS);
 
         for marks in [&[][..], &["_nimble_bench_1", "_nimble_tile_1"]] {
             *fake.tree.lock().unwrap() = with(1280, 800, marks);
-            sway.hold_bench_size(1, asked, |_| {});
+            sway.hold_size_while(BENCH, 1, asked, |_| {});
             assert!(sent(&fake).is_empty());
         }
     }
@@ -1213,6 +1477,173 @@ mod tests {
             sent(&fake),
             ["[con_id=3] focus, fullscreen enable, unmark _nimble_fullscreen_3"]
         );
+    }
+
+    #[test]
+    fn a_full_screen_window_hides_and_comes_back_full_screen() {
+        let mut covering = view(3, "con", &[]);
+        covering["fullscreen_mode"] = json!(1);
+        let (fake, sway) = sway(tree(vec![covering], vec![], vec![], vec![]));
+        sway.set_all_minimised(&[3], true).unwrap();
+        assert_eq!(
+            sent(&fake),
+            [
+                "[con_id=3] floating enable, mark --add _nimble_tile_3, mark --add _nimble_fullscreen_3, mark --add _nimble_hidden_3, move scratchpad"
+            ]
+        );
+        let marks = ["_nimble_tile_3", "_nimble_fullscreen_3", "_nimble_hidden_3"];
+        *fake.tree.lock().unwrap() = tree(
+            vec![],
+            vec![],
+            vec![],
+            vec![stashed(3, &marks), stashed(2, &["_nimble_hidden_2"])],
+        );
+        let hidden = sway.windows().unwrap();
+        assert!(
+            hidden
+                .iter()
+                .any(|window| window.id == 3 && window.fullscreen)
+        );
+        sway.set_all_minimised(&[3, 2], false).unwrap();
+        let shown = sent(&fake);
+        assert!(
+            shown[0].ends_with("; [con_id=3] fullscreen enable"),
+            "{shown:?}"
+        );
+        sway.release(None).unwrap();
+        let released = sent(&fake);
+        assert!(
+            released[0].contains("fullscreen enable, unmark _nimble_fullscreen_3"),
+            "{released:?}"
+        );
+    }
+
+    #[test]
+    fn a_dialog_hides_and_returns_with_the_last_window_of_its_app() {
+        let of_app = |mut view: Value| {
+            view["pid"] = json!(41);
+            view
+        };
+        let tile = |id: u64| of_app(view(id, "floating_con", &[&format!("_nimble_tile_{id}")]));
+        let dialog = of_app(view(9, "floating_con", &[]));
+        let (fake, sway) = sway(tree(vec![], vec![tile(1), tile(2), dialog], vec![], vec![]));
+        sway.set_all_minimised(&[1], true).unwrap();
+        assert!(!sent(&fake)[0].contains("con_id=9"));
+        sway.set_all_minimised(&[1, 2], true).unwrap();
+        let hidden = sent(&fake);
+        assert!(
+            hidden[0].ends_with("[con_id=9] mark --add _nimble_dialog_9_1, move scratchpad"),
+            "{hidden:?}"
+        );
+
+        let stashed_tile = of_app(stashed(1, &["_nimble_tile_1", "_nimble_hidden_1"]));
+        let stashed_dialog = of_app(stashed(9, &["_nimble_dialog_9_1"]));
+        *fake.tree.lock().unwrap() = tree(
+            vec![],
+            vec![],
+            vec![],
+            vec![stashed_tile, stashed_dialog.clone()],
+        );
+        let windows = sway.windows().unwrap();
+        let away = windows.iter().find(|window| window.id == 9).unwrap();
+        assert!(away.transient && !away.hidden_by_nimble);
+        let returns = "[con_id=9] move container to output \"eDP-1\"";
+        sway.set_all_minimised(&[1], false).unwrap();
+        let shown = sent(&fake);
+        assert!(
+            shown[0].contains(returns) && shown[0].contains("unmark _nimble_dialog_9_1"),
+            "{shown:?}"
+        );
+
+        *fake.tree.lock().unwrap() = tree(
+            vec![],
+            vec![],
+            vec![],
+            vec![stashed_dialog, stashed(2, &["_nimble_hidden_2"])],
+        );
+        sway.set_all_minimised(&[2], false).unwrap();
+        assert!(sent(&fake)[0].contains(returns));
+    }
+
+    #[test]
+    fn windows_left_alone_go_back_above_the_tile_that_covers_them() {
+        let mut dialog = view(9, "floating_con", &[]);
+        dialog["pid"] = json!(41);
+        let scratch = stashed(8, &[]);
+        let tile = view(1, "floating_con", &["_nimble_tile_1"]);
+        let covered = tree(vec![], vec![dialog, scratch, tile.clone()], vec![], vec![]);
+        let (fake, sway) = sway(covered);
+        assert_eq!(sway.keep_above_tiles(), Ok(true));
+        assert_eq!(
+            sent(&fake),
+            [
+                "[con_id=9] floating disable, floating enable, resize set width 400 px height 300 px, move absolute position 10 px 10 px; \
+                 [con_id=8] move scratchpad, move container to mark _nimble_tile_1, move absolute position 10 px 30 px"
+            ]
+        );
+        assert_eq!(sway.keep_above_tiles(), Ok(true));
+        assert!(sent(&fake).is_empty());
+
+        *fake.tree.lock().unwrap() = tree(vec![], vec![tile], vec![], vec![]);
+        assert_eq!(sway.keep_above_tiles(), Ok(false));
+        assert!(sent(&fake).is_empty());
+    }
+
+    #[test]
+    fn a_window_left_out_floats_until_management_ends() {
+        let (fake, sway) = sway(tree(
+            vec![view(1, "con", &[])],
+            vec![view(2, "floating_con", &[])],
+            vec![],
+            vec![],
+        ));
+        sway.float_above_tiles(&[1, 2]).unwrap();
+        assert_eq!(
+            sent(&fake)[0],
+            "[con_id=1] floating enable, mark --add _nimble_above_1"
+        );
+        *fake.tree.lock().unwrap() = tree(
+            vec![],
+            vec![view(1, "floating_con", &["_nimble_above_1"])],
+            vec![],
+            vec![],
+        );
+        let windows = sway.windows().unwrap();
+        assert!(!windows[0].transient);
+        sway.keep(&[1]).unwrap();
+        assert_eq!(
+            sent(&fake).last().unwrap(),
+            "[con_id=1] unmark _nimble_above_1, mark --add _nimble_tile_1"
+        );
+        sway.release(None).unwrap();
+        assert_eq!(
+            sent(&fake).last().unwrap(),
+            "[con_id=1] floating disable, unmark _nimble_above_1"
+        );
+    }
+
+    #[test]
+    fn an_unplugged_displays_windows_join_the_workspace_in_view() {
+        let (fake, sway) = sway(tree(vec![], vec![], vec![], vec![]));
+        sway.bring_displaced_windows().unwrap();
+        let own = view(1, "floating_con", &["_nimble_tile_1"]);
+        let yours = view(2, "floating_con", &[]);
+        let mut left = tree(vec![], vec![], vec![], vec![]);
+        left["nodes"].as_array_mut().unwrap().remove(1);
+        left["nodes"][1]["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+            "id": 5, "type": "workspace", "name": "2", "rect": rect(0, 34, 1280, 766),
+            "nodes": [], "floating_nodes": [own, yours] }));
+        *fake.tree.lock().unwrap() = left;
+        sway.bring_displaced_windows().unwrap();
+        assert_eq!(
+            sent(&fake),
+            ["[con_id=1] move container to output \"eDP-1\""]
+        );
+        sway.bring_displaced_windows().unwrap();
+        assert!(sent(&fake).is_empty());
     }
 
     #[test]

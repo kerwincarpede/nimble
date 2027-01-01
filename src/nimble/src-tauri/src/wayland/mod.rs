@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 pub(crate) mod apps;
 #[cfg(target_os = "linux")]
+mod beside;
+#[cfg(target_os = "linux")]
 mod connection;
 #[cfg(target_os = "linux")]
 pub(crate) mod desktop;
@@ -27,7 +29,7 @@ pub(crate) use connection::{
     compositor, connection, manages, ready, reconnect, session, stop, support,
 };
 #[cfg(target_os = "linux")]
-pub(crate) use own_windows::{place_own_window, zone_reference_windows};
+pub(crate) use own_windows::{focus_main_window, place_own_window, zone_reference_windows};
 #[cfg(target_os = "linux")]
 pub(crate) use watch::start;
 
@@ -151,6 +153,14 @@ pub(crate) trait Compositor: Send + Sync {
 
     fn release(&self, _windows: Option<&[WindowId]>) -> Result<(), String> {
         Ok(())
+    }
+
+    fn float_above_tiles(&self, _windows: &[WindowId]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn keep_above_tiles(&self) -> Result<bool, String> {
+        Ok(false)
     }
 
     fn place_surface(&self, _title: &str, _frame: Rect) -> Result<(), String> {

@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::runtime::action::AppId;
 use crate::tiling::{Observed, Rect, WindowId, WindowTraits};
 
+const MAIN_TITLE: &str = "Nimble";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Frame {
     pub x: i32,
@@ -128,6 +130,10 @@ impl Window {
 
     pub fn shown(&self) -> bool {
         self.shown.unwrap_or(true)
+    }
+
+    pub fn main_window_of_nimble(&self) -> bool {
+        self.nimble && self.title == MAIN_TITLE
     }
 
     pub fn manageable(&self) -> bool {

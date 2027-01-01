@@ -29,6 +29,27 @@ pub(crate) fn place_own_window<R: Runtime>(window: &WebviewWindow<R>, area: Rect
     true
 }
 
+pub(crate) fn focus_main_window() {
+    if !matches!(session(), Some(Session::Sway | Session::Hyprland)) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let Some(compositor) = compositor() else {
+            return;
+        };
+        for _ in 0..ATTEMPTS {
+            let windows = compositor.windows().unwrap_or_default();
+            if let Some(main) = windows.iter().find(|window| window.main_window_of_nimble()) {
+                if let Err(error) = compositor.focus(main.id) {
+                    eprintln!("Nimble could not focus its own window. {error}");
+                }
+                return;
+            }
+            std::thread::sleep(PAUSE);
+        }
+    });
+}
+
 pub(crate) fn zone_reference_windows(area: Rect) -> Vec<ZoneReferenceWindow> {
     let windows = compositor().and_then(|compositor| compositor.windows().ok());
     windows

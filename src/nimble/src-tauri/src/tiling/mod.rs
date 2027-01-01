@@ -3422,6 +3422,12 @@ pub trait Desktop: Send {
     fn focused_unlisted(&self) -> Option<Observed> {
         None
     }
+    fn full_screen_outside_layout(&self) -> Vec<Observed> {
+        Vec::new()
+    }
+    fn focused_full_screen(&self) -> Option<WindowId> {
+        None
+    }
     fn reports_no_active_window(&self) -> bool {
         false
     }
@@ -3530,6 +3536,9 @@ pub trait Desktop: Send {
     }
     fn keep(&mut self, _: &[WindowId]) {}
     fn release(&mut self, _: Option<&[WindowId]>) {}
+    fn leave_out(&mut self, windows: &[WindowId]) {
+        self.release(Some(windows));
+    }
     fn stale(&self) -> BTreeSet<WindowId> {
         BTreeSet::new()
     }
@@ -4082,14 +4091,45 @@ impl Tiler {
         self.active && self.engine.config.is_some()
     }
 
-    pub(crate) fn isolation_candidates(&self, config: &TilingConfig) -> Vec<Observed> {
+    pub(crate) fn isolation_candidates(
+        &self,
+        config: &TilingConfig,
+        screens: &[Screen],
+    ) -> Vec<Observed> {
+        let full_screen = self.desktop.full_screen_outside_layout();
+        let at_home = full_screen.iter().filter(|window| {
+            let desks = &self.engine.desks;
+            let home = desks
+                .members
+                .get(&window.id)
+                .and_then(|desk| desks.displays.get(desk));
+            home.is_some_and(|home| {
+                display_of(screens, window.frame).is_some_and(|screen| screen.id == *home)
+            })
+        });
         self.observed
             .iter()
+            .chain(at_home)
             .filter(|window| {
                 !self.engine.is_excluded(window, config) && !self.engine.is_overlay(window, config)
             })
             .cloned()
             .collect()
+    }
+
+    pub(crate) fn with_full_screen(&self) -> std::borrow::Cow<'_, [Observed]> {
+        let full_screen = self.desktop.full_screen_outside_layout();
+        if full_screen.is_empty() {
+            std::borrow::Cow::Borrowed(&self.observed)
+        } else {
+            std::borrow::Cow::Owned([&self.observed[..], &full_screen].concat())
+        }
+    }
+
+    pub(crate) fn focused_full_screen(&self) -> Option<WindowId> {
+        self.desktop
+            .focused_full_screen()
+            .filter(|id| !self.engine.parked.contains(id))
     }
 
     pub(crate) fn managed_observed(&self, config: &TilingConfig) -> Vec<Observed> {
@@ -4112,7 +4152,7 @@ impl Tiler {
             .partition(|window| self.engine.is_excluded(window, config));
         let ids = |windows: Vec<&Observed>| windows.iter().map(|w| w.id).collect::<Vec<_>>();
         self.desktop.keep(&ids(managed));
-        self.desktop.release(Some(&ids(left)));
+        self.desktop.leave_out(&ids(left));
     }
 
     pub(crate) fn capture_order(&self) -> Vec<(WindowId, String, usize)> {
@@ -12281,7 +12321,7 @@ mod tests {
             assert!(tiler.action(Action::Float, &screens, &config).is_err());
             assert_eq!(tiler.engine.tiled(), 2);
             let candidate_ids: Vec<WindowId> = tiler
-                .isolation_candidates(&config)
+                .isolation_candidates(&config, &screens)
                 .into_iter()
                 .map(|w| w.id)
                 .collect();
@@ -12540,7 +12580,7 @@ mod tests {
         assert_eq!(tiler.engine.tiled(), 2);
         assert!(
             tiler
-                .isolation_candidates(&excluded_cfg)
+                .isolation_candidates(&excluded_cfg, &screens)
                 .iter()
                 .all(|w| w.id != 3 && w.id != 4)
         );

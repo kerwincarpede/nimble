@@ -120,6 +120,7 @@ struct Watcher {
     shown: Option<Focused>,
     changed: Option<Instant>,
     connected: bool,
+    covers: bool,
 }
 
 impl Watcher {
@@ -132,6 +133,7 @@ impl Watcher {
             shown: None,
             changed: None,
             connected: false,
+            covers: false,
         }
     }
 
@@ -144,7 +146,7 @@ impl Watcher {
             let wait = [self.quiet.wait(now), self.drag.due_in(now)]
                 .into_iter()
                 .flatten()
-                .fold(pace(polls, self.changed, now), Duration::min);
+                .fold(pace(polls || self.covers, self.changed, now), Duration::min);
             let mut batch = Batch::default();
             match receive.recv_timeout(wait) {
                 Ok(signal) => {
@@ -155,6 +157,7 @@ impl Watcher {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             if batch.lost {
+                self.covers = false;
                 self.connected = false;
                 self.show(None);
             } else if batch.read {
@@ -170,7 +173,11 @@ impl Watcher {
             if self.connected && (batch.read || woke || polls) {
                 self.read();
             }
+            let restack = self.connected && (batch.read || self.covers);
             self.settle(batch);
+            if restack {
+                self.covers = self.compositor.keep_above_tiles().unwrap_or(false);
+            }
         }
     }
 

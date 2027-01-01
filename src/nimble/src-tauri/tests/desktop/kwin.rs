@@ -27,6 +27,14 @@ pub const CASES: &[(&str, Case)] = &[
         || on_kwin(wayland::switching),
     ),
     (
+        "KDE Plasma: a full screen window hides and returns with its Workspace",
+        || on_kwin(wayland::full_screen_switch),
+    ),
+    (
+        "KDE Plasma: a dialog hides and returns with its app",
+        || on_kwin(wayland::dialogs_follow_their_app),
+    ),
+    (
         "KDE Plasma: windows on other virtual desktops are left alone",
         || on_kwin(wayland::elsewhere),
     ),
