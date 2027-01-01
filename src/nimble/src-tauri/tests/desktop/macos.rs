@@ -276,6 +276,7 @@ fn key_code(key: &str) -> Result<CGKeyCode, String> {
         "H" | "h" => KeyCode::ANSI_H,
         "K" | "k" => KeyCode::ANSI_K,
         "L" | "l" => KeyCode::ANSI_L,
+        "O" | "o" => KeyCode::ANSI_O,
         "S" | "s" => KeyCode::ANSI_S,
         "T" | "t" => KeyCode::ANSI_T,
         _ => return Err(format!("The macOS desktop tests cannot press {key}.")),
@@ -650,6 +651,34 @@ impl System {
             );
             !apps.is_empty() && apps.iter().all(|app| app.isHidden())
         })
+    }
+
+    pub fn hide_app(&self, bundle_id: &str, hide: bool) -> Result<(), String> {
+        autoreleasepool(|_| {
+            for app in NSRunningApplication::runningApplicationsWithBundleIdentifier(
+                &NSString::from_str(bundle_id),
+            ) {
+                if hide {
+                    app.hide();
+                } else {
+                    app.unhide();
+                }
+            }
+        });
+        wait_until(&format!("{bundle_id} is hidden: {hide}"), || {
+            Ok(self.is_app_hidden(bundle_id) == hide)
+        })
+    }
+
+    pub fn on_screen(&self, owner: &str, title: &str) -> Option<Frame> {
+        window_info(kCGWindowListOptionOnScreenOnly)
+            .iter()
+            .find(|info| {
+                window_string(info, unsafe { kCGWindowOwnerName }).as_deref() == Some(owner)
+                    && window_string(info, unsafe { kCGWindowName })
+                        .is_some_and(|name| name.starts_with(title))
+            })
+            .and_then(window_frame)
     }
 
     pub fn menu_bar_visible(&self) -> bool {
