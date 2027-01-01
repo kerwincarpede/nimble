@@ -8,6 +8,8 @@ use tauri::{AppHandle, Manager, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 
 mod last_run;
+#[cfg(target_os = "linux")]
+mod login_entry;
 mod login_preference;
 mod startup_apps;
 mod tray_menu;
@@ -263,6 +265,12 @@ pub fn start(app: &AppHandle) {
         if let Err(error) = mark_login_entry(app) {
             eprintln!("Nimble could not update its login entry: {error}");
         }
+        #[cfg(target_os = "linux")]
+        if !tauri::is_dev()
+            && let Err(error) = login_entry::follow_the_app(app)
+        {
+            eprintln!("Nimble could not update its login entry: {error}");
+        }
     }
     let created = (|| -> tauri::Result<()> {
         let menu = tray_menu::build(app, &tray_menu::Model::unavailable())?;
@@ -412,7 +420,23 @@ fn xembed_tray() -> bool {
 }
 
 pub fn start_at_login<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
-    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+    let registered = app.autolaunch().is_enabled().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "linux")]
+    let registered = registered && !login_entry::turned_off(app);
+    Ok(registered)
+}
+
+fn change_login_entry<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
+    let manager = app.autolaunch();
+    let changed = if on {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    changed.map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    login_entry::follow_the_app(app)?;
+    Ok(())
 }
 
 pub fn set_start_at_login<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Result<bool, String> {
@@ -424,7 +448,6 @@ pub fn set_start_at_login<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Resu
         .as_ref()
         .and_then(|runtime| runtime.setting(START_AT_LOGIN))
         .and_then(|value| value.as_bool());
-    let manager = app.autolaunch();
     change_start_at_login(
         enabled,
         saved,
@@ -436,12 +459,8 @@ pub fn set_start_at_login<R: Runtime>(app: &AppHandle<R>, enabled: bool) -> Resu
         },
         || start_at_login(app),
         |on| {
-            let result = if on {
-                manager.enable()
-            } else {
-                manager.disable()
-            };
-            result.map_err(|e| format!("Could not change Start at login: {e}"))
+            change_login_entry(app, on)
+                .map_err(|error| format!("Could not change Start at login: {error}"))
         },
     )
 }
@@ -507,17 +526,14 @@ fn sync_start_at_login<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         return Ok(());
     };
     let enabled = start_at_login(app).ok();
+    #[cfg(target_os = "linux")]
+    let turned_off = || login_entry::turned_off(app);
+    #[cfg(not(target_os = "linux"))]
     let turned_off = || startup_apps::turned_off(&app.package_info().name);
     if !changes_login_entry(wanted, enabled, turned_off) {
         return Ok(());
     }
-    let manager = app.autolaunch();
-    let result = if wanted {
-        manager.enable()
-    } else {
-        manager.disable()
-    };
-    result.map_err(|error| error.to_string())
+    change_login_entry(app, wanted)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -528,7 +544,7 @@ fn mark_login_entry<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     mark_login_entry_once(
         runtime.data_folder(),
         || start_at_login(app),
-        || app.autolaunch().enable().map_err(|error| error.to_string()),
+        || change_login_entry(app, true),
     )
 }
 
