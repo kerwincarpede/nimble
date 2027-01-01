@@ -326,11 +326,14 @@ fn split(name: &str, mut root: toml::Table) -> Result<BTreeMap<String, Value>, C
     if let Some(primary) = held.first()
         && !root.is_empty()
     {
-        let value = if *primary == "leader" {
+        let mut value = if *primary == "leader" {
             super::leaders_file::from_file(root)
         } else {
             serde_json::to_value(root).map_err(|e| ConfigError::Invalid(e.to_string()))?
         };
+        if *primary == "tiling" {
+            super::leaders_file::workspace_shortcuts_from_file(&mut value);
+        }
         namespaces.insert((*primary).to_owned(), value);
     }
     Ok(namespaces)
@@ -386,7 +389,11 @@ fn join(
         let fields = if index == 0 && *namespace == "leader" {
             Some(super::leaders_file::to_file(value, existing))
         } else if index == 0 {
-            match to_toml(value) {
+            let mut value = value.clone();
+            if *namespace == "tiling" {
+                super::leaders_file::workspace_shortcuts_to_file(&mut value);
+            }
+            match to_toml(&value) {
                 Some(toml::Value::Table(fields)) => Some(fields),
                 _ => None,
             }
@@ -567,12 +574,27 @@ fn merge_item(item: &mut Item, value: &toml::Value, depth: usize) {
 fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
     if let (Some(table), toml::Value::Table(fields)) = (old.as_inline_table_mut(), value) {
         table.retain(|key, _| fields.contains_key(key));
+        let closing = fields
+            .keys()
+            .any(|key| !table.contains_key(key))
+            .then(|| table.iter_mut().last())
+            .flatten()
+            .and_then(|(_, last)| {
+                let suffix = raw_text(last.decor().suffix()).to_owned();
+                suffix.trim().is_empty().then(|| {
+                    last.decor_mut().set_suffix("");
+                    suffix
+                })
+            });
         for (key, field) in fields {
             if let Some(entry) = table.get_mut(key) {
                 merge_value(entry, field);
             } else {
                 table.insert(key, new_value(field));
             }
+        }
+        if let (Some(closing), Some((_, last))) = (closing, table.iter_mut().last()) {
+            last.decor_mut().set_suffix(closing);
         }
     } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value) {
         merge_array(array, values);
@@ -4263,6 +4285,39 @@ vertical = 12 # rows
         );
         assert_eq!(store.peek_namespace("desks").unwrap(), None);
         assert!(store.peek_namespace("leader").is_err());
+    }
+
+    #[test]
+    fn a_snippet_on_a_workspace_shortcut_is_saved_so_earlier_versions_can_read_it() {
+        let (_dir, store) = store();
+        let shortcuts = |kind: &str| {
+            format!(
+                "[[tiling.shortcuts.workspaceLayer.items]]\ntype = \"{kind}\"\nkey = \"e\"\nlabel = \"Email\" # mine\nsnippet = \"Email\"\n\n[[tiling.shortcuts.workspaceLayer.items]]\ntype = \"submenu\"\nkey = \"t\"\nlabel = \"Text\"\nitems = [{{ type = \"{kind}\", key = \"m\", label = \"Mail\", snippet = \"Email\" }}]\n"
+            )
+        };
+        for kind in ["snippet", "snippets"] {
+            fs::write(
+                store.file("settings"),
+                format!("version = 2\n\n[tiling]\ninner = 4\n\n{}", shortcuts(kind)),
+            )
+            .unwrap();
+            let mut tiling = store.peek_namespace("tiling").unwrap().unwrap();
+            let items = &tiling["shortcuts"]["workspaceLayer"]["items"];
+            assert_eq!(items[0]["type"], "snippet");
+            assert_eq!(items[1]["items"][0]["type"], "snippet");
+            tiling["inner"] = json!(6);
+            store
+                .modify_namespace("tiling", |value| *value = Some(tiling.clone()))
+                .unwrap();
+            assert_eq!(store.peek_namespace("tiling").unwrap(), Some(tiling));
+            assert_eq!(
+                file_text(&store, "settings"),
+                format!(
+                    "version = 2\n\n[tiling]\ninner = 6\n\n{}",
+                    shortcuts("snippets")
+                )
+            );
+        }
     }
 
     fn zip_of(

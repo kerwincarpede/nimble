@@ -181,6 +181,8 @@ fn leaders() -> Value {
                                         "required": ["snippet"],
                                         "additionalProperties": false,
                                         "properties": {
+                                            "type": { "enum": ["snippet", "snippets"] },
+                                            "snippets": { "const": true },
                                             "snippet": { "type": "string", "minLength": 1 },
                                             "label": text,
                                             "autoLabel": { "type": "boolean" }
