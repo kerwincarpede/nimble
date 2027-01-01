@@ -676,6 +676,11 @@ pub const CASES: &[(&str, Case)] = &[
         "X11 a window that changes its class still hides with its Workspace",
         x11_changed_class,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 a window a dialog blocks stays on its Workspace",
+        x11_blocked_window,
+    ),
 ];
 
 #[cfg(target_os = "linux")]
@@ -805,6 +810,40 @@ fn x11_changed_class() -> Result<(), String> {
     system.focus("Document")?;
     nimble.cli(&["workspace-send", "2"])?;
     expect_workspace(&system, &nimble, "1", &[&first], &["Document"])
+}
+
+#[cfg(target_os = "linux")]
+fn x11_blocked_window() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let main = AppWindow::open(&system, "Main", Process::Known)?;
+    nimble.keeps_tiling(1)?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    let help = AppWindow::open(&system, "Help", Process::Known)?;
+    nimble.keeps_tiling(1)?;
+    std::thread::sleep(Duration::from_millis(2500));
+    nimble.cli(&["workspace-switch", "1"])?;
+    expect_workspace(&system, &nimble, "1", &["Main"], &["Help"])?;
+    main.blocked_behind(Some(&help))?;
+    std::thread::sleep(Duration::from_millis(1500));
+    nimble.cli(&["workspace-switch", "2"])?;
+    let openbox_shows_them_together = &["Help", "Main"] as &[&str];
+    let apart = system.window_manager()? != "Openbox";
+    let (shown, hidden) = match apart {
+        true => (&["Help"] as &[&str], &["Main"] as &[&str]),
+        false => (openbox_shows_them_together, &[] as &[&str]),
+    };
+    expect_workspace(&system, &nimble, "2", shown, hidden)?;
+    std::thread::sleep(Duration::from_millis(1500));
+    expect_workspace(&system, &nimble, "2", shown, hidden)?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    wait_until("the blocked window is in view", || system.shown("Main"))?;
+    main.blocked_behind(None)?;
+    for (shown, hidden, workspace) in [("Help", "Main", "2"), ("Main", "Help", "1")] {
+        nimble.cli(&["workspace-switch", workspace])?;
+        expect_workspace(&system, &nimble, workspace, &[shown], &[hidden])?;
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

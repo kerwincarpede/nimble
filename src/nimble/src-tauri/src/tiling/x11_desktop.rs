@@ -61,9 +61,14 @@ struct Known {
     /// Held in memory only.
     title: String,
     seen: std::time::Instant,
+    normal: bool,
 }
 
 impl Known {
+    fn settled_normal(&self) -> bool {
+        self.normal && self.seen.elapsed() >= super::title_latch::SETTLE
+    }
+
     fn belongs_to(&self, owner: x11::Process, same_class: impl FnOnce(&str) -> bool) -> bool {
         (self.pid, self.started) == owner
             && (self.pid != x11::NO_PROCESS || same_class(&self.class))
@@ -905,6 +910,40 @@ impl Connected {
         Ok(left)
     }
 
+    fn hide_again(&self, hidden: &[u32]) -> Result<bool, String> {
+        let states = self.atoms._NET_WM_STATE;
+        let pending: Vec<_> = hidden
+            .iter()
+            .map(|&window| {
+                let states = self
+                    .conn
+                    .get_property(false, window, states, AtomEnum::ATOM, 0, 1024);
+                (window, states.ok())
+            })
+            .collect();
+        let hidden_state = self.atoms._NET_WM_STATE_HIDDEN;
+        let mut back: Vec<u32> = pending
+            .into_iter()
+            .filter_map(|(window, states)| {
+                let states = states?.reply().ok()?;
+                let minimised = states
+                    .value32()
+                    .is_some_and(|mut states| states.any(|state| state == hidden_state));
+                (!minimised).then_some(window)
+            })
+            .collect();
+        back.retain(|&window| !self.out_of_view(window));
+        for &window in &back {
+            self.message(
+                window,
+                self.atoms.WM_CHANGE_STATE,
+                [ICONIC_STATE, 0, 0, 0, 0],
+            )?;
+        }
+        self.wait_minimised(&back, true, SETTLE);
+        Ok(!back.is_empty())
+    }
+
     fn active(&self) -> Option<u32> {
         self.first(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
             .filter(|&window| window != 0)
@@ -922,6 +961,7 @@ impl Connected {
             class,
             title,
             seen: std::time::Instant::now(),
+            normal: false,
         }
     }
 
@@ -1072,10 +1112,13 @@ impl X11Desktop {
             window,
             owner,
             class,
-            candidate,
+            mut candidate,
         } in found
         {
             let id = WindowId::from(window);
+            if self.known.get(&id).is_some_and(Known::settled_normal) {
+                candidate.transient = false;
+            }
             let mut hidden = self.hidden.contains(&id);
             let requested = self.requested.get(&id).map(Instant::elapsed);
             if candidate.hidden {
@@ -1096,6 +1139,9 @@ impl X11Desktop {
             let Some(known) = self.learn(window, owner, class) else {
                 continue;
             };
+            if let Some(known) = self.known.get_mut(&id) {
+                known.normal = !dialog;
+            }
             let fixed_size = candidate.fixed_size && !candidate.fullscreen;
             if dialog
                 && !hidden
@@ -1235,8 +1281,18 @@ impl Desktop for X11Desktop {
             .iter()
             .map(|id| self.homes.get(id).copied().map(Some))
             .collect();
-        let left = x.restore(&windows)?;
+        let mut left = x.restore(&windows)?;
         x.wait_home(&windows, homes.filter(|_| !bar_hold.bar_has_keyboard()));
+        let along: Vec<u32> = self
+            .hidden
+            .iter()
+            .filter(|id| !ids.contains(id))
+            .filter_map(|&id| window(id))
+            .collect();
+        if x.hide_again(&along)? {
+            left = x.restore(&windows)?;
+            x.wait_still(&windows);
+        }
         drop(bar_hold);
         for (id, window) in ids.iter().zip(&windows) {
             if !left.contains(window) {
@@ -1830,6 +1886,7 @@ mod tests {
             class: "browser".into(),
             title: "New tab".into(),
             seen,
+            normal: false,
         }
     }
 
