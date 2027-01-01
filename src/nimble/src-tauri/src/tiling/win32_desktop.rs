@@ -431,6 +431,12 @@ impl Win32Desktop {
         Ok(window)
     }
 
+    fn fills_display(&self, window: HWND) -> bool {
+        let maximised_tile =
+            self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool();
+        maximised_tile || covers_monitor(window)
+    }
+
     fn managed(&self, id: WindowId) -> Option<&Known> {
         self.known.get(&id).filter(|known| !known.elevated)
     }
@@ -541,6 +547,11 @@ impl Desktop for Win32Desktop {
         } else {
             self.hidden.remove(&id);
             self.restored.insert(id, Instant::now());
+            if self.fills_display(window) {
+                self.covering.insert(id);
+            } else {
+                self.covering.remove(&id);
+            }
         }
         let on = BOOL::from(false);
         let _ = unsafe {
@@ -592,13 +603,10 @@ impl Desktop for Win32Desktop {
         self.restored.retain(|id, _| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
-        let maximised_tile = |window: HWND| {
-            self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool()
-        };
         self.covering = windows
             .iter()
             .map(|(window, _)| *window)
-            .filter(|window| covers_monitor(*window) || maximised_tile(*window))
+            .filter(|window| self.fills_display(*window))
             .map(id_of)
             .collect();
         Ok(windows
