@@ -643,6 +643,7 @@ pub fn main_window_stays_above_tiles(shell: &dyn Shell) -> Result<(), String> {
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_shell_windows(shell, 2)?;
     tiled(shell, &nimble, 2)?;
+    nimble.cli(&["toggle-nimble"])?;
     wait_until("Nimble opens as a window above the tiles", || {
         Ok(shell.find(MAIN)?.is_some_and(|seen| !seen.hidden)
             && shell.floats(MAIN)?
