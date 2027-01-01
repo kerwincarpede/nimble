@@ -50,11 +50,17 @@ struct Asked {
 }
 
 impl Asked {
-    fn new(frame: Rect, before: Option<(i32, i32)>, last: Option<&Self>, at: Instant) -> Self {
+    fn new(
+        frame: Rect,
+        before: Option<(i32, i32)>,
+        goes_back: bool,
+        last: Option<&Self>,
+        at: Instant,
+    ) -> Self {
         let last = last.filter(|last| last.frame == frame);
         Self {
             frame,
-            before,
+            before: before.filter(|_| goes_back),
             settled: None,
             arrived: false,
             at,
@@ -703,9 +709,8 @@ impl Desktop for WaylandDesktop {
         for change in &moves {
             let before = known
                 .get(&change.id)
-                .filter(|_| goes_back)
                 .map(|window| size(window.frame.into()));
-            let asked = Asked::new(change.frame, before, held.get(&change.id), at);
+            let asked = Asked::new(change.frame, before, goes_back, held.get(&change.id), at);
             held.insert(change.id, asked);
         }
         self.kept.extend(moves.iter().map(|change| change.id));

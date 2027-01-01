@@ -4245,6 +4245,8 @@ pub(crate) fn start(app: tauri::AppHandle, login_launch: bool) {
     recover_before_system_quits(&app);
     std::thread::spawn(install::set_up_at_startup);
     std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        crate::tiling::x11_desktop::wait_for_window_manager();
         let support = crate::tiling::system_support();
         let config_app = app.clone();
         let settings_app = app.clone();

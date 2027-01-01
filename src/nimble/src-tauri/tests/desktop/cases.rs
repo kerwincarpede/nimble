@@ -14,7 +14,7 @@ use crate::watcher::ClipboardManager;
 use crate::{
     login_start::MAIN_WINDOW,
     session::TEAMS_WINDOW,
-    system::{Edge, KeyboardLayout},
+    system::{AppWindow, Edge, KeyboardLayout, Process},
 };
 use crate::{
     scrolling::{self, Strip},
@@ -694,7 +694,242 @@ pub const CASES: &[(&str, Case)] = &[
         "the bar gets its space back after Explorer restarts",
         crate::windows_cases::bar_after_explorer_restarts,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 windows without a known process hide with their Workspace",
+        x11_unknown_process,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 an app that minimises to the tray hides with its Workspace",
+        x11_minimises_to_tray,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 choosing hidden windows in turn switches to each one's Workspace",
+        x11_choosing_hidden_windows,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 a mirrored display keeps Workspaces apart",
+        x11_mirrored_display,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 bar stays when Nimble's own window covers the display",
+        x11_bar_own_fullscreen,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 hidden windows come back after the window manager restarts",
+        x11_window_manager_restart,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 windows are managed when the window manager starts after Nimble",
+        x11_late_window_manager,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 a window that changes its class still hides with its Workspace",
+        x11_changed_class,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 a window a dialog blocks stays on its Workspace",
+        x11_blocked_window,
+    ),
 ];
+
+#[cfg(target_os = "linux")]
+fn x11_unknown_process() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let _missing = AppWindow::open(&system, "No process", Process::Missing)?;
+    let _unknown = AppWindow::open(&system, "Sandboxed process", Process::Unknown)?;
+    nimble.keeps_tiling(3)?;
+    let first = title(1);
+    let windows = [&first as &str, "No process", "Sandboxed process"];
+    nimble.cli(&["workspace-switch", "2"])?;
+    expect_workspace(&system, &nimble, "2", &[], &windows)?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    expect_workspace(&system, &nimble, "1", &windows, &[])
+}
+
+#[cfg(target_os = "linux")]
+fn x11_minimises_to_tray() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let [first, second] = [1, 2].map(title);
+    system.focus(&second)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    let app = AppWindow::open(&system, "Tray app", Process::Known)?;
+    app.leaves_for_the_tray_when_minimised();
+    nimble.keeps_tiling(2)?;
+    for _ in 0..3 {
+        nimble.cli(&["workspace-switch", "2"])?;
+        expect_workspace(&system, &nimble, "2", &[&second], &[&first])?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
+        if app.mapped()? {
+            return Err("Nimble took the app out of the tray.".into());
+        }
+        app.opens_from_the_tray()?;
+        nimble.keeps_tiling(2)?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_choosing_hidden_windows() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let [first, second] = [1, 2].map(title);
+    system.focus(&second)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
+    for _ in 0..12 {
+        system.focus(&second)?;
+        expect_workspace(&system, &nimble, "2", &[&second], &[&first])?;
+        system.focus(&first)?;
+        expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_mirrored_display() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed_with_bars_on("LAPTOP=1280x800+0+0 PROJECTOR=1280x800+0+0")?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    let [first, second] = [1, 2].map(title);
+    system.focus(&second)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    expect_workspace(&system, &nimble, "1", &[&first], &[&second])?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    expect_workspace(&system, &nimble, "2", &[&second], &[&first])
+}
+
+#[cfg(target_os = "linux")]
+fn x11_bar_own_fullscreen() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed_with_bar()?;
+    wait_until("the bar shows", || Ok(system.viewable(BAR)))?;
+    let _cover = AppWindow::open(&system, "Cover", Process::Of(nimble.pid))?;
+    system.set_fullscreen("Cover", true)?;
+    std::thread::sleep(Duration::from_millis(1500));
+    if system.viewable(BAR) {
+        return Ok(());
+    }
+    Err("Nimble's own window hid the bar.".into())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_window_manager_restart() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_windows(&system, 4)?;
+    let [first, second, third, fourth] = [1, 2, 3, 4].map(title);
+    windows.tell("minimise 4")?;
+    wait_until("you minimised window 4", || system.minimised(&fourth))?;
+    for window in [&first, &second] {
+        system.focus(window)?;
+        nimble.cli(&["workspace-send", "2"])?;
+    }
+    expect_workspace(
+        &system,
+        &nimble,
+        "1",
+        &[&third],
+        &[&first, &second, &fourth],
+    )?;
+    for stopped in [0, 300, 1500] {
+        system.restart_openbox(Duration::from_millis(stopped))?;
+        std::thread::sleep(Duration::from_millis(1500));
+        nimble.cli(&["workspace-switch", "2"])?;
+        expect_workspace(
+            &system,
+            &nimble,
+            "2",
+            &[&first, &second],
+            &[&third, &fourth],
+        )?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        expect_workspace(
+            &system,
+            &nimble,
+            "1",
+            &[&third],
+            &[&first, &second, &fourth],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn x11_late_window_manager() -> Result<(), String> {
+    let system = System::open()?;
+    system.log_in_with_a_late_openbox(Duration::from_secs(4))?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    nimble.keeps_tiling(2)
+}
+
+#[cfg(target_os = "linux")]
+fn x11_changed_class() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let app = AppWindow::open(&system, "Document", Process::Known)?;
+    nimble.keeps_tiling(2)?;
+    app.set_class("nimble-test-document")?;
+    let first = title(1);
+    nimble.cli(&["workspace-switch", "2"])?;
+    expect_workspace(&system, &nimble, "2", &[], &[&first, "Document"])?;
+    app.set_class("nimble-test-hidden-document")?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    expect_workspace(&system, &nimble, "1", &[&first, "Document"], &[])?;
+    system.focus("Document")?;
+    nimble.cli(&["workspace-send", "2"])?;
+    expect_workspace(&system, &nimble, "1", &[&first], &["Document"])
+}
+
+#[cfg(target_os = "linux")]
+fn x11_blocked_window() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_managed()?;
+    let main = AppWindow::open(&system, "Main", Process::Known)?;
+    nimble.keeps_tiling(1)?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    let help = AppWindow::open(&system, "Help", Process::Known)?;
+    nimble.keeps_tiling(1)?;
+    std::thread::sleep(Duration::from_millis(2500));
+    nimble.cli(&["workspace-switch", "1"])?;
+    expect_workspace(&system, &nimble, "1", &["Main"], &["Help"])?;
+    main.blocked_behind(Some(&help))?;
+    std::thread::sleep(Duration::from_millis(1500));
+    nimble.cli(&["workspace-switch", "2"])?;
+    let openbox_shows_them_together = &["Help", "Main"] as &[&str];
+    let apart = system.window_manager()? != "Openbox";
+    let (shown, hidden) = match apart {
+        true => (&["Help"] as &[&str], &["Main"] as &[&str]),
+        false => (openbox_shows_them_together, &[] as &[&str]),
+    };
+    expect_workspace(&system, &nimble, "2", shown, hidden)?;
+    std::thread::sleep(Duration::from_millis(1500));
+    expect_workspace(&system, &nimble, "2", shown, hidden)?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    wait_until("the blocked window is in view", || system.shown("Main"))?;
+    main.blocked_behind(None)?;
+    for (shown, hidden, workspace) in [("Help", "Main", "2"), ("Main", "Help", "1")] {
+        nimble.cli(&["workspace-switch", workspace])?;
+        expect_workspace(&system, &nimble, workspace, &[shown], &[hidden])?;
+    }
+    Ok(())
+}
 
 #[cfg(target_os = "linux")]
 const BAR: &str = "Workspace bar";
