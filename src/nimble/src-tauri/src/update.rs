@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, Url};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
+use tauri_plugin_updater::{Update, Updater, UpdaterExt};
 
 const STABLE_ENDPOINT: &str =
     "https://github.com/kerwincarpede/nimble/releases/latest/download/latest.json";
@@ -17,6 +17,10 @@ const EDGE_ENDPOINT: &str =
 const MAX_CHANGE_CHARS: usize = 100;
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const LIMITS: Limits = Limits {
+    check: Duration::from_secs(30),
+    silence: Duration::from_secs(30),
+};
 const CHECK_DUE_EVENT: &str = "update://check-due";
 
 pub fn start(app: &AppHandle) {
@@ -71,6 +75,33 @@ fn endpoint(channel: UpdateChannel) -> &'static str {
     match channel {
         UpdateChannel::Stable => STABLE_ENDPOINT,
         UpdateChannel::Edge => EDGE_ENDPOINT,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Limits {
+    check: Duration,
+    silence: Duration,
+}
+
+fn updater<R: Runtime>(
+    app: &AppHandle<R>,
+    url: Url,
+    limits: Limits,
+) -> tauri_plugin_updater::Result<Updater> {
+    app.updater_builder()
+        .endpoints(vec![url])?
+        .timeout(limits.check)
+        .configure_client(move |client| client.read_timeout(limits.silence))
+        .build()
+}
+
+fn reason(error: &tauri_plugin_updater::Error) -> String {
+    match error {
+        tauri_plugin_updater::Error::Reqwest(error) if error.is_timeout() => {
+            "the server stopped answering.".into()
+        }
+        error => error.to_string(),
     }
 }
 
@@ -155,13 +186,10 @@ pub async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
     let pending = app.state::<PendingUpdate>();
     let started = pending.started();
     let channel = update_channel(app.clone());
-    let failed = |err: tauri_plugin_updater::Error| format!("Could not check for updates: {err}");
+    let failed =
+        |err: tauri_plugin_updater::Error| format!("Could not check for updates: {}", reason(&err));
     let url = Url::parse(endpoint(channel)).map_err(|err| err.to_string())?;
-    let update = app
-        .updater_builder()
-        .endpoints(vec![url])
-        .map_err(failed)?
-        .build()
+    let update = updater(&app, url, LIMITS)
         .map_err(failed)?
         .check()
         .await
@@ -240,7 +268,7 @@ pub async fn install_update(
         }
         Err(err) => {
             pending.put_back(update);
-            let message = format!("The update could not be installed: {err}");
+            let message = format!("The update could not be installed: {}", reason(&err));
             #[cfg(windows)]
             let message = match resume_note {
                 Some(note) => format!("{message} {note}"),
@@ -638,6 +666,120 @@ mod tests {
         assert!(pending.take().is_err());
         assert!(pending.keep(pending.started(), Some("0.4.0")));
         assert_eq!(pending.take(), Ok("0.4.0"));
+    }
+
+    fn serve(answers: Vec<Vec<(Duration, Vec<u8>)>>) -> Url {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for answer in answers {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                for (pause, bytes) in answer {
+                    std::thread::sleep(pause);
+                    let _ = stream.write_all(&bytes);
+                }
+                open.push(stream);
+            }
+            std::thread::sleep(Duration::from_secs(20));
+        });
+        url.parse().unwrap()
+    }
+
+    fn found(server: &Url, limits: Limits) -> Result<Option<Update>, tauri_plugin_updater::Error> {
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().plugins.0.insert(
+            "updater".into(),
+            serde_json::json!({ "pubkey": "", "endpoints": [] }),
+        );
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .unwrap();
+        let updater = updater(app.handle(), server.clone(), limits)?;
+        tauri::async_runtime::block_on(updater.check())
+    }
+
+    fn manifest() -> Vec<(Duration, Vec<u8>)> {
+        let package = serde_json::json!({ "url": "http://127.0.0.1:1/", "signature": "none" });
+        let platforms: serde_json::Map<_, _> = ["darwin", "linux", "windows"]
+            .into_iter()
+            .flat_map(|os| ["x86_64", "aarch64"].map(|arch| format!("{os}-{arch}")))
+            .map(|target| (target, package.clone()))
+            .collect();
+        let body = serde_json::json!({ "version": "99.0.0", "platforms": platforms }).to_string();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        vec![(Duration::ZERO, (head + &body).into_bytes())]
+    }
+
+    fn download(
+        answer: Vec<(Duration, Vec<u8>)>,
+        limits: Limits,
+    ) -> (u64, tauri_plugin_updater::Error) {
+        let server = serve(vec![manifest(), answer]);
+        let mut update = found(&server, limits).unwrap().unwrap();
+        update.download_url = server;
+        let mut received = 0;
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = tauri::async_runtime::block_on(
+                update.download(|chunk, _| received += chunk as u64, || {}),
+            );
+            let _ = done.send((received, result.unwrap_err()));
+        });
+        finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the download ends")
+    }
+
+    const STOPPED: &str = "the server stopped answering.";
+
+    #[test]
+    fn a_check_the_server_never_answers_ends_with_an_error() {
+        let server = serve(vec![Vec::new()]);
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let limits = Limits {
+                check: Duration::from_millis(300),
+                silence: Duration::from_secs(60),
+            };
+            let _ = done.send(reason(&found(&server, limits).err().unwrap()));
+        });
+        let said = finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the check ends");
+        assert_eq!(said, STOPPED);
+    }
+
+    #[test]
+    fn a_download_that_stops_receiving_ends_with_an_error() {
+        let limits = Limits {
+            check: Duration::from_secs(5),
+            silence: Duration::from_millis(500),
+        };
+        let part = b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npart".to_vec();
+        let (received, error) = download(vec![(Duration::ZERO, part)], limits);
+        assert_eq!(received, 4);
+        assert_eq!(reason(&error), STOPPED);
+    }
+
+    #[test]
+    fn a_slow_download_that_keeps_receiving_is_not_cut_off() {
+        let limits = Limits {
+            check: Duration::from_secs(1),
+            silence: Duration::from_secs(1),
+        };
+        let head = b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 15\r\n\r\n";
+        let mut answer = vec![(Duration::ZERO, head.to_vec())];
+        answer.extend((0..15).map(|_| (Duration::from_millis(100), b"x".to_vec())));
+        let (received, error) = download(answer, limits);
+        assert_eq!(received, 15);
+        assert_ne!(reason(&error), STOPPED, "only its signature is refused");
     }
 
     #[test]
