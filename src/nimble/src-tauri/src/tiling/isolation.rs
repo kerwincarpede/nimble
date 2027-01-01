@@ -1831,7 +1831,7 @@ impl Isolation {
                 self.pending = true;
                 return Err(block_all(changed(), &matching));
             }
-            match desktop.resolve_isolation(&entry.identity) {
+            match desktop.resolve_for_recovery(&entry.identity) {
                 Ok(None) => gone.push(entry.clone()),
                 Ok(Some((id, before))) if window_in_view(desktop, id, before, &topology) => {
                     restored.push((entry.clone(), id, before));
@@ -1848,25 +1848,35 @@ impl Isolation {
                     };
                     match target {
                         Ok(after) if !unseen(after) => {
-                            let change = Transition {
-                                identity: entry.identity.clone(),
-                                before,
-                                after,
-                                id,
-                                visibility: Visibility::restore_for(hiding),
-                            };
-                            if let Err(reason) = change_verified(
-                                desktop,
-                                &change,
-                                after,
-                                change.visibility,
-                                &topology,
-                            ) && !parks
-                            {
-                                blocked.push(entry.pending(ReleaseState::Blocked, Some(reason)));
-                                unresolved.push(entry.clone());
+                            let brought = if parks {
+                                if !accepts_frame(after, before, &topology) {
+                                    let _ = desktop.place(&[Move { id, frame: after }]);
+                                }
+                                Ok(())
                             } else {
-                                restored.push((entry.clone(), id, after));
+                                let change = Transition {
+                                    identity: entry.identity.clone(),
+                                    before,
+                                    after,
+                                    id,
+                                    visibility: Visibility::restore_for(hiding),
+                                };
+                                change_verified(
+                                    desktop,
+                                    &change,
+                                    after,
+                                    change.visibility,
+                                    &topology,
+                                )
+                                .map(drop)
+                            };
+                            match brought {
+                                Ok(()) => restored.push((entry.clone(), id, after)),
+                                Err(reason) => {
+                                    blocked
+                                        .push(entry.pending(ReleaseState::Blocked, Some(reason)));
+                                    unresolved.push(entry.clone());
+                                }
                             }
                         }
                         Ok(_) => {
@@ -1890,7 +1900,7 @@ impl Isolation {
             gone.iter().map(|entry| entry.identity.clone()).collect();
         let mut released_ids = BTreeSet::new();
         for (entry, id, expected) in restored {
-            match desktop.resolve_isolation(&entry.identity) {
+            match desktop.resolve_for_recovery(&entry.identity) {
                 Ok(None) => {
                     released_identities.insert(entry.identity);
                     released_ids.insert(id);

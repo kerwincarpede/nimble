@@ -8521,6 +8521,40 @@ mod tests {
     }
 
     #[test]
+    fn excluding_an_app_that_is_itself_hidden_lets_go_of_it_and_keeps_workspaces_working() {
+        let journey = FocusJourney::start();
+        let excluding = || {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                "inner": 0,
+                "outer": 0,
+                "exclude": [{"bundleId": "com.example.Browser"}]
+            })))
+            .unwrap()
+        };
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.hidden_or_protected = [2, 3].into();
+            desktop.motion.hidden_apps = [2, 3].into();
+        }
+        journey.wait_and_tick();
+        assert!(journey.parked(2));
+
+        journey.manager.tile(&mut excluding(), || Ok(excluding()));
+        let shown = snapshot(&journey.manager);
+        assert_eq!(shown["pendingExclusionReleases"], json!([]));
+        assert!(!journey.parked(2));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+        assert!(
+            journey
+                .manager
+                .desk_command(DeskVerb::Switch, Some("3"), false)
+                .is_ok()
+        );
+        assert_eq!(journey.workspace(), "3");
+        assert!(journey.parked(1));
+    }
+
+    #[test]
     fn choosing_a_window_that_was_away_when_its_workspace_left_switches_back_to_it() {
         let journey = FocusJourney::start();
         let away = |ids: &[crate::tiling::WindowId]| {
