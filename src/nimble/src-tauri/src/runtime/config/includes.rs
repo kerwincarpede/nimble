@@ -78,10 +78,12 @@ struct PastEdit {
 }
 
 const PAST_EDIT_LIMIT: usize = 4;
-static PAST_EDITS: std::sync::Mutex<Vec<PastEdit>> = std::sync::Mutex::new(Vec::new());
+static PAST_EDITS: std::sync::Mutex<BTreeMap<PathBuf, Vec<PastEdit>>> =
+    std::sync::Mutex::new(BTreeMap::new());
 
-fn remember_edit(edit: PastEdit) {
+fn remember_edit(root: PathBuf, edit: PastEdit) {
     let mut edits = PAST_EDITS.lock().unwrap_or_else(|p| p.into_inner());
+    let edits = edits.entry(root).or_default();
     edits.push(edit);
     let extra = edits.len().saturating_sub(PAST_EDIT_LIMIT);
     edits.drain(..extra);
@@ -1016,7 +1018,7 @@ impl Graph {
 
     fn take_back(&self, root: &Path, after: &Parts) -> Option<Vec<WorkspaceWrite>> {
         let edits = PAST_EDITS.lock().unwrap_or_else(|p| p.into_inner());
-        edits.iter().rev().find_map(|edit| {
+        edits.get(root)?.iter().rev().find_map(|edit| {
             if edit.before != *after {
                 return None;
             }
@@ -1027,11 +1029,12 @@ impl Graph {
                     let as_left = self.sources.iter().any(|source| {
                         write.path.as_ref() == Some(&source.path) && source.bytes == write.after
                     });
+                    let original = write.before.clone().filter(|bytes| !bytes.is_empty())?;
                     as_left.then(|| WorkspaceWrite {
                         name: write.name.clone(),
                         path: write.path.clone(),
                         before: Some(write.after.clone()),
-                        after: write.before.clone().unwrap_or_default(),
+                        after: original,
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -1296,7 +1299,7 @@ impl ConfigStore {
         } else {
             self.finish_workspace_edit(&self.folder, &writes, || Ok(()))?;
         }
-        remember_edit(past);
+        remember_edit(root, past);
         set_edit_notice(None);
         Ok(self.include_snapshot(true)?.revision)
     }
