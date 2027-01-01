@@ -185,8 +185,10 @@ pub(crate) mod macos {
         ) -> i32;
     }
 
+    const ANY_KEYBOARD: u32 = 0;
     const DISPLAY: u16 = 3;
     const NO_DEAD_KEYS: u32 = 1;
+    const COMMAND: u32 = 1;
     const SHIFT: u32 = 2;
     const OPTION: u32 = 8;
     const ISO_KEY: &str = "IntlBackslash";
@@ -341,6 +343,22 @@ pub(crate) mod macos {
             (Some(character), None) if !character.is_control() => Some(character),
             _ => None,
         }
+    }
+
+    pub(super) fn paste_key_on(layout: &[u8]) -> Option<u16> {
+        [COMMAND, 0].into_iter().find_map(|modifiers| {
+            TYPING_KEYS
+                .into_iter()
+                .find(|key| typed_on(layout, *key, modifiers, ANY_KEYBOARD) == "v")
+        })
+    }
+
+    pub(crate) fn paste_key() -> Option<u16> {
+        let layout = CURRENT.read().unwrap_or_else(PoisonError::into_inner);
+        if layout.is_empty() {
+            return None;
+        }
+        paste_key_on(&layout)
     }
 
     pub(crate) fn typed_by(key: u16, shifted: bool, keyboard: u32) -> Option<char> {
@@ -858,6 +876,23 @@ mod tests {
         assert_eq!(typed("French", "BracketLeft"), ["^", "¨"]);
         assert_eq!(typed("German", "Equal"), ["´", "`"]);
         assert_eq!(typed("German", "IntlBackslash")[0], "^");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_paste_presses_the_key_that_types_v_while_command_is_held() {
+        use super::macos::{named_layout, paste_key_on};
+        const V_PLACE: u16 = 9;
+        const PERIOD_PLACE: u16 = 47;
+        for (layout, key) in [
+            ("DVORAK-QWERTYCMD", V_PLACE),
+            ("Dvorak", PERIOD_PLACE),
+            ("ABC", V_PLACE),
+            ("French", V_PLACE),
+            ("Russian", V_PLACE),
+        ] {
+            assert_eq!(paste_key_on(&named_layout(layout)), Some(key), "{layout}");
+        }
     }
 
     #[cfg(target_os = "macos")]

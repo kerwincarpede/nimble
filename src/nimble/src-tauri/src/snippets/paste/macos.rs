@@ -21,9 +21,7 @@ use crate::leader::input::{Hold, REPLAY_TAG, a_paste_waits, hold_typing};
 
 const TRANSIENT: &str = "org.nspasteboard.TransientType";
 const COMBINED_SESSION: i32 = 0;
-const ANY_KEYBOARD: u32 = 0;
 const LETTER_V: u16 = 9;
-const TYPING_KEYS: std::ops::Range<u16> = 0..51;
 const LEFT_AT_ONCE: usize = 16;
 const LEFT_PAUSE: Duration = Duration::from_millis(8);
 const MENU_LIMIT: Duration = Duration::from_secs(1);
@@ -109,12 +107,7 @@ fn mark(item: &NSPasteboardItem) {
 }
 
 fn paste_key() -> u16 {
-    TYPING_KEYS
-        .into_iter()
-        .find(|key| {
-            crate::runtime::key_layout::macos::typed_by(*key, false, ANY_KEYBOARD) == Some('v')
-        })
-        .unwrap_or(LETTER_V)
+    crate::runtime::key_layout::macos::paste_key().unwrap_or(LETTER_V)
 }
 
 fn key_events(keys: &[(u16, bool, CGEventFlags)]) -> Result<Vec<CGEvent>, String> {
