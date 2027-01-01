@@ -27,7 +27,7 @@ interface Option {
 }
 
 const startsWith = (name: string, typed: string) => name.toLowerCase().startsWith(typed.toLowerCase());
-const isCalled = ({ name, fileName = "", app }: InstalledApp, wanted: string) => [name, fileName, ...Object.values(app)].some((known) => sameApp(String(known), wanted));
+const isCalled = ({ name, fileName = "", otherNames = [], app }: InstalledApp, wanted: string) => [name, fileName, ...otherNames, ...Object.values(app)].some((known) => sameApp(String(known), wanted));
 const byName = (one: InstalledApp, other: InstalledApp) => one.name.localeCompare(other.name);
 
 function optionsFor(typed: string, apps: string[], used: string[], installed: InstalledApp[]): Option[] {

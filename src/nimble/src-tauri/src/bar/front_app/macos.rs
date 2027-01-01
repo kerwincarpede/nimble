@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 
@@ -32,10 +34,57 @@ pub(in crate::bar) fn current_front_app() -> Option<FrontApp> {
 }
 
 pub(super) fn front_names() -> Vec<String> {
-    current_front_app().map_or_else(Vec::new, |app| {
-        [Some(app.name), app.bundle_id]
-            .into_iter()
-            .flatten()
-            .collect()
+    autoreleasepool(|_| {
+        let Some(app) = NSWorkspace::sharedWorkspace().frontmostApplication() else {
+            return Vec::new();
+        };
+        names_of(&app)
     })
+}
+
+fn names_of(app: &NSRunningApplication) -> Vec<String> {
+    let installed = app
+        .bundleURL()
+        .and_then(|url| url.path())
+        .map(|path| crate::workspace::names_at(Path::new(&path.to_string())));
+    [app.localizedName(), app.bundleIdentifier()]
+        .into_iter()
+        .flatten()
+        .map(|name| name.to_string())
+        .chain(installed.into_iter().flatten())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2_app_kit::NSApplicationActivationPolicy;
+
+    use super::*;
+
+    #[test]
+    fn a_running_app_answers_to_its_bundle_id_and_the_name_of_its_file() {
+        autoreleasepool(|_| {
+            for app in NSWorkspace::sharedWorkspace().runningApplications() {
+                if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                    continue;
+                }
+                let Some(path) = app.bundleURL().and_then(|url| url.path()) else {
+                    continue;
+                };
+                let path = path.to_string();
+                let (Some(file), Some(id)) = (
+                    Path::new(&path)
+                        .file_name()
+                        .and_then(|file| file.to_str()?.strip_suffix(".app")),
+                    app.bundleIdentifier(),
+                ) else {
+                    continue;
+                };
+                let names = names_of(&app);
+                for name in [file.to_owned(), id.to_string()] {
+                    assert!(names.contains(&name), "{path}: {names:?}");
+                }
+            }
+        });
+    }
 }

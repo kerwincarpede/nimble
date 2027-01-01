@@ -28,7 +28,10 @@ export function newDraft(start: Snippet): SnippetDraft {
   return { ...draftOf(start), previous: null };
 }
 
-export const sameApp = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu;
+const plain = (name: string) => name.replace(INVISIBLE, "").trim().toLowerCase();
+
+export const sameApp = (one: string, other: string) => plain(one) === plain(other);
 
 export function withApps(apps: string[], added: string[]): string[] {
   return added.reduce((all, app) => {

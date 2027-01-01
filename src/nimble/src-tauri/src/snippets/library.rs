@@ -169,8 +169,13 @@ impl Snippet {
     }
 }
 
+fn is_invisible(character: char) -> bool {
+    matches!(character, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
 fn same_name(one: &str, other: &str) -> bool {
-    one.trim().to_lowercase() == other.trim().to_lowercase()
+    let plain = |name: &str| name.replace(is_invisible, "").trim().to_lowercase();
+    plain(one) == plain(other)
 }
 
 pub fn put(
@@ -269,6 +274,7 @@ apps = ["Slack", "Google Chrome"]
         let slack = snippet("a", "a", &["slack "]);
         assert!(slack.works_in(&["com.tinyspeck.slackmacgap".into(), "Slack".into()]));
         assert!(!slack.works_in(&["Slackware".into()]));
+        assert!(snippet("a", "a", &["WhatsApp"]).works_in(&["\u{200e}WhatsApp".into()]));
         assert!(!snippet("a", "a", &[]).works_in(&["Slack".into()]));
     }
 
