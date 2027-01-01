@@ -9729,7 +9729,7 @@ mod tests {
 
     #[test]
     fn a_window_back_from_the_taskbar_or_another_virtual_desktop_switches_to_its_workspace() {
-        for focus_lags in [false, true] {
+        for (focus_lags, at_once) in [(false, false), (true, false), (false, true)] {
             let (desktop, manager, _dir) = minimising_manager(vec![
                 observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
                 observed_win(2, "com.example.Notes", "Notes", 20, 40, 300, 300),
@@ -9753,8 +9753,10 @@ mod tests {
             manager
                 .desk_command(DeskVerb::Switch, Some("Post"), false)
                 .unwrap();
-            assert_eq!(tick(), "Post");
-            assert_eq!(tick(), "Post");
+            if !at_once {
+                assert_eq!(tick(), "Post");
+                assert_eq!(tick(), "Post");
+            }
             assert_eq!(desktop.lock().unwrap().minimised, Some([3].into()));
 
             desktop.lock().unwrap().hidden_or_protected.clear();
@@ -9767,7 +9769,7 @@ mod tests {
                 );
             }
             desktop.lock().unwrap().focused = Some(2);
-            assert_eq!(tick(), "1", "focus lags: {focus_lags}");
+            assert_eq!(tick(), "1", "focus lags: {focus_lags}, at once: {at_once}");
             assert_eq!(desktop.lock().unwrap().focused, Some(2));
             assert_eq!(desktop.lock().unwrap().minimised, Some([1].into()));
             assert_eq!(tick(), "1");
