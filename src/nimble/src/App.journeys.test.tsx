@@ -161,3 +161,34 @@ describe("Undo after the configuration is replaced", () => {
     expect(saved().bar.theme).toBe("ember");
   });
 });
+
+describe("the zone editor opened from a display", () => {
+  async function openEditor(user: UserEvent) {
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^${HISENSE.name}`) }, SAVED));
+    await user.click(await screen.findByRole("button", { name: "Edit zones…" }));
+    return within(screen.getByRole("dialog"));
+  }
+
+  it("changes only the Workspace you switched to", async () => {
+    const user = userEvent.setup();
+    const { saved } = mockWindow({ workspaces: [workspace("Code"), workspace("Plan")], tiling: { layout: "zones", zoneLayout: "thirds" } });
+    const editor = await openEditor(user);
+    await user.click(editor.getByRole("button", { name: /^Workspace, / }));
+    await user.click(editor.getByRole("option", { name: "Plan" }));
+    await user.click(editor.getByRole("button", { name: /^Display, / }));
+    await user.click(editor.getByRole("option", { name: /Every display/i }));
+    await user.click(editor.getByRole("radio", { name: "Halves" }));
+    await user.click(editor.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(saved().workspaces[1].zoneLayout).toBe("halves"), SAVED);
+    expect(saved().tiling.displays ?? []).toEqual([]);
+  });
+
+  it("still starts the display itself from Whole display", async () => {
+    const user = userEvent.setup();
+    const { saved } = mockWindow({ tiling: { layout: "zones", zoneLayout: "thirds" } });
+    const editor = await openEditor(user);
+    await user.click(editor.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(saved().tiling.displays).toEqual([{ id: HISENSE.id, zoneLayout: "whole" }]), SAVED);
+  });
+});

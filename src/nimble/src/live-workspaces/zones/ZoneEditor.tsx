@@ -161,6 +161,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onReloa
   const selectLevel = (next: ZoneLevel) => {
     if (saving || question || overlay) return;
     edits.clear();
+    if (start.length && draft === start && !sameLevel(level, next)) history.restart([]);
     setLevel(next);
   };
   const editLayout = (change: Partial<ZoneLayout>) => update({ geometry: { ...resolved.zones, ...change } });
