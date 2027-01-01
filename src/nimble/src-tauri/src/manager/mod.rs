@@ -7569,6 +7569,7 @@ mod tests {
         narrowest: Option<(crate::tiling::WindowId, i32)>,
         immovable: Option<crate::tiling::WindowId>,
         stage_manager: bool,
+        stage_manager_reads: std::cell::Cell<usize>,
         unlisted: Option<crate::tiling::Observed>,
         hidden_apps: std::collections::BTreeSet<crate::tiling::WindowId>,
         resizes:
@@ -7650,7 +7651,10 @@ mod tests {
         }
 
         fn stage_manager(&self) -> bool {
-            self.0.lock().unwrap().motion.stage_manager
+            let state = self.0.lock().unwrap();
+            let reads = &state.motion.stage_manager_reads;
+            reads.set(reads.get() + 1);
+            state.motion.stage_manager
         }
 
         fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
@@ -8310,6 +8314,65 @@ mod tests {
         assert_eq!(journey.workspace(), "1");
         assert!(journey.in_view(1) && !journey.in_view(2));
         assert_ne!(frame_in(&journey.desktop, 3), thumbnail);
+    }
+
+    #[test]
+    fn a_full_size_window_that_will_not_hide_again_brings_every_window_back_with_stage_manager_on()
+    {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().motion.stage_manager = true;
+        journey.put(2, frame_in(&journey.desktop, 1));
+        journey.desktop.lock().unwrap().motion.immovable = Some(2);
+        for _ in 0..6 {
+            journey.wait_and_tick();
+        }
+        assert!(!journey.parked(2));
+        assert_eq!(
+            snapshot(&journey.manager)["workspaceFallbackReason"],
+            "Could not confirm the parked windows' current frames."
+        );
+    }
+
+    #[test]
+    fn a_thumbnail_that_grows_to_full_size_is_hidden_again() {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().motion.stage_manager = true;
+        journey.switch("4");
+        let thumbnail = crate::tiling::Rect {
+            x: 15,
+            y: 346,
+            width: 45,
+            height: 107,
+        };
+        for _ in 0..6 {
+            journey.put(2, thumbnail);
+            journey.put(3, thumbnail);
+            journey.wait_and_tick();
+        }
+        assert_eq!(frame_in(&journey.desktop, 2), thumbnail);
+        assert_eq!(frame_in(&journey.desktop, 3), thumbnail);
+        let reads = |journey: &FocusJourney| {
+            let state = journey.desktop.lock().unwrap();
+            (state.scans, state.motion.stage_manager_reads.get())
+        };
+        let before = reads(&journey);
+        journey.wait_and_tick();
+        let after = reads(&journey);
+        assert!(after.1 > before.1);
+        assert!(after.1 - before.1 <= after.0 - before.0);
+
+        journey.put(
+            2,
+            crate::tiling::Rect {
+                x: 100,
+                y: 100,
+                width: 800,
+                height: 600,
+            },
+        );
+        journey.wait_and_tick();
+        assert!(journey.parked(2) && !journey.in_view(2));
+        assert_eq!(frame_in(&journey.desktop, 3), thumbnail);
     }
 
     #[test]
