@@ -976,6 +976,35 @@ impl System {
         }))
     }
 
+    pub fn resize(&self, title: &str, width: i32) -> Result<(), String> {
+        let width = u32::try_from(width).map_err(text)?;
+        self.conn
+            .configure_window(
+                self.require(title)?,
+                &ConfigureWindowAux::new().width(width),
+            )
+            .map_err(text)?
+            .check()
+            .map_err(text)
+    }
+
+    pub fn maximise(&self, title: &str, on: bool) -> Result<(), String> {
+        self.message(
+            self.require(title)?,
+            self.atoms._NET_WM_STATE,
+            [
+                u32::from(on),
+                self.atoms._NET_WM_STATE_MAXIMIZED_HORZ,
+                self.atoms._NET_WM_STATE_MAXIMIZED_VERT,
+                2,
+                0,
+            ],
+        )?;
+        wait_until(&format!("{title} is maximised: {on}"), || {
+            Ok(self.maximised(title)? == on)
+        })
+    }
+
     /// The virtual desktop a window is on.
     pub fn desktop_of(&self, title: &str) -> Result<Option<u32>, String> {
         Ok(self

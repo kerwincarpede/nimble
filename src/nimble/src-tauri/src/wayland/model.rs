@@ -109,6 +109,8 @@ pub struct Window {
     pub transient: bool,
     pub resizable: bool,
     pub fullscreen: bool,
+    pub maximised: bool,
+    pub resized_by_hand: Option<bool>,
     pub fixed_size: bool,
     pub nimble: bool,
     pub current_workspace: Option<bool>,

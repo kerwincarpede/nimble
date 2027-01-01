@@ -4,9 +4,9 @@
 //! if an event is missed.
 
 use std::{
-    collections::HashMap,
-    sync::{Once, mpsc},
-    time::Instant,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::{Mutex, Once, mpsc},
+    time::{Duration, Instant},
 };
 
 use x11rb::{
@@ -20,11 +20,27 @@ use x11rb::{
 };
 
 use super::{
-    WindowHandle, WindowId,
+    Rect, WindowHandle, WindowId,
     drag::{self, Reading, Session, Windows},
     x11::{self, Quiet},
     x11_desktop::{Atoms, Connected, connect},
 };
+
+const HAND_LIFE: Duration = Duration::from_secs(3);
+
+static BY_HAND: Mutex<BTreeMap<WindowId, Instant>> = Mutex::new(BTreeMap::new());
+
+fn note_hand(client: u32) {
+    if let Ok(mut held) = BY_HAND.lock() {
+        held.insert(WindowId::from(client), Instant::now());
+    }
+}
+
+pub(super) fn held_by_hand() -> Option<BTreeSet<WindowId>> {
+    let mut held = BY_HAND.lock().ok()?;
+    held.retain(|_, at| at.elapsed() < HAND_LIFE);
+    Some(held.keys().copied().collect())
+}
 
 pub(crate) fn start() {
     static STARTED: Once = Once::new();
@@ -56,6 +72,7 @@ fn run() {
     }
     let moves = follow_moves();
     let mut own: HashMap<u32, bool> = HashMap::new();
+    let mut frames: HashMap<u32, Rect> = HashMap::new();
     while let Ok(event) = conn.wait_for_event() {
         // Nimble's own windows, such as the focus highlight, and
         // override-redirect popups never wake the manager. Moves and resizes
@@ -75,6 +92,7 @@ fn run() {
                 Wake::Ignore
             }
             Event::DestroyNotify(destroy) => {
+                frames.remove(&destroy.window);
                 if own.remove(&destroy.window) == Some(true) {
                     Wake::Ignore
                 } else {
@@ -84,7 +102,19 @@ fn run() {
             Event::MapNotify(_) | Event::RandrScreenChangeNotify(_) | Event::RandrNotify(_) => {
                 Wake::Now
             }
-            Event::ConfigureNotify(change) => Wake::Quiet(Some(change.window)),
+            Event::ConfigureNotify(change) => {
+                let frame = Rect {
+                    x: i32::from(change.x),
+                    y: i32::from(change.y),
+                    width: i32::from(change.width),
+                    height: i32::from(change.height),
+                };
+                Wake::Quiet(Some(Moved {
+                    window: change.window,
+                    before: frames.insert(change.window, frame),
+                    frame,
+                }))
+            }
             Event::UnmapNotify(_) => Wake::Quiet(None),
             Event::PropertyNotify(change)
                 if [
@@ -136,11 +166,18 @@ fn is_own(own: &mut HashMap<u32, bool>, conn: &RustConnection, atoms: &Atoms, wi
         .or_insert_with(|| owned_by(conn, atoms, window, std::process::id(), 2))
 }
 
+#[derive(Clone, Copy)]
+struct Moved {
+    window: u32,
+    before: Option<Rect>,
+    frame: Rect,
+}
+
 enum Wake {
     Now,
     /// After windows have been still for a moment. Names the window on the
     /// root that moved or changed size, if one did.
-    Quiet(Option<u32>),
+    Quiet(Option<Moved>),
     Ignore,
 }
 
@@ -169,8 +206,8 @@ fn owned_by(conn: &RustConnection, atoms: &Atoms, window: u32, pid: u32, depth: 
 
 /// Follows window moves: shows and drops the window being dragged, and wakes
 /// the manager once moves and resizes have stopped for a moment.
-fn follow_moves() -> mpsc::Sender<Option<u32>> {
-    let (sender, receiver) = mpsc::channel();
+fn follow_moves() -> mpsc::Sender<Option<Moved>> {
+    let (sender, receiver) = mpsc::channel::<Option<Moved>>();
     let _ = std::thread::Builder::new()
         .name("nimble-window-drag".into())
         .spawn(move || {
@@ -180,6 +217,7 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
             let mut held = false;
             let mut prepared = false;
             let mut dragged = None;
+            let mut started: HashMap<u32, Rect> = HashMap::new();
             let mut stepped = Instant::now();
             loop {
                 let wait = if held {
@@ -201,7 +239,15 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
                         if held {
                             std::thread::sleep(drag::POLL.saturating_sub(stepped.elapsed()));
                         }
-                        moved = receiver.try_iter().flatten().last().or(window);
+                        for change in std::iter::once(window).chain(receiver.try_iter()).flatten() {
+                            if let Some(before) = change.before {
+                                started.entry(change.window).or_insert(before);
+                            }
+                            moved = Some(change);
+                        }
+                        if let Some(change) = &mut moved {
+                            change.before = started.get(&change.window).copied();
+                        }
                         quiet.note(Instant::now());
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -225,6 +271,7 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
                 }
                 // A window still held is laid out once it is let go.
                 if !held && quiet.due(Instant::now()) {
+                    started.clear();
                     crate::manager::window_settled();
                 }
             }
@@ -238,11 +285,11 @@ fn follow_moves() -> mpsc::Sender<Option<u32>> {
 fn follow_drag(
     x: &Connected,
     session: &mut Session,
-    moved: Option<u32>,
+    moved: Option<Moved>,
     dragged: &mut Option<(u32, u32)>,
     quiet: &mut Quiet,
 ) -> bool {
-    let Some((_, state)) = x
+    let Some((pointer, state)) = x
         .pointer()
         .filter(|_| crate::manager::tiling() != Some(false))
     else {
@@ -252,10 +299,20 @@ fn follow_drag(
     let down = x11::button_down(state);
     if !down {
         *dragged = None;
-    } else if let Some(frame) = moved
+        if let Some(moved) = moved
+            && let Some(before) = moved.before
+            && x11::dragged_border(before, moved.frame, pointer)
+            && let Some(client) = x.client_in(moved.window)
+        {
+            note_hand(client);
+        }
+    } else if let Some(Moved { window: frame, .. }) = moved
         && dragged.is_none_or(|(known, _)| known != frame)
     {
         *dragged = x.client_in(frame).map(|client| (frame, client));
+    }
+    if let Some((_, client)) = *dragged {
+        note_hand(client);
     }
     let reading = Reading {
         down,

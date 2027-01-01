@@ -262,6 +262,69 @@ pub fn tiled(shell: &dyn Shell, nimble: &Nimble, count: usize) -> Result<Vec<Fra
     )
 }
 
+fn side_by_side(shell: &dyn Shell, nimble: &Nimble) -> Result<([String; 2], Vec<Frame>), String> {
+    let mut names = numbers(2);
+    let frames = tiled(shell, nimble, 2)?;
+    if frames[0].x > frames[1].x {
+        names.reverse();
+    }
+    let frames = self::frames(shell, &names)?;
+    let [left, right] = <[String; 2]>::try_from(names).map_err(|_| "Two windows are needed.")?;
+    Ok(([left, right], frames))
+}
+
+pub fn desktop_keys(
+    shell: &dyn Shell,
+    tile_left: fn(&str) -> Result<(), String>,
+    maximise: fn(&str, bool) -> Result<(), String>,
+) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    let (names, before) = side_by_side(shell, &nimble)?;
+    shell.focus(&names[1])?;
+    wait_until("the right window has focus", || {
+        Ok(shell.require(&names[1])?.focused)
+    })?;
+    tile_left(&names[1])?;
+    std::thread::sleep(Duration::from_millis(500));
+    settled(shell, &names, "the window goes back to its tile", |now| {
+        now == before.as_slice()
+    })?;
+    maximise(&names[1], true)?;
+    std::thread::sleep(Duration::from_millis(500));
+    settled(shell, &names, "only the right window is maximised", |now| {
+        now[0] == before[0] && now[1].width > before[0].width + before[1].width / 2
+    })?;
+    maximise(&names[1], false)?;
+    settled(shell, &names, "the window is back on its tile", |now| {
+        now == before.as_slice()
+    })
+    .map(drop)
+}
+
+pub fn border_drag(
+    shell: &dyn Shell,
+    beyond: i32,
+    drag: fn((i32, i32), (i32, i32)) -> Result<(), String>,
+) -> Result<(), String> {
+    const BY: i32 = 120;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    let (names, before) = side_by_side(shell, &nimble)?;
+    std::thread::sleep(Duration::from_millis(1500));
+    shell.focus(&names[0])?;
+    let left = before[0];
+    let edge = (left.x + left.width + beyond, left.y + left.height / 2);
+    drag(edge, (edge.0 - BY, edge.1))?;
+    settled(shell, &names, "the neighbour takes the space", |now| {
+        let taken = left.width - now[0].width;
+        (BY / 2..=BY + 10).contains(&taken)
+            && (now[1].width - before[1].width - taken).abs() <= 4
+            && apart(now)
+    })
+    .map(drop)
+}
+
 pub fn pointer_follows_focus(shell: &dyn Shell) -> Result<(), String> {
     let nimble = Nimble::start_tiling("pointer = { followsFocus = \"window\" }\n", false)?;
     let _windows = nimble.open_shell_windows(shell, 2)?;

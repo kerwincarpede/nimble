@@ -13,6 +13,13 @@ use crate::{
 type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
+    (
+        "GNOME: the desktop's own tile and maximise keys leave the neighbour alone",
+        || on_gnome(|shell| wayland::desktop_keys(shell, tile_left, maximise)),
+    ),
+    ("GNOME: dragging a border shares the space", || {
+        on_gnome(|shell| wayland::border_drag(shell, 2, drag))
+    }),
     ("GNOME: a snippet is pasted at the cursor", || {
         on_gnome(snippet_paste)
     }),
@@ -329,6 +336,44 @@ fn click(point: (i32, i32)) -> Result<(), String> {
         ))?;
     }
     Ok(())
+}
+
+fn tile_left(_title: &str) -> Result<(), String> {
+    for (key, state) in [
+        ("Super_L", "PRESSED"),
+        ("Left", "PRESSED"),
+        ("Left", "RELEASED"),
+        ("Super_L", "RELEASED"),
+    ] {
+        run(&format!(
+            "global.nimbleTestKeys.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_{key}, Clutter.KeyState.{state});"
+        ))?;
+    }
+    Ok(())
+}
+
+fn maximise(title: &str, on: bool) -> Result<(), String> {
+    let action = if on { "maximize" } else { "unmaximize" };
+    tell(title, &format!("window.{action}();"))
+}
+
+fn button(state: &str) -> Result<(), String> {
+    run(&format!(
+        "global.nimbleTestPointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.{state});"
+    ))
+    .map(drop)
+}
+
+fn drag(from: (i32, i32), to: (i32, i32)) -> Result<(), String> {
+    pointer_to(from)?;
+    button("PRESSED")?;
+    for step in 1..=12 {
+        std::thread::sleep(Duration::from_millis(20));
+        let along = |from: i32, to: i32| from + (to - from) * step / 12;
+        pointer_to((along(from.0, to.0), along(from.1, to.1)))?;
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    button("RELEASED")
 }
 
 fn escape() -> Result<(), String> {

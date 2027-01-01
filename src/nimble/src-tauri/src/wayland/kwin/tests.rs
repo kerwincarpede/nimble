@@ -228,6 +228,31 @@ fn messages_count_only_from_kwin_and_the_script_nimble_loaded() {
 }
 
 #[test]
+fn a_border_you_drag_is_told_apart_from_a_size_kwin_gave() {
+    let (_fake, client) = client(vec![window(1, "One"), window(2, "Two")]);
+    let by_hand = || {
+        let windows = client.windows().unwrap();
+        windows
+            .iter()
+            .map(|window| window.resized_by_hand)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(by_hand(), [Some(false), Some(false)]);
+    let token = client.inbox.lock().token.clone();
+    let tell = |under_way: bool| {
+        let json = json!([1, under_way]).to_string();
+        client.inbox.receive(KWIN, Message::Resized, &token, &json);
+    };
+    tell(true);
+    assert_eq!(by_hand(), [Some(true), Some(false)]);
+    tell(false);
+    assert_eq!(by_hand(), [Some(true), Some(false)]);
+    let over = Instant::now().checked_sub(HAND_LIFE);
+    client.inbox.lock().by_hand.insert(1, over);
+    assert_eq!(by_hand(), [Some(false), Some(false)]);
+}
+
+#[test]
 fn windows_nimble_hides_are_told_apart_from_ones_you_minimised() {
     let (fake, client) = client(vec![window(1, "One"), window(2, "Two"), window(3, "Three")]);
     let hidden = || {

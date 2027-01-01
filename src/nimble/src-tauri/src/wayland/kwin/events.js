@@ -13,6 +13,15 @@ function follow(window) {
     if (window.normalWindow && listed(window)) tell('Moved', [number(window), rounded(window.frameGeometry)]);
     else changed();
   });
+  let resizing = false;
+  window.interactiveMoveResizeStarted.connect(() => {
+    resizing = window.resize;
+    if (resizing) tell('Resized', [number(window), true]);
+  });
+  window.interactiveMoveResizeFinished.connect(() => {
+    if (resizing) tell('Resized', [number(window), false]);
+    resizing = false;
+  });
   for (const signal of [
     'captionChanged',
     'minimizedChanged',
@@ -22,8 +31,9 @@ function follow(window) {
     'transientChanged',
     'windowClassChanged',
     'desktopFileNameChanged',
+    'maximizedChanged',
   ]) {
-    window[signal].connect(changed);
+    if (window[signal]) window[signal].connect(changed);
   }
 }
 

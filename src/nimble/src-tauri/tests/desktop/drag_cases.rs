@@ -917,7 +917,6 @@ pub fn minimised() -> Result<(), String> {
     )
 }
 
-#[cfg(target_os = "windows")]
 pub fn resized_by_its_app() -> Result<(), String> {
     let desk = Desk::open("", false)?;
     let (left, right) = (desk.left, desk.right);
@@ -931,7 +930,6 @@ pub fn resized_by_its_app() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
 pub fn maximised() -> Result<(), String> {
     let desk = Desk::open("", false)?;
     let (left, right) = (desk.left, desk.right);
@@ -953,7 +951,6 @@ pub fn maximised() -> Result<(), String> {
     )
 }
 
-#[cfg(target_os = "windows")]
 pub fn maximised_after_a_glide() -> Result<(), String> {
     let desk = Desk::open(ANIMATED, false)?;
     glide_back_to_tiles(&desk)?;
@@ -964,7 +961,6 @@ pub fn maximised_after_a_glide() -> Result<(), String> {
     maximise_and_restore(&desk)
 }
 
-#[cfg(target_os = "windows")]
 fn maximise_and_restore(desk: &Desk) -> Result<(), String> {
     let (left, right) = (desk.left, desk.right);
     let (maximised, other) = (desk.on_right.as_str(), desk.on_left.as_str());

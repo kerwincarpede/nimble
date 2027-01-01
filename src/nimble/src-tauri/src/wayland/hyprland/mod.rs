@@ -464,6 +464,8 @@ impl Hyprland {
                     resizable: true,
                     fixed_size: false,
                     fullscreen: client.fullscreen >= 2,
+                    maximised: client.fullscreen == 1,
+                    resized_by_hand: None,
                     nimble: client.pid == self.own,
                     current_workspace: Some(parked || (desk.showing(client) && !client.hidden)),
                     shown: Some(!client.hidden),

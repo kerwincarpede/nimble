@@ -102,6 +102,10 @@ const BUTTONS = Clutter.ModifierType.BUTTON1_MASK |
 const MODIFIERS = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK |
     Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.MOD4_MASK |
     Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD5_MASK;
+// The bits of Meta.GrabOp that say a border is held: a direction, or a
+// keyboard resize that has no direction yet.
+const RESIZING = 0xF200;
+const BY_HAND_MS = 3000;
 const MODIFIER_TRIES = 200;
 const MOST_LEFT = 5000;
 const COLOUR = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})?$/;
@@ -159,8 +163,13 @@ function maximize(win) {
         win.maximize();
 }
 
+// A window tiled to one side of the display is maximised in one direction.
+function partlyMaximised(win) {
+    return maximised(win) || Boolean(win.maximized_horizontally || win.maximized_vertically);
+}
+
 function unmaximize(win) {
-    if (!maximised(win))
+    if (!partlyMaximised(win))
         return;
     if (Meta.MaximizeFlags)
         win.unmaximize(Meta.MaximizeFlags.BOTH);
@@ -184,6 +193,9 @@ export default class NimbleExtension extends Extension {
         // New windows Mutter has not shown yet: it places them as they first
         // show, so a move before then is lost. Window id -> timeout source.
         this._pending = new Map();
+        // Windows whose border the user holds, or let go a moment ago: window
+        // id -> when that stops counting.
+        this._resized = new Map();
         // The window that gets the keyboard back from a bar.
         this._returnTo = 0;
         // The check that the pointer MovePointer moved got there.
@@ -208,6 +220,16 @@ export default class NimbleExtension extends Extension {
             this._waitShown(win);
             this._fitBar(win);
             this._changed();
+        });
+        this._connect(global.display, 'grab-op-begin', (_d, win, op) => {
+            if (win && op & RESIZING)
+                this._resized.set(win.get_id(), Infinity);
+        });
+        this._connect(global.display, 'grab-op-end', (_d, win) => {
+            if (win && this._resized.has(win.get_id())) {
+                this._resized.set(win.get_id(), Date.now() + BY_HAND_MS);
+                this._changed();
+            }
         });
         this._connect(global.display, 'notify::focus-window', () => this._focusChanged());
         this._connect(global.workspace_manager, 'active-workspace-changed', () => this._changed());
@@ -264,6 +286,7 @@ export default class NimbleExtension extends Extension {
         this._pointerSource = 0;
         this._original = null;
         this._minimisedByNimble = null;
+        this._resized = null;
         this._surfaces = null;
         this._bars = null;
         this._noFocus = null;
@@ -353,6 +376,7 @@ export default class NimbleExtension extends Extension {
                 this._shown(win.get_id());
                 this._original?.delete(win.get_id());
                 this._minimisedByNimble?.delete(win.get_id());
+                this._resized?.delete(win.get_id());
                 this._barClosed(win.get_id());
                 this._changed();
             }),
@@ -553,6 +577,8 @@ export default class NimbleExtension extends Extension {
                 transient: Boolean(win.get_transient_for()),
                 resizable: win.allows_resize(),
                 fullscreen: win.is_fullscreen(),
+                maximised: maximised(win),
+                resizedByHand: Date.now() < (this._resized.get(win.get_id()) ?? 0),
                 fixedSize: fixedSize(win),
                 nimble: Boolean(this._ownerPid) && win.get_pid() === this._ownerPid,
                 currentWorkspace: this._onCurrentWorkspace(win),

@@ -75,6 +75,7 @@ function describe(window) {
     transient: window.transient,
     resizable: window.resizeable,
     fullscreen: window.fullScreen,
+    maximised: window.maximizeMode === 3,
     fixedSize: !window.resizeable && !window.fullScreen && framed(window),
     nimble: window.pid === nimble.pid,
     currentWorkspace: here(window),

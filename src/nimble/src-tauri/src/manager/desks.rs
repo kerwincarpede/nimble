@@ -66,6 +66,7 @@ pub(super) struct Desks {
     excluded_frames: BTreeMap<WindowId, Rect>,
     pending: BTreeMap<WindowId, u8>,
     sent: BTreeMap<WindowId, (String, crate::tiling::NewWindows)>,
+    recalled: BTreeSet<WindowId>,
     places: bool,
     fresh: BTreeMap<WindowId, Fresh>,
     /// The app of each known window, minimised ones included.
@@ -643,9 +644,11 @@ impl Desks {
             || (self.reopen.on && self.reopen.ready);
         if !self.places {
             self.sent.clear();
+            self.recalled.clear();
             self.fresh.clear();
             return;
         }
+        let mut recalled = BTreeSet::new();
         let ids: Vec<&str> = self
             .config
             .named
@@ -667,11 +670,34 @@ impl Desks {
                     Some(workspace) => Some((w.id, (workspace, placement.windows))),
                     None => {
                         let workspace = self.recalled(w)?;
+                        recalled.insert(w.id);
                         Some((w.id, (workspace, crate::tiling::NewWindows::Every)))
                     }
                 }
             })
             .collect();
+        self.recalled = recalled;
+    }
+
+    pub fn waiting(
+        &self,
+        windows: &[Observed],
+        screens: &[Screen],
+        held: BTreeSet<WindowId>,
+        unshown: BTreeSet<WindowId>,
+    ) -> BTreeSet<WindowId> {
+        let hidden_by_rule = |id: &WindowId| {
+            !self.recalled.contains(id)
+                && windows
+                    .iter()
+                    .find(|window| window.id == *id)
+                    .and_then(|window| self.sent_to(window))
+                    .is_some_and(|desk| !self.is_selected(&desk, screens))
+        };
+        let unshown = unshown
+            .into_iter()
+            .filter(|id| !self.members.contains_key(id) && !hidden_by_rule(id));
+        held.into_iter().chain(unshown).collect()
     }
 
     /// The Workspace a rule sends a new window to. A rule for the app's first

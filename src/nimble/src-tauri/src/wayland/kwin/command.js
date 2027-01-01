@@ -6,7 +6,7 @@ function find(id) {
 
 function place(window, frame) {
   if (window.tile) window.tile = null;
-  if (window.maximizeMode) window.setMaximize(false, false);
+  if (window.maximizeMode !== 0) window.setMaximize(false, false);
   window.frameGeometry = frame;
 }
 

@@ -33,6 +33,29 @@ pub(crate) struct Candidate {
     pub desktop: Option<u32>,
     pub own_process: bool,
     pub fixed_size: bool,
+    pub maximised: bool,
+}
+
+const BORDER: i32 = 12;
+
+pub(crate) fn dragged_border(before: Rect, after: Rect, (x, y): (i32, i32)) -> bool {
+    let along = |was: (i32, i32), now: (i32, i32), at: i32| match (was.0 != now.0, was.1 != now.1) {
+        (false, false) => Some(None),
+        (true, true) => None,
+        (start, _) => Some(Some(
+            (at - if start { now.0 } else { now.1 }).abs() <= BORDER,
+        )),
+    };
+    let across = |frame: Rect| (frame.x, frame.x + frame.width);
+    let down = |frame: Rect| (frame.y, frame.y + frame.height);
+    match (
+        along(across(before), across(after), x),
+        along(down(before), down(after), y),
+    ) {
+        (Some(None), Some(None)) => false,
+        (Some(across), Some(down)) => across.unwrap_or(true) && down.unwrap_or(true),
+        _ => false,
+    }
 }
 
 impl Candidate {
@@ -618,6 +641,28 @@ mod tests {
             desktop: Some(0),
             ..Candidate::default()
         }
+    }
+
+    #[test]
+    fn a_border_counts_as_dragged_only_with_the_pointer_on_the_edge_that_moved() {
+        let frame = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let before = frame(500, 0, 500, 800);
+        let narrower = frame(620, 0, 380, 800);
+        let corner = frame(620, 0, 380, 600);
+        assert!(dragged_border(before, narrower, (618, 300)));
+        assert!(!dragged_border(before, narrower, (500, 300)));
+        assert!(dragged_border(before, corner, (622, 605)));
+        assert!(!dragged_border(before, corner, (622, 300)));
+        assert!(!dragged_border(before, before, (500, 0)));
+        let other_side = frame(0, 0, 480, 800);
+        assert!(!dragged_border(before, other_side, (0, 300)));
+        let maximised = frame(0, 0, 1000, 800);
+        assert!(!dragged_border(before, maximised, (500, 300)));
     }
 
     #[test]
