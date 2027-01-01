@@ -221,7 +221,7 @@ The site in `src/nimble-docs/` uses [Starlight](https://starlight.astro.build/) 
 
 ### One-line installer
 
-`src/nimble-docs/public/install.sh` is POSIX `sh`. It reads `latest.json` from the Stable release and installs the `.app` on Apple silicon Macs, the `.deb` or `.rpm` where `apt`, `dnf` or `zypper` exists, and the AppImage in `~/.local/bin` on other Linux systems. It keeps an installed app or package that is newer than Stable.
+`src/nimble-docs/public/install.sh` is POSIX `sh`. It reads `latest.json` from the Stable release and installs the `.app` on Apple silicon Macs, the `.deb` or `.rpm` where `apt`, `dnf` or `zypper` exists, and the AppImage in `~/.local/bin` on other Linux systems. It keeps an installed app or package that is newer than Stable, and installs the AppImage only if it can run.
 
 ## Releases
 

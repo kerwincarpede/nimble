@@ -268,6 +268,13 @@ install_linux_native() {
   launch "${bin:-/usr/bin/nimble}"
 }
 
+# Fails when the AppImage $1 can't start, such as where glibc is too old, and
+# leaves the reason in $why. Where AppImages can't be mounted, it unpacks.
+can_run() {
+  "$1" help >/dev/null 2>&1 ||
+    why=$(APPIMAGE_EXTRACT_AND_RUN=1 "$1" help 2>&1 >/dev/null)
+}
+
 install_linux_appimage() {
   url=$(platform_url "linux-$arch-appimage")
   [ -n "$url" ] || no_build "Linux package"
@@ -280,9 +287,18 @@ install_linux_appimage() {
   say "Downloading Nimble $version (AppImage)..."
   download "$url" "$tmp/Nimble.AppImage"
   chmod 755 "$tmp/Nimble.AppImage"
-  mkdir -p "$bin_dir" "$apps_dir" "$icon_dir"
+  mkdir -p "$bin_dir"
+  # Tried in the folder it stays in, because programs in /tmp may not run.
+  new="$bin_dir/.Nimble.AppImage.new"
+  mv -f "$tmp/Nimble.AppImage" "$new"
+  if ! can_run "$new"; then
+    fail "Nimble $version can't run on this system, so it was not installed.
+$(printf '%s\n' "$why" | tail -n 1)
+See https://kerwincarpede.github.io/nimble/install/ for the systems it runs on."
+  fi
+  mkdir -p "$apps_dir" "$icon_dir"
   # A new file in its place, so a running copy keeps working until it quits.
-  mv -f "$tmp/Nimble.AppImage" "$appimage"
+  mv -f "$new" "$appimage"
 
   # The icon is cosmetic; a failed download leaves the menu's default.
   curl -fsSL -o "$icon_dir/nimble.png" "$ICON_URL" 2>/dev/null ||
@@ -333,7 +349,8 @@ main() {
     fail "jq or python3 is required to read the release manifest."
 
   tmp=$(mktemp -d 2>/dev/null || mktemp -d -t nimble)
-  trap 'rm -rf "$tmp"' EXIT
+  new=""
+  trap 'rm -rf "$tmp" ${new:+"$new"}' EXIT
   trap 'exit 130' INT TERM
 
   MANIFEST="$tmp/latest.json"

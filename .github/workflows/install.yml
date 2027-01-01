@@ -108,8 +108,10 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:latest
     steps:
-      - name: Install the script's requirements
-        run: pacman -Sy --noconfirm tar jq
+      # The script installs the AppImage only if it can run, and that needs the
+      # graphics and font libraries every desktop has.
+      - name: Install the script's and the AppImage's requirements
+        run: pacman -Sy --noconfirm tar jq gtk3 mesa
 
       - uses: actions/checkout@v7
 

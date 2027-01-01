@@ -35,6 +35,15 @@ MANIFEST = {
     },
 }
 TOOLS = ["sh", "awk", "cat", "chmod", "cp", "grep", "head", "jq", "mkdir", "mktemp", "mv", "python3", "rm", "sed", "sort", "tail", "tar"]
+NEVER_RUNS = """while [ $# -gt 0 ]; do
+  case "$1" in -o) out=$2; shift ;; --retry) shift ;; http*) url=$1 ;; esac
+  shift
+done
+case "$url" in
+  *latest.json) cp "$FAKE_MANIFEST" "$out" ;;
+  *.AppImage) printf '#!/bin/sh\\necho "libc.so.6: version GLIBC_2.38 not found" >&2\\nexit 1\\n' >"$out" ;;
+  *) : >"$out" ;;
+esac"""
 RECORD = 'printf "%s %s\\n" "${0##*/}" "$*" >>"$HOME/ran"; '
 
 
@@ -158,6 +167,27 @@ class InstallScript(unittest.TestCase):
                 ran, _ = self.install(**commands)
                 self.assertEqual(ran.returncode, 0, ran.stderr)
                 self.assertIn("Nimble 1.2.3 is installed.", ran.stdout)
+
+    def test_an_appimage_that_cannot_run_is_not_installed(self) -> None:
+        ran, appimage = self.install(dnf="exit 1", rpm="exit 1", dpkg=None, curl=NEVER_RUNS)
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertIn("can't run on this system", ran.stderr)
+        self.assertIn("GLIBC_2.38", ran.stderr)
+        self.assertNotIn("Opening Nimble", ran.stdout)
+        home = appimage.parents[2]
+        self.assertEqual([path for path in home.rglob("*") if path.is_file()], [])
+
+    def test_an_appimage_that_cannot_run_leaves_the_working_one(self) -> None:
+        working = 'mkdir -p "$HOME/.local/bin"; echo working >"$HOME/.local/bin/Nimble.AppImage"\n'
+        ran, appimage = self.install(dpkg=None, curl=working + NEVER_RUNS)
+        self.assertEqual(ran.returncode, 1, ran.stdout)
+        self.assertEqual(appimage.read_text(), "working\n")
+
+    def test_an_appimage_that_runs_only_unpacked_is_still_installed(self) -> None:
+        unpacked = NEVER_RUNS.replace("#!/bin/sh\\n", '#!/bin/sh\\n[ "$APPIMAGE_EXTRACT_AND_RUN" != 1 ] || exit 0\\n')
+        ran, appimage = self.install(dpkg=None, curl=unpacked)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertTrue(appimage.exists())
 
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS reads the manifest with osascript")
