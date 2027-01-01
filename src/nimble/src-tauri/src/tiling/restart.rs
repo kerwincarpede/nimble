@@ -252,7 +252,7 @@ impl Tiler {
             .values()
             .filter(|saved| {
                 !live.contains_key(&saved.identity)
-                    && !matches!(self.desktop.resolve_isolation(&saved.identity), Ok(None))
+                    && self.desktop.isolation_window_open(&saved.identity)
             })
             .cloned()
             .collect();
@@ -554,6 +554,74 @@ mod tests {
         }
 
         fn apply(&mut self, _: &[Move]) {}
+    }
+
+    struct Claiming {
+        session: Session,
+        claimed: std::sync::Arc<std::sync::Mutex<Vec<u32>>>,
+    }
+
+    impl Desktop for Claiming {
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            self.session.windows()
+        }
+
+        fn isolation_identity(&self, id: WindowId) -> Result<Identity, IdentityError> {
+            self.session.isolation_identity(id)
+        }
+
+        fn resolve_isolation(
+            &mut self,
+            identity: &Identity,
+        ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
+            self.claimed.lock().unwrap().push(identity.number);
+            Ok(None)
+        }
+
+        fn isolation_window_open(&mut self, _: &Identity) -> bool {
+            true
+        }
+
+        fn apply(&mut self, _: &[Move]) {}
+    }
+
+    #[test]
+    fn a_window_minimised_before_a_restart_stays_yours_and_keeps_its_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("layout.json");
+        let desks = DeskView {
+            displays: [("A".into(), "screen".into()), ("B".into(), "screen".into())].into(),
+            selected: [("screen".into(), "A".into())].into(),
+            ..Default::default()
+        };
+        let screens = display();
+        let config = TilingConfig::default();
+        let tick = Command::Tick { active: true };
+        let mut old = Tiler::new(Box::new(Session(vec![(1, 10, 100), (2, 20, 100)])));
+        old.restart = Restart::open(path.clone());
+        let mut before = desks.clone();
+        before.members = [(1, "B".into()), (2, "B".into())].into();
+        old.set_desks(before.clone());
+        old.run(tick, &screens, &config).unwrap();
+        old.save_restart(&screens, before, "A").unwrap();
+
+        let claimed = std::sync::Arc::default();
+        let mut new = Tiler::new(Box::new(Claiming {
+            session: Session(vec![(1, 10, 100)]),
+            claimed: std::sync::Arc::clone(&claimed),
+        }));
+        new.restart = Restart::open(path);
+        new.set_desks(desks);
+        new.run(tick, &screens, &config).unwrap();
+
+        assert!(claimed.lock().unwrap().is_empty());
+        let missing: Vec<u32> = new
+            .restart
+            .missing
+            .iter()
+            .map(|saved| saved.identity.number)
+            .collect();
+        assert_eq!(missing, [20]);
     }
 
     fn tile(id: WindowId, weight: f64) -> Child {

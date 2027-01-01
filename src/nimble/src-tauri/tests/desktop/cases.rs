@@ -270,6 +270,10 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
+    (
+        "a window minimised before a restart stays minimised",
+        minimised_before_a_restart,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
         "a login start stays quiet, even after an update that was not installed",
@@ -649,6 +653,31 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "X11 Open Teams raises a covered window and one minimised on another Workspace",
         x11_open_teams,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspaces switch every time across virtual desktops",
+        crate::windows_cases::switches_across_virtual_desktops,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "an app that closed to the tray on a hidden Workspace stays there",
+        crate::windows_cases::closed_to_the_tray,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "a full-screen window stays full screen after a Workspace switch",
+        crate::windows_cases::full_screen_across_a_switch,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "the bar at the bottom follows a taskbar that hides",
+        crate::windows_cases::bar_follows_the_taskbar,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "the bar gets its space back after Explorer restarts",
+        crate::windows_cases::bar_after_explorer_restarts,
     ),
 ];
 
@@ -2350,6 +2379,42 @@ fn workspace_recovery() -> Result<(), String> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+fn minimised_before_a_restart() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed()?;
+    let area = nimble.work_area()?;
+    let windows = nimble.open_windows(&system, 3)?;
+    nimble.keeps_tiling(3)?;
+    windows.tell("minimise 3")?;
+    wait_until("you minimised window 3", || system.minimised(&title(3)))?;
+    settled("the other two share the display", || {
+        tiled_across(&system, area)
+    })?;
+    nimble.request(&json!({ "probe": "prepareRestart" }))?;
+    let relaunched = Nimble::start_in(nimble.force_quit()?)?;
+    relaunched.cli(&["enable"])?;
+    relaunched.keeps_tiling(2)?;
+    settled("the two windows leave no gap after the restart", || {
+        tiled_across(&system, area)
+    })
+    .map_err(|error| frames_note(&system, error, None))?;
+    relaunched.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 1's windows are minimised", || {
+        Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
+    })?;
+    relaunched.cli(&["workspace-switch", "1"])?;
+    wait_until("Workspace 1's windows come back", || {
+        Ok(shown(&system, 1)? && shown(&system, 2)?)
+    })?;
+    relaunched.keeps_tiling(2)?;
+    if system.minimised(&title(3))? {
+        Ok(())
+    } else {
+        Err("Nimble opened the window you minimised before it restarted.".into())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub fn main_window(nimble: &mut Nimble, probe: &str) -> Result<bool, String> {
     let shown = nimble.request(&json!({ "probe": probe }))?;
     shown
@@ -2491,7 +2556,7 @@ fn workspace_recovery_other_desktop() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn shown_bars(nimble: &mut Nimble) -> Result<Value, String> {
+pub fn shown_bars(nimble: &mut Nimble) -> Result<Value, String> {
     let mut state = Value::Null;
     wait_until("the Workspace bar shows and its space is reserved", || {
         state = nimble.request(&json!({ "probe": "barState" }))?;

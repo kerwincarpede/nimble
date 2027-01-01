@@ -943,6 +943,9 @@ pub fn maximised() -> Result<(), String> {
     expect_hidden(&desk, &[(&maximised, true), (&other, true)])?;
     desk.nimble.cli(&["workspace-switch", "1"])?;
     expect_hidden(&desk, &[(&maximised, false), (&other, false)])?;
+    crate::windows_cases::lasts("the window stays maximised after the switch", || {
+        desk.system.maximised(&maximised)
+    })?;
     desk.system.maximise(&maximised, false)?;
     desk.expect(
         "both windows are on their tiles after a Workspace switch",

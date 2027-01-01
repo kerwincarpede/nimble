@@ -15,6 +15,9 @@ mod dialog;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[path = "test_support/text_fields.rs"]
 mod text_fields;
+#[cfg(target_os = "windows")]
+#[path = "test_support/tray.rs"]
+mod tray;
 
 #[cfg(target_os = "macos")]
 #[path = "test_support/typed.rs"]
@@ -42,6 +45,10 @@ enum Command {
     OpenLimited,
     #[cfg(target_os = "windows")]
     OpenDialog(usize, (i32, i32)),
+    #[cfg(target_os = "windows")]
+    Hide(usize),
+    #[cfg(target_os = "windows")]
+    HideWhenMinimised(usize),
     Close(usize),
     Minimise(usize),
     Maximise(usize),
@@ -81,6 +88,10 @@ fn parse(line: &str) -> Option<Command> {
             let y = parts.next()?.parse().ok()?;
             Some(Command::OpenDialog(index, (x, y)))
         }
+        #[cfg(target_os = "windows")]
+        "hide" => number().map(Command::Hide),
+        #[cfg(target_os = "windows")]
+        "hide-when-minimised" => number().map(Command::HideWhenMinimised),
         "close" => number().map(Command::Close),
         "minimise" => number().map(Command::Minimise),
         "maximise" => number().map(Command::Maximise),
@@ -199,6 +210,8 @@ fn main() {
     let mut typed = std::collections::HashMap::<_, typed::Typed>::new();
     #[cfg(target_os = "macos")]
     let mut command_held = false;
+    #[cfg(target_os = "windows")]
+    let mut hides_when_minimised = std::collections::HashSet::new();
 
     let proxy = events.create_proxy();
     std::thread::spawn(move || {
@@ -208,7 +221,7 @@ fn main() {
                     let _ = proxy.send_event(command);
                 }
                 None => eprintln!(
-                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, open-limited, open-dialog <n> <x> <y> (Windows), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
+                    "Use open, open-unfocused (Linux), open-fixed, open-fixed-borderless, open-limited, open-dialog <n> <x> <y> (Windows), hide <n> (Windows), hide-when-minimised <n> (Windows), close <n>, minimise <n>, maximise <n>, restore <n>, reset <n>, fullscreen <n> on|off or quit."
                 ),
             }
         }
@@ -257,6 +270,33 @@ fn main() {
             Event::UserEvent(Command::OpenDialog(index, centre)) => {
                 if let Some(Some(window)) = windows.get(index) {
                     dialog::open(window, centre);
+                }
+            }
+            #[cfg(target_os = "windows")]
+            Event::UserEvent(Command::Hide(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    tray::hide(window);
+                }
+            }
+            #[cfg(target_os = "windows")]
+            Event::UserEvent(Command::HideWhenMinimised(index)) => {
+                if let Some(Some(window)) = windows.get(index) {
+                    hides_when_minimised.insert(window.id());
+                }
+            }
+            #[cfg(target_os = "windows")]
+            Event::WindowEvent {
+                window_id,
+                event: WindowEvent::Resized(_),
+                ..
+            } if hides_when_minimised.contains(&window_id) => {
+                if let Some(window) = windows
+                    .iter()
+                    .flatten()
+                    .find(|window| window.id() == window_id)
+                    && tray::minimised(window)
+                {
+                    tray::hide(window);
                 }
             }
             Event::UserEvent(Command::Close(index)) => {

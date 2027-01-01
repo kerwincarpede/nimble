@@ -325,6 +325,16 @@ impl Connected {
         }
     }
 
+    fn same_window(&self, identity: &Identity) -> bool {
+        let window = identity.number;
+        let pid = u32::try_from(identity.pid).unwrap_or_default();
+        self.clients().contains(&window)
+            && self.pid(window) == pid
+            && process_start(pid) == Some(identity.started)
+            && self.class(window) == identity.identifier
+            && self.candidate(window, pid).recoverable_or_dialog()
+    }
+
     fn candidate(&self, window: u32, pid: u32) -> Candidate {
         let kinds = self.values(window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM);
         let states = self.states(window);
@@ -1352,12 +1362,7 @@ impl Desktop for X11Desktop {
             ));
         };
         let window = identity.number;
-        if !x.clients().contains(&window)
-            || x.pid(window) != pid
-            || process_start(pid) != Some(identity.started)
-            || x.class(window) != identity.identifier
-            || !x.candidate(window, pid).recoverable_or_dialog()
-        {
+        if !x.same_window(identity) {
             return Ok(None);
         }
         // A window recovery recorded and still minimised is one Nimble hid,
@@ -1374,6 +1379,10 @@ impl Desktop for X11Desktop {
                 IdentityError::Read("Could not read a hidden window's frame.".into())
             })?;
         Ok(Some((id, frame)))
+    }
+
+    fn isolation_window_open(&mut self, identity: &Identity) -> bool {
+        self.x.as_ref().is_none_or(|x| x.same_window(identity))
     }
 
     fn isolation_window_visible(&self, identity: &Identity, _: &Topology) -> bool {

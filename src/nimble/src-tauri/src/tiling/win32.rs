@@ -1,7 +1,7 @@
 //! Rules for Windows windows that do not need the Win32 API, so they are
 //! tested on every system.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::tree::Rect;
 use crate::runtime::action::AppId;
@@ -27,6 +27,9 @@ pub(crate) struct Candidate {
     /// The window's process runs as administrator while Nimble does not.
     pub elevated: bool,
 }
+
+const GOES_TO_TRAY: Duration = Duration::from_millis(500);
+const ARRIVAL: Duration = Duration::from_secs(1);
 
 const SHORTEST_REFRESH: Duration = Duration::from_millis(1);
 const LONGEST_REFRESH: Duration = Duration::from_millis(50);
@@ -146,6 +149,14 @@ impl Candidate {
             && self.normal_shape()
     }
 
+    pub(crate) fn arriving(&self, restored_ago: Option<Duration>) -> bool {
+        restored_ago.is_some_and(|ago| ago < ARRIVAL)
+            && self.visible
+            && !self.iconic
+            && self.cloaked & !SHELL_CLOAK == 0
+            && self.normal_shape()
+    }
+
     fn normal_shape(&self) -> bool {
         !self.own_process
             && !self.elevated
@@ -224,6 +235,29 @@ pub(crate) fn showing(minimise: bool, front: bool) -> Showing {
 /// its app.
 pub(crate) fn still_hidden(iconic: bool, visible: bool) -> bool {
     iconic || !visible
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hidden {
+    Minimised(Instant),
+    Kept,
+    TakenByApp,
+}
+
+impl Hidden {
+    pub(crate) fn seen(self, visible: bool, now: Instant) -> Self {
+        match self {
+            Self::Minimised(since) if visible && now.duration_since(since) >= GOES_TO_TRAY => {
+                Self::Kept
+            }
+            Self::Kept if !visible => Self::TakenByApp,
+            unchanged => unchanged,
+        }
+    }
+
+    pub(crate) fn by_nimble(self) -> bool {
+        self != Self::TakenByApp
+    }
 }
 
 /// The windows one scan lists, and the administrator apps it left floating.
@@ -909,6 +943,41 @@ mod tests {
     }
 
     #[test]
+    fn a_window_windows_is_still_bringing_to_this_desktop_has_not_closed() {
+        let between_desktops = Candidate {
+            cloaked: SHELL_CLOAK,
+            ..window()
+        };
+        assert!(!between_desktops.recoverable(true));
+        let just_restored = Some(Duration::from_millis(40));
+        assert!(between_desktops.arriving(just_restored));
+        assert!(
+            !between_desktops.arriving(Some(ARRIVAL)),
+            "a Store app its app closed"
+        );
+        assert!(
+            !between_desktops.arriving(None),
+            "a window Nimble did not bring back"
+        );
+        for gone in [
+            Candidate {
+                cloaked: 1,
+                ..window()
+            },
+            Candidate {
+                visible: false,
+                ..between_desktops.clone()
+            },
+            Candidate {
+                tool_window: true,
+                ..between_desktops.clone()
+            },
+        ] {
+            assert!(!gone.arriving(just_restored), "{gone:?}");
+        }
+    }
+
+    #[test]
     fn administrator_windows_are_neither_tiled_nor_hidden() {
         let elevated = Candidate {
             elevated: true,
@@ -987,6 +1056,35 @@ mod tests {
                 };
                 assert!(!unseen.recoverable(false), "{unseen:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_window_its_app_puts_away_while_its_workspace_is_hidden_is_not_nimbles_to_show() {
+        let minimised = Instant::now();
+        let at = |ms| minimised + Duration::from_millis(ms);
+        let closed_to_the_tray = Hidden::Minimised(minimised)
+            .seen(true, at(20))
+            .seen(true, at(1000))
+            .seen(false, at(5000));
+        assert!(!closed_to_the_tray.by_nimble());
+        assert!(!closed_to_the_tray.seen(true, at(6000)).by_nimble());
+        let still_minimised = Hidden::Minimised(minimised)
+            .seen(true, at(1000))
+            .seen(true, at(5000));
+        assert!(still_minimised.by_nimble());
+    }
+
+    #[test]
+    fn a_window_that_goes_to_the_tray_because_nimble_minimised_it_comes_back() {
+        let minimised = Instant::now();
+        let at = |ms| minimised + Duration::from_millis(ms);
+        for goes_after in [0, 80, 400] {
+            let to_the_tray = Hidden::Minimised(minimised)
+                .seen(goes_after > 0, at(goes_after / 2))
+                .seen(false, at(goes_after))
+                .seen(false, at(5000));
+            assert!(to_the_tray.by_nimble(), "after {goes_after} ms");
         }
     }
 
