@@ -35,6 +35,12 @@ pub struct ConfigWatch {
     stop: Option<mpsc::Sender<Option<DebounceEventResult>>>,
 }
 
+impl ConfigWatch {
+    pub fn follows_includes(&self) -> bool {
+        self.stop.is_some()
+    }
+}
+
 impl Drop for ConfigWatch {
     fn drop(&mut self) {
         if let Some(stop) = &self.stop {

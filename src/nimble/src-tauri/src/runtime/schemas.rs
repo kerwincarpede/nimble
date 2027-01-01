@@ -181,6 +181,8 @@ fn leaders() -> Value {
                                         "required": ["snippet"],
                                         "additionalProperties": false,
                                         "properties": {
+                                            "type": { "enum": ["snippet", "snippets"] },
+                                            "snippets": { "const": true },
                                             "snippet": { "type": "string", "minLength": 1 },
                                             "label": text,
                                             "autoLabel": { "type": "boolean" }
@@ -285,6 +287,10 @@ pub fn schema(name: &str) -> Value {
             builder.finish(name, "Nimble settings", body)
         }
     }
+}
+
+pub(super) fn knows(section: &str, key: &str) -> bool {
+    key != "version" && schema(section)["properties"].get(key).is_some()
 }
 
 pub fn folder(local: &Path) -> PathBuf {

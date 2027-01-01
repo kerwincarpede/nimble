@@ -344,8 +344,8 @@ mod tests {
         let text = std::fs::read_to_string(store.file("settings")).unwrap();
         for kept in [
             "[snippets]\nAddress = \"me@example.com\"",
-            "# mine\ne = { snippet = \"Address\" }",
-            "\"t e\" = { snippet = \"Address\", label = \"Work\" }",
+            "# mine\ne = { snippet = \"Address\", label = \"Address\", type = \"snippets\" }",
+            "\"t e\" = { snippet = \"Address\", label = \"Work\", type = \"snippets\" }",
             "s = { snippets = true }",
         ] {
             assert!(text.contains(kept), "{text}");

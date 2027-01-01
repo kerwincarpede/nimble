@@ -13,6 +13,7 @@ const SNIPPETS: &str = crate::snippets::SETTING;
 const LAST_GOOD: &str = "configuration";
 const LAST_GOOD_ASIDE: &str = "configuration-before-upgrade";
 const LIMIT: usize = 8 * 1024 * 1024;
+const TOO_LARGE: &str = "The configuration is too large.";
 const MAX_FILES: usize = 128;
 const MAX_DEPTH: usize = 32;
 const MAX_LINKS: usize = 128;
@@ -666,7 +667,7 @@ impl Graph {
         }
         self.total += bytes.len();
         if self.total > LIMIT {
-            return Err(invalid(path, "The configuration is too large."));
+            return Err(invalid(path, TOO_LARGE));
         }
 
         let parsed = parsed(&resolved, &bytes)?;
@@ -1545,6 +1546,55 @@ impl ConfigStore {
         }
     }
 
+    fn part_arrived_in(folder: &Path, subfolders: bool) -> bool {
+        let Ok(entries) = fs::read_dir(folder) else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') {
+                return subfolders
+                    && [format!(".{ROOT}."), format!(".syncthing.{ROOT}.")]
+                        .iter()
+                        .any(|arriving| name.starts_with(arriving));
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                return subfolders
+                    && name != bar_presets::FOLDER
+                    && Self::part_arrived_in(&path, false);
+            }
+            name.ends_with(".toml")
+                && !(subfolders
+                    && (name == "computers.toml"
+                        || name.ends_with(".last-good.toml")
+                        || FILES.iter().any(|(file, _)| name == file_name(file))))
+        })
+    }
+
+    pub(crate) fn check_root_arrived(&self) -> Result<(), ConfigError> {
+        if self.present("settings")? {
+            return Ok(());
+        }
+        let synced = || {
+            self.folder
+                .ancestors()
+                .any(|folder| folder.join(".stfolder").exists())
+        };
+        let earlier =
+            !self.has_no_files() && FILES.iter().any(|(name, _)| self.last_good(name).exists());
+        if earlier
+            || !(Self::part_arrived_in(&self.folder, true) || !self.has_no_files() && synced())
+        {
+            return Ok(());
+        }
+        Err(ConfigError::NotUpgraded(format!(
+            "{} holds configuration files but no settings.toml, so Nimble saves nothing there. If the folder is still syncing, wait until settings.toml arrives. To start a new setup in it, add a settings.toml that holds version = 2.",
+            shown(&self.folder)
+        )))
+    }
+
     pub(crate) fn nothing_left(&self) -> bool {
         self.has_no_files() && !self.holds_other_files()
     }
@@ -1658,12 +1708,11 @@ impl ConfigStore {
         let mut cursor = std::io::Cursor::new(Vec::new());
         {
             let mut archive = zip::ZipWriter::new(&mut cursor);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
             for (path, bytes) in files {
                 archive
-                    .start_file(
-                        archive_name(&path)?,
-                        zip::write::SimpleFileOptions::default(),
-                    )
+                    .start_file(archive_name(&path)?, options)
                     .map_err(|e| invalid(&path, e))?;
                 archive.write_all(&bytes).map_err(io)?;
             }
@@ -1751,13 +1800,30 @@ impl ConfigStore {
         self.install_graph(&graph, based_on)
     }
 
+    fn keep_settings_before_import(&self) -> Result<(), ConfigError> {
+        let (Some(local), Some(settings)) = (&self.local, read_optional(&self.folder.join(ROOT))?)
+        else {
+            return Ok(());
+        };
+        let folder = local.join("before-import");
+        let copy = (1..)
+            .map(|count| folder.join(format!("settings-{count}.toml")))
+            .find(|path| !path.exists())
+            .expect("a free name");
+        write_atomic(&copy, &settings)
+    }
+
     fn install_graph(&self, graph: &Graph, based_on: &str) -> Result<String, ConfigError> {
+        if !graph.holds_configuration() {
+            return Err(nothing_to_import());
+        }
         let _guard = write_guard();
         self.check_workspace_edit()?;
         let on_disk = self.current_revision()?;
         if on_disk != based_on {
             return Err(ConfigError::Conflict { on_disk });
         }
+        self.keep_settings_before_import()?;
         self.write_bundle(graph)?;
         Ok(self.include_snapshot(true)?.revision)
     }
@@ -1825,6 +1891,21 @@ impl ConfigStore {
 }
 
 impl Graph {
+    fn holds_configuration(&self) -> bool {
+        self.merged.iter().any(|(section, value)| {
+            value
+                .as_table()
+                .is_some_and(|fields| match section.as_str() {
+                    "settings" | "tiling" | "benches" => fields
+                        .keys()
+                        .any(|key| crate::runtime::schemas::knows(section, key)),
+                    "leaders" => fields.values().any(toml::Value::is_table),
+                    SNIPPETS => !fields.is_empty(),
+                    _ => false,
+                })
+        })
+    }
+
     fn bundle(&self, prefix: &str) -> Result<Bundle, ConfigError> {
         let paths = self
             .sources
@@ -1949,7 +2030,7 @@ fn archive_name(path: &Path) -> Result<String, ConfigError> {
     Ok(parts.join("/"))
 }
 
-fn read_zip<R: Read + std::io::Seek>(
+pub(super) fn read_zip<R: Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     name: &str,
 ) -> Result<Option<Vec<u8>>, ConfigError> {
@@ -1963,6 +2044,9 @@ fn read_zip<R: Read + std::io::Seek>(
         .take(LIMIT as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(io)?;
+    if bytes.len() > LIMIT {
+        return Err(invalid(Path::new(name), TOO_LARGE));
+    }
     Ok(Some(bytes))
 }
 

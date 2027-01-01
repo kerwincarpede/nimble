@@ -668,7 +668,7 @@ Here, `Alt+;` and then `H` joins the window with the one on its left. A key here
 | --- | --- | --- |
 | `enabled` | `true` or `false` | `true` |
 | `modifier` | `"Alt"`, `"Control"` or `"Super"` | `"Alt"` |
-| `items` | The shortcuts, as a list of full entries, such as `{ type = "snippet", key = "e", label = "Email", snippet = "Email address" }`. Edit them in the app. | `[]` |
+| `items` | The shortcuts, as a list of full entries, such as `{ type = "snippets", key = "e", label = "Email", snippet = "Email address" }`. Edit them in the app. | `[]` |
 
 These shortcuts work while window management is off. While `enabled` is `false`, Nimble also ignores Workspace commands on command keys that use `modifier`, with or without `Shift`, such as `Alt+1` and `Alt+Shift+1`.
 
@@ -721,7 +721,7 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 | `{ snippet = "…" }` | Pastes the snippet with that name |
 | `{ type = "submenu" }` | A menu with nothing in it yet |
 
-Each takes a `label`. Without one, the menu shows the key, or the name of a snippet. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
+Each takes a `label`. Without one, the menu shows the key, or the name of a snippet. When you save Leader Cuts in the app, Nimble writes `{ snippet = "…" }` as `{ type = "snippets", label = "…", snippet = "…" }`, so an earlier version that shares the file can read it and opens your snippets there instead. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
 
 ## Benches
 
