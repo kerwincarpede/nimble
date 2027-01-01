@@ -1769,6 +1769,19 @@ fn leaders_changed(on_disk: &str, based_on: &str) -> bool {
         != runtime::config::revision_part(based_on, "leaders")
 }
 
+fn keep_unread(raw: Option<Value>, edited: Value) -> Value {
+    let Some(raw) = raw.filter(|raw| raw.get("leaders").is_some_and(Value::is_array)) else {
+        return edited;
+    };
+    let previous = read_config(Some(&raw))
+        .ok()
+        .and_then(|read| serde_json::to_value(read).ok());
+    match previous {
+        Some(previous) => runtime::edits::apply_edits(&raw, &previous, edited),
+        None => edited,
+    }
+}
+
 fn save_config<R: Runtime>(
     app: &AppHandle<R>,
     config: LeaderConfig,
@@ -1812,7 +1825,7 @@ fn save_config<R: Runtime>(
         restore();
         return Err(error);
     }
-    let saved = store.save_namespace("leader", value, based_on);
+    let saved = store.update_namespace("leader", based_on, |raw| Ok(keep_unread(raw, value)));
     let revision = match saved {
         Ok(revision) => revision,
         Err(error) => {
@@ -3440,6 +3453,59 @@ mod tests {
         assert!(status(app).refused.is_empty());
         assert_eq!(status(app).error, None);
         assert!(keys.holds("Control+Alt+KeyE") && !keys.holds("Control+Alt+KeyC"));
+    }
+
+    #[test]
+    fn renaming_a_leader_changes_only_its_name_in_the_file() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("settings.toml");
+        let text = r#"version = 2
+
+[leaders.main]
+name = "Main"
+note = "mine"
+
+[leaders.main.trigger]
+key = "F7"
+mode = "tap"
+note = "left"
+
+[leaders.main.keys]
+t = { url = "https://example.com", label = "Example", note = "kept" }
+"g h" = { url = "https://example.org", label = "Other" }
+
+[leaders.main.menus]
+g = "Go"
+"#;
+        std::fs::write(&file, text).unwrap();
+        let store = runtime::config::ConfigStore::new(home.path());
+        let save = |change: &dyn Fn(&mut LeaderConfig)| {
+            let mut config = saved_config(&store);
+            change(&mut config);
+            let edited = serde_json::to_value(config).unwrap();
+            store
+                .update_namespace("leader", &store.current_revision().unwrap(), |raw| {
+                    Ok(keep_unread(raw, edited))
+                })
+                .unwrap();
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let renamed = text.replace("\"Main\"", "\"Everything\"");
+        assert_eq!(
+            save(&|config| config.leaders[0].name = "Everything".into()),
+            renamed
+        );
+        let relabelled = save(&|config| {
+            let MenuItem::Action { action, .. } = &mut config.leaders[0].items[0] else {
+                panic!("the first cut opens a URL");
+            };
+            action.label = "Home page".into();
+        });
+        assert!(
+            relabelled.contains("Home page") && relabelled.contains(r#"note = "kept""#),
+            "{relabelled}"
+        );
+        assert!(!save(&|config| config.leaders.clear()).contains("leaders"));
     }
 
     #[cfg(target_os = "linux")]

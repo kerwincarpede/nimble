@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::config::{self, ConfigError, ConfigStore};
+use super::edits::apply_edits;
 use crate::bar::bar_presets::{self, Catalogue};
 use crate::bar::migrate::{replace_bar, up_to_date};
 
@@ -135,6 +136,37 @@ pub fn save(store: &ConfigStore, key: &str, value: Value) -> Result<String, Conf
         } else {
             settings.insert(key.to_owned(), value);
         }
+        *current = Some(Value::Object(settings));
+    })
+}
+
+pub(crate) fn change_bar(
+    store: &ConfigStore,
+    before: &Value,
+    after: Value,
+) -> Result<String, ConfigError> {
+    let themes = bar_presets::current();
+    store.modify_namespace(SETTINGS, |current| {
+        let mut settings = match current.take() {
+            Some(Value::Object(fields)) => fields,
+            _ => Map::new(),
+        };
+        let (bar, highlight) = up_to_date(
+            settings.get(BAR).cloned(),
+            settings.get(HIGHLIGHT).cloned(),
+            &themes,
+        );
+        let raw = bar.unwrap_or_else(|| Map::new().into());
+        settings.insert(BAR.to_owned(), raw.clone());
+        if let Some(highlight) = highlight {
+            settings.insert(HIGHLIGHT.to_owned(), highlight);
+        }
+        write_look(
+            &mut settings,
+            BAR,
+            apply_edits(&raw, before, after),
+            &themes,
+        );
         *current = Some(Value::Object(settings));
     })
 }

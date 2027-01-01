@@ -5,6 +5,7 @@ mod app_launch;
 mod cmd_script;
 pub mod code_editor;
 pub mod config;
+pub(crate) mod edits;
 pub mod executor;
 pub mod key_layout;
 pub mod known_displays;

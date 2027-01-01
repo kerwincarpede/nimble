@@ -7,6 +7,7 @@ use super::theme::{self, Source};
 use crate::highlight::look::{FocusOverrides, FocusStyle, LOOK_KEYS, THEME_COLOUR};
 use crate::highlight::{MIN_OPACITY, Mark, Roundness};
 use crate::manager::desk_config::is_hex_color;
+use crate::runtime::edits::apply_edits;
 
 type Fields = Map<String, Value>;
 
@@ -70,12 +71,16 @@ pub(crate) fn up_to_date(
             .map(FocusOverrides::read)
             .unwrap_or_default();
         let merged = explicit
+            .clone()
             .or(colouring.carried(&source, look.as_ref()))
             .beyond(&defaults);
-        if merged.is_empty() {
-            overrides.remove(source.id());
-        } else {
-            overrides.insert(source.id().into(), json!(merged));
+        if merged == explicit {
+            continue;
+        }
+        let written = overrides.remove(source.id()).unwrap_or_else(|| json!({}));
+        let changed = apply_edits(&written, &json!(explicit), json!(merged));
+        if changed.as_object().is_none_or(|fields| !fields.is_empty()) {
+            overrides.insert(source.id().into(), changed);
         }
     }
     theme.insert("focus".into(), Value::Object(overrides));
@@ -233,14 +238,16 @@ fn bring_up_to_date(display: &mut Fields, now: &Source<'_>, rules: &Rules, catal
     for id in styles::retired() {
         preferred.push(id);
     }
+    let written = display.remove("widgets");
     let lists = Lists {
         shows: fields(display.remove("shows")),
-        before_themes: display.remove("widgets").and_then(readable),
+        before_themes: written.clone().and_then(readable),
     };
     let widgets = lists
         .of(&used, &preferred)
         .or_else(|| lists.before_themes.clone())
-        .or_else(|| lists.of(now.id(), &preferred));
+        .or_else(|| lists.of(now.id(), &preferred))
+        .or(written);
     if let Some(widgets) = widgets {
         display.insert("widgets".into(), widgets);
     }
@@ -288,11 +295,10 @@ impl Lists {
 }
 
 fn readable(list: Value) -> Option<Value> {
-    let Value::Array(mut items) = list else {
-        return None;
-    };
-    items.retain(|item| serde_json::from_value::<WidgetSetting>(item.clone()).is_ok());
-    (!items.is_empty()).then_some(Value::Array(items))
+    list.as_array()?
+        .iter()
+        .any(|item| serde_json::from_value::<WidgetSetting>(item.clone()).is_ok())
+        .then_some(list)
 }
 
 fn share_palettes(theme: &mut Fields, catalogue: &Catalogue) {
