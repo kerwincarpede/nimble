@@ -3824,8 +3824,6 @@ struct KeyDisplay {
     pointer: Option<(i32, i32)>,
 }
 
-/// How long after a window is back in view its focus still counts as the
-/// user choosing it.
 const RETURN_FOCUS: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Stands in for the focused window when a key leaves a display with none.
@@ -5149,24 +5147,23 @@ impl Tiler {
             .or(returned)
     }
 
-    /// Notes a window of a Workspace that isn't showing that comes back into
-    /// view with focus, such as one you minimised or left on another virtual
-    /// desktop. Nimble never hid it, so it isn't parked.
     fn note_returned(&mut self, windows: &[Observed]) {
         if self.desktop.hiding() != Hiding::Minimise {
             return;
         }
         let now = std::time::Instant::now();
         let engine = &self.engine;
-        let hidden = |id: &WindowId| !engine.parked.contains(id) && !engine.shows(*id);
-        self.unlisted.retain(|id, since| {
-            hidden(id) && since.is_none_or(|since| now.duration_since(since) < RETURN_FOCUS)
-        });
-        for id in engine.desks.members.keys().filter(|id| hidden(id)) {
-            if !windows.iter().any(|window| window.id == *id) {
-                self.unlisted.insert(*id, None);
-            } else if let Some(since) = self.unlisted.get_mut(id) {
-                since.get_or_insert(now);
+        let members = &engine.desks.members;
+        self.unlisted
+            .retain(|id, _| members.contains_key(id) && !engine.parked.contains(id));
+        for &id in members.keys().filter(|id| !engine.parked.contains(id)) {
+            if !windows.iter().any(|window| window.id == id) {
+                self.unlisted.insert(id, None);
+            } else if let Some(since) = self.unlisted.get_mut(&id) {
+                let since = *since.get_or_insert(now);
+                if engine.shows(id) || now.duration_since(since) >= RETURN_FOCUS {
+                    self.unlisted.remove(&id);
+                }
             }
         }
         self.returned = engine.focus.filter(|id| {
@@ -5482,9 +5479,6 @@ impl Tiler {
         self.engine.stepped_onto = None;
     }
 
-    /// Lets go of the empty display a key stepped onto once another window
-    /// has focus. New windows still open there while the one with focus is
-    /// new itself, or until the pointer moves on another display.
     fn follow_focus_off_key_display(
         &mut self,
         windows: &[Observed],
