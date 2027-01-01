@@ -22,3 +22,9 @@ it.each([
 ])("keeps hidden text inside the area that scrolls in %s", (file, name) => {
   expect(styled(file, name).position).toBe("relative");
 });
+
+it("wraps a long output name instead of cutting off its end", () => {
+  const name = styled("src/bar/device/device-panel.css", "bar-device-output-name");
+  expect(name.whiteSpace).toBe("normal");
+  expect(name.overflow).not.toBe("hidden");
+});
