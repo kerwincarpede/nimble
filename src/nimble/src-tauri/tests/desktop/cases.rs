@@ -4361,8 +4361,10 @@ fn held_leader_runs_cuts() -> Result<(), String> {
         wait_until("the hold menu opens before F10 is released", || {
             system.shown(LEADER_MENU)
         })?;
-        for _ in 0..3 {
-            for (index, placed) in bench.frames.iter().enumerate() {
+        for round in 0..3 {
+            // The windows open away from their Bench places. A reset in the first round
+            // could still be on its way and undo what the cut does.
+            for (index, placed) in bench.frames.iter().enumerate().filter(|_| round > 0) {
                 let number = index + 1;
                 windows.tell(&format!("reset {number}"))?;
                 wait_until(&format!("{} leaves its Bench place", title(number)), || {
