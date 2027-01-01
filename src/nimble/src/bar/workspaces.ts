@@ -76,6 +76,12 @@ export function wheelSteps(travel: WheelTravel, event: { deltaX: number; deltaY:
   return steps;
 }
 
+export function linuxNotch(event: object): boolean {
+  const { wheelDeltaX = 0, wheelDeltaY = 0 } = event as { wheelDeltaX?: number; wheelDeltaY?: number };
+  const turned = wheelDeltaY || wheelDeltaX;
+  return turned !== 0 && turned % 120 === 0;
+}
+
 export const LATE_WHEEL_MS = 150;
 
 export function missedNotch(travel: WheelTravel, now: number): number {

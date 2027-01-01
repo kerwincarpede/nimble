@@ -235,6 +235,18 @@ describe("Workspace bar", () => {
     expect(switched()).toHaveLength(1);
   });
 
+  it("switches once for each small notch on Linux, and not for a trackpad's move", async () => {
+    const calls = mockCommands({ bar_state: () => ({ ...displayState(5, false), platform: "linux" }), bar_switch_workspace: () => null });
+    render(<BarWindow />);
+    const workspaces = await screen.findByRole("navigation", { name: "Workspaces" });
+    const switched = () => calls.filter((call) => call.cmd === "bar_switch_workspace").map((call) => call.payload);
+    const turn = (wheelDeltaY: number) => fireEvent(workspaces, Object.assign(new WheelEvent("wheel", { deltaY: -14, bubbles: true }), { wheelDeltaY }));
+    turn(42);
+    expect(switched()).toEqual([]);
+    turn(120);
+    await waitFor(() => expect(switched()).toEqual([{ workspace: "4" }]));
+  });
+
   it("counts the first notch when it reaches the page before macOS says the wheel clicks", async () => {
     const calls = mockCommands({ bar_state: () => displayState(5, false), bar_switch_workspace: () => null });
     render(<BarWindow />);
