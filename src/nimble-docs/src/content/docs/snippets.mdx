@@ -61,7 +61,7 @@ The buttons under the text add these for you. You can also type them:
 | `{today:long}` | Today's date, such as `14 May 2026` |
 | `{time}` | The time, such as `14:05` |
 
-To paste one of these as it's written, add a `!`: `{!time}` pastes `{time}`. Code such as `${time}` and `{{time}}`, and anything else in curly brackets, pastes as you typed it.
+To paste one of these as it's written, add a `!`: `{!time}` pastes `{time}`. Code such as `${time}` and `{{time}}`, and anything else in curly brackets, pastes as you typed it. The exception is `{cursor}`, which Nimble takes out even inside code such as `{{cursor}}` or `${cursor}`, so write `{!cursor}` there.
 
 ### Delete a snippet
 
