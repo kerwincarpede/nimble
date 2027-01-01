@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { liveWorkspaces, saveTiling } from "../live-workspaces/api";
-import { workspaceLayer } from "../live-workspaces/keyBindings";
+import { chordId, workspaceActionChords, workspaceLayer } from "../live-workspaces/keyBindings";
 import type { StyleContext } from "../live-workspaces/keyStyles";
 import { resetKeys, undoShortcuts, type ShortcutChange } from "../live-workspaces/resetKeys";
 import type { ShortcutValue, TilingSettings } from "../live-workspaces/tiling";
@@ -10,11 +10,11 @@ import type { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapsh
 import { useKeyClipboard } from "./clipboard";
 import { insertAt, itemAt, labelOf, moveTo, newItem, pasted, pasteKey, rekey, removeAt, updateAt, type Kind } from "./keymap";
 import { keyText } from "./menuKeys";
+import { mergeEdits } from "./mergeEdits";
 import type { Drop } from "./MenuTree";
 import { followPath, itemsAt, menuProblem, openMenu } from "./navigation";
 import type { MenuItem } from "./types";
 import { AUTOSAVE_DELAY_MS, useAutosave } from "./useAutosave";
-import { stable } from "./useLeaders";
 import { deskCommand, directChord, freeKeyProblem, itemKeyProblem, moveWorkspaceKey, rebindWorkspaceShortcut, setShortcut, shortcutName, withWorkspaceLayer, workspaceBindings } from "./workspaceLayerModel";
 
 type LeaderKeys = { name: string; key: string }[];
@@ -22,19 +22,25 @@ type LeaderKeys = { name: string; key: string }[];
 export interface WorkspaceLayerDraft {
   settings: TilingSettings;
   folder: string;
-  revision: string;
   base: TilingSettings;
-  leaderKeys: LeaderKeys;
 }
 
 export type WorkspaceLayerDraftState = [WorkspaceLayerDraft | null, Dispatch<SetStateAction<WorkspaceLayerDraft | null>>];
 
 type Selected = { chord: string } | { path: string[]; added?: boolean } | null;
 
+const CHANGED_TOO = "Workspace shortcuts you edited were also changed somewhere else. Discard your changes, then make them again.";
 const FREE_KEYS = [..."abcdefghijklmnopqrstuvwxyz0123456789"];
 
-function unfinished(settings: TilingSettings, saved: TilingSettings): string | null {
+function chordsOf(settings: TilingSettings): Set<string> {
+  return new Set([...Object.keys(settings.shortcuts?.direct ?? {}).map(chordId), ...workspaceActionChords(settings)]);
+}
+
+function unfinished(settings: TilingSettings, saved: TilingSettings, leaderKeys: LeaderKeys): string | null {
   if (Object.values(settings.shortcuts?.direct ?? {}).some((value) => typeof value !== "string" && !value.run.trim())) return "Enter a command to run.";
+  const [chords, savedChords] = [chordsOf(settings), chordsOf(saved)];
+  const clash = leaderKeys.find(({ key }) => chords.has(chordId(key)) && !savedChords.has(chordId(key)));
+  if (clash) return `${clash.name} in Leader Cuts now uses one of these keys. Change one of them.`;
   return menuProblem(workspaceLayer(settings).items, undefined, workspaceLayer(saved).items);
 }
 
@@ -58,7 +64,8 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const copiedShortcut = copiedAfter && copiedAfter.clipboard === clipboard ? copiedAfter.value : null;
 
   const opensItems = platform === "macos";
-  const settings = draft?.settings ?? snapshot?.tiling ?? {};
+  const merged = useMemo(() => draft && snapshot ? mergeEdits(draft.base, draft.settings, snapshot.tiling ?? {}) : null, [draft, snapshot]);
+  const settings = merged ?? draft?.settings ?? snapshot?.tiling ?? {};
   const leaderKeys = snapshot?.leaderKeys ?? [];
   const layer = workspaceLayer(settings);
   const path = openMenu(layer.items, wantedPath);
@@ -66,8 +73,8 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
   const board = path.length ? [] : bindings.filter((binding) => binding.grouped && binding.shifted === shifted);
   const items = itemsAt(layer.items, path) ?? [];
   const folderChanged = !!draft && !!snapshot && draft.folder !== snapshot.folder;
-  const problem = loadError ?? snapshot?.problem ?? (folderChanged ? "The configuration folder changed. Discard these edits before changing Workspace shortcuts here." : null);
-  const incomplete = draft ? unfinished(draft.settings, snapshot?.tiling ?? {}) : null;
+  const problem = loadError ?? snapshot?.problem ?? (folderChanged ? "The configuration folder changed. Discard these edits before changing Workspace shortcuts here." : draft && snapshot && !merged ? CHANGED_TOO : null);
+  const incomplete = draft ? unfinished(settings, snapshot?.tiling ?? {}, leaderKeys) : null;
   const held = problem ?? saveError ?? incomplete;
 
   const latest = useRef({ draft, snapshot, accept, saveable: false });
@@ -85,14 +92,15 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     setSaveError(null);
     let again = false;
     try {
-      const unchanged = stable(current.tiling ?? {}) === stable(target.base) && stable(current.leaderKeys) === stable(target.leaderKeys);
-      const { revision } = await saveTiling(target.settings, unchanged ? current.revision : target.revision, true);
-      const rebase = (next: WorkspaceLayerDraft | null) => (!next || next === target ? null : { ...next, revision, base: target.settings });
+      const value = mergeEdits(target.base, target.settings, current.tiling ?? {});
+      if (!value) throw CHANGED_TOO;
+      const { revision } = await saveTiling(value, current.revision, true);
+      const rebase = (next: WorkspaceLayerDraft | null) => (!next || next === target ? null : { ...next, base: value });
       const pending = latest.current;
       setDraft(rebase);
-      if (pending.snapshot) pending.accept({ ...pending.snapshot, revision, tiling: target.settings });
+      if (pending.snapshot) pending.accept({ ...pending.snapshot, revision, tiling: value });
       if (gone.current) {
-        latest.current = { ...pending, draft: rebase(pending.draft), snapshot: pending.snapshot && { ...pending.snapshot, revision, tiling: target.settings } };
+        latest.current = { ...pending, draft: rebase(pending.draft), snapshot: pending.snapshot && { ...pending.snapshot, revision, tiling: value } };
         again = pending.saveable && !!latest.current.draft;
       }
       return true;
@@ -128,10 +136,7 @@ export function useWorkspaceLayerEditor(workspaces: ReturnType<typeof useWorkspa
     if (!snapshot || problem) return;
     setError(null);
     setSaveError(null);
-    setDraft((before) => ({
-      settings: next, folder: before?.folder ?? snapshot.folder, revision: before?.revision ?? snapshot.revision,
-      base: before?.base ?? snapshot.tiling ?? {}, leaderKeys: before?.leaderKeys ?? snapshot.leaderKeys,
-    }));
+    setDraft((before) => ({ settings: next, folder: before?.folder ?? snapshot.folder, base: snapshot.tiling ?? {} }));
   };
   const changeNow = useRef(change);
   const settingsNow = useRef(settings);

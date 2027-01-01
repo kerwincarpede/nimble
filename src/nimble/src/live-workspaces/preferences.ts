@@ -29,3 +29,10 @@ export function swapped(preferred: string[], from: number, to: number): string[]
   [next[from], next[to]] = [next[to], next[from]];
   return next;
 }
+
+export function undoPreferences(now: string[], before: string[], after: string[]): string[] {
+  if (now.join("\n") === after.join("\n")) return before;
+  const kept = now.filter((wanted) => before.includes(wanted) || !after.includes(wanted));
+  for (const [index, wanted] of before.entries()) if (!after.includes(wanted) && !kept.includes(wanted)) kept.splice(index, 0, wanted);
+  return kept;
+}

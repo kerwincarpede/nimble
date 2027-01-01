@@ -6,8 +6,10 @@ import HyperMark from "../app/HyperMark";
 import { keyLabel } from "../app/keys";
 import type { Profile } from "../workspace/api";
 import { targetSummary } from "../workspace/profile";
+import { useWorkspaces } from "../workspace/useWorkspaces";
 import { KIND_ICONS, duplicateKeys, kindOf, labelOf, snippetDetail } from "./keymap";
 import { keyText } from "./menuKeys";
+import { benchLost, layoutMissing } from "./navigation";
 import { countItems, itemPaths, triggerHelp } from "./triggers";
 import type { Leader, MenuItem } from "./types";
 import { useSavedSnippets } from "./useSavedSnippets";
@@ -52,7 +54,12 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
   const [drag, setDrag] = useState<{ from: string[]; drop: Drop | null } | null>(null);
   const dragging = drag !== null;
   const { saved } = useSavedSnippets(itemPaths([leader], ({ type }) => type === "snippet").length > 0);
-  const removed = (item: MenuItem) => item.type === "snippet" && !!item.snippet && !!saved && !saved.some(({ name }) => name === item.snippet);
+  const benchesLoaded = !!useWorkspaces().snapshot;
+  const broken = (item: MenuItem): string | null => {
+    if (item.type === "snippet") return item.snippet && saved && !saved.some(({ name }) => name === item.snippet) ? "Snippet missing" : null;
+    if (item.type !== "workspace" || !benchesLoaded) return null;
+    return benchLost(item, profiles) ? "Bench missing" : layoutMissing(item, profiles) ? "No window layout" : null;
+  };
 
   useEffect(() => {
     if (!dragging) return;
@@ -135,7 +142,7 @@ export default function MenuTree({ leader, profiles, selected, collapsed, onSele
                 }}>
                   {nameOf(item)}
                 </button>
-                {removed(item) ? <span className="node-meta warn"><Icon name="warn" />Snippet missing</span> : <span className="node-meta">{meta(item, platform, profiles)}</span>}
+                {broken(item) ? <span className="node-meta warn"><Icon name="warn" />{broken(item)}</span> : <span className="node-meta">{meta(item, platform, profiles)}</span>}
                 {item.type === "submenu" ? (
                   <button type="button" className={`icon-btn caret${open ? " open" : ""}`} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${nameOf(item)}`} onClick={(e) => {
                     e.stopPropagation();

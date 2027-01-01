@@ -21,6 +21,7 @@ export function useHistory<T>(initial: T, earlier: T[] = []) {
     const [value, ...next] = current.next;
     return value === undefined ? current : { previous: [...current.previous, current.value], value, next };
   });
+  const restart = (value: T) => setHistory({ previous: [], value, next: [] });
   const onKeyDown = (event: KeyboardEvent) => {
     if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
     if (event.target instanceof HTMLInputElement && ["number", "search", "text"].includes(event.target.type)) return;
@@ -28,5 +29,5 @@ export function useHistory<T>(initial: T, earlier: T[] = []) {
     if (event.shiftKey) redo();
     else undo();
   };
-  return { value: history.value, canUndo: history.previous.length > 0, canRedo: history.next.length > 0, change, undo, redo, onKeyDown };
+  return { value: history.value, canUndo: history.previous.length > 0, canRedo: history.next.length > 0, change, undo, redo, restart, onKeyDown };
 }

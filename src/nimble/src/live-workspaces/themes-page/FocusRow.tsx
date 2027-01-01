@@ -30,7 +30,7 @@ export default function FocusRow({ theme, focus, undo, onChange, onSwitches }: {
   focus: ThemeFocus;
   undo?: Undo;
   onChange: (overrides: FocusOverrides, text: string, visit?: number) => void;
-  onSwitches: (before: Partial<HighlightSwitches>, saving: Promise<boolean>, visit: number) => void;
+  onSwitches: (before: Partial<HighlightSwitches>, after: HighlightSwitches, saving: Promise<boolean>, visit: number) => void;
 }) {
   const support = useHighlightSupport();
   const [highlight, save] = useHighlight();
@@ -40,7 +40,7 @@ export default function FocusRow({ theme, focus, undo, onChange, onSwitches }: {
   const saveInVisit = (next: HighlightSettings) => {
     const before = switchesBefore(highlight, next);
     const saving = save(next);
-    if (before && visit !== null) onSwitches(before, saving, visit);
+    if (before && visit !== null) onSwitches(before, next, saving, visit);
     return saving;
   };
   return (

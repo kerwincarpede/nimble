@@ -1,3 +1,4 @@
+import { stable } from "../../leader/useLeaders";
 import type { WorkspaceSnapshot } from "../api";
 import { ruleFor, type DisplayInfo } from "../tiling";
 import { draftSettings, originalLevel, readDraft, type LevelDraft, type ZoneDraft } from "./draft";
@@ -123,6 +124,32 @@ export function prepareCommit(draft: ZoneDraft, choices: Record<string, Sharing>
     undo.levels.push({ ...level, display, displayRuleName, settings: { layout: original.layout, zoneLayout: original.zoneLayout } });
   }
   return { update, undo };
+}
+
+function savedAt({ tiling, workspaces }: WorkspaceSnapshot, { workspace, display, displayRuleName }: LevelChange): ZoneSettings | undefined {
+  if (workspace) {
+    const row = workspaces.find(({ name }) => name === workspace);
+    return display ? row?.displayLayouts?.[display] : row && { layout: row.layout ?? undefined, zoneLayout: row.zoneLayout ?? undefined };
+  }
+  if (!display) return tiling ?? undefined;
+  return tiling?.displays?.find(({ id, name }) => id === display || (id === undefined && !!displayRuleName && name === displayRuleName));
+}
+
+function timesUsed(id: string, { tiling, workspaces }: WorkspaceSnapshot): number {
+  return [tiling, ...(tiling?.displays ?? []), ...workspaces, ...workspaces.flatMap(({ displayLayouts }) => Object.values(displayLayouts ?? {}))]
+    .filter((place) => place?.zoneLayout === id).length;
+}
+
+export function undoUnchanged(undo: ZoneCommit, applied: WorkspaceSnapshot, now: WorkspaceSnapshot): ZoneCommit {
+  const layoutIn = ({ tiling }: WorkspaceSnapshot, id: string) => stable(tiling?.zoneLayouts?.find((layout) => layout.id === id) ?? null);
+  const levels = undo.levels.filter((level) => {
+    const [then, current] = [savedAt(applied, level), savedAt(now, level)];
+    return then?.layout === current?.layout && then?.zoneLayout === current?.zoneLayout
+      && (!level.workspace || now.workspaces.some(({ name }) => name === level.workspace));
+  });
+  const layouts = undo.layouts.filter(({ id, value }) => layoutIn(applied, id) === layoutIn(now, id)
+    && (value !== null || timesUsed(id, now) <= levels.filter((level) => savedAt(now, level)?.zoneLayout === id).length));
+  return { levels, layouts };
 }
 
 export function hasDraftChanges(draft: ZoneDraft, base: WorkspaceSnapshot, displays: DisplayInfo[]): boolean {
