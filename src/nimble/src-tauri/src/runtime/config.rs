@@ -221,7 +221,12 @@ fn parse_uncached(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, C
     let text = std::str::from_utf8(bytes).map_err(|e| ConfigError::Invalid(e.to_string()))?;
     let root: toml::Table = toml::from_str(text)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", file_name(name))))?;
-    split(name, root)
+    split(name, root).map_err(|error| match error {
+        ConfigError::Invalid(problem) => {
+            ConfigError::Invalid(format!("{}: {problem}", file_name(name)))
+        }
+        error => error,
+    })
 }
 
 fn parse(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, ConfigError> {
@@ -295,9 +300,9 @@ fn held(name: &str) -> &'static [&'static str] {
 
 fn split(name: &str, mut root: toml::Table) -> Result<BTreeMap<String, Value>, ConfigError> {
     if let Some(version) = root.remove("version") {
-        let version = version.as_integer().ok_or_else(|| {
-            ConfigError::Invalid(format!("{}: version is not a number", file_name(name)))
-        })?;
+        let version = version
+            .as_integer()
+            .ok_or_else(|| ConfigError::Invalid("version is not a number".into()))?;
         if version > i64::from(CONFIG_VERSION) {
             return Err(ConfigError::NewerVersion(
                 u32::try_from(version).unwrap_or(u32::MAX),
@@ -333,7 +338,7 @@ fn normalize_names(name: &str, root: &mut toml::Table) -> Result<(), ConfigError
     {
         if root.contains_key("desks") {
             return Err(ConfigError::Invalid(
-                "Use only one of [workspaces] and [desks] in tiling.toml.".into(),
+                "Use only one of `workspaces` and `desks`.".into(),
             ));
         }
         root.insert("desks".into(), workspaces);
@@ -3452,7 +3457,11 @@ vertical = 12 # rows
             include_str!("../../tests/fixtures/workspace-names/v1-tiling-without-desks.toml");
         for (before, expected_table, expected_hook) in [
             (Some(fixture), "[desks]", "deskChanged"),
-            (Some("version = 1\ninner = 8\n"), "[desks]", "deskChanged"),
+            (
+                Some("version = 1\ninner = 8\n"),
+                "[workspaces]",
+                "workspaceChanged",
+            ),
             (
                 Some("[hooks]\ndeskChanged = 'true'\n"),
                 "[desks]",
@@ -3503,6 +3512,57 @@ vertical = 12 # rows
         super::super::settings::save(&store, "deskDisplays", json!({"Code":"built-in"})).unwrap();
         let saved = file_text(&store, "settings");
         assert!(saved.contains("workspaceDisplays"), "{saved}");
+    }
+
+    #[test]
+    fn a_section_without_either_spelling_gets_the_documented_names() {
+        let (_dir, store) = store();
+        fs::write(
+            store.file("settings"),
+            "version = 2\n\n[settings]\ntheme = \"dark\"\n\n[tiling]\ninner = 4\n",
+        )
+        .unwrap();
+        super::super::settings::save(&store, "deskDisplays", json!({"1": "DELL"})).unwrap();
+        store
+            .modify_namespaces(|namespaces| {
+                namespaces.insert("desks".into(), json!({"mode": "focus"}));
+                namespaces.get_mut("tiling").unwrap()["hooks"] = json!({"deskChanged": "true"});
+            })
+            .unwrap();
+        let saved = file_text(&store, "settings");
+        assert!(saved.contains("[settings.workspaceDisplays]"), "{saved}");
+        assert!(saved.contains("[tiling.workspaces]"), "{saved}");
+        assert!(saved.contains("workspaceChanged"), "{saved}");
+        assert!(!saved.contains("desk"), "{saved}");
+
+        fs::write(
+            store.file("settings"),
+            saved.replace(
+                "[settings.workspaceDisplays]\n",
+                "[settings.workspaceDisplays]\n2 = \"Studio Display\"\n",
+            ),
+        )
+        .unwrap();
+        super::super::settings::save(&store, "theme", json!("light")).unwrap();
+        assert_eq!(
+            super::super::settings::resolve(&store, "deskDisplays"),
+            Some(json!({"1": "DELL", "2": "Studio Display"}))
+        );
+    }
+
+    #[test]
+    fn two_spellings_of_one_name_are_blamed_on_the_file_that_holds_them() {
+        let (_dir, store) = store();
+        for text in [
+            "version = 2\n[tiling.workspaces]\n[tiling.desks]\n",
+            "version = 2\n[settings.workspaceDisplays]\n[settings.deskDisplays]\n",
+        ] {
+            fs::write(store.file("settings"), text).unwrap();
+            let error = store.load().unwrap_err().to_string();
+            assert!(error.contains("Use only one of"), "{error}");
+            assert!(error.contains("settings.toml"), "{error}");
+            assert!(!error.contains("tiling.toml"), "{error}");
+        }
     }
 
     #[test]

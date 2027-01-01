@@ -16,7 +16,7 @@ pub(super) fn read_aliases(name: &str, root: &mut Table) -> Result<(), ConfigErr
         if let Some(value) = table.remove(canonical) {
             if table.contains_key(legacy) {
                 return Err(ConfigError::Invalid(format!(
-                    "Use only one of `{canonical}` and `{legacy}` in {name}.toml."
+                    "Use only one of `{canonical}` and `{legacy}`."
                 )));
             }
             table.insert(legacy.into(), value);
@@ -29,7 +29,6 @@ pub(super) fn file_spelling(name: &str, root: &mut Table, before: Option<&Table>
     let legacy_file = match name {
         LEGACY_BENCHES => true,
         "tiling" => before.is_some_and(legacy_tiling),
-        "settings" => before.is_some_and(legacy_settings),
         _ => false,
     };
     let keep_desks = before.map_or(legacy_file, |old| {
@@ -56,28 +55,16 @@ pub(super) fn file_spelling(name: &str, root: &mut Table, before: Option<&Table>
 fn legacy_tiling(before: &Table) -> bool {
     let hooks = table(Some(before), "hooks");
     let shortcuts = table(Some(before), "shortcuts");
-    let uses = |prefix| {
-        ["direct", "service"]
-            .into_iter()
-            .filter_map(|kind| table(shortcuts, kind))
-            .flat_map(|keys| keys.values())
-            .filter_map(Value::as_str)
-            .filter_map(|binding| binding.split_whitespace().next())
-            .any(|verb| {
-                verb.starts_with(prefix) && crate::tiling::actions::desk_verb(verb).is_some()
-            })
-    };
-    let legacy = before.contains_key("desks")
+    let desk_commands = ["direct", "service"]
+        .into_iter()
+        .filter_map(|kind| table(shortcuts, kind))
+        .flat_map(|keys| keys.values())
+        .filter_map(Value::as_str)
+        .filter_map(|binding| binding.split_whitespace().next())
+        .any(|verb| verb.starts_with("desk-") && crate::tiling::actions::desk_verb(verb).is_some());
+    before.contains_key("desks")
         || hooks.is_some_and(|hooks| hooks.contains_key(HOOK.1))
-        || uses("desk-");
-    let canonical = before.contains_key("workspaces")
-        || hooks.is_some_and(|hooks| hooks.contains_key(HOOK.0))
-        || uses("workspace-");
-    legacy || !canonical
-}
-
-fn legacy_settings(before: &Table) -> bool {
-    before.contains_key(DISPLAYS.1) || !before.contains_key(DISPLAYS.0)
+        || desk_commands
 }
 
 fn table<'a>(parent: Option<&'a Table>, key: &str) -> Option<&'a Table> {
