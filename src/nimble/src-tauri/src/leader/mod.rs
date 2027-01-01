@@ -1971,6 +1971,7 @@ pub enum LeaderRequest {
     RecordTrigger {
         enabled: bool,
     },
+    StillActive,
     SetHyper {
         #[serde(flatten)]
         config: hyper::HyperConfig,
@@ -2179,6 +2180,13 @@ async fn run_bench(
     claim.report(app, result)
 }
 
+async fn still_active() -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    return runtime::blocking(crate::x11_client::nimble_is_active).await;
+    #[cfg(not(target_os = "linux"))]
+    Ok(false)
+}
+
 #[tauri::command]
 pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Value, String> {
     match request {
@@ -2220,6 +2228,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             runtime::blocking(move || record(&handle, enabled)).await??;
             Ok(Value::Null)
         }
+        LeaderRequest::StillActive => still_active().await.map(Value::Bool),
         LeaderRequest::Run {
             leader_id,
             keys,

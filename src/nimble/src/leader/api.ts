@@ -11,6 +11,7 @@ export type LeaderRequest =
   | { kind: "validate"; items: MenuItem[] }
   | { kind: "saveConfig"; config: LeaderConfig; basedOn: string }
   | { kind: "recordTrigger"; enabled: boolean }
+  | { kind: "stillActive" }
   | ({ kind: "setHyper" } & HyperConfig)
   | { kind: "menuSettings" }
   | { kind: "menuLook" }
@@ -32,6 +33,7 @@ export interface LeaderResults {
   validate: null;
   saveConfig: { revision: string };
   recordTrigger: null;
+  stillActive: boolean;
   setHyper: HyperStatus;
   menuSettings: MenuSettings;
   menuLook: MenuLook | null;
