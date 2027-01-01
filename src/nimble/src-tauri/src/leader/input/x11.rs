@@ -11,7 +11,7 @@ use x11rb::protocol::Event;
 use x11rb::protocol::xinput::{ConnectionExt as _, Device, EventMask, XIEventMask};
 use x11rb::protocol::xkb::{
     BoolCtrl, ConnectionExt as _, EventType, Group, ID, KeySymMap, KeyType, MapPart, NameDetail,
-    PerClientFlag, SelectEventsAux,
+    PerClientFlag, SelectEventsAux, SelectEventsAuxStateNotify, StatePart,
 };
 use x11rb::protocol::xproto::{
     Allow, Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt, GrabMode, GrabStatus,
@@ -280,11 +280,10 @@ struct XkbLockState {
 }
 
 impl XkbLockState {
-    fn from_event_state(state: KeyButMask, lock_mask: u8) -> Self {
-        let bits = u16::from(state);
+    fn from_event_state(state: KeyButMask, lock_mask: u8, group: u8) -> Self {
         Self {
-            mods: (bits as u8) & lock_mask,
-            group: ((bits >> 13) & 0x3) as u8,
+            mods: (u16::from(state) as u8) & lock_mask,
+            group,
         }
     }
 }
@@ -415,6 +414,9 @@ struct Keyboard {
     modifier_masks: BTreeMap<u8, u16>,
     locks: Vec<ModMask>,
     lock_mask: u8,
+    /// The locked layout as of the last event read. Events caught by a grab
+    /// don't say which layout is on.
+    group: u8,
     /// Keys pressed through XTEST and not released there yet.
     replayed: RefCell<BTreeSet<u8>>,
 }
@@ -426,7 +428,11 @@ impl Keyboard {
         if !enable_detectable_repeat(&connection)? {
             return Err("The X server lacks detectable keyboard repeat.".into());
         }
-        watch_keymap(&connection, EventType::MAP_NOTIFY)?;
+        watch_keymap(
+            &connection,
+            EventType::MAP_NOTIFY | EventType::NEW_KEYBOARD_NOTIFY,
+        )?;
+        watch_layout(&connection)?;
         let root = connection.setup().roots[screen].root;
         let mut keyboard = Self {
             connection,
@@ -438,6 +444,7 @@ impl Keyboard {
             modifier_masks: BTreeMap::new(),
             locks: Vec::new(),
             lock_mask: 0,
+            group: 0,
             replayed: RefCell::default(),
         };
         keyboard.read_mapping()?;
@@ -472,6 +479,8 @@ impl Keyboard {
         let names = conn
             .xkb_get_names(u16::from(ID::USE_CORE_KBD), NameDetail::KEY_NAMES)?
             .reply()?;
+        let state = conn.xkb_get_state(u16::from(ID::USE_CORE_KBD))?.reply()?;
+        self.group = u8::from(state.locked_group);
         self.names = (names.first_key..=names.max_key_code)
             .zip(names.value_list.key_names.unwrap_or_default())
             .map(|(key, name)| (name.name, key))
@@ -530,13 +539,28 @@ impl Keyboard {
         Ok(())
     }
 
+    fn locks_at(&self, event: KeyPressEvent) -> XkbLockState {
+        XkbLockState::from_event_state(event.state, self.lock_mask, self.group)
+    }
+
+    fn state_with_layout(&self, event: KeyPressEvent) -> u16 {
+        const LAYOUT: u16 = 0x6000;
+        let state = u16::from(event.state);
+        if state & LAYOUT == 0 {
+            state | u16::from(self.group & 3) << 13
+        } else {
+            state
+        }
+    }
+
     fn state_without(&self, trigger: u8, state: KeyButMask) -> KeyButMask {
         let trigger_mods = self.modifier_masks.get(&trigger).copied().unwrap_or(0);
         KeyButMask::from(u16::from(state) & !(trigger_mods & !u16::from(self.lock_mask)))
     }
 
     fn typed(&self, event: KeyPressEvent, trigger: u8) -> Option<char> {
-        let state = u16::from(self.state_without(trigger, event.state));
+        let state = self.state_with_layout(event);
+        let state = u16::from(self.state_without(trigger, KeyButMask::from(state)));
         let symbol = keysym(self.symbols.get(&event.detail)?, &self.types, state)?;
         self.character(symbol, state)
     }
@@ -598,7 +622,7 @@ impl Keyboard {
         if let Some(key) = map.syms.iter().find_map(|&symbol| numpad_key(symbol)) {
             return Some((key, false));
         }
-        let state = u16::from(event.state) & !u16::from(ModMask::LOCK);
+        let state = self.state_with_layout(event) & !u16::from(ModMask::LOCK);
         let symbol = keysym(map, &self.types, state)?;
         if let Some(key) = named_menu_key(symbol) {
             return Some((key, false));
@@ -1854,7 +1878,13 @@ fn run(driver: &Driver) -> Result<()> {
                     let _ = remember_active_window(&keyboard, event.atom);
                     continue;
                 }
-                Event::MappingNotify(_) | Event::XkbMapNotify(_) => {
+                Event::XkbStateNotify(event) => {
+                    keyboard.group = u8::from(event.locked_group);
+                    continue;
+                }
+                Event::MappingNotify(_)
+                | Event::XkbMapNotify(_)
+                | Event::XkbNewKeyboardNotify(_) => {
                     if let Some(mut capture) = capture.take() {
                         keyboard.replay_hyper(driver, &mut capture, None, &grabbed, &mut queue)?;
                     }
@@ -1929,7 +1959,7 @@ fn run(driver: &Driver) -> Result<()> {
                     drop(rules);
                     let mut held = HyperCapture {
                         source: event.detail,
-                        locks: XkbLockState::from_event_state(event.state, keyboard.lock_mask),
+                        locks: keyboard.locks_at(event),
                         gate: HyperGate::default(),
                         muted: BTreeSet::new(),
                         generation: 0,
@@ -1986,10 +2016,7 @@ fn run(driver: &Driver) -> Result<()> {
             );
             match response.decision {
                 Decision::Defer => {
-                    original = Some((
-                        event.detail,
-                        XkbLockState::from_event_state(event.state, keyboard.lock_mask),
-                    ));
+                    original = Some((event.detail, keyboard.locks_at(event)));
                     keyboard.take_keyboard_sync(event.time)?;
                     keyboard
                         .connection
@@ -2199,6 +2226,24 @@ pub(crate) fn watch_keymap(connection: &RustConnection, events: EventType) -> Re
     Ok(())
 }
 
+fn watch_layout(connection: &RustConnection) -> Result<()> {
+    let layout = StatePart::GROUP_LOCK;
+    connection
+        .xkb_select_events(
+            u16::from(ID::USE_CORE_KBD),
+            EventType::default(),
+            EventType::default(),
+            MapPart::default(),
+            MapPart::default(),
+            &SelectEventsAux::new().state_notify(SelectEventsAuxStateNotify {
+                affect_state: layout,
+                state_details: layout,
+            }),
+        )?
+        .check()?;
+    Ok(())
+}
+
 pub(crate) fn enable_detectable_repeat(conn: &RustConnection) -> Result<bool> {
     if !conn.xkb_use_extension(1, 0)?.reply()?.supported {
         return Ok(false);
@@ -2372,11 +2417,11 @@ mod tests {
     }
 
     #[test]
-    fn xkb_lock_state_extracts_locks_and_group_from_event_state() {
+    fn xkb_lock_state_takes_locks_from_the_event_and_the_layout_it_is_given() {
         let mask = u16::from(ModMask::LOCK | ModMask::M2) as u8;
-        let state = KeyButMask::from(u16::from(ModMask::LOCK | ModMask::SHIFT) | (2_u16 << 13));
+        let state = KeyButMask::from(u16::from(ModMask::LOCK | ModMask::SHIFT));
         assert_eq!(
-            XkbLockState::from_event_state(state, mask),
+            XkbLockState::from_event_state(state, mask, 2),
             XkbLockState {
                 mods: u16::from(ModMask::LOCK) as u8,
                 group: 2,
@@ -2493,7 +2538,7 @@ mod tests {
                 }
             };
             assert_eq!(lead.detail, tab);
-            let initial_state = XkbLockState::from_event_state(lead.state, keyboard.lock_mask);
+            let initial_state = keyboard.locks_at(lead);
             keyboard
                 .connection
                 .allow_events(Allow::SYNC_KEYBOARD, lead.time)
@@ -2641,7 +2686,7 @@ mod tests {
                 break lead;
             }
         };
-        let initial_state = XkbLockState::from_event_state(lead.state, keyboard.lock_mask);
+        let initial_state = keyboard.locks_at(lead);
         keyboard.take_keyboard_sync(lead.time).unwrap();
         keyboard
             .connection
@@ -2709,7 +2754,7 @@ mod tests {
                 break lead;
             }
         };
-        let initial_state = XkbLockState::from_event_state(lead.state, keyboard.lock_mask);
+        let initial_state = keyboard.locks_at(lead);
         keyboard.take_keyboard_sync(lead.time).unwrap();
         keyboard
             .connection
@@ -2954,7 +2999,7 @@ mod tests {
                 break lead;
             }
         };
-        let initial_state = XkbLockState::from_event_state(lead.state, keyboard.lock_mask);
+        let initial_state = keyboard.locks_at(lead);
         let defer = gate.decide(
             KeyEvent {
                 key: u32::from(lead.detail),
@@ -3153,7 +3198,7 @@ mod tests {
             }
         };
         assert!(!keyboard.other_keys_down(lead.detail).unwrap());
-        let initial_state = XkbLockState::from_event_state(lead.state, keyboard.lock_mask);
+        let initial_state = keyboard.locks_at(lead);
         let defer = gate.decide(event(lead.detail, true), Some(&hold_super), now);
         assert_eq!(defer.decision, Decision::Defer);
         keyboard.take_keyboard_sync(lead.time).unwrap();
@@ -3466,7 +3511,7 @@ mod tests {
                     tap: HyperTap::None
                 }
             );
-            let locks = XkbLockState::from_event_state(event.state, keyboard.lock_mask);
+            let locks = keyboard.locks_at(event);
             keyboard.take_keyboard_sync(event.time).unwrap();
             keyboard.restore_xkb_state(locks).unwrap();
             keyboard

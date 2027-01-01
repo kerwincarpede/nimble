@@ -8,6 +8,8 @@ mod macos;
 #[cfg(any(target_os = "linux", test))]
 mod readers;
 #[cfg(target_os = "linux")]
+mod selection;
+#[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "windows")]
 mod windows;

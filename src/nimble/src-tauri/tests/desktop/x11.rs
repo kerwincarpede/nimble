@@ -8,6 +8,7 @@ use x11rb::{
             self, ConnectionExt as _, DEVICE_KEY_PRESS_EVENT, DEVICE_KEY_RELEASE_EVENT, Device,
             DeviceType, InputStateData,
         },
+        xkb::{self, ConnectionExt as _, Group},
         xproto::{
             AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ButtonIndex,
             ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _,
@@ -942,6 +943,28 @@ impl System {
         Ok(())
     }
 
+    pub fn lock_layout(&self, group: Group) -> Result<(), String> {
+        self.conn
+            .xkb_use_extension(1, 0)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        self.conn
+            .xkb_latch_lock_state(
+                u16::from(xkb::ID::USE_CORE_KBD),
+                ModMask::default(),
+                ModMask::default(),
+                true,
+                group,
+                ModMask::default(),
+                false,
+                0,
+            )
+            .map_err(text)?
+            .check()
+            .map_err(text)
+    }
+
     fn key_code(&self, key: &str) -> Result<u8, String> {
         let symbol = match key {
             "F2" => 0xffbf,
@@ -958,6 +981,7 @@ impl System {
             "Control" => 0xffe3,
             "Shift" => 0xffe1,
             "Numpad1" => 0xffb1,
+            "Home" => 0xff50,
             letter if matches!(letter.as_bytes(), [b'A'..=b'Z']) => {
                 u32::from(letter.as_bytes()[0].to_ascii_lowercase())
             }

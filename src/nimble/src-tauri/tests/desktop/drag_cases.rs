@@ -17,7 +17,7 @@ use crate::{
 const TOLERANCE: u32 = 3;
 const TITLE_BAR: i32 = 12;
 const GAP: i32 = 8;
-const LONGER_THAN_A_CHECK: Duration = Duration::from_millis(1700);
+pub const LONGER_THAN_A_CHECK: Duration = Duration::from_millis(1700);
 
 pub fn lasts(what: &str, mut check: impl FnMut() -> Result<bool, String>) -> Result<(), String> {
     let end = Instant::now() + LONGER_THAN_A_CHECK;

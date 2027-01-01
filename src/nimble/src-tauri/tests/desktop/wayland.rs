@@ -302,11 +302,9 @@ pub fn desktop_keys(
     .map(drop)
 }
 
-pub fn border_drag(
-    shell: &dyn Shell,
-    beyond: i32,
-    drag: fn((i32, i32), (i32, i32)) -> Result<(), String>,
-) -> Result<(), String> {
+type Drag = fn((i32, i32), (i32, i32)) -> Result<(), String>;
+
+pub fn border_drag(shell: &dyn Shell, beyond: i32, drag: Drag) -> Result<(), String> {
     const BY: i32 = 120;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_shell_windows(shell, 2)?;
@@ -1073,6 +1071,30 @@ pub fn snippet_read_only_by_clipboard_managers(shell: &dyn Shell) -> Result<(), 
         if field["text"] != "" {
             return Err(format!("The text field reports {field}."));
         }
+    }
+    Ok(())
+}
+
+pub fn snippet_over_selected_text(
+    shell: &dyn Shell,
+    select: impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let (mut nimble, mut windows) = snippet_window(shell, &[])?;
+    windows.tell("focus-field 1")?;
+    copy_first(shell, &mut windows)?;
+    std::thread::sleep(NIMBLE_GETS_ITS_KEYBOARD);
+    let paste = json!({ "kind": "pasteSnippet", "name": SNIPPET, "leaveMs": 0 });
+    for _ in 0..2 {
+        nimble.leader(paste.clone())?;
+        contains(shell, &mut windows, "abcd")?;
+        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
+        wait_until("the clipboard holds what it did before", || {
+            holds(&mut windows, BEFORE)
+        })
+        .map_err(|error| explain(shell, &error))?;
+        windows.tell("focus-field 1")?;
+        select()?;
+        std::thread::sleep(CLIPBOARD_IS_GIVEN_BACK);
     }
     Ok(())
 }

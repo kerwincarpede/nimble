@@ -31,6 +31,14 @@ pub const CASES: &[(&str, Case)] = &[
             on_sway(wayland::snippet_paste_beside_a_clipboard_manager)
         },
     ),
+    ("Sway: a snippet replaces the selected text", || {
+        let _keyboard = KeyboardLeftPluggedIn::new()?;
+        on_sway(|shell| {
+            wayland::snippet_over_selected_text(shell, || {
+                wtype(&["-M", "shift", "-k", "Home", "-m", "shift"])
+            })
+        })
+    }),
     (
         "Sway: a snippet stays copied when only clipboard managers read it",
         || {
@@ -835,14 +843,19 @@ const MS_UNTIL_WINDOW_GETS_KEYBOARD: &str = "300";
 
 /// A key through the virtual keyboard protocol.
 fn key(name: &str) -> Result<(), String> {
+    wtype(&["-k", name])
+}
+
+fn wtype(args: &[&str]) -> Result<(), String> {
     let status = Command::new("wtype")
-        .args(["-s", MS_UNTIL_WINDOW_GETS_KEYBOARD, "-k", name])
+        .args(["-s", MS_UNTIL_WINDOW_GETS_KEYBOARD])
+        .args(args)
         .status()
         .map_err(|error| format!("Could not run wtype. {error}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("wtype could not press {name}."))
+        Err(format!("wtype could not press {args:?}."))
     }
 }
 

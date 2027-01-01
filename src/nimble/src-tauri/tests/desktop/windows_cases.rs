@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::{
     cases::{shown_bars, tiled},
-    drag_cases::lasts,
+    drag_cases::{LONGER_THAN_A_CHECK, lasts},
     session::{Nimble, OTHER_WINDOW, settled, title, wait_until, wait_within},
     system::{System, has_taskbar},
 };
