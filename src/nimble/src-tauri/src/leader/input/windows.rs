@@ -1031,7 +1031,8 @@ impl Hook {
             return Some(Output::Consume(Vec::new()));
         }
         let menu = self.active_menu()?;
-        if self.gate.swallowed.contains(&key) || self.hyper.source == Some(key) {
+        let leader = self.gate.holding.as_ref().map(|holding| holding.key);
+        if self.gate.swallowed.contains(&key) || [self.hyper.source, leader].contains(&Some(key)) {
             return None;
         }
         if !down {
@@ -1306,6 +1307,7 @@ mod tests {
     use crate::leader::hyper::QuickPress;
     use crate::leader::input::typing::Typing;
     use crate::leader::input::{HyperRuntime, NativeInput};
+    use crate::leader::lock;
     use crate::leader::model::{LeaderTrigger, TriggerMode};
     use std::sync::{Arc, mpsc};
 
@@ -1616,6 +1618,65 @@ mod tests {
         };
         assert!(replay.is_empty());
         assert_eq!(hook.hyper.source, None);
+        assert!(matches!(
+            hook.event(cut, |_| false),
+            Output::Native(Decision::Pass, None)
+        ));
+    }
+
+    #[test]
+    fn a_leader_held_through_its_menu_runs_cut_after_cut_once_the_menu_closes() {
+        let trigger = LeaderTrigger {
+            mode: TriggerMode::Hold,
+            ..tap_trigger("main", "F9")
+        };
+        let (mut hook, _) = test_hook(None, &[trigger]);
+        let (send, chosen) = mpsc::channel();
+        hook.driver.choose = Arc::new(move |path, key, _| {
+            let _ = send.send((path, key));
+        });
+        lock(&hook.driver.input.rules)
+            .chords
+            .insert(vec!["main".into()], HashSet::from(["n".into()]));
+        let leader = key_press(VIRTUAL_KEY(0x78), 0x43);
+        let cut = key_press(VIRTUAL_KEY(0x4e), 0x31);
+        let leader_down = |key| key == encoded(leader);
+        assert!(matches!(
+            hook.event(leader, |_| false),
+            Output::Native(Decision::Defer, None)
+        ));
+        hook.driver.expire(&mut hook.gate);
+
+        hook.driver.input.menu(true);
+        open_menu(&hook);
+        hook.sync();
+        assert!(matches!(
+            hook.event(leader, leader_down),
+            Output::Native(Decision::Consume, None)
+        ));
+        assert_swallowed(hook.event(cut, leader_down));
+        assert_swallowed(hook.event(key_release(cut), leader_down));
+        assert_eq!(chosen.try_recv(), Err(mpsc::TryRecvError::Empty));
+
+        hook.driver.input.menu(false);
+        hook.driver.input.desktop_menu.clear();
+        hook.sync();
+        for _ in 0..2 {
+            for event in [cut, key_release(cut)] {
+                assert!(matches!(
+                    hook.event(event, leader_down),
+                    Output::Native(Decision::Consume, None)
+                ));
+            }
+            assert_eq!(
+                chosen.try_recv().unwrap(),
+                (vec!["main".to_string()], "n".to_string())
+            );
+        }
+        assert!(matches!(
+            hook.event(key_release(leader), |_| false),
+            Output::Native(Decision::Consume, None)
+        ));
         assert!(matches!(
             hook.event(cut, |_| false),
             Output::Native(Decision::Pass, None)

@@ -1039,6 +1039,10 @@ async fn paste_after_the_menu(
                 && !(state.native.menu_keys_given_back(CLOSE_LIMIT)
                     && state.native.hyper_let_go(HYPER_LIMIT));
         #[cfg(target_os = "linux")]
+        if session == input::Session::X11 {
+            state.native.end_hold_on_x11();
+        }
+        #[cfg(target_os = "linux")]
         let _paused = (session == input::Session::X11
             && state
                 .native

@@ -530,9 +530,13 @@ impl Keyboard {
         Ok(())
     }
 
-    fn typed(&self, event: KeyPressEvent, trigger: u8) -> Option<char> {
+    fn state_without(&self, trigger: u8, state: KeyButMask) -> KeyButMask {
         let trigger_mods = self.modifier_masks.get(&trigger).copied().unwrap_or(0);
-        let state = u16::from(event.state) & !(trigger_mods & !u16::from(self.lock_mask));
+        KeyButMask::from(u16::from(state) & !(trigger_mods & !u16::from(self.lock_mask)))
+    }
+
+    fn typed(&self, event: KeyPressEvent, trigger: u8) -> Option<char> {
+        let state = u16::from(self.state_without(trigger, event.state));
         keysym(self.symbols.get(&event.detail)?, &self.types, state).and_then(keysym_char)
     }
 
@@ -1403,6 +1407,17 @@ fn select_pointer_events(keyboard: &Keyboard, events: XIEventMask) -> Result<()>
     Ok(())
 }
 
+fn holds_leader(gate: &InputGate, trigger: u8) -> bool {
+    gate.holding
+        .as_ref()
+        .is_some_and(|holding| holding.key == u32::from(trigger))
+}
+
+fn let_go_in_menu(gate: &mut InputGate, key: u8) -> bool {
+    let key = u32::from(key);
+    gate.swallowed.remove(&key) || gate.holding.take_if(|holding| holding.key == key).is_some()
+}
+
 /// Long enough for an app that briefly holds the keyboard, such as a window
 /// switcher, to let go. The menu takes focus after this.
 const CAPTURE_WAIT: Duration = Duration::from_millis(500);
@@ -1440,6 +1455,7 @@ struct MenuGrab {
     menu: Menu,
     pressed: BTreeSet<u8>,
     preheld: BTreeSet<u8>,
+    consumed: Vec<u8>,
     locks: XkbLockState,
     activity: Instant,
     _taken: TakenKeys,
@@ -1505,6 +1521,7 @@ impl MenuGrab {
             menu,
             pressed: BTreeSet::new(),
             preheld,
+            consumed: Vec::new(),
             locks: XkbLockState {
                 mods: u16::from(state.locked_mods) as u8,
                 group: u8::from(state.locked_group),
@@ -1604,6 +1621,39 @@ impl MenuGrab {
         Ok(keyboard.connection.get_input_focus()?.reply()?.focus as usize != foreground)
     }
 
+    fn end_hold(mut self, gate: &mut InputGate, original: &mut Option<(u8, XkbLockState)>) -> Self {
+        self.consumed = match original.take() {
+            Some((leader, _)) => take_consumed(gate, leader),
+            None => gate.swallowed.drain().map(|key| key as u8).collect(),
+        };
+        self
+    }
+
+    fn keep_hold(
+        self,
+        keyboard: &Keyboard,
+        gate: &mut InputGate,
+        original: &mut Option<(u8, XkbLockState)>,
+    ) -> Result<Option<Self>> {
+        let conn = &keyboard.connection;
+        let keys = conn.query_keymap()?.reply()?.keys;
+        let Some((_, locks)) = original
+            .as_mut()
+            .filter(|(leader, _)| holds_leader(gate, *leader) && is_down(&keys, *leader))
+        else {
+            return Ok(Some(self.end_hold(gate, original)));
+        };
+        watch_pointer(keyboard, false)?;
+        keyboard.restore_xkb_state(self.locks)?;
+        keyboard.take_keyboard_sync(CURRENT_TIME)?;
+        conn.allow_events(Allow::SYNC_KEYBOARD, CURRENT_TIME)?
+            .check()?;
+        *locks = self.locks;
+        gate.swallowed
+            .extend(self.pressed.iter().copied().map(u32::from));
+        Ok(None)
+    }
+
     fn release(
         mut self,
         keyboard: &Keyboard,
@@ -1616,6 +1666,7 @@ impl MenuGrab {
         if let Some(edge) = shell {
             self.pressed
                 .retain(|key| *key != edge.key && !keyboard.modifier_masks.contains_key(key));
+            self.pressed.extend(self.consumed);
             let muted: Vec<_> = self.pressed.into_iter().collect();
             if let Some(key) = hyper {
                 keyboard.ungrab_hyper(key)?;
@@ -1626,6 +1677,7 @@ impl MenuGrab {
             }
             return result;
         }
+        self.pressed.extend(self.consumed);
         let conn = &keyboard.connection;
         with_server_held(keyboard, || {
             let mut buffered = BufferedKeys::default();
@@ -1688,11 +1740,14 @@ fn run(driver: &Driver) -> Result<()> {
                 menu.id == grab.menu.id && matches!(menu.capture, Capture::Active { .. })
             })
         }) && let Some(grab) = menu_grab.take()
+            && let Some(grab) = grab.keep_hold(&keyboard, &mut gate, &mut original)?
         {
             grab.release(&keyboard, &grabbed, installed_hyper, None, &mut queue)?;
         }
         if let Some(menu) = requested.filter(|menu| menu.capture == Capture::Pending) {
-            if let Some((first, initial_state)) = original.take() {
+            if let Some((first, initial_state)) = original.take_if(|(key, _)| {
+                !(pointer_available && lifted.is_empty() && holds_leader(&gate, *key))
+            }) {
                 let muted = take_consumed(&mut gate, first);
                 let lifted = std::mem::take(&mut lifted);
                 keyboard.finish_hold(&grabbed, &muted, initial_state, lifted, &mut queue)?;
@@ -1702,7 +1757,19 @@ fn run(driver: &Driver) -> Result<()> {
             }
             if pointer_available {
                 menu_grab = MenuGrab::start(&keyboard, driver, menu)?;
-                if menu_grab.is_none() {
+                if menu_grab.is_some() {
+                    watching_clicks = false;
+                } else {
+                    if let Some((first, initial_state)) = original.take() {
+                        let muted = take_consumed(&mut gate, first);
+                        keyboard.finish_hold(
+                            &grabbed,
+                            &muted,
+                            initial_state,
+                            Vec::new(),
+                            &mut queue,
+                        )?;
+                    }
                     let mut wait = match menu_wait.take().filter(|wait| wait.id == menu.id) {
                         Some(wait) => wait,
                         None => MenuWait::new(&keyboard, menu.id)?,
@@ -1741,7 +1808,10 @@ fn run(driver: &Driver) -> Result<()> {
                             && !grab.pointer_is_inside(&keyboard).unwrap_or(false)
                         {
                             driver.close_menu(grab.menu.id);
-                            if let Some(grab) = menu_grab.take() {
+                            if let Some(grab) = menu_grab.take()
+                                && let Some(grab) =
+                                    grab.keep_hold(&keyboard, &mut gate, &mut original)?
+                            {
                                 grab.release(
                                     &keyboard,
                                     &grabbed,
@@ -1796,13 +1866,33 @@ fn run(driver: &Driver) -> Result<()> {
                 continue;
             }
             if let Some(grab) = &mut menu_grab {
+                if !down
+                    && event.response_type & 0x80 == 0
+                    && let_go_in_menu(&mut gate, event.detail)
+                {
+                    grab.activity = Instant::now();
+                    grab.preheld.remove(&event.detail);
+                    original.take_if(|(key, _)| *key == event.detail);
+                    continue;
+                }
+                let event = KeyPressEvent {
+                    state: original.map_or(event.state, |(leader, _)| {
+                        keyboard.state_without(leader, event.state)
+                    }),
+                    ..event
+                };
                 let shell = match grab.key(&keyboard, driver, event, down) {
                     MenuKeyResult::Continue => continue,
                     MenuKeyResult::Dismiss => None,
                     MenuKeyResult::DesktopShortcut(edge) => Some(edge),
                 };
                 driver.close_menu(grab.menu.id);
-                if let Some(grab) = menu_grab.take() {
+                if let Some(grab) = menu_grab.take()
+                    && let Some(grab) = match shell {
+                        Some(_) => Some(grab.end_hold(&mut gate, &mut original)),
+                        None => grab.keep_hold(&keyboard, &mut gate, &mut original)?,
+                    }
+                {
                     grab.release(&keyboard, &grabbed, installed_hyper, shell, &mut queue)?;
                 }
                 continue;
@@ -1978,13 +2068,15 @@ fn run(driver: &Driver) -> Result<()> {
             && (grab.expired(Instant::now()) || grab.focus_changed(&keyboard)?)
         {
             driver.close_menu(grab.menu.id);
-            if let Some(grab) = menu_grab.take() {
+            if let Some(grab) = menu_grab.take()
+                && let Some(grab) = grab.keep_hold(&keyboard, &mut gate, &mut original)?
+            {
                 grab.release(&keyboard, &grabbed, installed_hyper, None, &mut queue)?;
             }
         }
         let (path, generation) = driver.expire(&mut gate);
-        if let Some((key, initial_state)) =
-            original.filter(|(key, _)| gate.swallowed.contains(&u32::from(*key)))
+        if let Some((key, initial_state)) = original
+            .filter(|(key, _)| menu_grab.is_none() && gate.swallowed.contains(&u32::from(*key)))
         {
             let muted = take_consumed(&mut gate, key);
             let lifted = std::mem::take(&mut lifted);
@@ -2119,6 +2211,31 @@ mod tests {
     fn tab_says_when_shift_is_held() {
         assert_eq!(named_menu_key(0xff09).as_deref(), Some("Tab"));
         assert_eq!(named_menu_key(0xfe20).as_deref(), Some("Shift+Tab"));
+    }
+
+    #[test]
+    fn a_leader_let_go_in_its_menu_is_no_longer_held_and_a_menu_key_is() {
+        const LEADER: u8 = 76;
+        const CUT: u8 = 38;
+        let mut gate = InputGate {
+            holding: Some(super::super::Holding {
+                key: u32::from(LEADER),
+                app_has_key: false,
+                root: vec!["main".into()],
+                path: vec!["main".into()],
+                in_menu: true,
+                yielded: false,
+            }),
+            ..InputGate::default()
+        };
+        assert!(!let_go_in_menu(&mut gate, CUT));
+        assert!(holds_leader(&gate, LEADER));
+        gate.swallowed.insert(u32::from(CUT));
+        assert!(let_go_in_menu(&mut gate, CUT));
+        assert!(holds_leader(&gate, LEADER));
+        assert!(let_go_in_menu(&mut gate, LEADER));
+        assert!(!holds_leader(&gate, LEADER));
+        assert!(!let_go_in_menu(&mut gate, LEADER));
     }
 
     #[test]

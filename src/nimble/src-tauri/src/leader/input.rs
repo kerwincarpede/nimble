@@ -86,15 +86,15 @@ struct Rules {
 
 impl Rules {
     fn hold_generation(&self) -> u64 {
-        if cfg!(target_os = "macos") {
-            self.hyper_generation()
-        } else {
-            self.cancelled
-        }
+        self.cancelled - self.menu_changes
     }
 
     fn hyper_generation(&self) -> u64 {
-        self.cancelled - self.menu_changes
+        if cfg!(target_os = "linux") {
+            self.cancelled
+        } else {
+            self.hold_generation()
+        }
     }
 }
 
@@ -329,6 +329,21 @@ impl NativeInput {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn end_hold_on_x11(&self) {
+        if !self.capability().available {
+            return;
+        }
+        let version = {
+            let mut rules = lock(&self.rules);
+            rules.version += 1;
+            rules.cancelled += 1;
+            rules.version
+        };
+        self.wake_native();
+        let _ = self.wait_for_x11(version);
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn menu_keys_given_back(&self, limit: Duration) -> bool {
         self.x11_menu_keys.given_back(limit)
     }
@@ -511,9 +526,7 @@ impl NativeInput {
             let mut rules = lock(&self.rules);
             rules.menu_open = open;
             rules.cancelled += 1;
-            if cfg!(any(target_os = "macos", target_os = "windows")) {
-                rules.menu_changes += 1;
-            }
+            rules.menu_changes += 1;
         }
         self.wake_native();
     }
@@ -1136,11 +1149,7 @@ impl InputGate {
         }
         let pending = self.pending.take()?;
         let path = pending.path.clone();
-        if cfg!(target_os = "macos") {
-            self.holding = Some(Holding::new(pending, true));
-        } else {
-            self.swallowed.insert(pending.key);
-        }
+        self.holding = Some(Holding::new(pending, true));
         Some(path)
     }
 
@@ -2302,6 +2311,61 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn a_held_leader_runs_cut_after_cut_once_its_menu_has_opened() {
+        use Decision::{Consume, Defer, Pass};
+        let input = NativeInput::default();
+        input.configure(&[trigger(TriggerMode::Hold)]);
+        input.set_chords([(vec!["a".to_owned()], ["m".to_owned()].into())].into());
+        let chosen: Arc<Mutex<Vec<_>>> = Arc::default();
+        let driver = Driver {
+            input: input.clone(),
+            activate: {
+                let input = input.clone();
+                Arc::new(move |_, _, _| input.menu(true))
+            },
+            choose: {
+                let (input, chosen) = (input.clone(), chosen.clone());
+                Arc::new(move |path, key, generation| {
+                    assert!(input.hold_is_current(generation));
+                    lock(&chosen).push((path, key));
+                })
+            },
+            notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
+            #[cfg(target_os = "macos")]
+            secure_input: Arc::new(|_| {}),
+        };
+        let mut gate = InputGate::default();
+        let decide = |gate: &mut InputGate, event: KeyEvent| driver.event(gate, event).0.decision;
+        assert_eq!(decide(&mut gate, key(0, true)), Defer);
+        gate.pending.as_mut().unwrap().deadline = Some(Instant::now());
+        let (path, generation) = driver.expire(&mut gate);
+        driver.open(path, generation);
+        assert!(input.menu_is_open());
+        for text in ['m', 'x'] {
+            assert_eq!(decide(&mut gate, typing(1, true, text)), Pass, "{text}");
+            decide(&mut gate, typing(1, false, text));
+        }
+        input.menu(false);
+        for _ in 0..3 {
+            assert_eq!(decide(&mut gate, typing(1, true, 'm')), Consume);
+            assert_eq!(decide(&mut gate, typing(1, false, 'm')), Consume);
+        }
+        assert_eq!(
+            *lock(&chosen),
+            vec![(vec!["a".to_owned()], "m".to_owned()); 3]
+        );
+        assert_eq!(decide(&mut gate, typing(2, true, 'x')), Pass);
+        decide(&mut gate, typing(2, false, 'x'));
+        input.pause(true);
+        assert_eq!(decide(&mut gate, typing(1, true, 'm')), Pass);
+        assert_eq!(decide(&mut gate, key(0, false)), Consume);
     }
 
     #[cfg(target_os = "macos")]
