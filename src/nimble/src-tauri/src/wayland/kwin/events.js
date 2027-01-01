@@ -14,11 +14,11 @@ function follow(window) {
     else changed();
   });
   let resizing = false;
-  window.interactiveMoveResizeStarted.connect(() => {
+  if (window.interactiveMoveResizeStarted) window.interactiveMoveResizeStarted.connect(() => {
     resizing = window.resize;
     if (resizing) tell('Resized', [number(window), true]);
   });
-  window.interactiveMoveResizeFinished.connect(() => {
+  if (window.interactiveMoveResizeFinished) window.interactiveMoveResizeFinished.connect(() => {
     if (resizing) tell('Resized', [number(window), false]);
     resizing = false;
   });
