@@ -841,6 +841,25 @@ describe("captureItems", () => {
     expect(bothSaved.layouts![0].placements.map((p) => p.title)).toEqual(["Notes", "Docs", "Renamed"]);
   });
 
+  it("gives an app's untitled place to one of its windows when it gains a second one", () => {
+    const single = { ...open, windows: [open.windows[0]] };
+    const saved = mergeCapturedWindows({ id: "work", name: "Work", items: [] }, single, new Set(["w1"]), "linux", false);
+    const [untitled] = saved.layouts![0].placements;
+    expect(untitled.title).toBe("");
+    for (const [chosen, titles] of [[["w1", "w2"], ["Docs", "Notes"]], [["w1"], ["Docs"]], [["w2"], ["Notes"]]]) {
+      for (const assignments of [false, true]) {
+        const { layouts } = mergeCapturedWindows(saved, open, new Set(chosen), "linux", assignments);
+        expect(layouts![0].placements.map(({ title }) => title)).toEqual(titles);
+        expect(layouts![0].placements[0].id).toBe(untitled.id);
+        expect(ambiguousPlacements(saved, layouts![0]).size).toBe(0);
+      }
+    }
+    const broken = mergeCapturedWindows(saved, open, new Set(["w1", "w2"]), "linux", false);
+    broken.layouts![0].placements.unshift({ ...untitled, id: "left-over" });
+    const mended = mergeCapturedWindows(broken, open, new Set(["w1", "w2"]), "linux", false);
+    expect(mended.layouts![0].placements.map(({ title }) => title)).toEqual(["Docs", "Notes"]);
+  });
+
   it("moves an app's only place to its only window after the title changes", () => {
     const profile: Profile = { id: "work", name: "Work", ...captureItems(open, new Set(["w2"]), "linux") };
     const [saved] = profile.layouts![0].placements;
@@ -889,5 +908,15 @@ describe("folder windows", () => {
     const merged = mergeCapturedWindows(bench, open, new Set(["w1", "w2"]), "macos", false);
     expect(merged.items).toHaveLength(2);
     expect(merged.layouts?.[0].placements.map(({ id, title, rect }) => [id, title, rect.x, rect.width])).toEqual([["one", "", 0, 100], ["two", "", 50, 50]]);
+  });
+
+  it("drop the editor's own untitled place when its only window belongs to a folder", () => {
+    const layout = { platform: "macos" as const, displays: ["d1"], displayWorkAreas: { d1: { x: 0, y: 0, width: 100, height: 100 } }, placements: [place("editor")] };
+    const bench = { id: "b", name: "B", items: [item("editor"), item("two", "/dev/two")], layouts: [layout] };
+    const open = { available: true, reason: null, displays: [{ id: "d1", name: "Main", primary: true, workArea: { x: 0, y: 0, width: 100, height: 100 } }],
+      windows: [{ id: "w1", app, appName: "Code", title: "b — two", displayId: "d1", rect: { x: 50, y: 0, width: 50, height: 100 } }] };
+    const alone = mergeCapturedWindows(bench, open, new Set(["w1"]), "macos", false);
+    expect(alone.layouts![0].placements.map(({ itemId }) => itemId)).toEqual(["two"]);
+    expect(ambiguousPlacements(alone, alone.layouts![0]).size).toBe(0);
   });
 });
