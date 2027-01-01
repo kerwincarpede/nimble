@@ -102,6 +102,7 @@ fn upgrade_folder(
         config::note_restored(store.folder());
         return Ok(());
     }
+    store.check_root_arrived().map_err(|e| e.to_string())?;
     upgrade_files(store, workspace_data)
 }
 
@@ -152,7 +153,7 @@ pub fn retry_upgrade<R: Runtime>(app: &AppHandle<R>) {
     let held = config::held_upgrade(state.store().folder()).is_some();
     match state.retry_upgrade() {
         Some(Ok(revision)) => configuration_replaced(app, &revision),
-        Some(Err(_)) if !held => start_watch(app),
+        Some(Err(_)) if !held || state.includes_unwatched() => start_watch(app),
         _ => {}
     }
 }
@@ -255,6 +256,16 @@ impl RuntimeState {
         upgraded?;
         finish_upgrade(store, &self.app_config, &self.workspace_data);
         store.current_revision().map_err(|e| e.to_string())
+    }
+
+    fn includes_unwatched(&self) -> bool {
+        self.store().uses_includes()
+            && self
+                .watch
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .as_ref()
+                .is_some_and(|watch| !watch.follows_includes())
     }
 
     fn claim_retry(&self) -> bool {
@@ -1735,6 +1746,180 @@ mod tests {
         opened.write("settings", "version = 2\ninclude = [\"keys.toml\"]\n");
         let state = opened.open();
         state.set_setting("theme", json!("light")).unwrap();
+    }
+
+    const PARTS: &[(&str, &str)] = &[
+        (
+            "settings.toml",
+            "version = 2\ninclude = [\"parts/keys.toml\", { path = \"tiling.toml\", into = \"tiling\" }]\n[settings]\ntheme = \"dark\"\n",
+        ),
+        ("parts/keys.toml", "[leaders.main]\nname = \"Main\"\n"),
+        ("tiling.toml", "version = 1\ninner = 6\n"),
+    ];
+
+    fn arrive(folder: &Path, names: &[&str]) {
+        for name in names {
+            let text = PARTS
+                .iter()
+                .find(|(part, _)| part == name)
+                .map_or("", |(_, text)| text);
+            let path = folder.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    fn tree(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap().filter_map(Result::ok) {
+            if entry.path().is_dir() {
+                files.extend(tree(&entry.path()));
+            } else {
+                files.push((entry.path(), std::fs::read(entry.path()).unwrap()));
+            }
+        }
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn a_first_start_waits_for_the_settings_file_of_a_folder_still_syncing() {
+        for arrived in [
+            &["parts/keys.toml"][..],
+            &["parts/keys.toml", "tiling.toml"],
+            &[".stfolder/marker", "tiling.toml"],
+            &[".stfolder/marker", ".syncthing.settings.toml.tmp"],
+            &[".settings.toml.icloud"],
+        ] {
+            let opened = Opened::new(&[]);
+            arrive(&opened.folder, arrived);
+            let before = tree(&opened.folder);
+            let mut state = opened.open();
+            for restarted in [false, true] {
+                if restarted {
+                    state = opened.open();
+                }
+                let snapshot = state.store().load().unwrap();
+                let reason = snapshot.upgrade_error.expect("the folder is waited for");
+                assert!(reason.contains("no settings.toml"), "{reason}");
+                assert!(reason.contains("still syncing"), "{reason}");
+                assert_eq!(
+                    state.set_setting("theme", json!("light")),
+                    Err(reason.clone())
+                );
+                state.note_displays(&displays());
+                let _ = crate::manager::editor::seed(&state.store(), &opened.local());
+                assert_eq!(state.retry_upgrade(), Some(Err(reason)));
+                assert_eq!(tree(&opened.folder), before, "{arrived:?}");
+            }
+
+            arrive(&opened.folder, &["settings.toml"]);
+            if !arrived.contains(&"parts/keys.toml") || !arrived.contains(&"tiling.toml") {
+                assert!(state.retry_upgrade().unwrap().is_err());
+                assert_eq!(
+                    std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap(),
+                    PARTS[0].1
+                );
+                arrive(&opened.folder, &["parts/keys.toml", "tiling.toml"]);
+            }
+            state.retry_upgrade().unwrap().unwrap();
+            let snapshot = state.store().load().unwrap();
+            assert_eq!(snapshot.upgrade_error, None);
+            assert_eq!(snapshot.document.namespaces["settings"]["theme"], "dark");
+            assert_eq!(snapshot.document.namespaces["tiling"]["inner"], 6);
+            assert_eq!(
+                snapshot.document.namespaces["leader"]["leaders"][0]["name"],
+                "Main"
+            );
+            state.set_setting("theme", json!("light")).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_new_setup_can_be_started_beside_other_files_with_an_empty_configuration() {
+        let opened = Opened::new(&[]);
+        arrive(&opened.folder, &["parts/keys.toml"]);
+        let state = opened.open();
+        assert!(state.set_setting("theme", json!("dark")).is_err());
+        opened.write("settings", "version = 2\n");
+        state.retry_upgrade().unwrap().unwrap();
+        state.set_setting("theme", json!("dark")).unwrap();
+        let namespaces = state.store().load().unwrap().document.namespaces;
+        assert!(!namespaces.contains_key("desks"));
+    }
+
+    #[test]
+    fn a_first_start_beside_unrelated_files_makes_a_new_setup() {
+        let opened = Opened::new(&[]);
+        for name in [
+            ".git/config",
+            ".git/hooks/mine.toml",
+            ".stfolder/marker",
+            ".stversions/settings~20270101.toml",
+            ".stignore",
+            ".DS_Store",
+            "README.md",
+            "presets/studio.toml",
+        ] {
+            arrive(&opened.folder, &[name]);
+        }
+        let state = opened.open();
+        state.set_setting("theme", json!("dark")).unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+    }
+
+    #[test]
+    fn an_earlier_setup_without_a_settings_file_is_still_upgraded_beside_other_files() {
+        let opened = Opened::new(&[("tiling", TILING)]);
+        arrive(&opened.folder, &[".stfolder/marker", "parts/keys.toml"]);
+        opened.legacy().load().unwrap();
+        let state = opened.open();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        let tiling = state.store().read_namespace("tiling").unwrap().unwrap();
+        assert_eq!(tiling["inner"], 8);
+    }
+
+    #[test]
+    fn changing_to_a_folder_still_syncing_copies_nothing_and_keeps_the_current_one() {
+        let opened = Opened::new(&[("settings", "version = 2\n[settings]\ntheme = \"light\"\n")]);
+        let state = opened.open();
+        for arrived in [
+            &["parts/keys.toml"][..],
+            &["parts/keys.toml", "tiling.toml"],
+            &[".stfolder/marker", "tiling.toml"],
+            &[".syncthing.settings.toml.tmp"],
+        ] {
+            let synced = tempfile::tempdir().unwrap();
+            arrive(synced.path(), arrived);
+            let before = tree(synced.path());
+            let error = state.relocate(synced.path()).unwrap_err();
+            assert!(error.contains("no settings.toml"), "{error}");
+            assert_eq!(tree(synced.path()), before, "{arrived:?}");
+            assert_eq!(state.store().folder(), opened.folder);
+            assert_eq!(opened.open().store().folder(), opened.folder);
+
+            arrive(
+                synced.path(),
+                &["settings.toml", "parts/keys.toml", "tiling.toml"],
+            );
+            let moved = state.relocate(synced.path()).unwrap();
+            assert_eq!(moved.document.namespaces["settings"]["theme"], "dark");
+            state.relocate(&opened.folder).unwrap();
+        }
+    }
+
+    #[test]
+    fn changing_to_an_empty_synced_folder_copies_the_setup() {
+        let opened = Opened::new(&[("settings", "version = 2\n[settings]\ntheme = \"light\"\n")]);
+        let state = opened.open();
+        let synced = tempfile::tempdir().unwrap();
+        arrive(
+            synced.path(),
+            &[".stfolder/marker", ".stignore", ".git/HEAD", "README.md"],
+        );
+        let moved = state.relocate(synced.path()).unwrap();
+        assert_eq!(moved.document.namespaces["settings"]["theme"], "light");
+        assert!(synced.path().join("settings.toml").exists());
     }
 
     #[test]

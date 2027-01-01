@@ -141,6 +141,7 @@ Each message names the file and, where it can, the line.
 | **Each include needs a local file path.** | Point the `include` at a file on your computer, not a website. |
 | **Too many included files.** or **The configuration is too large.** | Use fewer files: up to 128, 32 levels deep and 8 MB in all. |
 | **The configuration was written by a newer Nimble.** | [Update Nimble](/nimble/updates/) on this computer. |
+| **… holds configuration files but no settings.toml** | If the folder is still syncing, wait until `settings.toml` arrives. Nimble then opens it, or you can choose the folder again. To start a new setup there, add a `settings.toml` that holds `version = 2`. |
 | **Keep only one Bench file in the folder** | You have both `benches.toml` and `workspaces.toml`. Move one out of the folder. |
 
 ## Where Nimble keeps things

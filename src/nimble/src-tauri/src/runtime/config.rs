@@ -1511,12 +1511,13 @@ impl ConfigStore {
                 ..snapshot
             });
         }
+        let upgrade_error = held_upgrade(&self.folder);
         let revision = self.current_revision()?;
         let mut document = ConfigDocument::default();
         let mut recovered = Vec::new();
         let benches = self.benches_if_unambiguous()?;
         for (name, _) in Self::active_files(benches) {
-            let (namespaces, recovered_from) = self.load_file(name, true)?;
+            let (namespaces, recovered_from) = self.load_file(name, upgrade_error.is_none())?;
             document.namespaces.extend(namespaces);
             recovered.extend(recovered_from);
         }
@@ -1528,7 +1529,7 @@ impl ConfigStore {
             bench_error: benches
                 .is_none()
                 .then(|| ConfigError::BenchFileConflict.to_string()),
-            upgrade_error: held_upgrade(&self.folder),
+            upgrade_error,
         })
     }
 
@@ -1872,6 +1873,7 @@ impl ConfigStore {
         };
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        target.check_root_arrived()?;
         let copied = target.has_no_files();
         let finish = |target: Self, included: Option<PathBuf>| {
             if copied && let Err(error) = self.copy_themes(&target) {
@@ -2213,6 +2215,7 @@ impl ConfigStore {
         if self.uses_includes() {
             return Ok(on_disk);
         }
+        self.check_root_arrived()?;
         let name = "tiling";
         let before = self.writable(name)?;
         let mut after = before.clone();
