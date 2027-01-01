@@ -1055,9 +1055,7 @@ impl X11Desktop {
             x.clients().contains(&number)
                 || match x.unlisted(number) {
                     Some(x11::Unlisted::Unclaimed) => true,
-                    Some(x11::Unlisted::Withdrawn) => {
-                        self.hidden.contains(&WindowId::from(number))
-                    }
+                    Some(x11::Unlisted::Withdrawn) => self.hidden.contains(&WindowId::from(number)),
                     None => false,
                 }
         })
