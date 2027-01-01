@@ -549,6 +549,7 @@ export const makeZones = ({ W, O, els, st, div, arrange, marks, live, waiting, b
       if (S.touched) return;
       S.touched = true;
       S.auto++;
+      S.auto0 = false;
       showBeam(null);
       if (S.R) say('start');
     };
@@ -785,8 +786,8 @@ export const makeZones = ({ W, O, els, st, div, arrange, marks, live, waiting, b
         await wait(820);
       }
     }
-    S.auto0 = false;
     if (t === S.auto) {
+      S.auto0 = false;
       S.played = true;
       c.hist = [];
       showBeam(null);
@@ -795,7 +796,22 @@ export const makeZones = ({ W, O, els, st, div, arrange, marks, live, waiting, b
     }
   }
   const touch0 = hands;
+  // A narrow page stacks the zones a wide one sets side by side, so crossing that width turns them.
+  let narrow = env.small;
+  const fit = () => {
+    if (env.small === narrow) return;
+    narrow = env.small;
+    const c = P.wide;
+    c.zones = c.zones.map(transpose);
+    c.hist = c.hist.map((h) => {
+      const [zones, ...rest] = JSON.parse(h);
+      return JSON.stringify([zones.map(transpose), ...rest]);
+    });
+    showBeam(null);
+    if (S.auto0 && st.ch === 'zones') play();
+  };
   const enter = () => {
+      fit();
       tune(EASY);
       if (!S.played && !S.touched) play();
     },
@@ -836,6 +852,7 @@ export const makeZones = ({ W, O, els, st, div, arrange, marks, live, waiting, b
     key,
     enter,
     leave,
+    fit,
     S,
     P,
     objs: { zpane: pane, zu: under, zo: over },
