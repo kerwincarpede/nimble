@@ -22,7 +22,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 
 <ScreenVideo name="bench-new" width={720} height={600} label="Making a Bench from what's open now" caption="New, then From what's open now. Tick the browser, the editor and the terminal, continue, name the Bench, check its windows under Arrange windows and choose Create Bench." />
 
-**From what's open now** lists your open windows. Tick the ones the Bench should open, and Nimble saves each app and where its window is on the displays you have now. For an app with several windows, it saves each window's title so it can tell them apart. While Nimble manages windows, tick **Capture Workspace and order** to save each window's Workspace and its order there too. Windows of [excluded apps](/nimble/workspace-rules/#app-rules) can't be ticked.
+**From what's open now** lists your open windows. Tick the ones the Bench should open, and Nimble saves each app and where its window is on the displays you have now. For an app with several windows, it saves each window's title so it can tell them apart. While Nimble manages windows, tick **Capture Workspace and order** to save each window's Workspace and its order there too. Every run puts the Bench's windows back in that order, and your other windows stay where they are. Windows of [excluded apps](/nimble/workspace-rules/#app-rules) can't be ticked.
 
 Under **Name**, also pick the Bench's **Colour** and **Mark**. They show in the list and with its progress in the [Workspace bar](/nimble/workspace-bar/#bench-progress).
 
@@ -55,7 +55,7 @@ A command that ends with an error, or runs out of time, shows as **Failed last r
 
 ### Change the list
 
-- Drag a row's handle to change the order, or press `⌥ ↑` and `⌥ ↓` (`Alt ↑` and `Alt ↓` on Windows and Linux). The details panel also has **Earlier** and **Later**. With nine or more items, **Find an item** filters the list; clear it to reorder.
+- Drag a row's handle to change the order, or press `⌥ ↑` and `⌥ ↓` (`Alt ↑` and `Alt ↓` on Windows and Linux). The details panel also has **Earlier** and **Later**. With nine or more items, **Find an item** filters the list; clear it to reorder. Windows that share a Workspace follow this order too.
 - Turn an item off to leave it out of runs without removing it. A folder, website or command has its switch on the row. For an app, select it and use the switch beside its name.
 - Choose **Remove from Bench** in the row menu or the details panel. It removes an app's saved windows too, and **Undo** brings them all back.
 - Select an app to see its window details. In a narrow window, choose **App details** from the row menu.

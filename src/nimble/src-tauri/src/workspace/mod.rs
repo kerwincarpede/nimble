@@ -622,7 +622,7 @@ fn open_plan<'a>(
     wrap_bench_plan(plan, false)
 }
 
-fn hold_recipe<D>(
+fn hold_recipe<D: WindowAccess>(
     plan: &LayoutPlan<'_, BenchDesktop<D>>,
     routing: bool,
 ) -> Option<crate::manager::Recipe> {
@@ -1026,6 +1026,30 @@ fn apply_desk_layout<D: WindowAccess>(
         .flatten()
 }
 
+/// Runs after the Workspaces have their layouts, since changing a layout can rearrange windows.
+fn apply_desk_order<D: WindowAccess>(
+    activations: &Activations,
+    plan: &LayoutPlan<'_, D>,
+    run_id: u32,
+    generation: u64,
+    cancelled: bool,
+) -> Option<String> {
+    let LayoutPlan::Selected {
+        desktop,
+        placements,
+        ..
+    } = plan
+    else {
+        return None;
+    };
+    if cancelled {
+        return None;
+    }
+    activations
+        .with_current_run(run_id, generation, || desktop.order_joined(placements))
+        .flatten()
+}
+
 fn notes(first: Option<String>, second: Option<String>) -> Option<String> {
     match (first, second) {
         (Some(first), Some(second)) => Some(format!("{first} {second}")),
@@ -1033,7 +1057,10 @@ fn notes(first: Option<String>, second: Option<String>) -> Option<String> {
     }
 }
 
-fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, BenchDesktop<D>> {
+fn wrap_bench_plan<D: WindowAccess>(
+    plan: LayoutPlan<'_, D>,
+    routing: bool,
+) -> LayoutPlan<'_, BenchDesktop<D>> {
     match plan {
         LayoutPlan::Selected {
             desktop,
@@ -1047,6 +1074,7 @@ fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, 
             desktop: BenchDesktop {
                 desktop,
                 routing: routing.into(),
+                joined: Default::default(),
             },
             displays,
             placements,

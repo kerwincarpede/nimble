@@ -4104,6 +4104,33 @@ impl Tiler {
         Ok(())
     }
 
+    /// Puts `ids` in this order within a Workspace. They trade places among themselves, so its
+    /// other windows stay where they are. Returns whether anything moved.
+    pub(crate) fn order_windows(&mut self, key: &str, ids: &[WindowId]) -> Result<bool, String> {
+        if self.restart.pending.is_some() {
+            return Err("Wait for the Workspace layout to restore, then try again.".into());
+        }
+        if !self.engine.desks.is_desk(key) {
+            return Err("There is no Workspace with this name.".into());
+        }
+        let Some(tree) = self.engine.trees.get_mut(key) else {
+            return Ok(false);
+        };
+        let before = tree.windows();
+        tree.reorder_windows(|id| ids.iter().position(|wanted| *wanted == id));
+        let moved = tree.windows() != before;
+        if moved
+            && self
+                .engine
+                .main_shapes
+                .get(key)
+                .is_some_and(|shape| main_stack::main_area(tree, shape).is_none())
+        {
+            self.engine.main_shapes.remove(key);
+        }
+        Ok(moved)
+    }
+
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn change_workspace_mode(
         &mut self,

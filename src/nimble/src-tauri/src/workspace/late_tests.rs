@@ -112,6 +112,12 @@ impl WindowAccess for Scripted {
         }
         Ok(())
     }
+    fn order_desk(&self, desk: &str, windows: &[u32]) -> Result<(), String> {
+        self.log
+            .borrow_mut()
+            .push(format!("order {windows:?} {desk}"));
+        Ok(())
+    }
     fn manages_desks(&self) -> bool {
         self.managed
     }
@@ -157,7 +163,11 @@ fn slot(item: &str, desk: Option<&str>) -> Placement {
 fn plan(desktop: Scripted, slots: &[Placement]) -> LayoutPlan<'_, BenchDesktop<Scripted>> {
     let routing = desktop.managed.into();
     LayoutPlan::Selected {
-        desktop: BenchDesktop { desktop, routing },
+        desktop: BenchDesktop {
+            desktop,
+            routing,
+            joined: Default::default(),
+        },
         displays: vec![Display {
             id: "screen".into(),
             name: "Main".into(),
@@ -449,6 +459,62 @@ fn a_folder_item_waits_for_its_own_window_and_never_takes_the_only_open_one() {
     );
     late.finish(|| Ok(()), |_, _| {});
     assert_eq!(log(&plan), ["send 2 Dev"]);
+}
+
+#[test]
+fn windows_a_run_sends_end_up_in_their_saved_order_however_late_they_open() {
+    let titled = |title: &str, desk| Placement {
+        title: title.into(),
+        ..slot(title, desk)
+    };
+    let slots = [
+        titled("code", Some("Dev")),
+        titled("web", Some("Mail")),
+        titled("notes", Some(" Dev ")),
+        titled("closed", Some("Dev")),
+        titled("loose", None),
+    ];
+    let plan = plan(
+        Scripted {
+            managed: true,
+            windows: RefCell::new(vec![
+                (20, "web".into()),
+                (30, "notes".into()),
+                (40, "loose".into()),
+            ]),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let LayoutPlan::Selected { desktop, .. } = &plan else {
+        unreachable!()
+    };
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    for id in ["code", "web", "notes", "closed", "loose"] {
+        let launched = &ItemResult::HandedOff;
+        late.place(
+            &item(id, None),
+            launched,
+            Duration::ZERO,
+            Duration::ZERO,
+            || Ok(()),
+        );
+    }
+    desktop
+        .desktop
+        .windows
+        .borrow_mut()
+        .push((10, "code".into()));
+    late.finish(|| Ok(()), |_, _| {});
+    desktop.desktop.log.borrow_mut().clear();
+    let activations = Activations::default();
+    let (run, generation) = activations.start_switch_run(&bench(None, None)).unwrap();
+    let order = |id, cancelled| apply_desk_order(&activations, &plan, id, generation, cancelled);
+    assert_eq!(order(run.id, true), None);
+    assert_eq!(order(run.id + 1, false), None);
+    assert!(log(&plan).is_empty());
+    assert_eq!(order(run.id, false), None);
+    assert_eq!(log(&plan), ["order [10, 30] Dev"]);
 }
 
 #[test]

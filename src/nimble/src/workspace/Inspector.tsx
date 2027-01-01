@@ -24,7 +24,7 @@ import BenchOrder, { BenchItemTile } from "./BenchOrder";
 import { BenchSaveRecovery, BenchSaveStatus } from "./BenchSaveState";
 import Plate from "./Plate";
 import {
-  appsOf, canRearrange, canRerunOnSwitch, duplicateName, enabledProfile, isOff, moveItem, plural, removeProfileItem, restoreProfileItem, setItemEnabled, thingsText, toggleProfileRerun, type AddKind,
+  appsOf, canRearrange, canRerunOnSwitch, duplicateName, enabledProfile, isOff, moveItem, plural, removeProfileItem, reorderItems, restoreProfileItem, setItemEnabled, thingsText, toggleProfileRerun, type AddKind,
 } from "./profile";
 import { isRunning, needsRunPanel } from "./run";
 import RunProgress from "./RunProgress";
@@ -265,7 +265,7 @@ export default function Inspector(props: Props) {
     const from = profile.items.indexOf(selectedItem);
     const to = from + step;
     if (to < 0 || to >= profile.items.length) return;
-    props.onEdit((current) => ({ ...current, items: moveItem(current.items, current.items.findIndex(({ id }) => id === selectedItem.id), to) }));
+    props.onEdit((current) => reorderItems(current, moveItem(current.items, current.items.findIndex(({ id }) => id === selectedItem.id), to)));
     setAnnouncement(`${selectedItem.label} moved to position ${to + 1} of ${profile.items.length}.`);
     requestAnimationFrame(() => orderButtons.current.get(selectedItem.id)?.scrollIntoView?.({ block: "nearest" }));
   });
@@ -303,7 +303,7 @@ export default function Inspector(props: Props) {
   const { drag, start: startDrag } = useBenchDrag({
     items: profile.items,
     onReorder: (items) => {
-      props.onChange({ ...profile, items });
+      props.onChange(reorderItems(profile, items));
       const moved = items.findIndex((item, index) => item.id !== profile.items[index]?.id);
       setAnnouncement(`Opening order changed from position ${moved + 1}.`);
     },
@@ -361,7 +361,7 @@ export default function Inspector(props: Props) {
       <BenchOrder key="order" heading={orderHeading} query={query} onQuery={setQuery}
         itemRef={(id, element) => { if (element) orderButtons.current.set(id, element); else orderButtons.current.delete(id); }} profile={profile} platform={platform} wayland={wayland} layout={layout} displays={displays} compact={props.compact}
         excluded={excluded} health={props.health} failed={(id) => props.failures.has(id)} selected={selected?.itemId} onSelect={selectItem} onEdit={editApp} onRemove={removeItem} onShowMap={showWindow}
-        onReorder={(items) => props.onChange({ ...profile, items })} order={drag?.order ?? null} dragging={drag?.source.from === "list" ? drag.source.itemId : undefined}
+        onReorder={(items) => props.onChange(reorderItems(profile, items))} order={drag?.order ?? null} dragging={drag?.source.from === "list" ? drag.source.itemId : undefined}
         onEnabled={(itemId, enabled) => props.onEdit((current) => setItemEnabled(current, itemId, enabled))}
         onDrag={(event, item) => startDrag(event, { ...dragSource(item), from: "list", reorders: !query.trim() && profile.items.length > 1 })} add={<AddMenu onChoose={setAdding} />}
         editor={adding && createPortal(<Dialog title={ADD_TITLES[adding]} eyebrow={profile.name}
@@ -426,7 +426,7 @@ export default function Inspector(props: Props) {
           orderFiltered={!!query.trim()}
           onMove={(to) => props.onEdit((current) => {
             const from = current.items.findIndex(({ id }) => id === selectedItem.id);
-            return { ...current, items: moveItem(current.items, from, to) };
+            return reorderItems(current, moveItem(current.items, from, to));
           })} />
         : <>
           <section aria-label="When it finishes">

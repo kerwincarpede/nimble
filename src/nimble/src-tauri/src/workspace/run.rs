@@ -6,7 +6,7 @@ use crate::runtime::action::{Action, AppId};
 use super::{
     CANCELLED,
     activation::{self, Activation, Activations, ItemResult, LayoutPlan, finalize_layout},
-    apply_desk_layout, focus_switch_target, keep_focus_visible,
+    apply_desk_layout, apply_desk_order, focus_switch_target, keep_focus_visible,
     layout::{PlacementResult, WindowAccess},
     notes,
     profiles::Profile,
@@ -90,6 +90,9 @@ impl Run<'_> {
                     self.generation,
                     cancelled,
                 );
+                let order_note =
+                    apply_desk_order(self.activations, plan, self.id, self.generation, cancelled);
+                let layout_note = notes(layout_note, order_note);
                 let landing_note = if lands(self.mode) {
                     focus_switch_target(
                         self.activations,
