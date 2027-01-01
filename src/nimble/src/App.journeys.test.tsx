@@ -61,3 +61,62 @@ describe("a Bench that has a Leader Cuts key", () => {
     expect(await screen.findByRole("button", { name: "Utilities" }, SAVED)).toBeInTheDocument();
   });
 });
+
+describe("unsaved Workspace shortcuts", () => {
+  const direct = { "Alt+4": "workspace-switch Mail", "Super+8": "workspace-back" };
+
+  const tree = () => within(screen.getByLabelText("Menu tree"));
+  const layerRow = () => within(screen.getByRole("complementary", { name: "Leaders" })).getByText("Workspace shortcuts");
+
+  async function edit(user: UserEvent, shortcut: string, action: string) {
+    await user.click(tree().getByText(shortcut));
+    await user.click(screen.getByLabelText("Does"));
+    const picker = within(screen.getByLabelText("Choose an action"));
+    await user.click(picker.getByRole("tab", { name: "Workspaces" }));
+    await user.click(picker.getByRole("button", { name: action }));
+  }
+
+  it("are saved after the leader on the same page is renamed and a gap changes", async () => {
+    resetSettings({ autosave: false });
+    const user = userEvent.setup();
+    const { saved, changeOutside } = mockWindow({ view: "leaders", leaders: [leader([])], workspaces: [workspace("Mail")], tiling: { shortcuts: { direct } } });
+    render(<App />);
+    await screen.findByLabelText("Keyboard map", {}, SAVED);
+    await user.click(layerRow());
+    await edit(user, "Last Workspace", "Next Workspace");
+
+    await user.click(screen.getByLabelText("Edit Main"));
+    const name = screen.getByLabelText("Leader name");
+    await user.clear(name);
+    await user.type(name, "Home");
+    await user.click(screen.getByText("Done"));
+    await user.click(screen.getByText("Save"));
+    await waitFor(() => expect(saved().leaders[0].name).toBe("Home"), SAVED);
+    changeOutside({ tiling: { inner: 20, shortcuts: { direct: { ...direct, "Alt+J": "cycle-layout" } } } });
+
+    if (!screen.queryByText("Save Workspace shortcuts")) await user.click(layerRow());
+    await waitFor(() => expect(tree().getByText("Cycle Workspace layout")).toBeInTheDocument(), SAVED);
+    await user.click(screen.getByText("Save Workspace shortcuts"));
+    await waitFor(() => expect(saved().tiling).toEqual({
+      inner: 20, shortcuts: { direct: { "Alt+4": "workspace-switch Mail", "Super+8": "workspace-next --no-wrap", "Alt+J": "cycle-layout" } },
+    }), SAVED);
+    expect(screen.queryByText("Discard changes")).not.toBeInTheDocument();
+  });
+
+  it("say so when the same shortcut was changed somewhere else", async () => {
+    resetSettings({ autosave: false });
+    const user = userEvent.setup();
+    const { saved, changeOutside } = mockWindow({ view: "leaders", leaders: [leader([])], workspaces: [workspace("Mail")], tiling: { shortcuts: { direct } } });
+    render(<App />);
+    await screen.findByLabelText("Keyboard map", {}, SAVED);
+    await user.click(layerRow());
+    await edit(user, "Last Workspace", "Next Workspace");
+    const theirs = { shortcuts: { direct: { ...direct, "Super+8": "cycle-layout" } } };
+    changeOutside({ tiling: theirs });
+    expect(await screen.findByText(/were also changed somewhere else/, {}, SAVED)).toBeInTheDocument();
+    expect(screen.getByText("Save Workspace shortcuts")).toBeDisabled();
+    await user.click(screen.getByText("Discard changes"));
+    expect(tree().getByText("Cycle Workspace layout")).toBeInTheDocument();
+    expect(saved().tiling).toEqual(theirs);
+  });
+});
