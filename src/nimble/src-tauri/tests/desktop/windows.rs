@@ -907,7 +907,11 @@ impl VirtualDesktop<'_> {
         wait_until(&format!("{other_window} is on the second desktop"), || {
             Ok(self.desktops.contains(other)? && !self.desktops.contains(self.original)?)
         })?;
-        self.other = Some(other);
+        self.go_back(other_window)
+    }
+
+    pub fn go_back(&mut self, other_window: &str) -> Result<(), String> {
+        self.other = Some(self.system.require(other_window)?);
         self.desktops.go_to(self.original, VK_LEFT)
     }
 

@@ -34,12 +34,20 @@ pub fn switches_across_virtual_desktops() -> Result<(), String> {
     let result = (|| {
         nimble.cli(&["workspace-switch", "2"])?;
         nimble.open_other_app(&system)?;
-        desktop.return_to_original(OTHER_WINDOW)?;
-        for switch in 1..=10 {
+        nimble.keeps_tiling(1)?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        wait_until("Workspace 2's window hides", || {
+            system.minimised(OTHER_WINDOW)
+        })?;
+        desktop.go_back(OTHER_WINDOW)?;
+        wait_until("Workspace 1's window shows on its own desktop", || {
+            Ok(!system.minimised(&first)? && !system.cloaked(&first)?)
+        })?;
+        for switch in 1..=12 {
             let (workspace, window) = if switch % 2 == 1 {
-                ("1", first.as_str())
-            } else {
                 ("2", OTHER_WINDOW)
+            } else {
+                ("1", first.as_str())
             };
             nimble
                 .cli(&["workspace-switch", workspace])
