@@ -452,21 +452,20 @@ fn a_folder_item_waits_for_its_own_window_and_never_takes_the_only_open_one() {
 }
 
 #[test]
-fn launch_joins_only_where_workspaces_are_managed_and_named() {
-    let named = [slot("code", Some(" Dev "))];
-    let loose = [slot("code", None)];
+fn launch_leaves_placement_with_the_manager_whether_or_not_the_bench_names_a_workspace() {
     let managed = || Scripted {
         managed: true,
         ..Default::default()
     };
-    let none = bench(None, None);
-    assert!(joins_desks(&none, &plan(managed(), &named)));
-    assert!(joins_desks(
-        &bench(None, Some("Main")),
-        &plan(managed(), &loose)
-    ));
-    assert!(!joins_desks(&none, &plan(managed(), &loose)));
-    assert!(!joins_desks(&none, &plan(Scripted::default(), &named)));
+    let unasked = || -> bool { panic!("the desktop says whether Nimble manages windows") };
+    for slots in [[slot("code", Some(" Dev "))], [slot("code", None)]] {
+        assert!(manager_places(&plan(managed(), &slots), unasked));
+        assert!(!manager_places(&plan(Scripted::default(), &slots), unasked));
+    }
+    for on in [false, true] {
+        let commands_only: LayoutPlan<'_, Scripted> = LayoutPlan::None;
+        assert_eq!(manager_places(&commands_only, || on), on);
+    }
 }
 
 #[test]

@@ -34,11 +34,11 @@ impl<H> Settled<H> {
     }
 }
 
-pub(super) fn routes(mode: WorkspaceMode, reapply: bool, joins: impl FnOnce() -> bool) -> bool {
+pub(super) fn routes(mode: WorkspaceMode, reapply: bool, managed: impl FnOnce() -> bool) -> bool {
     match mode {
         WorkspaceMode::Switch => true,
         WorkspaceMode::Restore if reapply => true,
-        WorkspaceMode::Activate | WorkspaceMode::Restore => joins(),
+        WorkspaceMode::Activate | WorkspaceMode::Restore => managed(),
     }
 }
 
@@ -340,14 +340,13 @@ mod tests {
     }
 
     #[test]
-    fn only_activate_and_restore_hold_the_recipe_and_reapply_always_routes() {
-        let never =
-            || -> bool { panic!("this run does not ask whether the Bench joins Workspaces") };
+    fn launch_and_rearrange_take_placement_only_while_nimble_does_not_manage_windows() {
+        let never = || -> bool { panic!("this run does not ask whether Nimble manages windows") };
         assert!(routes(WorkspaceMode::Switch, false, never));
         assert!(routes(WorkspaceMode::Restore, true, never));
-        for joins in [false, true] {
-            assert_eq!(routes(WorkspaceMode::Activate, false, || joins), joins);
-            assert_eq!(routes(WorkspaceMode::Restore, false, || joins), joins);
+        for managed in [false, true] {
+            assert_eq!(routes(WorkspaceMode::Activate, false, || managed), managed);
+            assert_eq!(routes(WorkspaceMode::Restore, false, || managed), managed);
         }
     }
 
