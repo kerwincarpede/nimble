@@ -15,6 +15,11 @@ describe("clipboardCommand", () => {
     expect(clipboardCommand(press("c", { metaKey: true }), false)).toBeNull();
   });
 
+  it("reads the keys of another script by their place", () => {
+    expect(clipboardCommand({ ...press("с", { ctrlKey: true }), code: "KeyC" }, false)).toBe("copy");
+    expect(clipboardCommand({ ...press("м", { ctrlKey: true }), code: "KeyV" }, false)).toBe("paste");
+  });
+
   it("leaves other keys and chords alone", () => {
     expect(clipboardCommand(press("c"), true)).toBeNull();
     expect(clipboardCommand(press("a", { metaKey: true }), true)).toBeNull();

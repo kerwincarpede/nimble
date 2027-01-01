@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
+import { shortcutKey } from "../../leader/menuKeys";
 
 interface History<T> {
   previous: T[];
@@ -22,7 +23,7 @@ export function useHistory<T>(initial: T, earlier: T[] = []) {
     return value === undefined ? current : { previous: [...current.previous, current.value], value, next };
   });
   const onKeyDown = (event: KeyboardEvent) => {
-    if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
+    if ((!event.metaKey && !event.ctrlKey) || event.altKey || shortcutKey(event) !== "z") return;
     if (event.target instanceof HTMLInputElement && ["number", "search", "text"].includes(event.target.type)) return;
     event.preventDefault();
     if (event.shiftKey) redo();

@@ -9,6 +9,7 @@ import { OpenAppRulesContext } from "./app/openAppRules";
 import { OpenSetupContext } from "./app/openSetup";
 import { OpenSettingsContext, type SettingsSection } from "./app/openSettings";
 import Settings from "./app/Settings";
+import { shortcutKey } from "./leader/menuKeys";
 import Toolbar, { type View } from "./app/Toolbar";
 import { ToastProvider } from "./app/toasts";
 import { useToast } from "./app/toast";
@@ -128,7 +129,7 @@ function App() {
       if (event.defaultPrevented) return;
       const macos = host.platform === "macos";
       const modifier = macos ? event.metaKey : event.ctrlKey;
-      if (modifier && event.key === ",") {
+      if (modifier && shortcutKey(event) === ",") {
         event.preventDefault();
         if (updateDialog) return;
         setKeysOpen(false);
