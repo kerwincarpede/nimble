@@ -16,7 +16,7 @@ import { SWAY } from "./test/compositors";
 import { barStatus, ownerSetup } from "./test/mockBarSettings";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
-import type { LiveWorkspaceRequest, WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
+import { saveTiling, type LiveWorkspaceRequest, type WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
 import { NEW_SNIPPET_EVENT, type Snippet } from "./snippets/api";
 import type { WorkspaceSnapshot } from "./workspace/api";
 
@@ -111,7 +111,8 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
         case "revision":
           return `r${revision}`;
         case "saveNamespace":
-          return `l${++revision}`;
+          revision += 1;
+          return request.namespace === "tiling" ? config.saveTiling(request.value as LiveSnapshot["tiling"]) : `l${revision}`;
         default:
           throw new Error(`Unexpected runtime ${request.kind}`);
       }
