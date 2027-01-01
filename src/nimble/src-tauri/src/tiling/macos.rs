@@ -2071,7 +2071,7 @@ fn read_app_windows(
                 .iter()
                 .any(|SendElement(known)| *known == window);
         match eligible_with_attributes(&window, app.overlay, app.by_rule, &attributes, confirmed) {
-            Ok(Some((frame, WindowKind::Normal))) if !app.overlay && !confirmed => {
+            Ok(Some((frame, WindowKind::Normal))) if !app.overlay => {
                 match picture_in_picture(&window, server) {
                     Ok(true) if app.by_rule => {
                         identified.push((SendElement(window), frame, WindowKind::Dialog));
