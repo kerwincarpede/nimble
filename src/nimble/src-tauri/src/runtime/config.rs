@@ -1814,12 +1814,9 @@ impl ConfigStore {
             .map_err(|e| ConfigError::Invalid(format!("The file is not a zip: {e}")))?;
         let mut files = BTreeMap::new();
         for (name, _) in FILES {
-            let Ok(mut entry) = archive.by_name(&file_name(name)) else {
-                continue;
-            };
-            let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(io)?;
-            files.insert(*name, bytes);
+            if let Some(bytes) = includes::read_zip(&mut archive, &file_name(name))? {
+                files.insert(*name, bytes);
+            }
         }
         self.replace_files(&files, based_on)
     }
@@ -4399,6 +4396,80 @@ vertical = 12 # rows
         copies.sort();
         replaced.sort();
         assert_eq!(copies, replaced);
+    }
+
+    #[test]
+    fn a_compressed_zip_imports_in_either_layout() {
+        for files in [
+            &[
+                (
+                    "settings.toml",
+                    b"version = 2\ninclude = [\"parts/1-keys.toml\"]\n[settings]\ntheme = \"dark\"\n"
+                        .as_slice(),
+                ),
+                ("parts/1-keys.toml", b"[tiling]\ninner = 6 # Mine\n"),
+            ],
+            &[
+                ("settings.toml", b"version = 1\ntheme = \"dark\"\n".as_slice()),
+                ("tiling.toml", b"version = 1\ninner = 6 # Mine\n"),
+            ],
+        ] {
+            let (dir, store) = store();
+            let store = store.upgraded();
+            let archive = dir.path().join("again.zip");
+            zip_of(&archive, zip::CompressionMethod::DEFLATE, files).unwrap();
+            store
+                .import(&archive, &store.current_revision().unwrap())
+                .unwrap();
+            let saved = store.load().unwrap().document.namespaces;
+            assert_eq!(saved["settings"]["theme"], "dark");
+            assert_eq!(saved["tiling"]["inner"], 6);
+        }
+    }
+
+    #[test]
+    fn a_zip_that_unpacks_to_more_than_the_limit_is_refused() {
+        let filler = "#\n".repeat(5 * 1024 * 1024);
+        for (name, text) in [
+            (
+                "settings.toml",
+                format!("version = 2\n{filler}[settings]\ntheme = \"dark\"\n"),
+            ),
+            ("settings.toml", format!("{filler}theme = \"dark\"\n")),
+            ("tiling.toml", format!("{filler}inner = 6\n")),
+        ] {
+            let (dir, store) = store();
+            let store = store.upgraded();
+            let revision = store.current_revision().unwrap();
+            let archive = dir.path().join("large.zip");
+            zip_of(
+                &archive,
+                zip::CompressionMethod::DEFLATE,
+                &[(name, text.as_bytes())],
+            )
+            .unwrap();
+            assert!(fs::metadata(&archive).unwrap().len() < 100_000);
+            let error = store.import(&archive, &revision).unwrap_err().to_string();
+            assert!(error.contains("too large"), "{error}");
+            assert_eq!(store.current_revision().unwrap(), revision);
+        }
+    }
+
+    #[test]
+    fn an_export_stays_uncompressed_so_earlier_versions_can_import_it() {
+        let (dir, store) = store();
+        fs::write(store.file("tiling"), "version = 1\ninner = 8\n").unwrap();
+        for store in [store.clone(), store.upgraded()] {
+            let output = dir.path().join("export.zip");
+            store.export(&output).unwrap();
+            let mut archive = zip::ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+            for index in 0..archive.len() {
+                assert_eq!(
+                    archive.by_index(index).unwrap().compression(),
+                    zip::CompressionMethod::Stored
+                );
+            }
+        }
     }
 
     #[cfg(unix)]

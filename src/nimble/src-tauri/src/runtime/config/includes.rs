@@ -13,6 +13,7 @@ const SNIPPETS: &str = crate::snippets::SETTING;
 const LAST_GOOD: &str = "configuration";
 const LAST_GOOD_ASIDE: &str = "configuration-before-upgrade";
 const LIMIT: usize = 8 * 1024 * 1024;
+const TOO_LARGE: &str = "The configuration is too large.";
 const MAX_FILES: usize = 128;
 const MAX_DEPTH: usize = 32;
 const MAX_LINKS: usize = 128;
@@ -666,7 +667,7 @@ impl Graph {
         }
         self.total += bytes.len();
         if self.total > LIMIT {
-            return Err(invalid(path, "The configuration is too large."));
+            return Err(invalid(path, TOO_LARGE));
         }
 
         let parsed = parsed(&resolved, &bytes)?;
@@ -1658,12 +1659,11 @@ impl ConfigStore {
         let mut cursor = std::io::Cursor::new(Vec::new());
         {
             let mut archive = zip::ZipWriter::new(&mut cursor);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
             for (path, bytes) in files {
                 archive
-                    .start_file(
-                        archive_name(&path)?,
-                        zip::write::SimpleFileOptions::default(),
-                    )
+                    .start_file(archive_name(&path)?, options)
                     .map_err(|e| invalid(&path, e))?;
                 archive.write_all(&bytes).map_err(io)?;
             }
@@ -1981,7 +1981,7 @@ fn archive_name(path: &Path) -> Result<String, ConfigError> {
     Ok(parts.join("/"))
 }
 
-fn read_zip<R: Read + std::io::Seek>(
+pub(super) fn read_zip<R: Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     name: &str,
 ) -> Result<Option<Vec<u8>>, ConfigError> {
@@ -1995,6 +1995,9 @@ fn read_zip<R: Read + std::io::Seek>(
         .take(LIMIT as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(io)?;
+    if bytes.len() > LIMIT {
+        return Err(invalid(Path::new(name), TOO_LARGE));
+    }
     Ok(Some(bytes))
 }
 
