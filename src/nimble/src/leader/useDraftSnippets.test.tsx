@@ -15,7 +15,7 @@ const layer = (...items: MenuItem[]): TilingSettings => ({ shortcuts: { direct: 
 
 it("keeps unsaved Workspace shortcuts and their base in step with a renamed, deleted and restored snippet", async () => {
   mockCommands({});
-  const start: WorkspaceLayerDraft = { settings: layer(cut("x", "Email")), base: layer(cut("e", "Email")), folder: "/config", revision: "rev-1", leaderKeys: [] };
+  const start: WorkspaceLayerDraft = { settings: layer(cut("x", "Email")), base: layer(cut("e", "Email")), folder: "/config" };
   const { result } = renderHook(() => {
     const draft = useState<WorkspaceLayerDraft | null>(start);
     useDraftSnippets(draft);
