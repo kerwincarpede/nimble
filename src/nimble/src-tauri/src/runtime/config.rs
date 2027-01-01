@@ -14,6 +14,7 @@ use super::action::fnv1a;
 use crate::bar::bar_presets;
 
 mod includes;
+mod moves;
 
 pub(super) use includes::watched_paths;
 
@@ -511,22 +512,36 @@ fn merge_table(table: &mut Table, fields: &toml::Table, depth: usize) {
     for (key, value) in fields {
         match table.get_mut(key) {
             Some(Item::Table(old)) if !value.is_table() => {
-                let comment = old
-                    .decor()
-                    .suffix()
-                    .and_then(|suffix| suffix.as_str())
-                    .map(str::trim)
-                    .filter(|suffix| suffix.starts_with('#'))
-                    .map(str::to_owned);
+                let (above, beside) = comments_of(old, value);
                 let mut replacement = new_field(key, value, depth);
-                if let (Some(comment), Item::Value(new)) = (comment, &mut replacement) {
-                    new.decor_mut().set_suffix(format!(" {comment}"));
+                if let (false, Item::Value(new)) = (beside.is_empty(), &mut replacement) {
+                    new.decor_mut().set_suffix(format!(" {beside}"));
                 }
                 table.insert(key, replacement);
                 if let Some(mut name) = table.key_mut(key) {
                     *name.leaf_decor_mut() = toml_edit::Decor::default();
                     *name.dotted_decor_mut() = toml_edit::Decor::default();
+                    if !above.is_empty() {
+                        name.leaf_decor_mut().set_prefix(above);
+                    }
                 }
+            }
+            Some(Item::Value(old))
+                if value.is_table() && !old.is_inline_table() && !old.is_integer() =>
+            {
+                let beside = raw_text(old.decor().suffix()).trim_end().to_owned();
+                let mut replacement = new_field(key, value, depth);
+                if let Item::Value(new) = &mut replacement {
+                    *new.decor_mut() = old.decor().clone();
+                }
+                if let (Item::Table(new), Some(mut name)) = (&mut replacement, table.key_mut(key)) {
+                    let above = raw_text(name.leaf_decor().prefix()).trim_start_matches('\n');
+                    new.decor_mut().set_prefix(format!("\n{above}"));
+                    new.decor_mut().set_suffix(beside);
+                    *name.leaf_decor_mut() = toml_edit::Decor::default();
+                    *name.dotted_decor_mut() = toml_edit::Decor::default();
+                }
+                table[key] = replacement;
             }
             Some(item) => merge_item(item, value, depth),
             None => {
@@ -534,6 +549,31 @@ fn merge_table(table: &mut Table, fields: &toml::Table, depth: usize) {
             }
         }
     }
+}
+
+fn comments_of(table: &Table, value: &toml::Value) -> (String, String) {
+    let same = table.iter().find_map(|(key, item)| {
+        (item_value(item).as_ref() == Some(value)).then(|| (table.key(key), item.as_value()))
+    });
+    let (key, kept) = same.unwrap_or_default();
+    let above = [
+        raw_text(table.decor().prefix()),
+        raw_text(key.and_then(|key| key.leaf_decor().prefix())),
+    ]
+    .into_iter()
+    .filter(|text| text.contains('#'))
+    .map(|text| text.trim_start_matches('\n'))
+    .collect();
+    let beside = [
+        raw_text(table.decor().suffix()),
+        raw_text(kept.and_then(|kept| kept.decor().suffix())),
+    ]
+    .map(str::trim)
+    .into_iter()
+    .filter(|text| text.starts_with('#'))
+    .collect::<Vec<_>>()
+    .join(" ");
+    (above, beside)
 }
 
 fn new_field(key: &str, value: &toml::Value, depth: usize) -> Item {
@@ -573,6 +613,9 @@ fn merge_item(item: &mut Item, value: &toml::Value, depth: usize) {
 
 fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
     if let (Some(table), toml::Value::Table(fields)) = (old.as_inline_table_mut(), value) {
+        if merge_lines(table, fields) {
+            return;
+        }
         table.retain(|key, _| fields.contains_key(key));
         let closing = fields
             .keys()
@@ -603,6 +646,88 @@ fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
         *replacement.decor_mut() = old.decor().clone();
         *old = replacement;
     }
+}
+
+fn merge_lines(table: &mut toml_edit::InlineTable, fields: &toml::Table) -> bool {
+    let same_keys =
+        table.len() == fields.len() && table.iter().all(|(key, _)| fields.contains_key(key));
+    let names: Vec<String> = table.iter().map(|(key, _)| key.to_owned()).collect();
+    let prefix_of = |table: &toml_edit::InlineTable, name: &str| {
+        raw_text(table.key(name).and_then(|key| key.leaf_decor().prefix())).to_owned()
+    };
+    let mut ending = String::new();
+    if !table.trailing_comma()
+        && let Some((_, last)) = table.iter().last()
+    {
+        ending.push_str(raw_text(last.decor().suffix()));
+    }
+    ending.push_str(raw_text(Some(table.trailing())));
+    let line = names
+        .iter()
+        .map(|name| prefix_of(table, name))
+        .chain([ending.clone()])
+        .find(|text| text.contains('\n'));
+    let dotted = table.iter().any(|(_, value)| {
+        value
+            .as_inline_table()
+            .is_some_and(|table| table.is_dotted())
+    });
+    let Some(line) = line.filter(|_| !same_keys && !dotted && !names.is_empty()) else {
+        return false;
+    };
+    let line = format!("\n{}", line.rsplit('\n').next().unwrap_or_default());
+    let mut opening = String::new();
+    let mut old: Vec<(toml_edit::Key, toml_edit::Value, String, String)> = Vec::new();
+    for name in &names {
+        let prefix = prefix_of(table, name);
+        let (beside, lead) = rest_of_line(&prefix);
+        old.last_mut()
+            .map_or(&mut opening, |(.., beside)| beside)
+            .push_str(beside);
+        if let Some((key, value)) = table.remove_entry(name) {
+            old.push((key, value, lead.to_owned(), String::new()));
+        }
+    }
+    let (beside, closing) = rest_of_line(&ending);
+    if let Some((_, last, _, comment)) = old.last_mut() {
+        if !table.trailing_comma() {
+            last.decor_mut().set_suffix("");
+        }
+        comment.push_str(beside);
+    }
+    let mut entries: Vec<_> = old
+        .into_iter()
+        .filter_map(|(key, mut value, lead, beside)| {
+            merge_value(&mut value, fields.get(key.get())?);
+            Some((key, value, lead, beside))
+        })
+        .collect();
+    for (name, field) in fields.iter().filter(|(name, _)| !names.contains(name)) {
+        let mut value = new_value(field);
+        value.decor_mut().set_suffix("");
+        let key = toml_edit::Key::new(name);
+        entries.push((key, value, line.clone(), String::new()));
+    }
+    let comma = table.trailing_comma() && !entries.is_empty();
+    let mut before = opening;
+    for (mut key, value, lead, beside) in entries {
+        let lead = if before.contains('#') && !lead.contains('\n') {
+            &line
+        } else {
+            &lead
+        };
+        key.leaf_decor_mut().set_prefix(format!("{before}{lead}"));
+        before = beside;
+        table.insert_formatted(&key, value);
+    }
+    let line_end = if before.contains('#') && !closing.contains('\n') {
+        "\n"
+    } else {
+        ""
+    };
+    table.set_trailing(format!("{before}{line_end}{closing}"));
+    table.set_trailing_comma(comma);
+    true
 }
 
 struct ArrayEntry {
@@ -1949,7 +2074,7 @@ impl ConfigStore {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct WorkspaceWrite {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2521,6 +2646,37 @@ mod tests {
             "{written}"
         );
         written
+    }
+
+    #[test]
+    fn an_inline_table_over_several_lines_keeps_each_comment_beside_its_entry() {
+        let merged = |text: &str, fields: &str| {
+            let mut doc = text.parse::<DocumentMut>().unwrap();
+            merge_table(doc.as_table_mut(), &fields.parse().unwrap(), 1);
+            let saved = doc.to_string();
+            assert_eq!(
+                saved.parse::<toml::Table>().unwrap(),
+                fields.parse().unwrap()
+            );
+            saved
+        };
+        for comma in ["", ","] {
+            let text = format!("a = {{ # all\n  one = 1, # first\n  two = 2{comma} # second\n}}\n");
+            assert_eq!(
+                merged(&text, "a = { one = 1, two = 2, three = 3 }"),
+                format!(
+                    "a = {{ # all\n  one = 1, # first\n  two = 2, # second\n  three = 3{comma}\n}}\n"
+                )
+            );
+            assert_eq!(
+                merged(&text, "a = { two = 2 }"),
+                format!("a = {{ # all\n  two = 2{comma} # second\n}}\n")
+            );
+            assert_eq!(
+                merged(&text, "a = { one = 5 }"),
+                format!("a = {{ # all\n  one = 5{comma} # first\n}}\n")
+            );
+        }
     }
 
     #[test]

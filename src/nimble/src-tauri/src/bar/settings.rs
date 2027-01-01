@@ -1325,13 +1325,31 @@ impl BarSettings {
     }
 }
 
+fn stored(store: &crate::runtime::config::ConfigStore) -> BarSettings {
+    crate::runtime::settings::resolve(store, "bar")
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
+fn save_change(
+    store: &crate::runtime::config::ConfigStore,
+    loaded: BarSettings,
+    changed: &BarSettings,
+) -> Result<String, String> {
+    let before = if loaded.displays == changed.displays {
+        loaded
+    } else {
+        stored(store)
+    };
+    let value = |settings: &BarSettings| serde_json::to_value(settings).map_err(|e| e.to_string());
+    crate::runtime::settings::change_bar(store, &value(&before)?, value(changed)?)
+        .map_err(|e| e.to_string())
+}
+
 pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
     use tauri::Manager;
     let runtime = app.state::<crate::runtime::RuntimeState>();
-    let mut settings = runtime
-        .setting("bar")
-        .and_then(|value| serde_json::from_value::<BarSettings>(value).ok())
-        .unwrap_or_default();
+    let mut settings = stored(&runtime.store());
     if settings
         .displays
         .values()
@@ -1463,12 +1481,11 @@ pub(crate) async fn bar_settings(
                 .map(|area| area.id.clone())
         });
         if change.asks() {
-            let mut settings = load(&app);
+            let loaded = load(&app);
+            let mut settings = loaded.clone();
             settings.accept(change, &connected, &bar_presets::current())?;
-            let revision = app.state::<crate::runtime::RuntimeState>().set_setting(
-                "bar",
-                serde_json::to_value(settings).map_err(|e| e.to_string())?,
-            )?;
+            let store = app.state::<crate::runtime::RuntimeState>().store();
+            let revision = save_change(&store, loaded, &settings)?;
             crate::runtime::announce_change(&app, &revision);
         }
         #[cfg(target_os = "macos")]
@@ -2980,6 +2997,112 @@ mod tests {
         assert_eq!(loaded.displays["d"].notch, NotchChoice::None);
         assert_eq!(loaded.rules.external, styles::DEFAULT);
         assert_eq!(loaded.rules.notched, "rail");
+    }
+
+    const MISREAD_BAR: &str = r#"version = 2
+
+[settings.bar]
+enabled = true
+
+[settings.bar.displays.studio]
+name = "Studio Display"
+note = "left"
+widgets = [{ id = "cpu" }, { id = "battery", enabled = "no" }]
+"#;
+
+    fn change_in(text: &str, change: Change) -> String {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.toml");
+        std::fs::write(&file, text).unwrap();
+        let store = ConfigStore::new(folder.path());
+        let loaded = super::stored(&store);
+        let mut settings = loaded.clone();
+        settings.accept(change, &[], &Catalogue::default()).unwrap();
+        super::save_change(&store, loaded, &settings).unwrap();
+        std::fs::read_to_string(file).unwrap()
+    }
+
+    #[test]
+    fn choosing_a_theme_leaves_what_nimble_cannot_read_and_adds_no_other_setting() {
+        let saved = change_in(
+            MISREAD_BAR,
+            Change {
+                theme: Some("ember".into()),
+                ..Change::default()
+            },
+        );
+        assert_eq!(
+            saved,
+            format!("{MISREAD_BAR}\n[settings.bar.theme]\nfocus = {{}}\nid = \"ember\"\n")
+        );
+    }
+
+    #[test]
+    fn changing_a_display_keeps_its_unreadable_widgets_and_notes() {
+        let widgets = |ids: &[&str]| {
+            let list = ids.iter().map(|id| WidgetSetting {
+                id: (*id).into(),
+                enabled: true,
+                zone: None,
+            });
+            Change {
+                display: Some(DisplayChange {
+                    id: "studio".into(),
+                    widgets: Some(list.collect()),
+                    ..DisplayChange::default()
+                }),
+                ..Change::default()
+            }
+        };
+        let saved = change_in(MISREAD_BAR, widgets(&["cpu", "clock"]));
+        assert!(saved.contains("note = \"left\""), "{saved}");
+        assert!(
+            saved.contains(r#"{ id = "cpu" }, { id = "battery", enabled = "no" }"#),
+            "{saved}"
+        );
+        assert!(saved.contains(r#"id = "clock""#), "{saved}");
+        let forgotten = change_in(
+            MISREAD_BAR,
+            Change {
+                forget: Some("studio".into()),
+                ..Change::default()
+            },
+        );
+        assert!(!forgotten.contains("studio"), "{forgotten}");
+    }
+
+    #[test]
+    fn moving_an_older_bar_to_themes_keeps_its_unreadable_widgets() {
+        for widgets in [
+            r#"[{ id = "cpu" }, { id = "battery", enabled = "no" }]"#,
+            r#"[{ id = "battery", enabled = "no" }]"#,
+        ] {
+            let text = format!(
+                "version = 2\n\n[settings.bar.displays.studio]\nlayout = \"capsules\"\nwidgets = {widgets}\n"
+            );
+            let saved = change_in(
+                &text,
+                Change {
+                    enabled: Some(true),
+                    ..Change::default()
+                },
+            );
+            assert!(saved.contains(&format!("widgets = {widgets}")), "{saved}");
+            assert!(!saved.contains("layout ="), "{saved}");
+        }
+    }
+
+    #[test]
+    fn a_change_to_one_window_focus_style_keeps_another_nimble_cannot_read() {
+        let text = "version = 2\n\n[settings.bar]\nenabled = false\n\n[settings.bar.theme]\nid = \"ember\"\n\n[settings.bar.theme.focus.ember]\nmark = \"neon\"\nnote = \"mine\"\n";
+        let saved = change_in(
+            text,
+            Change {
+                enabled: Some(true),
+                ..Change::default()
+            },
+        );
+        assert_eq!(saved, text.replace("false", "true"));
     }
 
     #[test]

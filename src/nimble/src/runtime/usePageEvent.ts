@@ -1,5 +1,6 @@
 import { listen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
+import type { SnippetChange } from "../leader/snippetCuts";
 import { CONFIG_CHANGED_EVENT } from "./api";
 
 /**
@@ -35,6 +36,7 @@ export function usePageEvent<T>(event: string, handler: EventCallback<T>, enable
 export interface ConfigChange {
   revision?: string;
   file?: string;
+  snippet?: SnippetChange;
 }
 
 /**

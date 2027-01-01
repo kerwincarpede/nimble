@@ -85,6 +85,7 @@ export interface ManagementStatus {
   workspaceMode?: "focus" | "isolated" | "recoveryPending";
   workspaceFallbackReason?: string | null;
   shortcutError?: string | null;
+  serviceKeyError?: string | null;
   commandError?: string;
   keyActionError?: string | null;
   tilingError?: string | null;

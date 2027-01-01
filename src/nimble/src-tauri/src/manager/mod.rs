@@ -390,6 +390,7 @@ struct State {
     tiled: usize,
     tiling_error: Option<String>,
     shortcut_error: Option<String>,
+    service_key_error: Option<String>,
     command_error: Option<String>,
     key_registration: command_log::Code,
     key_action_error: Option<String>,
@@ -522,7 +523,8 @@ impl State {
             "pointerUnavailable":self.pointer_moves.as_ref().err(),
             "permission":if env.supported {Some(env.permission)} else {None},"access":Access::current().code(),
             "enabled":self.requested,"ownership":self.ownership(),"conflict":self.conflict,
-            "shortcutError":self.shortcut_error,"keyActionError":self.key_action_error,"paused":self.paused,"tiledWindows":self.tiled,"tilingError":self.tiling_error,
+            "shortcutError":self.shortcut_error,"serviceKeyError":self.service_key_error,
+            "keyActionError":self.key_action_error,"paused":self.paused,"tiledWindows":self.tiled,"tilingError":self.tiling_error,
             "recoveryError":self.isolation_recovery_error.as_ref().or(self.recovery_error.as_ref()),
             "pendingExclusionReleases":self.pending_exclusion_releases,
             "deskMode":mode,"deskFallbackReason":self.isolation_reason,
@@ -744,6 +746,7 @@ impl Manager {
                 tiled: 0,
                 tiling_error: None,
                 shortcut_error: None,
+                service_key_error: None,
                 command_error: None,
                 key_registration: command_log::Code::Idle,
                 key_action_error: None,
@@ -4451,9 +4454,25 @@ struct KeyLoop<'a, R> {
     tx: &'a std::sync::mpsc::Sender<Event>,
     keys: shortcuts::Shortcuts,
     service_error: Option<String>,
+    service_checked: Option<(BTreeMap<String, String>, Option<String>)>,
 }
 
 impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
+    fn service_mistake(&mut self, config: &crate::tiling::TilingConfig) -> Option<String> {
+        if self.registrar.portal() {
+            return None;
+        }
+        let keys = &config.shortcuts.service;
+        if let Some((checked, mistake)) = &self.service_checked
+            && checked == keys
+        {
+            return mistake.clone();
+        }
+        let mistake = shortcuts::service_mistake(&config.shortcuts);
+        self.service_checked = Some((keys.clone(), mistake.clone()));
+        mistake
+    }
+
     fn sync(
         &mut self,
         manager: &Manager,
@@ -4462,6 +4481,21 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
     ) -> Result<(), String> {
         let active = scope == shortcuts::Scope::All;
         let service = active && self.keys.in_service();
+        let mistake = active.then(|| self.service_mistake(config)).flatten();
+        manager.update(|state| {
+            if state.service_key_error == mistake {
+                return false;
+            }
+            if state.key_action_error.is_some() && state.key_action_error == state.service_key_error
+            {
+                state.key_action_error = None;
+            }
+            state.service_key_error.clone_from(&mistake);
+            true
+        });
+        if service && let Some(mistake) = mistake {
+            return Err(mistake);
+        }
         let result = self.keys.sync(
             self.registrar,
             self.tx,
@@ -4538,7 +4572,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
                 } else {
                     config.shortcuts = next.shortcuts;
                 }
-                result
+                result.and_then(|()| self.service_mistake(config).map_or(Ok(()), Err))
             }
             Action::Service => {
                 self.keys.service();
@@ -4883,6 +4917,7 @@ fn run_loop(
         tx: &tx,
         keys: shortcuts::Shortcuts::system(),
         service_error: None,
+        service_checked: None,
     };
     let mut hooks = hooks::Hooks::default();
     let mut queue = LoopQueue::new(Instant::now());
@@ -14319,6 +14354,7 @@ mod tests {
             tx: &tx,
             keys: shortcuts::Shortcuts::default(),
             service_error: None,
+            service_checked: None,
         };
         let mut config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
             "shortcuts": { "direct": { "Alt+1": "workspace-switch 1" }, "service": { "J": "next" } }
@@ -14396,6 +14432,119 @@ mod tests {
     }
 
     #[test]
+    fn a_service_key_error_goes_once_the_file_is_fixed() {
+        let manager = Manager::with_config(
+            || Observation {
+                displays: isolated_displays(),
+                ..observation()
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(Fake(Arc::new(Mutex::new(Vec::new())))),
+        );
+        manager.update(|s| {
+            s.requested = true;
+            true
+        });
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let registrar = FakeRegistrar::default();
+        let mut keys = KeyLoop {
+            registrar: &registrar,
+            tx: &tx,
+            keys: shortcuts::Shortcuts::default(),
+            service_error: None,
+            service_checked: None,
+        };
+        let shortcuts = |service: &str| {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({ "shortcuts": {
+                "direct": { "Alt+1": "focus left" }, "service": { "J": service }
+            } })))
+            .unwrap()
+        };
+        let mut config = shortcuts("nonsense");
+        keys.sync(&manager, &config, shortcuts::Scope::All).unwrap();
+        let pressed =
+            keys.window_binding(&manager, Action::Service, &mut config, || unreachable!());
+        manager.complete_window_command(Action::Service, pressed, None, false);
+        assert_eq!(
+            snapshot(&manager)["keyActionError"],
+            "Unknown window command: nonsense"
+        );
+        let _ = keys.sync(&manager, &shortcuts("focus left"), shortcuts::Scope::All);
+        assert_eq!(snapshot(&manager)["keyActionError"], Value::Null);
+    }
+
+    #[test]
+    fn a_service_key_mistake_is_reported_on_reload_and_goes_once_fixed() {
+        let manager = Manager::with_config(
+            || Observation {
+                displays: isolated_displays(),
+                ..observation()
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(Fake(Arc::new(Mutex::new(Vec::new())))),
+        );
+        manager.update(|s| {
+            s.requested = true;
+            true
+        });
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let registrar = FakeRegistrar::default();
+        registrar
+            .refuse_only
+            .set(Some(crate::leader::shortcut::parse("Alt+2").unwrap()));
+        let mut keys = KeyLoop {
+            registrar: &registrar,
+            tx: &tx,
+            keys: shortcuts::Shortcuts::default(),
+            service_error: None,
+            service_checked: None,
+        };
+        let shortcuts = |service: &str| {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({ "shortcuts": {
+                "direct": { "Alt+1": "focus left", "Alt+2": "focus right" },
+                "service": { "J": service }
+            } })))
+            .unwrap()
+        };
+        let mut config = shortcuts("focus left");
+        keys.sync(&manager, &config, shortcuts::Scope::All).unwrap();
+        let held = snapshot(&manager)["shortcutError"].clone();
+        assert!(held.as_str().unwrap().starts_with("Cannot register "));
+        assert_eq!(snapshot(&manager)["serviceKeyError"], Value::Null);
+
+        let mistake = "Unknown window command: nonsense";
+        for action in [Action::Reload, Action::Service] {
+            let next = shortcuts("nonsense");
+            let result = keys.window_binding(&manager, action, &mut config, || Ok(next));
+            assert_eq!(result, Err(mistake.to_owned()));
+            manager.complete_window_command(action, result, None, false);
+            keys.sync(&manager, &config, shortcuts::Scope::All).unwrap();
+            let status = snapshot(&manager);
+            assert_eq!(status["serviceKeyError"], mistake);
+            assert_eq!(status["keyActionError"], mistake);
+            assert_eq!(status["shortcutError"], held);
+            let direct = crate::leader::shortcut::parse("Alt+1").unwrap().id();
+            assert!(
+                keys.keys
+                    .key(direct, true, std::time::Instant::now())
+                    .is_some()
+            );
+            keys.keys.key(direct, false, std::time::Instant::now());
+        }
+
+        let next = shortcuts("focus left");
+        keys.window_binding(&manager, Action::Reload, &mut config, || Ok(next))
+            .unwrap();
+        let status = snapshot(&manager);
+        assert_eq!(status["serviceKeyError"], Value::Null);
+        assert_eq!(status["keyActionError"], Value::Null);
+        assert_eq!(status["shortcutError"], held);
+        keys.window_binding(&manager, Action::Service, &mut config, || unreachable!())
+            .unwrap();
+        assert!(keys.keys.in_service());
+    }
+
+    #[test]
     fn diagnostics_follow_key_registration_health_and_log_completed_keys() {
         let folder = tempfile::tempdir().unwrap();
         let mut manager = Manager::with_config(
@@ -14419,6 +14568,7 @@ mod tests {
             tx: &tx,
             keys: shortcuts::Shortcuts::default(),
             service_error: None,
+            service_checked: None,
         };
         let mut config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
             "shortcuts": {

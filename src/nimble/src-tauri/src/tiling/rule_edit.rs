@@ -339,14 +339,14 @@ impl RuleChange {
                     }
                     return false;
                 }
-                if manage != target || kept[index] {
+                let (Some(target), false) = (target, kept[index]) else {
                     return false;
-                }
+                };
                 kept[index] = true;
                 if let (Some(label), Some(entry)) = (&label, entry.as_object_mut()) {
                     entry.insert("label".into(), json!(label));
                 }
-                true
+                keep_placing(entry, Some(target))
             });
             if list.is_empty() {
                 fields.remove(table);
@@ -652,6 +652,28 @@ mod tests {
         let config = TilingConfig::from_namespace(Some(&saved)).unwrap();
         assert!(config.excludes_macos(Some("com.grabit.helper"), "Grab-it Helper"));
         assert!(!config.excludes_macos(Some("com.other"), "Grab-it"));
+    }
+
+    #[test]
+    fn a_rule_that_changes_mode_keeps_its_place_and_comments() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.toml");
+        let text = "version = 2\n\n# Chat floats\n[[tiling.rules]]\nbundleId = \"com.chat\" # work\nlabel = \"Chat\"\nmanage = \"float\" # for now\n\n# Notes\n[[tiling.rules]]\nbundleId = \"com.notes\"\nlabel = \"Notes\"\nmanage = \"float\"\n";
+        std::fs::write(&file, text).unwrap();
+        let store = crate::runtime::config::ConfigStore::new(folder.path());
+        let edit = change(
+            "Chat",
+            vec![bundle("com.chat")],
+            AppPlacementRule::ExcludeFromManagement,
+        );
+        let edited = edit.apply(store.read_namespace("tiling").unwrap()).unwrap();
+        store
+            .save_namespace("tiling", edited, &store.current_revision().unwrap())
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            text.replacen("\"float\"", "\"exclude\"", 1)
+        );
     }
 
     #[test]

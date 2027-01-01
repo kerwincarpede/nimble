@@ -1624,6 +1624,16 @@ describe("Management strip", () => {
     expect(await screen.findByRole("heading", { name: "Keys" })).toBeVisible();
   });
 
+  it("says only the service keys are off when one of them has a mistake", async () => {
+    const user = userEvent.setup();
+    backend({ status: { serviceKeyError: "Unknown window command: nonsense" } });
+    page();
+    expect(await screen.findByText(/Your service keys are off until this is fixed\. Nimble’s other keys still work\. Unknown window command: nonsense/)).toBeVisible();
+    expect(screen.queryByText(/Nimble’s keys are off/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Keys" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your service keys are off until this is fixed. Unknown window command: nonsense");
+  });
+
   it("says why the nimble command is unavailable while windows are managed", async () => {
     backend({ status: { commandError: "Unrelated file at Nimble socket path" } });
     page();

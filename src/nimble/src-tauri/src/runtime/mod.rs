@@ -5,6 +5,7 @@ mod app_launch;
 mod cmd_script;
 pub mod code_editor;
 pub mod config;
+pub(crate) mod edits;
 pub mod executor;
 pub mod key_layout;
 pub mod known_displays;
@@ -179,6 +180,17 @@ fn settings_changed<R: Runtime>(app: &AppHandle<R>, file: Option<&str>, revision
 
 pub fn announce_change<R: Runtime>(app: &AppHandle<R>, revision: &str) {
     let _ = app.emit(CONFIG_CHANGED_EVENT, json!({ "revision": revision }));
+}
+
+pub(crate) fn announce_snippet_change<R: Runtime>(
+    app: &AppHandle<R>,
+    revision: &str,
+    snippet: &Value,
+) {
+    let _ = app.emit(
+        CONFIG_CHANGED_EVENT,
+        json!({ "revision": revision, "snippet": snippet }),
+    );
 }
 
 pub fn start_watch<R: Runtime>(app: &AppHandle<R>) {

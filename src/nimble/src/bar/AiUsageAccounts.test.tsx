@@ -265,15 +265,43 @@ it("only mentions a kept profile folder when the removed account had one", async
   expect(await screen.findByText(`Stopped tracking ${personal.name}. Its sign-in and profile folder are kept.`)).toBeInTheDocument();
 });
 
+it("saves only the account when Reconnect replaces another computer's path", async () => {
+  const user = userEvent.setup();
+  const elsewhere = { id: "codex-2", provider: "codex", name: team.name, profile: "/Users/other/Library/ai-usage/codex/codex-2", identity: team.identity };
+  resetSettings({ aiUsage: { accounts: [elsewhere] } });
+  const calls = setup({ signInNeeded: ["codex-2"], signIn: (account) => ({ ...team, profile: account }) });
+  render(<AiUsageChoices />);
+  await user.click(await screen.findByRole("button", { name: `Reconnect ${team.name}` }));
+  await user.click(screen.getByRole("button", { name: "Sign in with browser" }));
+  await waitFor(() => expect(last(saves(calls))).toEqual([{ ...elsewhere, profile: "codex-2" }]));
+  await user.click(await screen.findByRole("button", { name: `Configure ${team.name}` }));
+  await user.click(screen.getByText("Connection details"));
+  expect(screen.getByText("Signed in through Nimble, apart from your Codex CLI.")).toBeInTheDocument();
+  expect(screen.queryByText(/^Profile:/)).toBeNull();
+});
+
+it("refuses a folder Nimble made for an account saved with its full path", async () => {
+  const user = userEvent.setup();
+  resetSettings({ aiUsage: { accounts: [{ id: "codex-2", provider: "codex", name: "Work", profile: team.profile }] } });
+  const calls = setup({ folder: team.profile, profile: { profile: "codex-2", identity: null, name: null } });
+  render(<AiUsageChoices />);
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Add account" })).getByRole("button", { name: "Codex" }));
+  await user.click(screen.getByRole("button", { name: "Use an existing profile" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("This subscription is already tracked as Work.");
+  expect(saves(calls)).toEqual([]);
+});
+
 it("says a chosen profile folder is yours and a browser sign-in is Nimble's", async () => {
   const user = userEvent.setup();
   resetSettings({ aiUsage: { accounts: [
     { id: "codex-2", provider: "codex", name: "Own", profile: "/data/ai-usage/codex/codex-2" },
+    { id: "codex-4", provider: "codex", name: "Shared", profile: "codex-4" },
     { id: "codex-3", provider: "codex", name: "Chosen", profile: "/Users/me/.codex-work" },
   ] } });
   setup();
   render(<AiUsageChoices />);
-  for (const [name, text] of [["Own", "Signed in through Nimble, apart from your Codex CLI."], ["Chosen", "Uses the Codex profile folder you chose."]]) {
+  for (const [name, text] of [["Shared", "Signed in through Nimble, apart from your Codex CLI."], ["Own", "Signed in through Nimble, apart from your Codex CLI."], ["Chosen", "Uses the Codex profile folder you chose."]]) {
     await user.click(screen.getByRole("button", { name: `Configure ${name}` }));
     await user.click(screen.getByText("Connection details"));
     expect(screen.getByText(text)).toBeInTheDocument();
