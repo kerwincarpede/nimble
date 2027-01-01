@@ -1751,13 +1751,30 @@ impl ConfigStore {
         self.install_graph(&graph, based_on)
     }
 
+    fn keep_settings_before_import(&self) -> Result<(), ConfigError> {
+        let (Some(local), Some(settings)) = (&self.local, read_optional(&self.folder.join(ROOT))?)
+        else {
+            return Ok(());
+        };
+        let folder = local.join("before-import");
+        let copy = (1..)
+            .map(|count| folder.join(format!("settings-{count}.toml")))
+            .find(|path| !path.exists())
+            .expect("a free name");
+        write_atomic(&copy, &settings)
+    }
+
     fn install_graph(&self, graph: &Graph, based_on: &str) -> Result<String, ConfigError> {
+        if !graph.holds_configuration() {
+            return Err(nothing_to_import());
+        }
         let _guard = write_guard();
         self.check_workspace_edit()?;
         let on_disk = self.current_revision()?;
         if on_disk != based_on {
             return Err(ConfigError::Conflict { on_disk });
         }
+        self.keep_settings_before_import()?;
         self.write_bundle(graph)?;
         Ok(self.include_snapshot(true)?.revision)
     }
@@ -1825,6 +1842,21 @@ impl ConfigStore {
 }
 
 impl Graph {
+    fn holds_configuration(&self) -> bool {
+        self.merged.iter().any(|(section, value)| {
+            value
+                .as_table()
+                .is_some_and(|fields| match section.as_str() {
+                    "settings" | "tiling" | "benches" => fields
+                        .keys()
+                        .any(|key| crate::runtime::schemas::knows(section, key)),
+                    "leaders" => fields.values().any(toml::Value::is_table),
+                    SNIPPETS => !fields.is_empty(),
+                    _ => false,
+                })
+        })
+    }
+
     fn bundle(&self, prefix: &str) -> Result<Bundle, ConfigError> {
         let paths = self
             .sources

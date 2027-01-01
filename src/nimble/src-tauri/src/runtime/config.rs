@@ -159,6 +159,10 @@ fn shown(path: &Path) -> String {
     path.display().to_string()
 }
 
+fn nothing_to_import() -> ConfigError {
+    ConfigError::Invalid("No Nimble configuration files were found there.".into())
+}
+
 fn io(error: std::io::Error) -> ConfigError {
     ConfigError::Io(error.to_string())
 }
@@ -1835,9 +1839,7 @@ impl ConfigStore {
         based_on: &str,
     ) -> Result<String, ConfigError> {
         if files.is_empty() {
-            return Err(ConfigError::Invalid(
-                "No Nimble configuration files were found there.".into(),
-            ));
+            return Err(nothing_to_import());
         }
         if files.contains_key(BENCHES) && files.contains_key(LEGACY_BENCHES) {
             return Err(ConfigError::BenchFileConflict);
@@ -3627,7 +3629,7 @@ vertical = 12 # rows
                 .contains("landingDesk = \"Code\" # Keep")
         );
         let linked = fs::read(&original).unwrap();
-        fs::write(fresh.file(BENCHES), "version = 1").unwrap();
+        fs::write(fresh.file(BENCHES), "version = 1\nprofiles = []\n").unwrap();
         store.import_folder(source.path(), &rev).unwrap();
         assert!(!store.file(BENCHES).exists());
         assert_eq!(fs::read_link(&link).unwrap(), original);
@@ -4263,6 +4265,142 @@ vertical = 12 # rows
         assert!(store.peek_namespace("leader").is_err());
     }
 
+    fn zip_of(
+        path: &Path,
+        method: zip::CompressionMethod,
+        files: &[(&str, &[u8])],
+    ) -> Result<(), zip::result::ZipError> {
+        let options = zip::write::SimpleFileOptions::default().compression_method(method);
+        let mut archive = zip::ZipWriter::new(fs::File::create(path).unwrap());
+        for (name, bytes) in files {
+            archive.start_file(*name, options)?;
+            archive.write_all(bytes).unwrap();
+        }
+        archive.finish().map(drop)
+    }
+
+    #[test]
+    fn another_programs_settings_file_is_not_imported() {
+        let (dir, store) = store();
+        let store = store.upgraded();
+        super::super::settings::save(&store, "theme", json!("dark")).unwrap();
+        let revision = store.current_revision().unwrap();
+        let before = file_text(&store, "settings");
+        for text in [
+            "[server]\nport = 8080\n",
+            "",
+            "version = 1\n",
+            "version = 2\n",
+            "version = 2\n[server]\nport = 8080\n",
+            "version = 2\n[settings]\n[tiling]\n[leaders]\n",
+            "version = 2\n[settings]\nserver = 8080\n",
+        ] {
+            let source = tempfile::tempdir().unwrap();
+            fs::write(source.path().join("settings.toml"), text).unwrap();
+            let archive = dir.path().join("other.zip");
+            zip_of(
+                &archive,
+                zip::CompressionMethod::Stored,
+                &[("settings.toml", text.as_bytes())],
+            )
+            .unwrap();
+            for result in [
+                store.import_folder(source.path(), &revision),
+                store.import(&archive, &revision),
+            ] {
+                let error = result.unwrap_err().to_string();
+                assert!(
+                    error.contains("No Nimble configuration files were found there."),
+                    "{text}: {error}"
+                );
+            }
+            assert_eq!(file_text(&store, "settings"), before);
+            assert_eq!(store.current_revision().unwrap(), revision);
+        }
+        assert_eq!(store.load().unwrap().revision, revision);
+    }
+
+    #[test]
+    fn an_import_keeps_what_nimble_does_not_know_beside_what_it_does() {
+        for (name, text) in [
+            (
+                "settings",
+                "version = 2\n[server]\nport = 1\n[settings]\ntheme = \"dark\"\nmine = 1\n",
+            ),
+            ("settings", "theme = \"dark\"\nmine = 1\n"),
+            ("settings", "deskDisplays = { Code = \"DELL\" }\n"),
+            (
+                "settings",
+                "version = 2\n[settings.workspaceDisplays]\nCode = \"DELL\"\n",
+            ),
+            ("settings", "version = 2\n[snippets]\nEmail = \"me\"\n"),
+            ("settings", "version = 2\n[leaders.main]\nname = \"Main\"\n"),
+            (
+                "settings",
+                "version = 2\n[tiling.desks]\nmode = \"focus\"\n",
+            ),
+            ("tiling", "version = 1\ninner = 6\nmine = 1\n"),
+            (
+                BENCHES,
+                "version = 1\n[[profiles]]\nid = \"a\"\nname = \"A\"\nitems = []\n",
+            ),
+            ("leaders", "version = 1\n[leaders.main]\nname = \"Main\"\n"),
+        ] {
+            let (_dir, store) = store();
+            let store = store.upgraded();
+            let source = tempfile::tempdir().unwrap();
+            fs::write(source.path().join(file_name(name)), text).unwrap();
+            store
+                .import_folder(source.path(), &store.current_revision().unwrap())
+                .unwrap_or_else(|error| panic!("{text}: {error}"));
+            let kept = store
+                .load()
+                .unwrap()
+                .document
+                .namespaces
+                .values()
+                .any(|value| value.as_object().is_some_and(|fields| !fields.is_empty()));
+            assert!(kept, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_import_leaves_a_copy_of_the_settings_file_it_replaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path())
+            .with_local(local.path())
+            .upgraded();
+        super::super::settings::save(&store, "textScale", json!(120)).unwrap();
+        let mut replaced = Vec::new();
+        for theme in ["dark", "light"] {
+            replaced.push(file_text(&store, "settings"));
+            let source = tempfile::tempdir().unwrap();
+            fs::write(
+                source.path().join("settings.toml"),
+                format!("version = 2\n[settings]\ntheme = \"{theme}\"\n"),
+            )
+            .unwrap();
+            store
+                .import_folder(source.path(), &store.current_revision().unwrap())
+                .unwrap();
+        }
+        fs::write(store.file("settings"), "broken = ").unwrap();
+        replaced.push("broken = ".into());
+        let source = tempfile::tempdir().unwrap();
+        fs::write(source.path().join("settings.toml"), "theme = \"dark\"\n").unwrap();
+        store
+            .import_folder(source.path(), &store.current_revision().unwrap())
+            .unwrap();
+        let mut copies = fs::read_dir(local.path().join("before-import"))
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect::<Vec<_>>();
+        copies.sort();
+        replaced.sort();
+        assert_eq!(copies, replaced);
+    }
+
     #[cfg(unix)]
     #[test]
     fn importing_without_a_linked_file_keeps_its_link() {
@@ -4274,7 +4412,11 @@ vertical = 12 # rows
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let store = store.upgraded();
         let source = tempfile::tempdir().unwrap();
-        fs::write(source.path().join("tiling.toml"), "version = 1\n").unwrap();
+        fs::write(
+            source.path().join("tiling.toml"),
+            "version = 1\ninner = 8\n",
+        )
+        .unwrap();
         let rev = store.current_revision().unwrap();
         store.import_folder(source.path(), &rev).unwrap();
         assert!(

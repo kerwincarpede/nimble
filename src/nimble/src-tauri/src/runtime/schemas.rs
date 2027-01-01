@@ -287,6 +287,10 @@ pub fn schema(name: &str) -> Value {
     }
 }
 
+pub(super) fn knows(section: &str, key: &str) -> bool {
+    key != "version" && schema(section)["properties"].get(key).is_some()
+}
+
 pub fn folder(local: &Path) -> PathBuf {
     local.join("schemas")
 }
