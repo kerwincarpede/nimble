@@ -38,6 +38,7 @@ const panes = ['Built-in display', 'Studio Display'].map((n) => new W.Obj(div('o
 const zones = [1, 2, 3, 4].map((n) => new W.Obj(div('obj zone', n), { sized: true }));
 const bar = new Bar(div('obj'), { onWs: (n) => goSpace(n), onPanel: (k) => reads(k) }),
   bar2 = new Bar(div('obj'), { onWs: (n) => goSpace(n), short: true });
+bar.el.addEventListener('click', () => clearTimeout(enter.t), true); // a choice ends the section's own play
 const barO = new W.Obj(bar.el, { sized: true, h: 34, k: { o: 260 } }),
   bar2O = new W.Obj(bar2.el, { sized: true, h: 34 });
 const menuEl = div('obj menu', menuHTML(CUTS.main)),
@@ -604,6 +605,7 @@ const focusOn = (id, type) => {
 };
 
 /* ---------- Chapters follow the scroll ---------- */
+let wanted = null; // what someone chose from another section, for when that section arrives
 const enter = (ch) => {
   const first = !st.ch,
     from = st.ch;
@@ -643,6 +645,12 @@ const enter = (ch) => {
       openMenu();
       st.auto = true;
     }, 520);
+  const todo = wanted?.ch === ch && scroller?.target === ch ? wanted.then : null;
+  wanted = null;
+  if (todo) {
+    todo();
+    return;
+  }
   if (ch === 'hyper' && !st.shown) enter.t = setTimeout(showHyper, 700);
   if (ch === 'benches' && !st.bench) enter.t = setTimeout(() => runBench('shop'), 700);
   if (ch === 'bar') enter.t = setTimeout(() => bar.toggle('cpu'), 620);
@@ -873,10 +881,8 @@ function run(c, k, how) {
       arrange({ stagger: 70 });
       note(`${K0} runs the whole ${c.n} Bench.`);
     } else {
-      go('benches');
-      st.bench = '';
-      clearTimeout(enter.t);
-      setTimeout(() => runBench(c.bench), st.ch === 'benches' ? 0 : 750);
+      if (st.ch === 'benches') runBench(c.bench);
+      else go('benches', () => runBench(c.bench));
     }
     return;
   }
@@ -1152,6 +1158,7 @@ note('start');
 /* ---------- Benches ---------- */
 function runBench(k) {
   if (st.ch !== 'benches') return;
+  clearTimeout(enter.t);
   const b = BENCH[k];
   st.bench = k;
   st.benchOrder = [...b.big];
@@ -1218,8 +1225,7 @@ const bringForward = (id) => {
 /* ---------- Workspaces ---------- */
 function goSpace(n) {
   if (st.ch !== 'workspaces') {
-    go('workspaces');
-    setTimeout(() => goSpace(n), 700);
+    go('workspaces', () => goSpace(n));
     return;
   }
   const d = (n - st.space + 4) % 4;
@@ -1286,7 +1292,8 @@ function setTheme(t) {
   }
 }
 $('.racks').innerHTML = THEMES.map(([t, n]) => `<button type="button" data-pick="${t}">${barSwatch(t)}<span>${n}</span></button>`).join('');
-const go = (id) => {
+const go = (id, then) => {
+  wanted = then && { ch: id, then };
   const s = $(`#${id}`);
   scroller.head(id);
   scrollTo({ top: id === 'home' ? 0 : s.offsetTop, behavior: W.reduced ? 'instant' : 'smooth' });
@@ -1331,8 +1338,10 @@ document.addEventListener('click', (e) => {
     document.body.classList.toggle('aura', d.look === 'aura');
     paint();
   } else if (d.read) {
-    if (st.ch !== 'bar') go('bar');
-    bar.toggle(d.read);
+    if (st.ch === 'bar') {
+      clearTimeout(enter.t);
+      bar.toggle(d.read);
+    } else go('bar', () => bar.toggle(d.read));
   } else if ('copy' in d) {
     const t = b.previousElementSibling.textContent;
     const ok = () => {
