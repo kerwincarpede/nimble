@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import type { BarSettingsRequest } from "../../bar/api";
 import { SWITCH_KEYS, type HighlightSwitches } from "../../focus/highlight";
 import type { BarSettings } from "../useBarSettings";
+import { stable } from "../../leader/useLeaders";
 import { useSaid } from "./useSaid";
 
 let visits = 0;
@@ -15,6 +16,7 @@ interface Change {
   part: string;
   undo?: BarSettingsRequest;
   switches?: Partial<HighlightSwitches>;
+  switchedTo?: HighlightSwitches;
   visit?: number;
 }
 
@@ -35,15 +37,29 @@ export interface Undo {
   run: () => void;
 }
 
-export function useChanges(save: BarSettings["save"], saveSwitches: (switches: Partial<HighlightSwitches>) => Promise<boolean> = () => Promise.resolve(true)) {
+interface Switches {
+  now: HighlightSwitches;
+  save: (switches: Partial<HighlightSwitches>) => Promise<boolean>;
+}
+
+function switchesKept({ switches, switchedTo }: Change, now: HighlightSwitches | undefined): boolean {
+  return !switches || !switchedTo || !now || SWITCH_KEYS.every((key) => switches[key] === undefined || stable(now[key]) === stable(switchedTo[key]));
+}
+
+export function useChanges({ save, outsideChanges }: Pick<BarSettings, "save" | "outsideChanges">, highlight?: Switches) {
   const [history, setHistory] = useState<Change[]>([]);
+  const [seen, setSeen] = useState(outsideChanges);
+  if (seen !== outsideChanges) {
+    setSeen(outsideChanges);
+    setHistory([]);
+  }
   const [said, say] = useSaid();
 
   const keep = useCallback(async (change: Change, saving: Promise<unknown>, text: string) => {
     setHistory((entries) => {
       const last = entries.filter((entry) => entry.part === change.part).pop();
       if (!last || change.visit === undefined || last.visit !== change.visit) return [...entries, change];
-      const joined = { ...last, undo: last.undo ?? change.undo, switches: { ...change.switches, ...last.switches } };
+      const joined = { ...last, undo: last.undo ?? change.undo, switches: { ...change.switches, ...last.switches }, switchedTo: change.switchedTo ?? last.switchedTo };
       return entries.map((entry) => entry === last ? joined : entry);
     });
     const saved = Boolean(await saving);
@@ -55,7 +71,7 @@ export function useChanges(save: BarSettings["save"], saveSwitches: (switches: P
   const undoOf = (part: string, what: string): Undo | undefined => {
     const changes = history.filter((entry) => entry.part === part);
     const latest = changes.pop();
-    if (!latest) return undefined;
+    if (!latest || !switchesKept(latest, highlight?.now)) return undefined;
     return {
       what,
       last: !changes.length,
@@ -63,7 +79,7 @@ export function useChanges(save: BarSettings["save"], saveSwitches: (switches: P
         setHistory((entries) => entries.filter((entry) => entry !== latest));
         void Promise.all([
           latest.undo ? save(latest.undo) : true,
-          latest.switches ? saveSwitches(latest.switches) : true,
+          latest.switches && highlight ? highlight.save(latest.switches) : true,
         ]).then((saved) => {
           if (saved.every(Boolean)) say("Change undone.");
           else setHistory((entries) => [...entries, latest]);

@@ -120,3 +120,44 @@ describe("unsaved Workspace shortcuts", () => {
     expect(saved().tiling).toEqual(theirs);
   });
 });
+
+describe("Undo after the configuration is replaced", () => {
+  const imported = applyBarRequest({ ...ownerSetup(), theme: "ember" }, {
+    display: { id: HISENSE.id, widgets: [{ id: "clock", enabled: true }, { id: "volume", enabled: true }] },
+  });
+  const pages = () => within(screen.getByRole("navigation", { name: "Workspaces page" }));
+
+  it("leaves the imported widgets alone, and still takes back a change of your own", async () => {
+    const user = userEvent.setup();
+    const { saved, changeOutside } = mockWindow();
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspaces page" }, SAVED);
+    await user.click(pages().getByRole("button", { name: /^Widgets/ }));
+    const undoName = `Undo change on ${MACBOOK.name}`;
+    await user.click(await screen.findByRole("button", { name: "Hide Memory" }));
+    await user.click(screen.getByRole("button", { name: "Hide Battery" }));
+    const memory = () => saved().bar.displays[0].widgets?.find(({ id }) => id === "memory")?.enabled;
+    await user.click(await screen.findByRole("button", { name: undoName }));
+    await user.click(await screen.findByRole("button", { name: undoName }));
+    await waitFor(() => expect(memory()).toBeUndefined(), SAVED);
+
+    await user.click(screen.getByRole("button", { name: "Hide Memory" }));
+    expect(await screen.findByRole("button", { name: undoName })).toBeInTheDocument();
+    changeOutside({ bar: { ...imported, displays: imported.displays.map((display) => ({ ...display, widgets: [{ id: "clock", enabled: true }] })) } });
+    await waitFor(() => expect(screen.queryByRole("button", { name: undoName })).not.toBeInTheDocument(), SAVED);
+  });
+
+  it("leaves the imported theme alone", async () => {
+    const user = userEvent.setup();
+    const { saved, changeOutside } = mockWindow();
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Workspaces page" }, SAVED);
+    await user.click(pages().getByRole("button", { name: /^Themes/ }));
+    await user.click((await screen.findAllByRole("radio", { name: /^Orchid/ }))[0]);
+    expect(await screen.findByRole("button", { name: "Undo theme change" })).toBeInTheDocument();
+    await waitFor(() => expect(saved().bar.theme).toBe("orchid"), SAVED);
+    changeOutside({ bar: imported });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo theme change" })).not.toBeInTheDocument(), SAVED);
+    expect(saved().bar.theme).toBe("ember");
+  });
+});
