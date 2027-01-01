@@ -36,5 +36,6 @@ export const PROBLEM_TEXT: Record<GithubProblem | "duplicate", string> = {
   duplicate: "You’ve already added this repository.",
   missing: "Install GitHub CLI, then run gh auth login.",
   signedOut: "Run gh auth login to sign in to GitHub.",
+  paused: "GitHub paused checks. Try again in 10 to 30 minutes.",
   unavailable: "Couldn’t reach GitHub. Try again.",
 };

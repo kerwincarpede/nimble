@@ -1,8 +1,9 @@
 mod cards;
 mod check;
 
+use std::path::{Path, PathBuf};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, MutexGuard, Once,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
@@ -18,7 +19,7 @@ use crate::runtime::{
     action::{Platform, Target},
     executor::{Launcher, SystemLauncher, opener},
 };
-use check::{Outcome, Problem, Schedule, Snapshot, Status};
+use check::{Answer, Moment, Outcome, Problem, Schedule, Snapshot, Status};
 
 pub(super) const WIDGET: &str = "github";
 const INTERVALS: [u8; 6] = [1, 2, 5, 10, 15, 30];
@@ -159,13 +160,60 @@ pub(crate) struct GithubReading {
 struct Shared {
     schedule: Mutex<Schedule>,
     refresh: AtomicBool,
+    restored: Once,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+struct SavedWait {
+    retry_at: Option<i64>,
+}
+
+impl Shared {
+    fn schedule(&self) -> MutexGuard<'_, Schedule> {
+        self.schedule
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    fn restore(&self, file: &Path, now: Moment) {
+        self.restored.call_once(|| {
+            let saved: SavedWait = std::fs::read(file)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            if let Some(retry_at) = saved.retry_at {
+                self.schedule().restore(retry_at, now);
+            }
+        });
+    }
+
+    fn save(&self, file: &Path) {
+        let Some(retry_at) = self.schedule().unsaved_retry() else {
+            return;
+        };
+        let temporary = file.with_extension("json.tmp");
+        if let Ok(bytes) = serde_json::to_vec(&SavedWait { retry_at })
+            && std::fs::write(&temporary, bytes).is_ok()
+        {
+            let _ = std::fs::rename(&temporary, file);
+        }
+    }
+}
+
+fn wait_file(app: &AppHandle) -> PathBuf {
+    app.state::<crate::runtime::RuntimeState>()
+        .data_folder()
+        .join("github.json")
 }
 
 type Reading = Option<Snapshot>;
 
 trait Driver {
     fn settings(&self) -> GithubSettings;
-    fn now(&self) -> i64;
+    fn now(&self) -> Moment;
+    fn wait_file(&self) -> PathBuf;
+    fn finished(&self, generation: u64);
     fn run(&mut self, names: &[String], login: Option<&str>) -> Outcome;
     fn show_interim(&self, generation: u64, snapshot: Snapshot);
 }
@@ -179,8 +227,18 @@ impl Driver for LiveDriver {
         settings(&self.app)
     }
 
-    fn now(&self) -> i64 {
+    fn now(&self) -> Moment {
         check::now()
+    }
+
+    fn wait_file(&self) -> PathBuf {
+        wait_file(&self.app)
+    }
+
+    fn finished(&self, generation: u64) {
+        if let Some(watch) = self.app.try_state::<Watch<Reading>>() {
+            watch.poke_later_session(generation);
+        }
     }
 
     fn run(&mut self, names: &[String], login: Option<&str>) -> Outcome {
@@ -209,37 +267,27 @@ impl<D: Driver> Source for Checker<D> {
     const IDLE_EVERY: Option<Duration> = Some(Duration::from_secs(20));
 
     fn read(&mut self, _: Cause, _: bool) -> Reading {
+        let file = self.driver.wait_file();
+        self.shared.restore(&file, self.driver.now());
         let wanted = self.driver.settings();
         let refresh = self.shared.refresh.swap(false, Ordering::SeqCst);
         let plan = self
             .shared
-            .schedule
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
+            .schedule()
             .plan(&wanted, refresh, self.driver.now());
         if let Some(plan) = plan {
             if plan.publish_first {
-                let checking = self
-                    .shared
-                    .schedule
-                    .lock()
-                    .unwrap_or_else(|poison| poison.into_inner())
-                    .snapshot();
+                let checking = self.shared.schedule().snapshot();
                 self.driver.show_interim(self.generation, checking);
             }
             let outcome = self.driver.run(&plan.names, plan.login.as_deref());
             self.shared
-                .schedule
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner())
+                .schedule()
                 .finish(&plan, outcome, self.driver.now());
+            self.shared.save(&file);
+            self.driver.finished(self.generation);
         }
-        let snapshot = self
-            .shared
-            .schedule
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .snapshot();
+        let snapshot = self.shared.schedule().snapshot();
         Some(snapshot)
     }
 }
@@ -283,21 +331,11 @@ fn publish(app: &AppHandle) {
     opt_in::emit(app, WIDGET, PanelId::Github, &reading);
 }
 
-fn request_refresh(shared: &Shared, watch: &Watch<Reading>, now: i64) -> Result<(), String> {
-    if shared
-        .schedule
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .waiting(now)
-    {
+fn request_refresh(shared: &Shared, watch: &Watch<Reading>, now: Moment) -> Result<(), String> {
+    if shared.schedule().waiting(now) {
         return Err("GitHub paused checks. Try again later.".into());
     }
-    if shared
-        .schedule
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .checking()
-    {
+    if shared.schedule().checking() {
         return Ok(());
     }
     shared.refresh.store(true, Ordering::SeqCst);
@@ -329,8 +367,32 @@ pub(crate) struct Added {
     problem: Option<Problem>,
 }
 
+fn look_up(
+    shared: &Shared,
+    file: &Path,
+    now: impl Fn() -> Moment,
+    ask: impl FnOnce() -> Answer,
+) -> Option<Problem> {
+    shared.restore(file, now());
+    if shared.schedule().waiting(now()) {
+        return Some(Problem::Paused);
+    }
+    match ask() {
+        Answer::Found => None,
+        Answer::Refused(problem) => Some(problem),
+        Answer::RateLimited { retry_at } => {
+            shared.schedule().rest(retry_at, now());
+            shared.save(file);
+            Some(Problem::Paused)
+        }
+    }
+}
+
 #[tauri::command]
-pub(crate) async fn github_check_repository(repository: String) -> Result<Added, String> {
+pub(crate) async fn github_check_repository(
+    app: AppHandle,
+    repository: String,
+) -> Result<Added, String> {
     let Some(name) = repository_name(&repository) else {
         return Ok(Added {
             name: repository.trim().to_owned(),
@@ -338,7 +400,17 @@ pub(crate) async fn github_check_repository(repository: String) -> Result<Added,
         });
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let problem = check::probe(&name);
+        let problem = look_up(
+            &app.state::<Arc<Shared>>(),
+            &wait_file(&app),
+            check::now,
+            || check::probe(&name),
+        );
+        if problem == Some(Problem::Paused)
+            && let Some(watch) = app.try_state::<Watch<Reading>>()
+        {
+            watch.poke();
+        }
         Added { name, problem }
     })
     .await
@@ -409,6 +481,7 @@ mod tests {
         shared: Arc<Shared>,
         settings: Mutex<GithubSettings>,
         now: AtomicI64,
+        folder: tempfile::TempDir,
         outcomes: Mutex<VecDeque<Outcome>>,
         calls: Mutex<Vec<FakeCall>>,
         published: Mutex<Vec<Snapshot>>,
@@ -428,6 +501,7 @@ mod tests {
                     ..GithubSettings::default()
                 }),
                 now: AtomicI64::new(1_700_000_000),
+                folder: tempfile::tempdir().unwrap(),
                 outcomes: Mutex::new(outcomes.into()),
                 calls: Mutex::new(Vec::new()),
                 published: Mutex::new(Vec::new()),
@@ -469,6 +543,15 @@ mod tests {
         }
     }
 
+    fn at(seconds: i64) -> Moment {
+        static START: std::sync::LazyLock<std::time::Instant> =
+            std::sync::LazyLock::new(std::time::Instant::now);
+        Moment {
+            steady: *START + Duration::from_secs(seconds.cast_unsigned()),
+            unix: seconds,
+        }
+    }
+
     struct FakeDriver(Arc<FakeWorld>);
 
     impl Driver for FakeDriver {
@@ -476,8 +559,16 @@ mod tests {
             self.0.settings.lock().unwrap().clone()
         }
 
-        fn now(&self) -> i64 {
-            self.0.now.load(Ordering::SeqCst)
+        fn now(&self) -> Moment {
+            at(self.0.now.load(Ordering::SeqCst))
+        }
+
+        fn wait_file(&self) -> PathBuf {
+            self.0.folder.path().join("github.json")
+        }
+
+        fn finished(&self, generation: u64) {
+            self.0.watch.poke_later_session(generation);
         }
 
         fn run(&mut self, names: &[String], login: Option<&str>) -> Outcome {
@@ -640,7 +731,7 @@ mod tests {
             request_refresh(
                 &world.shared,
                 &world.watch,
-                world.now.load(Ordering::SeqCst)
+                at(world.now.load(Ordering::SeqCst))
             ),
             Ok(())
         );
@@ -651,7 +742,7 @@ mod tests {
             request_refresh(
                 &world.shared,
                 &world.watch,
-                world.now.load(Ordering::SeqCst)
+                at(world.now.load(Ordering::SeqCst))
             ),
             Ok(())
         );
@@ -695,7 +786,7 @@ mod tests {
 
         world.now.store(retry_at - 1, Ordering::SeqCst);
         assert_eq!(
-            request_refresh(&world.shared, &world.watch, retry_at - 1),
+            request_refresh(&world.shared, &world.watch, at(retry_at - 1)),
             Err("GitHub paused checks. Try again later.".into())
         );
         world.watch.poke();
@@ -704,7 +795,7 @@ mod tests {
 
         world.now.store(retry_at, Ordering::SeqCst);
         assert_eq!(
-            request_refresh(&world.shared, &world.watch, retry_at),
+            request_refresh(&world.shared, &world.watch, at(retry_at)),
             Ok(())
         );
         assert_eq!(json_of(&next(&received))["checking"], true);
@@ -716,6 +807,49 @@ mod tests {
 
         world.watch.follow(Wanted::default());
         thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_wait_outlives_a_restart_and_holds_back_adding_a_repository() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("github.json");
+        let before = Shared::default();
+        let limited = || Answer::RateLimited { retry_at: None };
+        assert_eq!(
+            look_up(&before, &file, || at(1000), limited),
+            Some(Problem::Paused)
+        );
+        let after = Shared::default();
+        let unasked = || panic!("GitHub is asked during the wait");
+        assert_eq!(
+            look_up(&after, &file, || at(1100), unasked),
+            Some(Problem::Paused)
+        );
+        let shown = json_of(&after.schedule().snapshot());
+        assert_eq!(shown["retryAt"], 1600);
+        assert_eq!(look_up(&after, &file, || at(1600), || Answer::Found), None);
+    }
+
+    #[test]
+    fn showing_the_bar_again_during_a_check_waits_for_that_check() {
+        let shown = Wanted {
+            shown: true,
+            detail: false,
+        };
+        let (world, received) = FakeWorld::new(&["kerwincarpede/nimble"], Vec::new());
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *world.gate.lock().unwrap() = Some((entered_tx, release_rx));
+        let first = world.spawn(shown).unwrap();
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        world.watch.follow(Wanted::default());
+        let second = world.spawn(shown).unwrap();
+        let _ = release_tx.send(());
+        first.join().unwrap();
+        while json_of(&next(&received))["checking"] == true {}
+        assert_eq!(world.calls().len(), 1);
+        world.watch.follow(Wanted::default());
+        second.join().unwrap();
     }
 
     #[test]

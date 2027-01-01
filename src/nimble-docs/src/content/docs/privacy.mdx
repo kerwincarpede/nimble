@@ -72,7 +72,7 @@ The **GitHub** widget checks only the repositories you add in **Configure…**. 
 - when you choose **Refresh**
 - when you add a repository: one request to check that it exists, then one check of all of them
 
-After GitHub limits checks, it waits 10 to 30 minutes. It reads your GitHub CLI sign-in with `gh auth token` for each check and never saves the token. Links in its panel open github.com in your browser only when you choose them.
+After GitHub limits checks, it waits 10 to 30 minutes before asking again, even to add a repository and even if you restart Nimble. It reads your GitHub CLI sign-in with `gh auth token` for each check and never saves the token. Links in its panel open github.com in your browser only when you choose them.
 
 ## Network widget
 

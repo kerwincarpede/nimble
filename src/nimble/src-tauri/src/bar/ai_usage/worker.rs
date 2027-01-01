@@ -57,7 +57,7 @@ fn elapsed_with_sleep() -> Duration {
     START.elapsed()
 }
 
-fn clock() -> Instant {
+pub(in crate::bar) fn clock() -> Instant {
     static START: LazyLock<(Instant, Duration)> =
         LazyLock::new(|| (Instant::now() + CLOCK_HEADROOM, elapsed_with_sleep()));
     let (start, at) = *START;
