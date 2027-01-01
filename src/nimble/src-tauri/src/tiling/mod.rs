@@ -3746,6 +3746,11 @@ enum NoFocus {
 }
 
 const RETURNING: &str = "Your windows are still coming back. Try again in a moment.";
+
+pub(crate) fn windows_returning(error: &str) -> bool {
+    error == RETURNING
+}
+
 const RETURN_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 const HIDE_AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
 const FOCUS_WAIT: std::time::Duration = std::time::Duration::from_millis(250);

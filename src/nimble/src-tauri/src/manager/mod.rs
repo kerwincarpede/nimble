@@ -3364,12 +3364,16 @@ impl Manager {
             if let Err(error) = selected {
                 let mut state = self.state.lock().unwrap();
                 state.desks.set_current(current);
-                if error == WINDOW_MOVING_FOR_COMMAND
-                    && state.rehide == Rehide::Idle
-                    && state.rehide_tries + 1 < REHIDE_TRIES
-                {
-                    state.rehide_tries += 1;
-                    state.rehide = Rehide::Ready;
+                if state.rehide == Rehide::Idle {
+                    if crate::tiling::windows_returning(&error) {
+                        state.rehide = Rehide::Ready;
+                    } else if (error == WINDOW_MOVING_FOR_COMMAND
+                        || crate::tiling::isolation::app_not_answering(&error))
+                        && state.rehide_tries + 1 < REHIDE_TRIES
+                    {
+                        state.rehide_tries += 1;
+                        state.rehide = Rehide::Ready;
+                    }
                 }
                 break;
             }
@@ -9031,6 +9035,43 @@ mod tests {
         journey.tick();
         assert_eq!(left(), given_up, "stops trying");
         assert!(given_up > 0);
+    }
+
+    #[test]
+    fn a_display_change_while_away_hides_other_workspaces_once_a_slow_app_answers() {
+        let journey = FocusJourney::start();
+        let tick = || {
+            std::thread::sleep(std::time::Duration::from_millis(520));
+            journey
+                .manager
+                .tick(true, &mut rider_config(false), || Ok(rider_config(false)));
+        };
+        journey.desktop.lock().unwrap().away = true;
+        tick();
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.away = false;
+            desktop.stale = [3].into();
+            desktop.fresh_snapshot = false;
+        }
+        tick();
+        let (displays, topology) = only_the_first_display();
+        journey.observation.lock().unwrap().displays = displays;
+        journey.desktop.lock().unwrap().topology = topology;
+        for _ in 0..4 {
+            tick();
+        }
+        assert!(!journey.parked(2), "still waiting for the slow app");
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale.clear();
+            desktop.fresh_snapshot = true;
+        }
+        for _ in 0..4 {
+            tick();
+        }
+        assert!(journey.parked(2));
+        assert_eq!(journey.workspace(), "1");
     }
 
     fn hide_app_beside_another_hidden_workspace(journey: &FocusJourney) {
