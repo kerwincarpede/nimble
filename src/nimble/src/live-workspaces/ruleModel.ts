@@ -154,7 +154,8 @@ export function sameRule(left: AppRule, right: AppRule): boolean {
 }
 
 function installedName(rule: AppRule, platform: Platform, apps: InstalledApp[] | null): string | undefined {
-  return apps?.find((app) => ruleNamesApp(rule, platform, app))?.name;
+  const named = apps?.filter((app) => ruleNamesApp(rule, platform, app)) ?? [];
+  return (named.find((app) => !app.args?.length) ?? named[0])?.name;
 }
 
 export function bundleIdForName(rule: AppRule, platform: Platform): string | undefined {

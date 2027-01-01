@@ -251,6 +251,7 @@ fn last_app() -> Option<apps::InstalledApp> {
             file_name: None,
             other_names: Vec::new(),
             app: AppId::BundleId { id },
+            args: Vec::new(),
         })
     }
     #[cfg(not(target_os = "macos"))]
@@ -259,6 +260,7 @@ fn last_app() -> Option<apps::InstalledApp> {
         file_name: None,
         other_names: Vec::new(),
         app,
+        args: Vec::new(),
     })
 }
 
@@ -780,7 +782,7 @@ fn bring_back<D: WindowAccess>(
     platform: Platform,
     launcher: &dyn crate::runtime::executor::Launcher,
     presence: impl FnOnce(&AppId) -> apps::Presence,
-    requested_apps: &mut Vec<AppId>,
+    requested_apps: &mut activation::RequestedApps,
 ) -> bool {
     let Target::App { app, .. } = item.targets.for_platform(platform) else {
         return false;
@@ -792,7 +794,7 @@ fn bring_back<D: WindowAccess>(
         && lacks_a_window(plan, app, presence(app))
         && crate::runtime::executor::run(item, platform, launcher).is_ok();
     if reopened {
-        requested_apps.push(app.clone());
+        requested_apps.push((app.clone(), Vec::new()));
     }
     reopened
 }

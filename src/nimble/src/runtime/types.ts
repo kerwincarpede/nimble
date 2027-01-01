@@ -199,6 +199,10 @@ export function changeApp(target: Target, app: AppId): Target {
   };
 }
 
+export function sameArgs(left: string[] | undefined, right: string[] | undefined): boolean {
+  return JSON.stringify(left ?? []) === JSON.stringify(right ?? []);
+}
+
 export interface TypedKey {
   types: string[];
   name: string | null;

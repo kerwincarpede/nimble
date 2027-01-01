@@ -46,9 +46,10 @@ use windows::{
             GWL_EXSTYLE, GetAncestor, GetForegroundWindow, GetLastActivePopup, GetWindow,
             GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
             IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SMTO_ABORTIFHUNG,
-            SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
-            SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos, ShowWindowAsync,
-            SwitchToThisWindow, WM_NULL, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
+            SWP_NOACTIVATE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos,
+            ShowWindowAsync, SwitchToThisWindow, WM_NULL, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW,
         },
     },
     core::{BOOL, HSTRING, PCWSTR, w},
@@ -59,6 +60,7 @@ use crate::{
     tiling::{
         WindowHandle, WindowId,
         win32::{APP_FRAME, CORE_WINDOW, WindowOwner, window_app, window_matches},
+        win32_desktop,
     },
     workspace::apps::{
         self,
@@ -80,6 +82,8 @@ const FOCUS_POLL_CAP: Duration = Duration::from_millis(10);
 // A window on another virtual desktop is in front before Windows finishes
 // switching to it.
 const DESKTOP_SWITCH: Duration = Duration::from_secs(2);
+
+const MAXIMISED_TOLERANCE: u32 = 8;
 
 type AppWindow = (HWND, u32, String);
 
@@ -144,10 +148,7 @@ impl Desktop {
         if running.is_empty() {
             return Vec::new();
         }
-        let names: std::collections::HashMap<String, String> = apps::installed()
-            .into_iter()
-            .map(|installed| (apps::identity_key(&installed.app), installed.name))
-            .collect();
+        let names = apps::program_names(apps::installed());
         running
             .into_iter()
             .map(|app| RunningApp {
@@ -559,10 +560,12 @@ impl WindowAccess for Desktop {
     fn kind(&self, (window, _, _): &Self::Handle) -> super::WindowKind {
         if unsafe { IsIconic(*window) }.as_bool() && !hidden_by_nimble(*window) {
             super::WindowKind::Minimised
-        } else if normal_window(*window) {
-            super::WindowKind::Main
-        } else {
+        } else if !normal_window(*window) {
             super::WindowKind::Other
+        } else if win32_desktop::may_open_before_the_main_window(*window) {
+            super::WindowKind::Fixed
+        } else {
+            super::WindowKind::Main
         }
     }
 
@@ -632,28 +635,24 @@ impl WindowAccess for Desktop {
         rect: Rect,
     ) -> Result<(), String> {
         verify_window(*window, *pid, app, title)?;
-        unsafe {
-            if IsIconic(*window).as_bool() || IsZoomed(*window).as_bool() {
-                return Err(
-                    "Restore the window from minimised or maximised mode and run the Bench again."
-                        .into(),
-                );
-            }
+        if unsafe { IsIconic(*window) }.as_bool() {
+            return Err("Restore the minimised window and run the Bench again.".into());
         }
-        let frame = || visible_frame(*window).or_else(|| outer_frame(*window));
-        for _ in 0..2 {
-            set_frame(*window, rect)?;
-            for _ in 0..8 {
-                if frame().is_some_and(|frame| frame.near(rect, 2)) {
-                    return Ok(());
-                }
-                thread::sleep(Duration::from_millis(60));
+        if unsafe { IsZoomed(*window) }.as_bool() {
+            if win32_desktop::covers_monitor(*window) {
+                return Err("Leave full screen and run the Bench again.".into());
             }
-        }
-        if frame().is_some_and(|frame| super::settled_near(frame, rect)) {
+            if shown_frame(*window).is_some_and(|frame| frame.near(rect, MAXIMISED_TOLERANCE)) {
+                return Ok(());
+            }
+            unmaximise(*window)?;
+            move_to(*window, rect)?;
+            if fills_work_area(rect) {
+                let _ = unsafe { ShowWindowAsync(*window, SW_SHOWMAXIMIZED) };
+            }
             return Ok(());
         }
-        Err("The window did not accept the requested position or size. Check its minimum size and display scaling.".into())
+        move_to(*window, rect)
     }
 
     fn focus(&self, (window, pid, title): &Self::Handle, app: &AppId) -> Result<(), String> {
@@ -692,6 +691,55 @@ fn verify_window(window: HWND, pid: u32, app: &AppId, title: &str) -> Result<(),
         return Err("The window changed before it could be moved.".into());
     }
     Ok(())
+}
+
+fn shown_frame(window: HWND) -> Option<Rect> {
+    visible_frame(window).or_else(|| outer_frame(window))
+}
+
+fn unmaximise(window: HWND) -> Result<(), String> {
+    let _ = unsafe { ShowWindowAsync(window, SW_SHOWNOACTIVATE) };
+    crate::backoff::wait_until(
+        || !unsafe { IsZoomed(window) }.as_bool(),
+        Duration::from_millis(900),
+        Duration::from_millis(15),
+    )
+    .then_some(())
+    .ok_or_else(|| "The window stayed maximised. Restore it and run the Bench again.".into())
+}
+
+fn fills_work_area(rect: Rect) -> bool {
+    let area = RECT {
+        left: rect.x,
+        top: rect.y,
+        right: rect.x + rect.width,
+        bottom: rect.y + rect.height,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    let found = unsafe {
+        let monitor = MonitorFromRect(&raw const area, MONITOR_DEFAULTTONULL);
+        GetMonitorInfoW(monitor, &raw mut info).as_bool()
+    };
+    found && rectangle(info.rcWork).near(rect, MAXIMISED_TOLERANCE)
+}
+
+fn move_to(window: HWND, rect: Rect) -> Result<(), String> {
+    for _ in 0..2 {
+        set_frame(window, rect)?;
+        for _ in 0..8 {
+            if shown_frame(window).is_some_and(|frame| frame.near(rect, 2)) {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(60));
+        }
+    }
+    if shown_frame(window).is_some_and(|frame| super::settled_near(frame, rect)) {
+        return Ok(());
+    }
+    Err("The window did not accept the requested position or size. Check its minimum size and display scaling.".into())
 }
 
 fn set_frame(window: HWND, rect: Rect) -> Result<(), String> {
@@ -1031,8 +1079,8 @@ mod tests {
         use std::io::{BufRead, BufReader};
         use std::process::{Command, Stdio};
         use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, SW_SHOWNOACTIVATE, ShowWindow, WINDOW_EX_STYLE, WS_EX_LAYERED,
-            WS_EX_TRANSPARENT, WS_POPUP,
+            CreateWindowExW, ShowWindow, WINDOW_EX_STYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+            WS_POPUP,
         };
         use windows::core::w;
 

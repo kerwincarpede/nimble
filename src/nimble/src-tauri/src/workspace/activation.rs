@@ -856,13 +856,15 @@ enum Step {
     Superseded,
 }
 
+pub(super) type RequestedApps = Vec<(AppId, Vec<String>)>;
+
 pub(super) fn execute_action(
     action: &Action,
     platform: Platform,
     launcher: &dyn Launcher,
     is_running: impl FnOnce(&AppId) -> bool,
     before_launch: impl FnOnce() -> Result<(), String>,
-    requested_apps: &mut Vec<AppId>,
+    requested_apps: &mut RequestedApps,
 ) -> ItemResult {
     execute_item(
         action,
@@ -882,7 +884,7 @@ pub(super) fn execute_switch_action(
     launcher: &dyn Launcher,
     is_running: impl FnOnce(&AppId) -> bool,
     before_launch: impl FnOnce() -> Result<(), String>,
-    requested_apps: &mut Vec<AppId>,
+    requested_apps: &mut RequestedApps,
     rerun_ids: &[String],
 ) -> ItemResult {
     execute_item(
@@ -904,18 +906,25 @@ fn execute_item(
     launcher: &dyn Launcher,
     is_running: impl FnOnce(&AppId) -> bool,
     before_launch: impl FnOnce() -> Result<(), String>,
-    requested_apps: &mut Vec<AppId>,
+    requested_apps: &mut RequestedApps,
     background_launch: bool,
     rerun_ids: Option<&[String]>,
 ) -> ItemResult {
     let target = action.targets.for_platform(platform);
     match target {
         Target::Unavailable => return ItemResult::Unavailable,
-        Target::App { app, folder, .. } => {
-            if folder.is_none() && requested_apps.iter().any(|id| apps::same_identity(id, app)) {
+        Target::App { app, folder, args } => {
+            let requested: Vec<_> = requested_apps
+                .iter()
+                .filter(|(id, _)| apps::same_identity(id, app))
+                .collect();
+            let shares_a_program = platform == Platform::Windows
+                && !requested.is_empty()
+                && requested.iter().all(|(_, other)| other != args);
+            if folder.is_none() && !requested.is_empty() && !shares_a_program {
                 return ItemResult::AlreadyRequested;
             }
-            if is_running(app) {
+            if !shares_a_program && is_running(app) {
                 return ItemResult::Reused;
             }
             if let Some(folder) = folder
@@ -953,10 +962,12 @@ fn execute_item(
     match outcome {
         Ok(RunOutcome::HandedOff) => {
             if let Target::App {
-                app, folder: None, ..
+                app,
+                folder: None,
+                args,
             } = target
             {
-                requested_apps.push(app.clone());
+                requested_apps.push((app.clone(), args.clone()));
             }
             ItemResult::HandedOff
         }
@@ -1632,7 +1643,7 @@ mod tests {
         let activations = Activations::default();
         let launcher = FakeLauncher::default();
         let profile = profile();
-        let run = |item: &Action, requested: &mut Vec<AppId>, editor_running| {
+        let run = |item: &Action, requested: &mut RequestedApps, editor_running| {
             execute_action(
                 item,
                 Platform::Linux,
@@ -1677,6 +1688,46 @@ mod tests {
             ]
         );
         assert_eq!(launcher.0.get(), 1);
+    }
+
+    #[test]
+    fn apps_that_share_a_windows_program_each_open_with_their_own_arguments() {
+        let launcher = FakeLauncher::default();
+        let mut requested = Vec::new();
+        let mut open = |platform, args: &[&str]| {
+            let target = || Target::App {
+                app: AppId::Exe {
+                    path: "C:\\Chrome\\chrome_proxy.exe".into(),
+                },
+                folder: None,
+                args: args.iter().map(|&arg| arg.into()).collect(),
+            };
+            let started = launcher.0.get() > 0;
+            execute_action(
+                &Action {
+                    id: "app".into(),
+                    label: "App".into(),
+                    targets: PlatformTargets {
+                        windows: target(),
+                        ..PlatformTargets::default()
+                    },
+                },
+                platform,
+                &launcher,
+                |_| started,
+                || Ok(()),
+                &mut requested,
+            )
+        };
+        let results = [["mail"], ["maps"], ["mail"]].map(|args| open(Platform::Windows, &args));
+        assert_eq!(
+            results,
+            [
+                ItemResult::HandedOff,
+                ItemResult::HandedOff,
+                ItemResult::AlreadyRequested,
+            ]
+        );
     }
 
     #[test]

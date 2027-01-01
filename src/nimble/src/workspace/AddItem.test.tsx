@@ -128,7 +128,7 @@ describe("Adder", () => {
     const user = userEvent.setup();
     backend();
     const onAdd = vi.fn();
-    render(<Adder kind="app" taken={[SLACK]} onAdd={onAdd} onClose={() => {}} />);
+    render(<Adder kind="app" taken={[{ app: SLACK }]} onAdd={onAdd} onClose={() => {}} />);
     const list = screen.getByRole("listbox", { name: "Installed apps" });
     expect(await within(list).findByRole("option", { name: /Slack/ })).toBeDisabled();
     await user.click(within(list).getByRole("option", { name: /Figma/ }));
@@ -137,6 +137,25 @@ describe("Adder", () => {
       label: "Figma",
       targets: { macos: { type: "app", app: { kind: "bundleId", id: "com.figma.Desktop" } }, windows: { type: "unavailable" }, linux: { type: "unavailable" } },
     });
+  });
+
+  it("adds each app that shares a program with its own arguments", async () => {
+    const user = userEvent.setup();
+    const app = { kind: "exe", path: "C:\\Chrome\\chrome_proxy.exe" } as const;
+    const [mail, maps, notes] = ["mail", "maps", "notes"].map((id) => ({ name: id, app, args: [`--app-id=${id}`] }));
+    mockCommands({ workspace_request: () => [mail, maps, notes] });
+    const onAddMany = vi.fn<(actions: Action[]) => void>();
+    render(<Adder kind="app" taken={[{ app, args: mail.args }]} onAdd={() => {}} onAddMany={onAddMany} onClose={() => {}} />, { wrapper: host("windows") });
+    const option = (name: RegExp) => within(screen.getByRole("listbox", { name: "Installed apps" })).findByRole("option", { name });
+    expect(await option(/mail/)).toBeDisabled();
+    await user.click(await option(/maps/));
+    await user.click(await option(/notes/));
+    expect(within(screen.getByRole("list", { name: "Selected apps" })).getAllByRole("button")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Add 2 apps" }));
+    expect(onAddMany.mock.calls[0][0].map(({ label, targets }) => [label, targets.windows])).toEqual([
+      ["maps", { type: "app", app, args: maps.args }],
+      ["notes", { type: "app", app, args: notes.args }],
+    ]);
   });
 
   it("adds a chosen folder named after its last part", async () => {

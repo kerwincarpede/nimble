@@ -213,10 +213,10 @@ export function moveItem<T>(items: T[], from: number, to: number): T[] {
   return next;
 }
 
-export function appsOf(items: Action[], platform: Platform): AppId[] {
+export function appsOf(items: Action[], platform: Platform): { app: AppId; args?: string[] }[] {
   return items.flatMap((item) => {
     const target = item.targets[platform];
-    return target.type === "app" && !target.folder ? [target.app] : [];
+    return target.type === "app" && !target.folder ? [{ app: target.app, ...(target.args ? { args: target.args } : {}) }] : [];
   });
 }
 

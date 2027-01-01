@@ -335,7 +335,7 @@ export default function AddRuleDialog({ platform, rows, workspaces = [], source,
             </section>
           )}
           <h3>{last ? "Or search installed apps" : "Search installed apps"}</h3>
-          <AppPicker platform={platform} title="Installed apps" manualEntry={false} searchLabel="Search installed apps"
+          <AppPicker platform={platform} title="Installed apps" programs manualEntry={false} searchLabel="Search installed apps"
             note={(app) => shortName(rowForApp(rows, platform, app))}
             onClose={onClose} onPick={(name, app) => pickApp({ name, app })} />
           <button type="button" className="link-btn" aria-expanded={manual} onClick={() => setManual(!manual)}>{MANUAL_LABEL[platform]}</button>

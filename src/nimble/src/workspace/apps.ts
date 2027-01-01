@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { keepUnchanged } from "../app/keepUnchanged";
-import { unquoted, type AppId, type Platform } from "../runtime/types";
+import { changeApp, sameArgs, unquoted, type AppId, type Platform, type Target } from "../runtime/types";
 import { workspace, type InstalledApp, type OpenWindow } from "./api";
 import { sameAppIdentity } from "./layouts";
 
@@ -54,7 +54,39 @@ export function appMatches({ name, fileName }: InstalledApp, query: string): boo
 }
 
 export function hasOpenWindow(app: InstalledApp, windows: OpenWindow[]): boolean {
-  return windows.some((window) => sameAppIdentity(window.app, app.app) || window.appName === app.name);
+  return windows.some((window) => (!app.args?.length && sameAppIdentity(window.app, app.app)) || window.appName === app.name);
+}
+
+export type AppWithArgs = Pick<InstalledApp, "app" | "args">;
+
+export function sameInstalledApp(left: AppWithArgs, right: AppWithArgs): boolean {
+  return sameAppIdentity(left.app, right.app) && sameArgs(left.args, right.args);
+}
+
+export function installedFor(wanted: AppWithArgs, apps: InstalledApp[]): InstalledApp | undefined {
+  return apps.find((app) => sameInstalledApp(app, wanted))
+    ?? apps.find((app) => !app.args?.length && sameAppIdentity(app.app, wanted.app));
+}
+
+export function alreadyAdded(app: AppWithArgs, added: AppWithArgs[], apps: InstalledApp[]): boolean {
+  return added.some((other) => sameAppIdentity(other.app, app.app)
+    && (app.args?.length ? sameArgs(other.args, app.args) : !installedFor(other, apps)?.args?.length));
+}
+
+export function onePerProgram(apps: InstalledApp[]): InstalledApp[] {
+  const plain = apps.filter((app) => !app.args?.length);
+  const names = (app: InstalledApp) => (other: InstalledApp) => sameAppIdentity(other.app, app.app);
+  return apps.filter((app) => !app.args?.length || (!plain.some(names(app)) && apps.find(names(app)) === app));
+}
+
+export function targetFor({ app, args }: AppWithArgs): Target {
+  return { type: "app", app, ...(args?.length ? { args } : {}) };
+}
+
+export function pickedTarget(before: Target, picked: AppWithArgs, apps: InstalledApp[]): Target {
+  const ownArgs = before.type === "app" && !installedFor(before, apps)?.args?.length;
+  const next = changeApp(ownArgs || before.type !== "app" ? before : { ...before, args: undefined }, picked.app);
+  return picked.args?.length ? { ...next, args: picked.args } as Target : next;
 }
 
 export function initials(name: string): string {

@@ -88,6 +88,7 @@ export interface InstalledApp {
   fileName?: string;
   otherNames?: string[];
   app: AppId;
+  args?: string[];
 }
 
 export type CapturedAssignment = { state: "managed"; desk: string; order: number } | { state: "skipped"; reason: string };

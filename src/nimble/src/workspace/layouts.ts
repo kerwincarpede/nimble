@@ -288,6 +288,17 @@ function programKey(path: string): string {
   return path.replace(/\//g, "\\").toLowerCase().replace(/\\app-\d[^\\]*(\\[^\\]+)$/, "\\app-*$1");
 }
 
+export function plainAppId(app: AppId): AppId {
+  switch (app.kind) {
+    case "desktopId":
+      return { kind: "desktopId", id: normalizeDesktopId(app.id) };
+    case "exe":
+      return { kind: "exe", path: programKey(app.path) };
+    default:
+      return app;
+  }
+}
+
 export function sameAppIdentity(left: AppId, right: AppId): boolean {
   if (left.kind !== right.kind) return false;
   switch (left.kind) {

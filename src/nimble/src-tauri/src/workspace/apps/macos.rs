@@ -79,6 +79,7 @@ fn listed(bundles: &[PathBuf], languages: &NSArray<NSString>) -> Vec<InstalledAp
                 other_names,
                 name,
                 app: AppId::BundleId { id },
+                args: Vec::new(),
             })
         })
         .collect()
