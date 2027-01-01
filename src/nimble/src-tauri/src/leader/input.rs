@@ -2306,6 +2306,42 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn letters_typed_into_a_list_of_snippets_run_no_cut_while_the_leader_is_held() {
+        use Decision::{Consume, Defer, Pass};
+        for opened_by_holding in [false, true] {
+            let chosen: Chosen = Arc::default();
+            let driver = menu_driver(chosen.clone());
+            lock(&driver.input.rules)
+                .chords
+                .insert(vec!["a".into(), "g".into()], HashSet::new());
+            let mut gate = InputGate::default();
+            assert_eq!(
+                driver.event(&mut gate, right_command(true)).0.decision,
+                Defer
+            );
+            if opened_by_holding {
+                gate.pending.as_mut().unwrap().deadline = Some(Instant::now());
+                driver.tick(&mut gate);
+            }
+            let mut decide = |event| driver.event(&mut gate, event).0.decision;
+            let mut press = |code, text| {
+                let down = decide(typing(code, true, text));
+                assert_eq!(decide(typing(code, false, text)), down);
+                down
+            };
+            assert_eq!(press(2, 'g'), Consume, "the list opens");
+            for (code, text) in [(1, 'w'), (2, 'g'), (1, 'w')] {
+                assert_eq!(press(code, text), Pass, "{text} goes to the list");
+            }
+            assert_eq!(lock(&chosen).len(), 1);
+            driver.input.menu(false);
+            assert_eq!(press(1, 'w'), Consume, "the next cut runs");
+            assert_eq!(lock(&chosen).len(), 2);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn a_key_the_menu_took_stays_away_from_the_app_until_it_comes_up() {
         use Decision::{Consume, Pass};
         let driver = menu_driver(Arc::default());
