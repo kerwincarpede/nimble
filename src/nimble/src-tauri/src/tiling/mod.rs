@@ -6041,7 +6041,7 @@ impl Tiler {
                         }
                     }
                     self.desktop.place(&moves)?;
-                    let after = self.desktop.windows()?;
+                    let after = self.desktop.reread_windows()?;
                     let stranded = unplaced(screens, &moves, &after, &self.desktop.stale());
                     if !stranded.is_empty() {
                         let mut kept = Engine::on(&*self.desktop);
@@ -13272,6 +13272,24 @@ mod tests {
             .collect();
         columns.sort_by_key(|(_, x, _)| *x);
         columns
+    }
+
+    #[test]
+    fn bringing_windows_back_checks_where_they_are_now_not_an_earlier_reading() {
+        let (state, mut tiler, screens) = session();
+        {
+            let mut state = state.lock().unwrap();
+            let mut hidden = state.windows.clone();
+            for window in &mut hidden {
+                window.frame.x = 899;
+                window.frame.y = 499;
+            }
+            state.cached = Some(hidden);
+        }
+        assert_eq!(tiler.run(Command::Restore, &screens, &no_gaps()), Ok(0));
+        for window in &state.lock().unwrap().windows {
+            assert_eq!(window.frame, rect(10 * window.id as i32, 10, 300, 300));
+        }
     }
 
     #[test]
