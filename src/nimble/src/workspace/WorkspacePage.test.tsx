@@ -1790,8 +1790,8 @@ describe("WorkspacePage", () => {
   it("shows what blocks autosave in the save bar", async () => {
     const user = userEvent.setup();
     resetSettings();
-    const stale: Leader = { ...mainLeader, items: [...mainLeader.items, { type: "workspace", key: "g", label: "Launch Gone", profileId: "gone", mode: "activate" }] };
-    const calls = backend({ leaders: [stale] });
+    const unnamed: Leader = { ...mainLeader, items: [...mainLeader.items, { type: "submenu", key: "g", label: "", items: [] }] };
+    const calls = backend({ leaders: [unnamed] });
     renderPage();
     const keys = await screen.findByRole("region", { name: "Keys" });
     await within(keys).findByText("launches it");
@@ -1799,7 +1799,7 @@ describe("WorkspacePage", () => {
     await user.click(screen.getByRole("button", { name: "Add a key in Leader Cuts" }));
 
     const bar = await screen.findByRole("region", { name: "Unsaved changes" });
-    expect(within(bar).getByRole("alert")).toHaveTextContent("Launch Gone");
+    expect(within(bar).getByRole("alert")).toHaveTextContent("Give the menu a label.");
     expect(within(bar).getByRole("button", { name: "Save" })).toBeDisabled();
     await act(() => new Promise((resolve) => setTimeout(resolve, 900)));
     expect(calls.some(({ cmd, payload }) => cmd === "leader_request" && (payload as { request: { kind: string } }).request.kind === "saveConfig")).toBe(false);
