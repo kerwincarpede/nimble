@@ -605,7 +605,12 @@ const focusOn = (id, type) => {
 };
 
 /* ---------- Chapters follow the scroll ---------- */
-let wanted = null; // what someone chose from another section, for when that section arrives
+// What someone chose from another section, for when that section arrives. Scrolling somewhere else drops it.
+let wanted = null;
+const forget = (e) => {
+  if (e.type !== 'keydown' || ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab'].includes(e.key)) wanted = null;
+};
+['wheel', 'touchstart', 'keydown'].forEach((type) => addEventListener(type, forget, { capture: true, passive: true }));
 const enter = (ch) => {
   const first = !st.ch,
     from = st.ch;
@@ -645,10 +650,10 @@ const enter = (ch) => {
       openMenu();
       st.auto = true;
     }, 520);
-  const todo = wanted?.ch === ch && scroller?.target === ch ? wanted.then : null;
-  wanted = null;
-  if (todo) {
-    todo();
+  if (wanted?.ch === ch) {
+    const { then } = wanted;
+    wanted = null;
+    then();
     return;
   }
   if (ch === 'hyper' && !st.shown) enter.t = setTimeout(showHyper, 700);
