@@ -4,6 +4,8 @@ mod desktop;
 mod macos;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::REPLAY_TAG;
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+mod typing;
 #[cfg(target_os = "linux")]
 mod wayland;
 #[cfg(target_os = "windows")]
@@ -28,6 +30,14 @@ use tauri_plugin_global_shortcut::Shortcut;
 
 use super::model::{LeaderTrigger, TriggerMode, native_code};
 use super::{LeaderState, TRIGGER_STATUS_EVENT, activate_native, choose_native, lock};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Hold {
+    #[default]
+    Nothing,
+    FromAPaste,
+    Everything,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Session {
@@ -76,15 +86,15 @@ struct Rules {
 
 impl Rules {
     fn hold_generation(&self) -> u64 {
-        if cfg!(target_os = "macos") {
-            self.hyper_generation()
-        } else {
-            self.cancelled
-        }
+        self.cancelled - self.menu_changes
     }
 
     fn hyper_generation(&self) -> u64 {
-        self.cancelled - self.menu_changes
+        if cfg!(target_os = "linux") {
+            self.cancelled
+        } else {
+            self.hold_generation()
+        }
     }
 }
 
@@ -93,6 +103,8 @@ pub struct NativeInput {
     rules: Arc<Mutex<Rules>>,
     capability: Arc<Mutex<Capability>>,
     caps_recorder: Arc<std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>>,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    typing: Arc<typing::Typing>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     desktop_menu: Arc<desktop::DesktopMenu>,
     #[cfg(target_os = "macos")]
@@ -317,6 +329,21 @@ impl NativeInput {
     }
 
     #[cfg(target_os = "linux")]
+    pub(super) fn end_hold_on_x11(&self) {
+        if !self.capability().available {
+            return;
+        }
+        let version = {
+            let mut rules = lock(&self.rules);
+            rules.version += 1;
+            rules.cancelled += 1;
+            rules.version
+        };
+        self.wake_native();
+        let _ = self.wait_for_x11(version);
+    }
+
+    #[cfg(target_os = "linux")]
     pub(super) fn menu_keys_given_back(&self, limit: Duration) -> bool {
         self.x11_menu_keys.given_back(limit)
     }
@@ -499,9 +526,7 @@ impl NativeInput {
             let mut rules = lock(&self.rules);
             rules.menu_open = open;
             rules.cancelled += 1;
-            if cfg!(any(target_os = "macos", target_os = "windows")) {
-                rules.menu_changes += 1;
-            }
+            rules.menu_changes += 1;
         }
         self.wake_native();
     }
@@ -537,6 +562,22 @@ impl NativeInput {
     pub(super) fn menu_is_open(&self) -> bool {
         lock(&self.rules).menu_open
     }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn hold_typing(app: &AppHandle, hold: Hold) -> bool {
+    let input = &app.state::<LeaderState>().native;
+    if hold != Hold::Nothing && !input.capability().available {
+        return false;
+    }
+    input.typing.set(hold, Instant::now());
+    input.wake_native();
+    true
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn a_paste_waits(app: &AppHandle) -> bool {
+    app.state::<LeaderState>().native.typing.paste_waits()
 }
 
 #[derive(Clone)]
@@ -1108,11 +1149,7 @@ impl InputGate {
         }
         let pending = self.pending.take()?;
         let path = pending.path.clone();
-        if cfg!(target_os = "macos") {
-            self.holding = Some(Holding::new(pending, true));
-        } else {
-            self.swallowed.insert(pending.key);
-        }
+        self.holding = Some(Holding::new(pending, true));
         Some(path)
     }
 
@@ -2273,6 +2310,97 @@ mod tests {
                     (root(), "w".to_owned()),
                 ]
             );
+        }
+    }
+
+    #[test]
+    fn a_held_leader_runs_cut_after_cut_once_its_menu_has_opened() {
+        use Decision::{Consume, Defer, Pass};
+        let input = NativeInput::default();
+        input.configure(&[trigger(TriggerMode::Hold)]);
+        input.set_chords([(vec!["a".to_owned()], ["m".to_owned()].into())].into());
+        let chosen: Arc<Mutex<Vec<_>>> = Arc::default();
+        let driver = Driver {
+            input: input.clone(),
+            activate: {
+                let input = input.clone();
+                Arc::new(move |_, _, _| input.menu(true))
+            },
+            choose: {
+                let (input, chosen) = (input.clone(), chosen.clone());
+                Arc::new(move |path, key, generation| {
+                    assert!(input.hold_is_current(generation));
+                    lock(&chosen).push((path, key));
+                })
+            },
+            notify: Arc::new(|| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_input: Arc::new(|_, _| {}),
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            menu_close: Arc::new(|_| {}),
+            #[cfg(target_os = "macos")]
+            secure_input: Arc::new(|_| {}),
+        };
+        let mut gate = InputGate::default();
+        let decide = |gate: &mut InputGate, event: KeyEvent| driver.event(gate, event).0.decision;
+        assert_eq!(decide(&mut gate, key(0, true)), Defer);
+        gate.pending.as_mut().unwrap().deadline = Some(Instant::now());
+        let (path, generation) = driver.expire(&mut gate);
+        driver.open(path, generation);
+        assert!(input.menu_is_open());
+        for text in ['m', 'x'] {
+            assert_eq!(decide(&mut gate, typing(1, true, text)), Pass, "{text}");
+            decide(&mut gate, typing(1, false, text));
+        }
+        input.menu(false);
+        for _ in 0..3 {
+            assert_eq!(decide(&mut gate, typing(1, true, 'm')), Consume);
+            assert_eq!(decide(&mut gate, typing(1, false, 'm')), Consume);
+        }
+        assert_eq!(
+            *lock(&chosen),
+            vec![(vec!["a".to_owned()], "m".to_owned()); 3]
+        );
+        assert_eq!(decide(&mut gate, typing(2, true, 'x')), Pass);
+        decide(&mut gate, typing(2, false, 'x'));
+        input.pause(true);
+        assert_eq!(decide(&mut gate, typing(1, true, 'm')), Pass);
+        assert_eq!(decide(&mut gate, key(0, false)), Consume);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn letters_typed_into_a_list_of_snippets_run_no_cut_while_the_leader_is_held() {
+        use Decision::{Consume, Defer, Pass};
+        for opened_by_holding in [false, true] {
+            let chosen: Chosen = Arc::default();
+            let driver = menu_driver(chosen.clone());
+            lock(&driver.input.rules)
+                .chords
+                .insert(vec!["a".into(), "g".into()], HashSet::new());
+            let mut gate = InputGate::default();
+            assert_eq!(
+                driver.event(&mut gate, right_command(true)).0.decision,
+                Defer
+            );
+            if opened_by_holding {
+                gate.pending.as_mut().unwrap().deadline = Some(Instant::now());
+                driver.tick(&mut gate);
+            }
+            let mut decide = |event| driver.event(&mut gate, event).0.decision;
+            let mut press = |code, text| {
+                let down = decide(typing(code, true, text));
+                assert_eq!(decide(typing(code, false, text)), down);
+                down
+            };
+            assert_eq!(press(2, 'g'), Consume, "the list opens");
+            for (code, text) in [(1, 'w'), (2, 'g'), (1, 'w')] {
+                assert_eq!(press(code, text), Pass, "{text} goes to the list");
+            }
+            assert_eq!(lock(&chosen).len(), 1);
+            driver.input.menu(false);
+            assert_eq!(press(1, 'w'), Consume, "the next cut runs");
+            assert_eq!(lock(&chosen).len(), 2);
         }
     }
 

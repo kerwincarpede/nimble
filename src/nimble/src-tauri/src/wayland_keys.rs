@@ -4,7 +4,7 @@ use gtk::gdk;
 use serde::Serialize;
 
 use crate::{
-    x11_keys::{PLACES, unshifted_symbol},
+    x11_keys::{PLACES, accent_key, unshifted_symbol},
     x11_shortcuts::keysym,
 };
 
@@ -25,7 +25,7 @@ fn places() -> impl Iterator<Item = (u8, &'static str)> {
     PLACES.into_iter().chain(PLACES_OF_OTHER_KEYBOARDS)
 }
 
-pub(crate) fn current() -> Option<BTreeMap<&'static str, Vec<TypedKey>>> {
+pub(crate) fn current() -> Option<Vec<Layout>> {
     let keymap = gdk::Keymap::for_display(&gdk::Display::default()?)?;
     let mut layouts: BTreeMap<i32, Layout> = BTreeMap::new();
     for (keycode, _) in places() {
@@ -38,7 +38,35 @@ pub(crate) fn current() -> Option<BTreeMap<&'static str, Vec<TypedKey>>> {
                 .push(keymap.lookup_key(&key).map_or(0, |symbol| *symbol));
         }
     }
-    Some(read(&layouts.into_values().collect::<Vec<_>>()))
+    Some(layouts.into_values().collect())
+}
+
+pub(crate) fn accents(layouts: &[Layout]) -> BTreeMap<&'static str, [String; 2]> {
+    let mut keys = BTreeMap::new();
+    for layout in layouts {
+        let has = |symbol| {
+            layout
+                .values()
+                .any(|symbols| symbols.iter().take(2).any(|typed| *typed == symbol))
+        };
+        for (keycode, place) in places() {
+            let typed = [0, 1].map(|level| {
+                layout
+                    .get(&keycode)
+                    .and_then(|symbols| accent_key(*symbols.get(level)?, has))
+                    .map(String::from)
+                    .unwrap_or_default()
+            });
+            if typed.iter().any(|accent| !accent.is_empty()) {
+                let name = place
+                    .strip_prefix("Key")
+                    .or_else(|| place.strip_prefix("Digit"))
+                    .unwrap_or(place);
+                keys.entry(name).or_insert(typed);
+            }
+        }
+    }
+    keys
 }
 
 pub(crate) fn read(layouts: &[Layout]) -> BTreeMap<&'static str, Vec<TypedKey>> {
@@ -107,6 +135,23 @@ mod tests {
         assert_eq!(keys["Slash"][0].name, Some("Period"));
         assert_eq!(keys["IntlBackslash"][0].name, Some("Slash"));
         assert!(!keys.contains_key("KeyB"));
+    }
+
+    #[test]
+    fn accent_keys_say_what_they_type_with_and_without_shift() {
+        let us = Layout::from([(48, vec![0x27, 0x22]), (15, vec![0x36, 0x5e])]);
+        let international = Layout::from([(48, vec![0xfe51, 0xfe57]), (15, vec![0x36, 0xfe52])]);
+        let german = Layout::from([(21, vec![0xfe51, 0xfe50]), (51, vec![0x23, 0x27])]);
+        let typed = |plain: &str, shifted: &str| [plain.to_owned(), shifted.to_owned()];
+        assert!(accents(std::slice::from_ref(&us)).is_empty());
+        assert_eq!(
+            accents(&[international]),
+            BTreeMap::from([("Quote", typed("'", "\"")), ("6", typed("", "^"))])
+        );
+        assert_eq!(
+            accents(&[us, german]),
+            BTreeMap::from([("Equal", typed("´", "`"))])
+        );
     }
 
     #[test]

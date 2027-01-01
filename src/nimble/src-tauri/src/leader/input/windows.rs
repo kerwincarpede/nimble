@@ -45,6 +45,7 @@ use crate::win32_handle::renew_hook;
 
 use super::super::hyper::HyperKey;
 use super::desktop::{Capture, Menu, MenuInput};
+use super::typing::Held;
 use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, KeyKind, NativeInput,
 };
@@ -54,6 +55,7 @@ const ALTGR_CONTROL_SCAN: u32 = 0x021d;
 
 struct Hook {
     driver: Driver,
+    held: Held<Waiting>,
     gate: InputGate,
     hyper: Hyper,
     generation: u64,
@@ -201,6 +203,7 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
                 let (version, releases) =
                     HOOK.with_borrow_mut(|slot| slot.as_mut().map(Hook::tick).unwrap_or_default());
                 release_chords(&releases);
+                let_go_of_held();
                 if HOOK.with_borrow_mut(|slot| {
                     slot.as_mut()
                         .is_some_and(|hook| std::mem::take(&mut hook.renew))
@@ -229,11 +232,12 @@ fn run(driver: &Driver) -> windows::core::Result<()> {
         if let Some(mouse) = mouse {
             let _ = UnhookWindowsHookEx(mouse);
         }
-        let releases = HOOK.with_borrow_mut(|slot| {
+        let (waited, releases) = HOOK.with_borrow_mut(|slot| {
             slot.take()
-                .map(|mut hook| hook.hyper.cancel())
+                .map(|mut hook| (hook.held.all(), hook.hyper.cancel()))
                 .unwrap_or_default()
         });
+        send(&waited.iter().map(|key| key.input).collect::<Vec<_>>());
         release_chords(&releases);
         if !foreground.is_invalid() {
             let _ = UnhookWinEvent(foreground);
@@ -419,7 +423,7 @@ fn modified() -> bool {
 }
 
 fn typed_char(buffer: &[u16], count: i32) -> Option<char> {
-    let units = buffer.get(..usize::try_from(count).ok()?)?;
+    let units = buffer.get(..count.unsigned_abs() as usize)?;
     let mut chars = char::decode_utf16(units.iter().copied());
     match (chars.next(), chars.next()) {
         (Some(Ok(c)), None) if !c.is_control() => Some(c),
@@ -460,9 +464,13 @@ fn typed(event: KBDLLHOOKSTRUCT) -> Option<char> {
         event,
         |key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0,
     )
+    .map(|(typed, _)| typed)
 }
 
-fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) -> Option<char> {
+fn typed_with(
+    event: KBDLLHOOKSTRUCT,
+    is_down: impl FnMut(VIRTUAL_KEY) -> bool,
+) -> Option<(char, bool)> {
     let mut buffer = [0_u16; 8];
     let count = unsafe {
         let state = menu_key_state(event.vkCode, is_down, |key| {
@@ -479,7 +487,7 @@ fn typed_with(event: KBDLLHOOKSTRUCT, is_down: impl FnMut(VIRTUAL_KEY) -> bool) 
             Some(layout),
         )
     };
-    typed_char(&buffer, count)
+    typed_char(&buffer, count).map(|typed| (typed, count < 0))
 }
 
 fn latin_letter(vk: u32) -> Option<char> {
@@ -489,7 +497,7 @@ fn latin_letter(vk: u32) -> Option<char> {
 fn menu_key(
     event: KBDLLHOOKSTRUCT,
     mut is_down: impl FnMut(VIRTUAL_KEY) -> bool,
-) -> Option<String> {
+) -> Option<(String, bool)> {
     let extended = event.flags.contains(LLKHF_EXTENDED);
     let key = match event.vkCode {
         0x08 => "Backspace",
@@ -509,13 +517,13 @@ fn menu_key(
         0x28 if extended => "ArrowDown",
         0x2d if extended => "Insert",
         0x2e if extended => "Delete",
-        0x60..=0x69 => return Some(format!("Numpad{}", event.vkCode - 0x60)),
+        0x60..=0x69 => return Some((format!("Numpad{}", event.vkCode - 0x60), false)),
         0x6a => "NumpadMultiply",
         0x6b => "NumpadAdd",
         0x6d => "NumpadSubtract",
         0x6e => "NumpadDecimal",
         0x6f => "NumpadDivide",
-        0x70..=0x87 => return Some(format!("F{}", event.vkCode - 0x6f)),
+        0x70..=0x87 => return Some((format!("F{}", event.vkCode - 0x6f), false)),
         0x92 => "NumpadEqual",
         0x21 => "Numpad9",
         0x22 => "Numpad3",
@@ -528,9 +536,11 @@ fn menu_key(
         0x0c => "Numpad5",
         0x2d => "Numpad0",
         0x2e => "NumpadDecimal",
-        _ => return typed_with(event, is_down).map(|key| key.to_string()),
+        _ => {
+            return typed_with(event, is_down).map(|(key, accent)| (key.to_string(), accent));
+        }
     };
-    Some(key.into())
+    Some((key.into(), false))
 }
 
 fn key_is_down(encoded: u32) -> bool {
@@ -616,6 +626,79 @@ fn send(events: &[INPUT]) -> usize {
     unsafe { SendInput(events, size_of::<INPUT>() as i32) as usize }
 }
 
+fn as_pressed(event: KBDLLHOOKSTRUCT) -> INPUT {
+    let mut again = input(KBDLLHOOKSTRUCT {
+        scanCode: 0,
+        ..event
+    });
+    again.Anonymous.ki.wScan = (event.scanCode & 0xff) as u16;
+    again
+}
+
+#[derive(Clone, Copy)]
+struct Waiting {
+    input: INPUT,
+    pressed: Option<u32>,
+}
+
+impl Waiting {
+    fn key(event: KBDLLHOOKSTRUCT) -> Self {
+        Self {
+            input: as_pressed(event),
+            pressed: (!event.flags.contains(LLKHF_UP)).then_some(event.vkCode),
+        }
+    }
+}
+
+fn pastes(
+    event: KBDLLHOOKSTRUCT,
+    held: &Held<Waiting>,
+    is_down: impl Fn(VIRTUAL_KEY) -> bool,
+) -> bool {
+    let with = |keys: &[VIRTUAL_KEY]| {
+        keys.iter()
+            .any(|key| is_down(*key) || held.any(|key_held| key_held.pressed == Some(key.0.into())))
+    };
+    !event.flags.contains(LLKHF_UP)
+        && match event.vkCode {
+            0x56 => with(&[VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN]),
+            0x2d => with(&[VK_LSHIFT, VK_RSHIFT]),
+            _ => false,
+        }
+}
+
+fn let_go_of_held() -> bool {
+    let waited = HOOK.with_borrow_mut(|slot| {
+        slot.as_mut()
+            .map(|hook| hook.held.let_go(&hook.driver.input.typing, Instant::now()))
+            .unwrap_or_default()
+    });
+    let waited: Vec<_> = waited.iter().map(|key| key.input).collect();
+    send(&waited);
+    !waited.is_empty()
+}
+
+fn has_to_wait(event: KBDLLHOOKSTRUCT) -> bool {
+    HOOK.with_borrow_mut(|slot| slot.as_mut().is_some_and(|hook| hook.holds(event)))
+}
+
+fn send_to_the_app(events: &[INPUT]) -> usize {
+    let held = HOOK.with_borrow_mut(|slot| {
+        slot.as_mut().is_some_and(|hook| {
+            let typing = &hook.driver.input.typing;
+            let held = !events.is_empty() && hook.held.holds(typing, || false);
+            if held {
+                for &input in events {
+                    let pressed = None;
+                    hook.held.keep(typing, Waiting { input, pressed }, false);
+                }
+            }
+            held
+        })
+    });
+    if held { events.len() } else { send(events) }
+}
+
 fn modifier_keys(include_shift: bool, mut is_down: impl FnMut(u32) -> bool) -> Vec<VIRTUAL_KEY> {
     MODIFIER_PAIRS[..if include_shift { 4 } else { 3 }]
         .iter()
@@ -637,7 +720,7 @@ fn chord_inputs(event: KBDLLHOOKSTRUCT, modifiers: &[VIRTUAL_KEY]) -> Vec<INPUT>
 
 fn send_chord(event: KBDLLHOOKSTRUCT, modifiers: &[VIRTUAL_KEY]) -> bool {
     let events = chord_inputs(event, modifiers);
-    let sent = send(&events);
+    let sent = send_to_the_app(&events);
     if sent < events.len() {
         let pressed = sent.min(modifiers.len());
         let released = sent.saturating_sub(modifiers.len() + 1);
@@ -647,7 +730,7 @@ fn send_chord(event: KBDLLHOOKSTRUCT, modifiers: &[VIRTUAL_KEY]) -> bool {
             .skip(released)
             .map(|key| virtual_input(*key, false))
             .collect();
-        send(&missing);
+        send_to_the_app(&missing);
     }
     sent > modifiers.len()
 }
@@ -684,7 +767,7 @@ impl Hyper {
 
 fn release_chords(releases: &[KBDLLHOOKSTRUCT]) {
     let events: Vec<_> = releases.iter().copied().map(released).collect();
-    let sent = send(&events);
+    let sent = send_to_the_app(&events);
     if sent < releases.len() {
         HOOK.with_borrow_mut(|slot| {
             if let Some(hook) = slot.as_mut() {
@@ -748,6 +831,7 @@ impl Hook {
     fn new(driver: Driver) -> Self {
         Self {
             driver,
+            held: Held::default(),
             gate: InputGate::default(),
             hyper: Hyper::default(),
             generation: 0,
@@ -846,6 +930,19 @@ impl Hook {
         self.altgr_control_swallowed
     }
 
+    fn holds(&mut self, event: KBDLLHOOKSTRUCT) -> bool {
+        let typing = &self.driver.input.typing;
+        let is_down = |key: VIRTUAL_KEY| key_is_down(key.0.into());
+        let held = self
+            .held
+            .holds(typing, || pastes(event, &Held::default(), is_down));
+        if held {
+            let pastes = pastes(event, &self.held, is_down);
+            self.held.keep(typing, Waiting::key(event), pastes);
+        }
+        held
+    }
+
     /// A key swallowed by a menu stays with it until released, even after the menu closes.
     fn menu_takes(&self, event: KBDLLHOOKSTRUCT) -> bool {
         event.dwExtraInfo != REPLAY_TAG
@@ -940,7 +1037,8 @@ impl Hook {
             return Some(Output::Consume(Vec::new()));
         }
         let menu = self.active_menu()?;
-        if self.gate.swallowed.contains(&key) || self.hyper.source == Some(key) {
+        let leader = self.gate.holding.as_ref().map(|holding| holding.key);
+        if self.gate.swallowed.contains(&key) || [self.hyper.source, leader].contains(&Some(key)) {
             return None;
         }
         if !down {
@@ -983,12 +1081,13 @@ impl Hook {
         }
         if event.vkCode == u32::from(VK_ESCAPE.0) {
             self.driver.close_menu(menu.id);
-        } else if let Some(key) = menu_key(event, is_down) {
+        } else if let Some((text, accent)) = menu_key(event, is_down) {
             (self.driver.menu_input)(
                 menu.id,
                 MenuInput::Key {
-                    key,
+                    key: text,
                     latin: latin_letter(event.vkCode),
+                    accent,
                 },
             );
         }
@@ -1129,7 +1228,7 @@ unsafe extern "system" fn mouse_callback(action: i32, message: WPARAM, details: 
     if action == HC_ACTION as i32 {
         let event = unsafe { *(details.0 as *const MSLLHOOKSTRUCT) };
         let press = HOOK.with_borrow_mut(|slot| slot.as_mut()?.pointer_used(message.0 as u32));
-        send(press.as_slice());
+        send_to_the_app(press.as_slice());
         if HOOK.with_borrow_mut(|slot| {
             slot.as_mut()
                 .is_some_and(|hook| hook.mouse(message.0 as u32, event))
@@ -1158,7 +1257,11 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
             }) {
                 return LRESULT(1);
             }
+            if !event.flags.contains(LLKHF_INJECTED) && has_to_wait(event) {
+                return LRESULT(1);
+            }
         } else if accepts(&event) || for_menu {
+            let behind = let_go_of_held();
             let (_, releases) =
                 HOOK.with_borrow_mut(|slot| slot.as_mut().map(Hook::sync).unwrap_or_default());
             release_chords(&releases);
@@ -1166,7 +1269,7 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
                 .with_borrow_mut(|slot| slot.as_mut().map(|hook| hook.event(event, key_is_down)));
             match output {
                 Some(Output::Consume(replay)) => {
-                    send(&replay);
+                    send_to_the_app(&replay);
                     return LRESULT(1);
                 }
                 Some(Output::Chord {
@@ -1187,10 +1290,17 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
                 }
                 Some(Output::Native(Decision::Consume | Decision::Defer, _)) => return LRESULT(1),
                 Some(Output::Native(Decision::Replay, Some(press)))
-                    if send(&[input(press), input(event)]) == 2 =>
+                    if send_to_the_app(&[input(press), input(event)]) == 2 =>
                 {
                     return LRESULT(1);
                 }
+                _ if behind => {
+                    if !has_to_wait(event) {
+                        send(&[as_pressed(event)]);
+                    }
+                    return LRESULT(1);
+                }
+                _ if has_to_wait(event) => return LRESULT(1),
                 _ => {}
             }
         }
@@ -1202,7 +1312,9 @@ unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM
 mod tests {
     use super::*;
     use crate::leader::hyper::QuickPress;
+    use crate::leader::input::typing::Typing;
     use crate::leader::input::{HyperRuntime, NativeInput};
+    use crate::leader::lock;
     use crate::leader::model::{LeaderTrigger, TriggerMode};
     use std::sync::{Arc, mpsc};
 
@@ -1263,6 +1375,53 @@ mod tests {
 
     fn assert_swallowed(output: Output) {
         assert!(matches!(output, Output::Consume(replay) if replay.is_empty()));
+    }
+
+    #[test]
+    fn a_key_that_waited_reaches_the_app_as_the_key_that_was_pressed() {
+        for (vk, scan, flags, sent_scan) in [
+            (VK_RSHIFT, 0x36, LLKHF_EXTENDED | LLKHF_UP, 0x36),
+            (VK_LCONTROL, ALTGR_CONTROL_SCAN, LLKHF_UP, 0x1d),
+            (VIRTUAL_KEY(0x53), 0x1f, KBDLLHOOKSTRUCT_FLAGS(0), 0x1f),
+        ] {
+            let event = KBDLLHOOKSTRUCT {
+                flags,
+                ..key_press(vk, scan)
+            };
+            let sent = unsafe { Waiting::key(event).input.Anonymous.ki };
+            assert_eq!((sent.wVk, sent.wScan), (vk, sent_scan));
+            assert!(!sent.dwFlags.contains(KEYEVENTF_SCANCODE));
+            assert_eq!(
+                sent.dwFlags.contains(KEYEVENTF_KEYUP),
+                flags.contains(LLKHF_UP)
+            );
+            assert_eq!(sent.dwExtraInfo, REPLAY_TAG);
+        }
+    }
+
+    #[test]
+    fn the_user_s_own_paste_is_told_from_other_keys() {
+        const V: VIRTUAL_KEY = VIRTUAL_KEY(0x56);
+        const INSERT: VIRTUAL_KEY = VIRTUAL_KEY(0x2d);
+        for (key, modifier, expected) in [
+            (V, VK_LCONTROL, true),
+            (V, VK_RCONTROL, true),
+            (V, VK_LWIN, true),
+            (V, VK_LSHIFT, false),
+            (INSERT, VK_LSHIFT, true),
+            (INSERT, VK_LCONTROL, false),
+            (VIRTUAL_KEY(0x43), VK_LCONTROL, false),
+        ] {
+            let press = key_press(key, 0);
+            let typing = Typing::default();
+            let none = Held::default();
+            assert_eq!(pastes(press, &none, |down| down == modifier), expected);
+            assert!(!pastes(press, &none, |_| false));
+            assert!(!pastes(key_release(press), &none, |_| true));
+            let mut held = Held::default();
+            held.keep(&typing, Waiting::key(key_press(modifier, 0)), false);
+            assert_eq!(pastes(press, &held, |_| false), expected);
+        }
     }
 
     #[test]
@@ -1473,6 +1632,65 @@ mod tests {
     }
 
     #[test]
+    fn a_leader_held_through_its_menu_runs_cut_after_cut_once_the_menu_closes() {
+        let trigger = LeaderTrigger {
+            mode: TriggerMode::Hold,
+            ..tap_trigger("main", "F9")
+        };
+        let (mut hook, _) = test_hook(None, &[trigger]);
+        let (send, chosen) = mpsc::channel();
+        hook.driver.choose = Arc::new(move |path, key, _| {
+            let _ = send.send((path, key));
+        });
+        lock(&hook.driver.input.rules)
+            .chords
+            .insert(vec!["main".into()], HashSet::from(["n".into()]));
+        let leader = key_press(VIRTUAL_KEY(0x78), 0x43);
+        let cut = key_press(VIRTUAL_KEY(0x4e), 0x31);
+        let leader_down = |key| key == encoded(leader);
+        assert!(matches!(
+            hook.event(leader, |_| false),
+            Output::Native(Decision::Defer, None)
+        ));
+        hook.driver.expire(&mut hook.gate);
+
+        hook.driver.input.menu(true);
+        open_menu(&hook);
+        hook.sync();
+        assert!(matches!(
+            hook.event(leader, leader_down),
+            Output::Native(Decision::Consume, None)
+        ));
+        assert_swallowed(hook.event(cut, leader_down));
+        assert_swallowed(hook.event(key_release(cut), leader_down));
+        assert_eq!(chosen.try_recv(), Err(mpsc::TryRecvError::Empty));
+
+        hook.driver.input.menu(false);
+        hook.driver.input.desktop_menu.clear();
+        hook.sync();
+        for _ in 0..2 {
+            for event in [cut, key_release(cut)] {
+                assert!(matches!(
+                    hook.event(event, leader_down),
+                    Output::Native(Decision::Consume, None)
+                ));
+            }
+            assert_eq!(
+                chosen.try_recv().unwrap(),
+                (vec!["main".to_string()], "n".to_string())
+            );
+        }
+        assert!(matches!(
+            hook.event(key_release(leader), |_| false),
+            Output::Native(Decision::Consume, None)
+        ));
+        assert!(matches!(
+            hook.event(cut, |_| false),
+            Output::Native(Decision::Pass, None)
+        ));
+    }
+
+    #[test]
     fn an_injected_key_released_after_its_menu_closes_works_in_the_next_menu() {
         let (mut hook, _) = test_hook(None, &[]);
         let mut escape = key_press(VK_ESCAPE, 0x01);
@@ -1645,10 +1863,10 @@ mod tests {
     #[test]
     fn tab_says_when_shift_is_held() {
         let tab = key_press(VIRTUAL_KEY(0x09), 0x0f);
-        assert_eq!(menu_key(tab, |_| false).as_deref(), Some("Tab"));
+        assert_eq!(menu_key(tab, |_| false), Some(("Tab".into(), false)));
         assert_eq!(
-            menu_key(tab, |key| key == VK_SHIFT).as_deref(),
-            Some("Shift+Tab")
+            menu_key(tab, |key| key == VK_SHIFT),
+            Some(("Shift+Tab".into(), false))
         );
     }
 
@@ -1660,11 +1878,12 @@ mod tests {
     }
 
     #[test]
-    fn reads_one_printable_unicode_character_and_ignores_dead_keys() {
+    fn reads_one_printable_unicode_character_and_what_an_accent_key_types() {
         assert_eq!(typed_char(&[b'f' as u16, 0], 1), Some('f'));
         assert_eq!(typed_char(&[0x00e9], 1), Some('é'));
         assert_eq!(typed_char(&[0xd83d, 0xde00], 2), Some('😀'));
-        assert_eq!(typed_char(&[0x00b4], -1), None);
+        assert_eq!(typed_char(&[0x00b4], -1), Some('´'));
+        assert_eq!(typed_char(&[0x0027], -1), Some('\''));
         assert_eq!(typed_char(&[0x0008], 1), None);
         assert_eq!(typed_char(&[0xd83d], 1), None);
         assert_eq!(typed_char(&[0x0061, 0x0062], 2), None);

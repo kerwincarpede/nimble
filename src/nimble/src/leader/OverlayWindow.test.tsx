@@ -1,7 +1,9 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { characterOf, rememberCharacters } from "../app/keys";
+import { NO_LAYOUT } from "../live-workspaces/keyStyles";
 import type { Platform } from "../runtime/types";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import { ACTIVATE_EVENT, ERROR_EVENT, MENU_LOOK_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT } from "./api";
@@ -81,6 +83,15 @@ describe("OverlayWindow", () => {
 
     await user.click(screen.getByRole("button", { name: /Desk/ }));
     await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-9", leaveMs: 180 }));
+  });
+
+  it.each(["macos", "windows", "linux"] as const)("knows the accent keys of the keyboard in use on %s", async (platform) => {
+    onTestFinished(() => rememberCharacters());
+    start(() => loaded([leader("main", "Main")]), () => platform, {
+      runtime_request: ({ request }) => request.kind === "platform" ? platform : request.kind === "keyLayout" ? { ...NO_LAYOUT, characters: { Quote: ["'", "\""] } } : null,
+    });
+    await screen.findByRole("dialog", { name: "Main leader menu" });
+    await waitFor(() => expect(characterOf("Quote", false)).toBe("'"));
   });
 
   it("queues native submenu keys for the current menu without taking DOM focus", async () => {

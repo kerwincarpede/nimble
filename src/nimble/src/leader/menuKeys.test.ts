@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { rememberCharacters } from "../app/keys";
 import { MENU_KEY_NAMES, RESERVED_ITEM_KEYS, isNamedKey, isReservedKey, keyCap, keySpoken, keyText, menuKeyOf, menuKeyProblem } from "./menuKeys";
 
 describe("menuKeyOf", () => {
@@ -36,10 +37,21 @@ describe("menuKeyOf", () => {
     expect(menuKeyOf({ key: "Insert", code: "Insert" }, "windows")).toBe("Insert");
   });
 
-  it("passes Escape and Backspace through for the menu, and ignores modifiers and dead keys", () => {
+  it("passes Escape and Backspace through for the menu, and ignores modifiers and accent keys of an unknown layout", () => {
     expect(menuKeyOf({ key: "Escape", code: "Escape" })).toBe("Escape");
     expect(menuKeyOf({ key: "Backspace", code: "Backspace" })).toBe("Backspace");
-    for (const key of ["Shift", "Control", "CapsLock", "Dead", "Unidentified", "ContextMenu"]) expect(menuKeyOf({ key })).toBeNull();
+    for (const key of ["Shift", "Control", "CapsLock", "Dead", "Unidentified", "ContextMenu"]) expect(menuKeyOf({ key, code: "Quote" })).toBeNull();
+  });
+
+  it.each(["macos", "windows", "linux"] as const)("knows an accent key on %s by the character it is marked with", (platform) => {
+    onTestFinished(() => rememberCharacters());
+    rememberCharacters({ Quote: ["'", "\""], 6: ["6", "ˆ"], Backquote: ["`", "˜"], E: ["e", "E"] });
+    const pressed = (code: string, more = {}) => menuKeyOf({ key: "Dead", code, ...more }, platform);
+    expect(pressed("Quote")).toBe("'");
+    expect(pressed("Quote", { shiftKey: true })).toBe("\"");
+    expect(pressed("Digit6", { shiftKey: true })).toBe("^");
+    expect(pressed("Backquote", { shiftKey: true })).toBe("~");
+    expect(pressed("KeyE", platform === "macos" ? { altKey: true } : { getModifierState: (key: string) => key === "AltGraph" })).toBeNull();
   });
 });
 

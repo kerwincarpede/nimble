@@ -56,6 +56,10 @@ pub const CASES: &[(&str, Case)] = &[
         leader_keys_keep_focus,
     ),
     (
+        "a leader still held after its menu runs cut after cut",
+        held_leader_runs_cuts,
+    ),
+    (
         "a snippet is pasted at the cursor and the clipboard restored",
         snippet_paste,
     ),
@@ -3958,6 +3962,40 @@ fn leader_keys_keep_focus() -> Result<(), String> {
     }
     system.tap("B")?;
     expect_field(&mut windows, 2, "ab")
+}
+
+fn held_leader_runs_cuts() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start()?;
+    let mut windows = nimble.open_windows(&system, 2)?;
+    let bench = nimble.save_bench()?;
+    leaders_ready(&mut nimble)?;
+    focus_field(&system, &mut windows, 2)?;
+
+    system.key("F10", true)?;
+    let ran: Result<(), String> = (|| {
+        wait_until("the hold menu opens before F10 is released", || {
+            system.shown(LEADER_MENU)
+        })?;
+        for _ in 0..3 {
+            for (index, placed) in bench.frames.iter().enumerate() {
+                let number = index + 1;
+                windows.tell(&format!("reset {number}"))?;
+                wait_until(&format!("{} leaves its Bench place", title(number)), || {
+                    Ok(!frame(&system, number)?.near(*placed, TOLERANCE))
+                })?;
+            }
+            system.tap("S")?;
+            expect_placed(&system, &bench)?;
+            closed_or_state(&system, &mut nimble)?;
+        }
+        Ok(())
+    })();
+    system.key("F10", false)?;
+    ran?;
+    focus_field(&system, &mut windows, 2)?;
+    system.tap("A")?;
+    expect_field(&mut windows, 2, "a")
 }
 
 const COPIED_BEFORE: &str = "copied-before";

@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import userEvent from "@testing-library/user-event";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { unavailableTargets, type Platform } from "../runtime/types";
 import { rememberCharacters } from "../app/keys";
 import { applyCss } from "../test/css";
@@ -307,6 +307,16 @@ describe("Overlay", () => {
     rememberCharacters({ S: ["ы", "Ы"], R: ["p", "P"] });
     expect(pressed("ß", "KeyS")).toEqual(["s"]);
     expect(pressed("π", "KeyR")).toBe("No key for Π");
+  });
+
+  it.each(["macos", "windows", "linux"] as const)("runs a cut on a key that adds an accent to the next letter on %s", async (platform) => {
+    onTestFinished(() => rememberCharacters());
+    rememberCharacters({ Quote: ["'", "\""], Backquote: ["`", "~"] });
+    const { menu, requests } = open(leaderWith("always", { items: [{ ...slack, key: "'" } as MenuItem] }), { platform });
+    fireEvent.keyDown(menu, { key: "Dead", code: "Backquote" });
+    expect(screen.getByRole("status")).toHaveTextContent("No key for `");
+    fireEvent.keyDown(menu, { key: "Dead", code: "Quote" });
+    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["'"], leaveMs: 180 }]);
   });
 
   it("runs items on named keys, telling numpad digits from the top row", async () => {

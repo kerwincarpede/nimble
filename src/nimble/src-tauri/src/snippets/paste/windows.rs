@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
+use tauri::AppHandle;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CopyEnhMetaFileW, DeleteEnhMetaFile, HENHMETAFILE};
 use windows::Win32::System::DataExchange::{
@@ -29,8 +30,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use super::{Front, Outcome, Start, System, run};
-use crate::leader::input::REPLAY_TAG;
+use super::{Front, Outcome, Start, System, another_snippet_waits, run};
+use crate::leader::input::{Hold, REPLAY_TAG, a_paste_waits, hold_typing};
 use crate::snippets::text::Prepared;
 
 const CLASS: PCWSTR = w!("NimbleSnippetClipboard");
@@ -294,12 +295,13 @@ pub(super) fn front() -> Front {
 }
 
 struct Clipboard {
+    app: AppHandle,
     window: HWND,
     saved: Vec<Saved>,
 }
 
 impl Clipboard {
-    fn new() -> Result<Self, String> {
+    fn new(app: AppHandle) -> Result<Self, String> {
         let window = unsafe {
             let module = GetModuleHandleW(None).map_err(|error| error.to_string())?;
             RegisterClassW(&WNDCLASSW {
@@ -325,6 +327,7 @@ impl Clipboard {
         }
         .map_err(|error| error.to_string())?;
         Ok(Self {
+            app,
             window,
             saved: Vec::new(),
         })
@@ -429,6 +432,14 @@ impl System for Clipboard {
         send(&presses)
     }
 
+    fn hold_typing(&mut self, hold: Hold) -> bool {
+        hold_typing(&self.app, hold)
+    }
+
+    fn a_paste_waits(&self) -> bool {
+        a_paste_waits(&self.app) || another_snippet_waits()
+    }
+
     fn owns(&mut self) -> bool {
         let now = owner();
         let ours = OWNED.get() && now == Some(self.window);
@@ -483,12 +494,13 @@ impl System for Clipboard {
     }
 }
 
-pub(super) fn paste(snippet: Prepared, start: Start) -> Result<Outcome, String> {
+pub(super) fn paste(app: &AppHandle, snippet: Prepared, start: Start) -> Result<Outcome, String> {
+    let app = app.clone();
     std::thread::spawn(move || {
         READS.set(0);
         OWNED.set(false);
         OFFERING.set(false);
-        run(&mut Clipboard::new()?, &snippet, true, start)
+        run(&mut Clipboard::new(app)?, &snippet, true, start)
     })
     .join()
     .unwrap_or_else(|_| Err("Nimble couldn't use the clipboard.".into()))
