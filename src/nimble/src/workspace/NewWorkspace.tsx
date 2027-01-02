@@ -7,6 +7,7 @@ import { moveRadio } from "../app/radioGroup";
 import CaptureWindows from "./CaptureWindows";
 import { workspace, type Displays, type OpenWindows, type Profile } from "./api";
 import { Adder } from "./AddItem";
+import { newAddDraft, typedSomething, type AddDraft } from "./addDraft";
 import Arrange, { Canvas } from "./Arrange";
 import { healthOf, useHealthChecks } from "./health";
 import Items from "./Items";
@@ -25,6 +26,7 @@ interface Props {
   onClose: () => void;
 }
 
+const NOT_ADDED: Record<AddKind, string> = { app: "app", folder: "folder", url: "website", command: "command" };
 const STEPS = ["Name", "What opens", "Arrange windows"] as const;
 
 function nextColour(profiles: Profile[]): number {
@@ -40,9 +42,12 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   const [touched, setTouched] = useState(false);
   const [adding, setAdding] = useState<AddKind | null>(null);
   const kindButtons = useRef(new Map<AddKind, HTMLButtonElement>());
+  const [drafts, setDrafts] = useState<Partial<Record<AddKind, AddDraft>>>({});
+  const notAdded = (Object.keys(drafts) as AddKind[]).find((kind) => typedSomething(drafts[kind] ?? newAddDraft()));
   const closeAdder = () => {
     const kind = adding;
     setAdding(null);
+    if (kind) setDrafts((current) => ({ ...current, [kind]: undefined }));
     if (kind) requestAnimationFrame(() => {
       if (document.activeElement && document.activeElement !== document.body) return;
       kindButtons.current.get(kind)?.focus({ preventScroll: true });
@@ -70,7 +75,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   }, [phase, open]);
 
   const [kept, setKept] = useState(false);
-  const started = !!profile.name.trim() || profile.items.length > 0;
+  const started = !!profile.name.trim() || profile.items.length > 0 || !!notAdded;
   const keepStarted = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !started) return;
     event.preventDefault();
@@ -82,6 +87,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
   const nameProblem = !name ? "Name this Bench to create it." : duplicateName(profiles, name) ? `Another Bench is already called “${name}”. Choose another name.` : null;
   const problems = [
     nameProblem && { step: 0, text: nameProblem },
+    notAdded && { step: 1, text: `Add the ${NOT_ADDED[notAdded]} you started first, or close it.` },
     !profile.items.length && { step: 1, text: "Add something to open first." },
     profile.items.length > 0 && profileProblem({ ...profile, name: name || "x" }) && { step: 1, text: profileProblem({ ...profile, name: name || "x" }) as string },
   ].filter(Boolean) as { step: number; text: string }[];
@@ -263,7 +269,7 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
             </div>
             <div className="types">
               {addKinds(fileManager(platform)).map(({ kind, label, text, icon }) => (
-                <button key={kind} ref={(element) => { if (element) kindButtons.current.set(kind, element); else kindButtons.current.delete(kind); }} type="button" className="type" aria-pressed={adding === kind} onClick={() => setAdding(adding === kind ? null : kind)}>
+                <button key={kind} ref={(element) => { if (element) kindButtons.current.set(kind, element); else kindButtons.current.delete(kind); }} type="button" className="type" aria-pressed={adding === kind} onClick={() => { if (adding === kind) closeAdder(); else setAdding(kind); }}>
                   <Icon name={icon} />
                   <b>{label}</b>
                   <small>{text}</small>
@@ -278,7 +284,10 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
                 closeAdder();
               }}>
                 <Adder
+                  key={adding}
                   kind={adding}
+                  draft={drafts[adding] ?? newAddDraft()}
+                  onDraft={(update) => setDrafts((current) => ({ ...current, [adding]: update(current[adding] ?? newAddDraft()) }))}
                   taken={appsOf(profile.items, platform)}
                   onClose={closeAdder}
                   onAdd={(item) => {

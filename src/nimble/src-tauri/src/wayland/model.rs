@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::runtime::action::AppId;
 use crate::tiling::{Observed, Rect, WindowId, WindowTraits};
 
+const MAIN_TITLE: &str = "Nimble";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Frame {
     pub x: i32,
@@ -109,6 +111,8 @@ pub struct Window {
     pub transient: bool,
     pub resizable: bool,
     pub fullscreen: bool,
+    pub maximised: bool,
+    pub resized_by_hand: Option<bool>,
     pub fixed_size: bool,
     pub nimble: bool,
     pub current_workspace: Option<bool>,
@@ -128,6 +132,10 @@ impl Window {
 
     pub fn shown(&self) -> bool {
         self.shown.unwrap_or(true)
+    }
+
+    pub fn main_window_of_nimble(&self) -> bool {
+        self.nimble && self.title == MAIN_TITLE
     }
 
     pub fn manageable(&self) -> bool {

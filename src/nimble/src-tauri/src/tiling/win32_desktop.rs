@@ -704,12 +704,17 @@ impl Desktop for Win32Desktop {
     }
 
     fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+        self.front_to_back(candidates).first().copied()
+    }
+
+    fn front_to_back(&self, ids: &[WindowId]) -> Vec<WindowId> {
         let mut windows: Vec<HWND> = Vec::new();
         let _ = unsafe { EnumWindows(Some(collect), LPARAM(&raw mut windows as isize)) };
         windows
             .into_iter()
             .map(id_of)
-            .find(|id| candidates.contains(id))
+            .filter(|id| ids.contains(id))
+            .collect()
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
@@ -1117,7 +1122,7 @@ fn rectangle(rect: RECT) -> Rect {
 
 /// Whether `window` fills its monitor without a title bar, as a fullscreen
 /// app does, so the manager leaves it where it is.
-fn covers_monitor(window: HWND) -> bool {
+pub(crate) fn covers_monitor(window: HWND) -> bool {
     let Some(outer) = outer_frame(window) else {
         return false;
     };
@@ -1151,6 +1156,11 @@ fn frame_style(window: HWND) -> win32::FrameStyle {
         resize_border: style & WS_THICKFRAME.0 != 0,
         maximise_button: style & WS_MAXIMIZEBOX.0 != 0,
     }
+}
+
+pub(crate) fn may_open_before_the_main_window(window: HWND) -> bool {
+    let fills_screen = unsafe { IsZoomed(window) }.as_bool() || covers_monitor(window);
+    frame_style(window).may_open_before_the_main_window(fills_screen)
 }
 
 pub(super) fn passing(window: HWND) -> bool {

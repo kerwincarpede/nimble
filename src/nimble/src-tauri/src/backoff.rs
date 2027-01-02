@@ -77,6 +77,40 @@ pub(crate) fn wait_placed<T: PartialEq, E>(
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn wait_settled<T: PartialEq>(
+    clock: &dyn Clock,
+    rest: &Rest,
+    before: &T,
+    reached: impl Fn(&T) -> bool,
+    astray_hold: Duration,
+    read: impl Fn() -> T,
+) -> bool {
+    let mut since = clock.now();
+    let deadline = since + rest.limit;
+    let mut backoff = Backoff::new(rest.poll);
+    let mut last = read();
+    loop {
+        let at = clock.now();
+        let hold = match reached(&last) {
+            true => Some(rest.hold),
+            false => (last != *before).then_some(astray_hold),
+        };
+        if hold.is_some_and(|hold| at - since >= hold) {
+            return true;
+        }
+        if at >= deadline {
+            return false;
+        }
+        clock.sleep(backoff.step().min(deadline - at));
+        let now = read();
+        if now != last {
+            last = now;
+            since = clock.now();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn wait_home<T: PartialEq, E>(
     clock: &dyn Clock,
     rest: &Rest,
@@ -226,6 +260,60 @@ mod tests {
 
     fn ms(millis: u64) -> Duration {
         Duration::from_millis(millis)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_that_stalls_halfway_to_its_place_is_waited_for() {
+        let rest = Rest {
+            hold: ms(60),
+            limit: ms(600),
+            poll: ms(15),
+        };
+        let settle = |stall: u64, lands: i32| {
+            let clock = FakeClock::new();
+            let position = || {
+                let after = clock.elapsed().as_millis() as u64;
+                match after {
+                    0..10 => 0,
+                    10..30 => 20,
+                    _ if after < 30 + stall => 50,
+                    _ => lands,
+                }
+            };
+            let settled = wait_settled(&clock, &rest, &0, |&at| at == 100, ms(200), position);
+            (settled, position(), clock.elapsed())
+        };
+        for stall in [0, 20, 100, 180] {
+            let (settled, position, waited) = settle(stall, 100);
+            assert!(settled, "{stall}");
+            assert_eq!(position, 100, "{stall}");
+            assert!(waited < ms(30 + stall + 60 + 30), "{stall}: {waited:?}");
+        }
+        let (settled, position, waited) = settle(0, 70);
+        assert!(settled);
+        assert_eq!(position, 70);
+        assert!(waited < ms(300), "{waited:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_that_never_moves_is_reported_at_the_limit() {
+        let rest = Rest {
+            hold: ms(60),
+            limit: ms(600),
+            poll: ms(15),
+        };
+        let clock = FakeClock::new();
+        assert!(!wait_settled(
+            &clock,
+            &rest,
+            &0,
+            |&at| at == 100,
+            ms(200),
+            || 0
+        ));
+        assert_eq!(clock.elapsed(), ms(600));
     }
 
     #[test]

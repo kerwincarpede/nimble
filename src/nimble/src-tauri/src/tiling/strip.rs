@@ -78,14 +78,16 @@ pub(super) enum Return {
 
 #[derive(Debug, Default)]
 pub(super) struct Minimised {
-    pub(super) slots: BTreeMap<WindowId, (String, Option<f64>)>,
-    before: BTreeMap<String, Container>,
+    pub(super) slots: BTreeMap<WindowId, String>,
+    pub(super) before: BTreeMap<String, Container>,
+    pub(super) stacked: BTreeMap<String, Vec<WindowId>>,
 }
 
 impl Minimised {
     pub(super) fn rename(&mut self, old: &str, new: &str) {
-        rename_values(self.slots.values_mut().map(|(tree, _)| tree), old, new);
+        rename_values(self.slots.values_mut(), old, new);
         rename_key(&mut self.before, old, new);
+        rename_key(&mut self.stacked, old, new);
     }
 
     pub(super) fn layouts_mut(&mut self) -> impl Iterator<Item = (&String, &mut Container)> {
@@ -95,7 +97,8 @@ impl Minimised {
     #[cfg(test)]
     pub(super) fn holding(key: &str, id: WindowId, tree: Container) -> Self {
         Self {
-            slots: [(id, (key.into(), None))].into(),
+            slots: [(id, key.into())].into(),
+            stacked: [(key.into(), tree.windows())].into(),
             before: [(key.into(), tree)].into(),
         }
     }
@@ -109,6 +112,10 @@ impl FloatSlot {
         shape: Option<&main_stack::Shape>,
     ) -> bool {
         if tree.mode == Mode::MainAndStack {
+            if !self.order.is_empty() {
+                tree.arrange_again(&self.order);
+                return true;
+            }
             let mut order = main_stack::order(tree, shape);
             let Some(anchor) = order.iter().position(|window| *window == self.anchor) else {
                 return false;
@@ -582,9 +589,26 @@ impl Engine {
     }
 
     pub(super) fn forget_gone(&mut self) {
-        let Minimised { slots, before } = &mut self.minimised;
+        let Minimised {
+            slots,
+            before,
+            stacked,
+        } = &mut self.minimised;
         slots.retain(|id, _| self.alive.contains(id));
-        before.retain(|tree, _| slots.values().any(|(key, _)| key == tree));
+        before.retain(|tree, _| slots.values().any(|key| key == tree));
+        stacked.retain(|tree, _| before.contains_key(tree));
+        if !self.alive.is_empty() {
+            self.away.retain(|_, layouts| {
+                layouts.retain(|layout| {
+                    layout
+                        .tree
+                        .windows()
+                        .iter()
+                        .any(|id| self.alive.contains(id))
+                });
+                !layouts.is_empty()
+            });
+        }
         self.filled_before
             .retain(|id, key| self.alive.contains(id) || self.away.contains_key(key));
         self.left_zones
@@ -597,17 +621,16 @@ impl Engine {
         };
         let current = self.in_order(key, tree);
         let followed = self.minimised.before.get(key).is_some_and(|before| {
-            let before = self.only(key, before, &current);
             if tree.mode == Mode::MainAndStack {
-                before.windows() == current
-            } else {
+                return self.minimised.stacked.get(key) == Some(&current);
+            }
+            let before = self.only(key, before, &current);
+            if tree.mode == Mode::Scrolling {
                 before.same_groups(tree, self.root_orientation(key))
+            } else {
+                before.same_shares(tree, self.root_orientation(key))
             }
         });
-        let share = self
-            .float_slot(key, id)
-            .and_then(|slot| slot.tiles)
-            .map(|slot| slot.share());
         if !followed {
             let mut before = tree.clone();
             if before.mode == Mode::MainAndStack {
@@ -616,14 +639,24 @@ impl Engine {
             self.keep_minimised(key, &mut before);
             self.minimised.before.insert(key.to_owned(), before);
         }
-        self.minimised.slots.insert(id, (key.to_owned(), share));
+        if let Some(tree) = self
+            .trees
+            .get(key)
+            .filter(|tree| tree.mode == Mode::MainAndStack)
+        {
+            let mut left = tree.clone();
+            left.remove(id, self.root_orientation(key));
+            let order = self.in_order(key, &left);
+            self.minimised.stacked.insert(key.to_owned(), order);
+        }
+        self.minimised.slots.insert(id, key.to_owned());
     }
 
-    fn keep_minimised(&self, key: &str, tree: &mut Container) {
+    pub(super) fn keep_minimised(&self, key: &str, tree: &mut Container) {
         let Some(before) = self.minimised.before.get(key) else {
             return;
         };
-        for (&id, (home, _)) in &self.minimised.slots {
+        for (&id, home) in &self.minimised.slots {
             if home != key || tree.holds(id) {
                 continue;
             }
@@ -636,22 +669,27 @@ impl Engine {
     }
 
     pub(super) fn minimised_slot(&mut self, key: &str, id: WindowId) -> Option<FloatSlot> {
-        let (_, share) = self
-            .minimised
+        self.minimised
             .slots
             .remove(&id)
-            .filter(|(tree, _)| tree == key)?;
-        let mut shown = self.trees.get(key)?.windows();
+            .filter(|tree| tree == key)?;
+        let tree = self.trees.get(key)?;
+        let mut shown = tree.windows();
         shown.push(id);
         let before = self.only(key, self.minimised.before.get(key)?, &shown);
         let mut slot = self.slot_in(&before, key, id)?;
-        if let (Some(tiles), Some(share)) = (&mut slot.tiles, share) {
-            tiles.set_share(share);
+        if tree.mode == Mode::MainAndStack
+            && self.minimised.stacked.get(key) == Some(&self.in_order(key, tree))
+        {
+            slot.order = before.windows();
+            self.minimised
+                .stacked
+                .insert(key.to_owned(), slot.order.clone());
         }
         Some(slot)
     }
 
-    fn in_order(&self, key: &str, tree: &Container) -> Vec<WindowId> {
+    pub(super) fn in_order(&self, key: &str, tree: &Container) -> Vec<WindowId> {
         if tree.mode == Mode::MainAndStack {
             main_stack::order(tree, self.main_shapes.get(key))
         } else {
@@ -684,7 +722,7 @@ impl Engine {
         );
     }
 
-    fn only(&self, key: &str, tree: &Container, ids: &[WindowId]) -> Container {
+    pub(super) fn only(&self, key: &str, tree: &Container, ids: &[WindowId]) -> Container {
         let root = self.root_orientation(key);
         let mut tree = tree.clone();
         for id in tree.windows() {
@@ -737,6 +775,7 @@ impl Engine {
             after,
             group,
             tiles,
+            order: Vec::new(),
         })
     }
 

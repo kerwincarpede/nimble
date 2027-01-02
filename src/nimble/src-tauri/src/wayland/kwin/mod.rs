@@ -28,6 +28,7 @@ const OLDEST: u32 = 6;
 const ANSWER: Duration = Duration::from_secs(3);
 const LANDING: Duration = Duration::from_millis(300);
 const STILL_LOADED: Duration = Duration::from_secs(2);
+const HAND_LIFE: Duration = Duration::from_secs(3);
 const IDLE: Duration = Duration::from_secs(10);
 const LOAD_AGAIN: Duration = Duration::from_secs(5);
 
@@ -35,6 +36,7 @@ const LOAD_AGAIN: Duration = Duration::from_secs(5);
 pub(super) enum Message {
     Snapshot,
     Moved,
+    Resized,
     Done,
 }
 
@@ -75,6 +77,7 @@ struct State {
     hidden: BTreeSet<WindowId>,
     hiding: BTreeSet<WindowId>,
     refused: BTreeMap<WindowId, Frame>,
+    by_hand: BTreeMap<WindowId, Option<Instant>>,
     listener: Option<Sender<Event>>,
     used: Option<Instant>,
     failed: Option<(Instant, String)>,
@@ -107,6 +110,8 @@ fn same_window_ignoring_title(a: &Window, b: &Window) -> bool {
         transient,
         resizable,
         fullscreen,
+        maximised,
+        resized_by_hand,
         fixed_size,
         nimble,
         current_workspace,
@@ -125,6 +130,8 @@ fn same_window_ignoring_title(a: &Window, b: &Window) -> bool {
         && *transient == b.transient
         && *resizable == b.resizable
         && *fullscreen == b.fullscreen
+        && *maximised == b.maximised
+        && *resized_by_hand == b.resized_by_hand
         && *fixed_size == b.fixed_size
         && *nimble == b.nimble
         && *current_workspace == b.current_workspace
@@ -196,6 +203,12 @@ impl Inbox {
                         state.accept(snapshot);
                     }
                 }
+                Message::Resized => {
+                    if let Some((id, under_way)) = read::<(WindowId, bool)>(json) {
+                        let ended = (!under_way).then(Instant::now);
+                        state.by_hand.insert(id, ended);
+                    }
+                }
                 _ => {
                     if let Some((id, frame)) = read(json) {
                         state.moved(id, frame);
@@ -211,6 +224,7 @@ impl State {
     fn forget(&mut self) {
         self.snapshot = None;
         self.token.clear();
+        self.by_hand.clear();
         self.listener = None;
     }
 
@@ -250,6 +264,7 @@ impl State {
             .retain(|id| hiding.contains(id) || minimised(id));
         let open = |id: &WindowId| snapshot.windows.iter().any(|window| window.id == *id);
         self.refused.retain(|id, _| open(id));
+        self.by_hand.retain(|id, _| open(id));
         let event = change(self.snapshot.as_ref(), &snapshot);
         self.snapshot = Some(snapshot);
         if let Some(event) = event {
@@ -269,6 +284,12 @@ impl State {
             window.frame = frame;
             self.report(Event::Moved);
         }
+    }
+
+    fn resized_by_hand(&self, id: WindowId) -> bool {
+        self.by_hand
+            .get(&id)
+            .is_some_and(|ended| ended.is_none_or(|at| at.elapsed() < HAND_LIFE))
     }
 
     fn frame(&self, id: WindowId) -> Option<Frame> {
@@ -513,6 +534,7 @@ impl Compositor for Client {
                 .iter()
                 .map(|window| Window {
                     hidden_by_nimble: state.hidden.contains(&window.id),
+                    resized_by_hand: Some(state.resized_by_hand(window.id)),
                     ..window.clone()
                 })
                 .collect()

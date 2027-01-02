@@ -14,6 +14,7 @@ use tauri::Manager;
 
 pub(super) use state::Changes;
 pub(crate) use state::Usage;
+pub(super) use worker::clock;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(super) use worker::{catch_up_panel, configured, send_current, start};
 pub(super) use worker::{needs_catch_up, set_visible, shows_widget};

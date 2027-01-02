@@ -105,6 +105,9 @@ export default function ManagementStrip({ status, empty, busy, manage, openCode,
             ? "Another app holds some keys. Nimble’s other keys still work."
             : "Nimble’s keys are off until this is fixed."} {status.shortcutError} <button type="button" className="ws-link" onClick={openKeys}>Keys</button>
         </div>}
+        {status.serviceKeyError && managing && <div className="ws-warn">
+          <span aria-hidden="true">⚠ </span>Your service keys are off until this is fixed. Nimble’s other keys still work. {status.serviceKeyError} <button type="button" className="ws-link" onClick={openKeys}>{status.shortcutError ? "Service keys" : "Keys"}</button>
+        </div>}
         {status.commandError && <div className="ws-warn">
           <span aria-hidden="true">⚠ </span>The <code>nimble</code> command isn’t available. {status.commandError}
         </div>}

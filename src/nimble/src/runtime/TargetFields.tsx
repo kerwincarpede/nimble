@@ -3,8 +3,7 @@ import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { fileManager, hereName, useHost } from "../app/platform";
 import type { InstalledApp } from "../workspace/api";
-import { APP_ID_HELP, appMatches, initials, manualAppId, tileTone, useInstalledApps } from "../workspace/apps";
-import { sameAppIdentity } from "../workspace/layouts";
+import { APP_ID_HELP, alreadyAdded, appMatches, initials, manualAppId, onePerProgram, sameInstalledApp, targetFor, tileTone, useInstalledApps, type AppWithArgs } from "../workspace/apps";
 import { appIdText } from "../workspace/profile";
 import Dropdown from "../app/Dropdown";
 import { useAppIcon } from "../workspace/appIcons";
@@ -37,11 +36,14 @@ export function AppTile({ name, app, size = 28 }: { name: string; app?: AppId; s
   );
 }
 
+const idText = ({ app, args = [] }: InstalledApp) => [appIdText(app), ...args].join(" ");
+
 interface PickerProps {
   platform: Platform;
   title: string;
-  taken?: AppId[];
-  onPick: (name: string, app: AppId) => void;
+  taken?: AppWithArgs[];
+  programs?: boolean;
+  onPick: (name: string, app: AppId, args?: string[]) => void;
   onPickMany?: (apps: InstalledApp[]) => void;
   onClose: () => void;
   note?: (app: InstalledApp) => string | undefined;
@@ -50,7 +52,7 @@ interface PickerProps {
   searchLabel?: string;
 }
 
-export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onClose, note, manualEntry = true, bare = false, searchLabel = "Search apps" }: PickerProps) {
+export function AppPicker({ platform, title, taken = [], programs = false, onPick, onPickMany, onClose, note, manualEntry = true, bare = false, searchLabel = "Search apps" }: PickerProps) {
   const apps = useInstalledApps();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(-1);
@@ -64,18 +66,18 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
   useEffect(() => {
     root.current?.scrollIntoView?.({ block: "nearest" });
   }, [apps]);
-  const shown = (apps ?? []).filter((app) => appMatches(app, query));
-  const isTaken = (app: InstalledApp) => taken.some((other) => sameAppIdentity(other, app.app));
+  const shown = (programs ? onePerProgram(apps ?? []) : apps ?? []).filter((app) => appMatches(app, query));
+  const isTaken = (app: InstalledApp) => alreadyAdded(app, taken, apps ?? []);
   const highlighted = cursor >= 0 && cursor < shown.length ? cursor : -1;
-  const isPicked = (app: InstalledApp) => picked.some((other) => sameAppIdentity(other.app, app.app));
+  const isPicked = (app: InstalledApp) => picked.some((other) => sameInstalledApp(other, app));
   const choose = (app: InstalledApp) => {
     if (!onPickMany) {
-      onPick(app.name, app.app);
+      onPick(app.name, app.app, ...(app.args ? [app.args] : []));
       return;
     }
     if (isTaken(app)) return;
-    setPicked((before) => before.some((other) => sameAppIdentity(other.app, app.app))
-      ? before.filter((other) => !sameAppIdentity(other.app, app.app)) : [...before, app]);
+    setPicked((before) => before.some((other) => sameInstalledApp(other, app))
+      ? before.filter((other) => !sameInstalledApp(other, app)) : [...before, app]);
   };
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>) => {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -142,8 +144,8 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
           const added = isTaken(app);
           const word = added ? "Added" : note?.(app);
           return (
-            <li key={`${app.name}-${appIdText(app.app)}`} role="presentation">
-              <button type="button" role="option" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${appIdText(app.app)}`}
+            <li key={`${app.name}-${idText(app)}`} role="presentation">
+              <button type="button" role="option" id={`${ids}-app-${index}`} className={`app-pick${index === highlighted ? " hl" : ""}`} disabled={added} title={`${app.name} · ${idText(app)}`}
                 aria-selected={onPickMany ? isPicked(app) : index === highlighted} onClick={() => choose(app)}>
                 <AppTile name={app.name} app={app.app} size={24} />
                 <span>{app.name}</span>
@@ -181,7 +183,7 @@ export function AppPicker({ platform, title, taken = [], onPick, onPickMany, onC
       {onPickMany && (
         <div className="app-picker-batch">
           {picked.length > 0 && <ul aria-label="Selected apps" className="row">
-            {picked.map((app) => <li key={appIdText(app.app)}>
+            {picked.map((app) => <li key={idText(app)}>
               <button type="button" className="btn sm ghost" aria-label={`Remove ${app.name} from selection`} onClick={() => choose(app)}>{app.name}<Icon name="x" /></button>
             </li>)}
           </ul>}
@@ -297,8 +299,8 @@ export function TargetFields({ target, platform, onChange, typeChoice = true, pl
           {browseHere && !picking && <div><button ref={chooser} type="button" className="btn sm" onClick={() => setPicking(true)}><Icon name="app" />Choose from your apps…</button></div>}
           {browseHere && picking && (
             <div className="wide">
-              <AppPicker platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, app) => {
-                onChange({ type: "app", app }, name);
+              <AppPicker platform={platform} title="Choose an app" onClose={() => setPicking(false)} onPick={(name, app, args) => {
+                onChange(targetFor({ app, args }), name);
                 setPicking(false);
               }} />
             </div>

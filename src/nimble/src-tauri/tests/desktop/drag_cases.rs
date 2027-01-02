@@ -17,6 +17,18 @@ use crate::{
 const TOLERANCE: u32 = 3;
 const TITLE_BAR: i32 = 12;
 const GAP: i32 = 8;
+pub const LONGER_THAN_A_CHECK: Duration = Duration::from_millis(1700);
+
+pub fn lasts(what: &str, mut check: impl FnMut() -> Result<bool, String>) -> Result<(), String> {
+    let end = Instant::now() + LONGER_THAN_A_CHECK;
+    while Instant::now() < end {
+        if !check()? {
+            return Err(format!("This did not last: {what}."));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
 
 fn glide_by(
     from: (i32, i32),
@@ -931,7 +943,6 @@ pub fn resized_by_its_app() -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
 pub fn maximised() -> Result<(), String> {
     let desk = Desk::open("", false)?;
     let (left, right) = (desk.left, desk.right);
@@ -943,7 +954,7 @@ pub fn maximised() -> Result<(), String> {
     expect_hidden(&desk, &[(&maximised, true), (&other, true)])?;
     desk.nimble.cli(&["workspace-switch", "1"])?;
     expect_hidden(&desk, &[(&maximised, false), (&other, false)])?;
-    crate::windows_cases::lasts("the window stays maximised after the switch", || {
+    lasts("the window stays maximised after the switch", || {
         desk.system.maximised(&maximised)
     })?;
     desk.system.maximise(&maximised, false)?;
@@ -953,7 +964,6 @@ pub fn maximised() -> Result<(), String> {
     )
 }
 
-#[cfg(target_os = "windows")]
 pub fn maximised_after_a_glide() -> Result<(), String> {
     let desk = Desk::open(ANIMATED, false)?;
     glide_back_to_tiles(&desk)?;
@@ -964,7 +974,6 @@ pub fn maximised_after_a_glide() -> Result<(), String> {
     maximise_and_restore(&desk)
 }
 
-#[cfg(target_os = "windows")]
 fn maximise_and_restore(desk: &Desk) -> Result<(), String> {
     let (left, right) = (desk.left, desk.right);
     let (maximised, other) = (desk.on_right.as_str(), desk.on_left.as_str());

@@ -8,6 +8,9 @@ use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use super::router::{KEY_CAPSLOCK, KEY_UNKNOWN};
 
 pub const EV_SYN: u16 = 0;
 pub const EV_KEY: u16 = 1;
@@ -108,6 +111,96 @@ fn text(fd: RawFd, nr: u64) -> String {
     String::from_utf8_lossy(&buffer[..end]).into_owned()
 }
 
+const MOUSE_BUTTONS: std::ops::RangeInclusive<u16> = 0x110..=0x117;
+const TOUCH: u16 = 0x14a;
+const TWO_FINGERS: u16 = 0x14d;
+const WHEELS: [u16; 4] = [0x06, 0x08, 0x0b, 0x0c];
+const TOUCHPAD_TAP: Duration = Duration::from_millis(200);
+
+pub fn scrolls(event: Event) -> bool {
+    event.kind == EV_REL && WHEELS.contains(&event.code)
+}
+
+#[derive(Default)]
+struct Touch {
+    began: Option<Instant>,
+}
+
+impl Touch {
+    fn clicks_or_scrolls(&mut self, event: Event, now: Instant) -> bool {
+        if event.kind != EV_KEY {
+            return scrolls(event);
+        }
+        match (event.code, event.value) {
+            (TOUCH, 1) => {
+                self.began = Some(now);
+                false
+            }
+            (TOUCH, 0) => self
+                .began
+                .take()
+                .is_some_and(|began| now.saturating_duration_since(began) <= TOUCHPAD_TAP),
+            (code, 1) => MOUSE_BUTTONS.contains(&code) || code == TWO_FINGERS,
+            _ => false,
+        }
+    }
+}
+
+fn is_pointer(keys: &[u16]) -> bool {
+    !is_keyboard(keys)
+        && keys
+            .iter()
+            .any(|key| *key == TOUCH || MOUSE_BUTTONS.contains(key))
+}
+
+pub struct Pointer {
+    pub path: PathBuf,
+    file: File,
+    name: String,
+    touch: Touch,
+}
+
+impl Pointer {
+    pub fn open(path: &Path) -> Option<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
+            .open(path)
+            .ok()?;
+        let fd = file.as_raw_fd();
+        if text(fd, 0x07) == PHYS || !is_pointer(&bits(fd, EV_KEY as usize, KEY_MAX)) {
+            return None;
+        }
+        Some(Self {
+            path: path.to_path_buf(),
+            name: text(fd, 0x06),
+            touch: Touch::default(),
+            file,
+        })
+    }
+
+    pub fn fd(&self) -> RawFd {
+        self.file.as_raw_fd()
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn used(&mut self, now: Instant) -> bool {
+        let mut used = false;
+        for event in read_events(&mut self.file).unwrap_or_default() {
+            used |= self.touch.clicks_or_scrolls(event, now);
+        }
+        used
+    }
+
+    pub fn forget(&mut self) {
+        let _ = read_events(&mut self.file);
+        self.touch = Touch::default();
+    }
+}
+
 /// A keyboard has keys from the main block, Escape to F12. Mice, power
 /// buttons, media remotes and lid switches do not. Nothing else is required:
 /// a keyboard without kernel repeat, scan codes or lights still counts.
@@ -188,7 +281,25 @@ impl Keyboard {
         write_event(&mut self.file, event)
     }
 
-    /// A virtual copy with the same name, IDs and capabilities.
+    pub fn caps_lock_is_on(&self) -> bool {
+        const LED_CAPSLOCK: u8 = 1 << 1;
+        let mut lights = [0_u8; LED_MAX / 8 + 1];
+        let request = ioc(READ, b'E', 0x19, lights.len());
+        ioctl(self.fd(), request, lights.as_mut_ptr().cast()).is_ok()
+            && lights[0] & LED_CAPSLOCK != 0
+    }
+
+    pub fn tap_caps_lock(&mut self) -> std::io::Result<()> {
+        for value in [1, 0] {
+            for (kind, code, value) in [(EV_KEY, KEY_CAPSLOCK, value), (EV_SYN, 0, 0)] {
+                self.write(Event { kind, code, value })?;
+            }
+        }
+        self.read().map(|_| ())
+    }
+
+    /// A virtual copy with the same name, IDs and capabilities, and the key
+    /// the router taps that types nothing.
     pub fn copy(&self) -> std::io::Result<Virtual> {
         let file = OpenOptions::new()
             .read(true)
@@ -209,7 +320,7 @@ impl Keyboard {
             }
             set(100, kind)?;
             let (nr, codes) = match kind {
-                EV_KEY => (101, self.keys.clone()),
+                EV_KEY => (101, [self.keys.as_slice(), &[KEY_UNKNOWN]].concat()),
                 EV_REL => (102, bits(source, EV_REL as usize, REL_MAX)),
                 EV_ABS => (103, bits(source, EV_ABS as usize, ABS_MAX)),
                 EV_MSC => (104, bits(source, EV_MSC as usize, MSC_MAX)),
@@ -471,6 +582,47 @@ mod tests {
         assert!(
             !is_keyboard(&[113, 114, 115]),
             "volume keys are not a keyboard"
+        );
+    }
+
+    #[test]
+    fn clicks_taps_and_scrolling_use_the_pointer_and_moving_it_does_not() {
+        let now = Instant::now();
+        let uses = |events: &[(u16, u16, i32, u64)]| {
+            let mut touch = Touch::default();
+            events
+                .iter()
+                .map(|&(kind, code, value, ms)| {
+                    let event = Event { kind, code, value };
+                    touch.clicks_or_scrolls(event, now + Duration::from_millis(ms))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            uses(&[(EV_KEY, 0x110, 1, 0), (EV_KEY, 0x110, 0, 50)]),
+            [true, false]
+        );
+        assert_eq!(uses(&[(EV_REL, 8, 1, 0), (EV_REL, 6, -1, 0)]), [true, true]);
+        assert_eq!(
+            uses(&[(EV_REL, 0, 5, 0), (EV_REL, 1, 5, 0), (EV_ABS, 0, 9, 0)]),
+            [false, false, false]
+        );
+        assert_eq!(
+            uses(&[(EV_KEY, TOUCH, 1, 0), (EV_KEY, TOUCH, 0, 90)]),
+            [false, true]
+        );
+        assert_eq!(
+            uses(&[(EV_KEY, TOUCH, 1, 0), (EV_KEY, TOUCH, 0, 900)]),
+            [false, false]
+        );
+        assert_eq!(uses(&[(EV_KEY, TOUCH, 0, 10)]), [false]);
+        assert_eq!(uses(&[(EV_KEY, TWO_FINGERS, 1, 0)]), [true]);
+        assert!(is_pointer(&[0x110, 0x111]), "a mouse");
+        assert!(is_pointer(&[0x145, 0x14a]), "a touchpad");
+        assert!(!is_pointer(&[116]), "a power button");
+        assert!(
+            !is_pointer(&[30, 0x110]),
+            "a keyboard with buttons is already read as a keyboard"
         );
     }
 

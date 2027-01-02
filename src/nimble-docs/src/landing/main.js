@@ -38,6 +38,7 @@ const panes = ['Built-in display', 'Studio Display'].map((n) => new W.Obj(div('o
 const zones = [1, 2, 3, 4].map((n) => new W.Obj(div('obj zone', n), { sized: true }));
 const bar = new Bar(div('obj'), { onWs: (n) => goSpace(n), onPanel: (k) => reads(k) }),
   bar2 = new Bar(div('obj'), { onWs: (n) => goSpace(n), short: true });
+bar.el.addEventListener('click', () => clearTimeout(enter.t), true); // a choice ends the section's own play
 const barO = new W.Obj(bar.el, { sized: true, h: 34, k: { o: 260 } }),
   bar2O = new W.Obj(bar2.el, { sized: true, h: 34 });
 const menuEl = div('obj menu', menuHTML(CUTS.main)),
@@ -604,6 +605,12 @@ const focusOn = (id, type) => {
 };
 
 /* ---------- Chapters follow the scroll ---------- */
+// What someone chose from another section, for when that section arrives. Scrolling somewhere else drops it.
+let wanted = null;
+const forget = (e) => {
+  if (e.type !== 'keydown' || ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab'].includes(e.key)) wanted = null;
+};
+['wheel', 'touchstart', 'keydown'].forEach((type) => addEventListener(type, forget, { capture: true, passive: true }));
 const enter = (ch) => {
   const first = !st.ch,
     from = st.ch;
@@ -643,6 +650,12 @@ const enter = (ch) => {
       openMenu();
       st.auto = true;
     }, 520);
+  if (wanted?.ch === ch) {
+    const { then } = wanted;
+    wanted = null;
+    then();
+    return;
+  }
   if (ch === 'hyper' && !st.shown) enter.t = setTimeout(showHyper, 700);
   if (ch === 'benches' && !st.bench) enter.t = setTimeout(() => runBench('shop'), 700);
   if (ch === 'bar') enter.t = setTimeout(() => bar.toggle('cpu'), 620);
@@ -873,10 +886,8 @@ function run(c, k, how) {
       arrange({ stagger: 70 });
       note(`${K0} runs the whole ${c.n} Bench.`);
     } else {
-      go('benches');
-      st.bench = '';
-      clearTimeout(enter.t);
-      setTimeout(() => runBench(c.bench), st.ch === 'benches' ? 0 : 750);
+      if (st.ch === 'benches') runBench(c.bench);
+      else go('benches', () => runBench(c.bench));
     }
     return;
   }
@@ -1152,6 +1163,7 @@ note('start');
 /* ---------- Benches ---------- */
 function runBench(k) {
   if (st.ch !== 'benches') return;
+  clearTimeout(enter.t);
   const b = BENCH[k];
   st.bench = k;
   st.benchOrder = [...b.big];
@@ -1218,8 +1230,7 @@ const bringForward = (id) => {
 /* ---------- Workspaces ---------- */
 function goSpace(n) {
   if (st.ch !== 'workspaces') {
-    go('workspaces');
-    setTimeout(() => goSpace(n), 700);
+    go('workspaces', () => goSpace(n));
     return;
   }
   const d = (n - st.space + 4) % 4;
@@ -1286,7 +1297,8 @@ function setTheme(t) {
   }
 }
 $('.racks').innerHTML = THEMES.map(([t, n]) => `<button type="button" data-pick="${t}">${barSwatch(t)}<span>${n}</span></button>`).join('');
-const go = (id) => {
+const go = (id, then) => {
+  wanted = then && { ch: id, then };
   const s = $(`#${id}`);
   scroller.head(id);
   scrollTo({ top: id === 'home' ? 0 : s.offsetTop, behavior: W.reduced ? 'instant' : 'smooth' });
@@ -1331,8 +1343,10 @@ document.addEventListener('click', (e) => {
     document.body.classList.toggle('aura', d.look === 'aura');
     paint();
   } else if (d.read) {
-    if (st.ch !== 'bar') go('bar');
-    bar.toggle(d.read);
+    if (st.ch === 'bar') {
+      clearTimeout(enter.t);
+      bar.toggle(d.read);
+    } else go('bar', () => bar.toggle(d.read));
   } else if ('copy' in d) {
     const t = b.previousElementSibling.textContent;
     const ok = () => {
@@ -1737,6 +1751,36 @@ const inside = () =>
 const outside = () => $$(TABS).filter((n) => !space.contains(n) && (n.matches('.gate') || seen(n))),
   gates = {};
 let heading = 0;
+// Focus moves first, and the page follows if the windows come to rest with the control out of sight.
+const reach = (n) => {
+  n.focus({ preventScroll: true });
+  clearTimeout(reach.t);
+  const until = performance.now() + 1200;
+  let was = NaN;
+  const look = () => {
+    // A bar that shrinks for this section can drop the control that had the focus.
+    if (document.activeElement === document.body && !seen(n)) {
+      const [first] = inside();
+      if (first) reach(first);
+      return;
+    }
+    if (document.activeElement !== n) return;
+    const r = n.getBoundingClientRect();
+    if (Math.abs(r.top - was) > 0.5 || Number.isNaN(was)) {
+      was = r.top;
+      reach.t = setTimeout(look, 120);
+      return;
+    }
+    const head = $('header').getBoundingClientRect().bottom + 8,
+      low = r.bottom - innerHeight + 16,
+      by = r.top < head ? r.top - head : low > 0 ? Math.min(low, r.top - head) : 0;
+    if (performance.now() < until) reach.t = setTimeout(look, 200);
+    if (Math.abs(by) < 1) return;
+    root.classList.remove('snaps'); // the page would go straight back
+    scrollBy({ top: by, behavior: W.reduced ? 'instant' : 'smooth' });
+  };
+  look();
+};
 CH.forEach((id) => {
   const g = (gates[id] = div('gate'));
   g.tabIndex = 0;
@@ -1745,8 +1789,9 @@ CH.forEach((id) => {
     const f = e.relatedTarget,
       back = heading ? heading < 0 : f && g.compareDocumentPosition(f) & 4 && !space.contains(f);
     heading = 0;
+    const top = id === 'home' ? 0 : $(`#${id}`).offsetTop;
+    if (Math.abs(scrollY - top) > 1) scrollTo({ top, behavior: 'instant' });
     if (st.ch !== id) {
-      scrollTo({ top: id === 'home' ? 0 : $(`#${id}`).offsetTop, behavior: 'instant' });
       if (st.ch !== id) enter(id);
       if (id === 'zones') {
         const z = zones2.objs.zo,
@@ -1757,7 +1802,7 @@ CH.forEach((id) => {
       }
     }
     const all = inside();
-    if (all.length) (back ? all.at(-1) : all[0]).focus({ preventScroll: true });
+    if (all.length) reach(back ? all.at(-1) : all[0]);
     else over(back ? -1 : 1);
   });
 });
@@ -1774,7 +1819,7 @@ space.addEventListener('keydown', (e) => {
   if (i < 0) return;
   e.preventDefault();
   const n = all[i + (e.shiftKey ? -1 : 1)];
-  if (n) n.focus({ preventScroll: true });
+  if (n) reach(n);
   else over(e.shiftKey ? -1 : 1);
 });
 [edge0, edge1].forEach((g) =>
@@ -1864,9 +1909,11 @@ const re = () => {
       keyed = size;
       board.size();
       board.O.jump({ w, h });
+      board.O.size({ w, h }); // now, because the keys are placed by measuring them
       board.size();
     }
     watch();
+    zones2.fit();
     W.look(sets[st.ch].eye);
     arrange();
     if (st.menu && st.ch !== 'themes') menuO.to({ x: innerWidth / 2, y: menuY() });

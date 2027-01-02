@@ -33,6 +33,7 @@ pub(crate) struct Candidate {
     pub desktop: Option<u32>,
     pub own_process: bool,
     pub fixed_size: bool,
+    pub maximised: bool,
 }
 
 impl Candidate {
@@ -93,6 +94,21 @@ pub(crate) const MINIMISE_GRACE: std::time::Duration = std::time::Duration::from
 /// minimised, or the window manager has not handled the request yet.
 pub(crate) fn still_hidden(minimised: bool, requested_ago: Option<std::time::Duration>) -> bool {
     minimised || requested_ago.is_some_and(|ago| ago < MINIMISE_GRACE)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unlisted {
+    Withdrawn,
+    Unclaimed,
+}
+
+pub(crate) fn unlisted(wm_state: Option<u32>, mapped: bool) -> Unlisted {
+    const ICONIC: u32 = 3;
+    if mapped || wm_state == Some(ICONIC) {
+        Unlisted::Unclaimed
+    } else {
+        Unlisted::Withdrawn
+    }
 }
 
 /// How long windows must stop moving or resizing before the manager looks
@@ -305,6 +321,23 @@ pub(crate) fn conflict<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<S
     })
 }
 
+pub(crate) const NO_PROCESS: u32 = i32::MAX as u32;
+
+pub(crate) type Process = (u32, (u64, u64));
+
+pub(crate) fn owner(
+    server: Option<u32>,
+    property: Option<u32>,
+    started: impl Fn(u32) -> Option<(u64, u64)>,
+) -> Process {
+    [server, property]
+        .into_iter()
+        .flatten()
+        .filter(|&pid| pid != 0)
+        .find_map(|pid| Some((pid, started(pid)?)))
+        .unwrap_or((NO_PROCESS, (0, 0)))
+}
+
 /// The process start time from `/proc/<pid>/stat`, in clock ticks after
 /// boot, as the pair recovery stores. The command name may hold spaces and
 /// brackets, so fields are counted after its last `)`.
@@ -342,21 +375,21 @@ pub(crate) fn reached(frame: Rect, target: Rect) -> bool {
         && frame.height <= target.height + 2
 }
 
-/// Whether a placement has finished: every window reached its frame, or the
-/// window manager moved the windows and they stopped changing, as when size
-/// hints or a minimum size hold a window elsewhere. Windows that closed are
-/// done.
-pub(crate) fn placed(
-    targets: &[(u32, Rect)],
-    before: &[Option<Rect>],
-    last: &[Option<Rect>],
-    now: &[Option<Rect>],
-) -> bool {
-    let reached = targets
+pub(crate) fn without_mirrors(topology: Vec<(u32, Rect)>) -> Vec<(u32, Rect)> {
+    let mut kept: Vec<(u32, Rect)> = Vec::new();
+    for (id, bounds) in topology {
+        if kept.iter().all(|(_, other)| *other != bounds) {
+            kept.push((id, bounds));
+        }
+    }
+    kept
+}
+
+pub(crate) fn all_reached(targets: &[(u32, Rect)], now: &[Option<Rect>]) -> bool {
+    targets
         .iter()
         .zip(now)
-        .all(|((_, target), frame)| frame.is_none_or(|frame| reached(frame, *target)));
-    reached || (now != before && now == last)
+        .all(|((_, target), frame)| frame.is_none_or(|frame| reached(frame, *target)))
 }
 
 /// The window's outer frame from its client position on the root window,
@@ -474,6 +507,27 @@ mod tests {
     use super::*;
     use crate::tiling::rules::{AppRef, AppRule};
     use crate::tiling::tests::rect;
+
+    #[test]
+    fn an_unlisted_window_waits_for_a_window_manager_unless_its_app_took_it_away() {
+        for state in [None, Some(0), Some(1)] {
+            assert_eq!(unlisted(state, false), Unlisted::Withdrawn);
+            assert_eq!(unlisted(state, true), Unlisted::Unclaimed);
+        }
+        assert_eq!(unlisted(Some(3), false), Unlisted::Unclaimed);
+    }
+
+    #[test]
+    fn a_window_belongs_to_the_process_the_x_server_names() {
+        let running = |pid: u32| (pid < 100).then_some((u64::from(pid) * 10, 0));
+        assert_eq!(owner(Some(7), Some(2), running), (7, (70, 0)));
+        assert_eq!(owner(Some(7), None, running), (7, (70, 0)));
+        assert_eq!(owner(Some(700), Some(8), running), (8, (80, 0)));
+        assert_eq!(owner(None, Some(8), running), (8, (80, 0)));
+        for (server, property) in [(None, None), (Some(0), Some(0)), (None, Some(700))] {
+            assert_eq!(owner(server, property, running), (NO_PROCESS, (0, 0)));
+        }
+    }
 
     #[test]
     fn the_smallest_frame_is_the_apps_smallest_size_with_its_decorations() {
@@ -800,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn a_placement_finishes_when_windows_arrive_or_stop_moving() {
+    fn a_placement_finishes_when_every_open_window_arrives() {
         let target = Rect {
             x: 0,
             y: 0,
@@ -814,32 +868,22 @@ mod tests {
             ..target
         };
         let targets = [(1, target)];
-        assert!(placed(
-            &targets,
-            &[Some(away)],
-            &[Some(away)],
-            &[Some(hinted)]
+        assert!(all_reached(&targets, &[Some(hinted)]));
+        assert!(all_reached(&targets, &[None]));
+        assert!(!all_reached(&targets, &[Some(away)]));
+        assert!(!all_reached(
+            &[(1, target), (2, target)],
+            &[Some(target), Some(away)]
         ));
-        assert!(!placed(
-            &targets,
-            &[Some(away)],
-            &[Some(away)],
-            &[Some(away)]
-        ));
-        let held = Rect { x: 40, ..target };
-        assert!(!placed(
-            &targets,
-            &[Some(away)],
-            &[Some(away)],
-            &[Some(held)]
-        ));
-        assert!(placed(
-            &targets,
-            &[Some(away)],
-            &[Some(held)],
-            &[Some(held)]
-        ));
-        assert!(placed(&targets, &[Some(away)], &[Some(away)], &[None]));
+    }
+
+    #[test]
+    fn a_mirrored_display_is_listed_once() {
+        let (left, right) = (rect(0, 0, 800, 600), rect(800, 0, 800, 600));
+        assert_eq!(
+            without_mirrors(vec![(1, left), (2, left), (3, right)]),
+            [(1, left), (3, right)]
+        );
     }
 
     #[test]

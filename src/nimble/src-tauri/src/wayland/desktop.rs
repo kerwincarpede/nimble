@@ -33,25 +33,64 @@ const PLACED: Rest = Rest {
     ..SETTLE
 };
 const SIZE_STEP: i32 = 40;
+const TAKING: Duration = Duration::from_secs(1);
 const LATE_SIZE_CORRECTIONS: u8 = 3;
 
 struct Asked {
     frame: Rect,
-    /// The size the window had before Nimble asked for this frame.
+    /// On Sway, the size the window had before Nimble asked for this frame.
+    /// Elsewhere a window that keeps its size can't take the new one.
     before: Option<(i32, i32)>,
-    settled: Option<Rect>,
+    settled: Option<(i32, i32)>,
     arrived: bool,
     at: Instant,
     corrections: u8,
+    resizes_since: Option<Instant>,
+    own_size: Option<(i32, i32)>,
 }
 
 impl Asked {
-    fn reported(&mut self, real: Rect, now: Instant) -> Option<Rect> {
-        self.arrived |= fits(real, self.frame);
-        if now.duration_since(self.at) < SETTLING {
-            self.settled = (real != self.frame && fits(real, self.frame)).then_some(real);
+    fn new(
+        frame: Rect,
+        before: Option<(i32, i32)>,
+        goes_back: bool,
+        last: Option<&Self>,
+        at: Instant,
+    ) -> Self {
+        let last = last.filter(|last| last.frame == frame);
+        Self {
+            frame,
+            before: before.filter(|_| goes_back),
+            settled: None,
+            arrived: false,
+            at,
+            corrections: 0,
+            resizes_since: last.map_or_else(
+                || (before != Some(size(frame))).then_some(at),
+                |last| last.resizes_since,
+            ),
+            own_size: last.and_then(|last| last.own_size),
         }
-        (self.settled == Some(real)).then_some(self.frame)
+    }
+
+    fn reported(&mut self, real: Rect, now: Instant) -> Option<Rect> {
+        let taken = size(real);
+        let in_place = fits(real, self.frame);
+        self.arrived |= in_place;
+        if now.duration_since(self.at) < SETTLING && (in_place || self.settled != Some(taken)) {
+            self.settled = (in_place && taken != size(self.frame)).then_some(taken);
+        }
+        let answering = self
+            .resizes_since
+            .is_some_and(|since| now.duration_since(since) < TAKING);
+        if answering && taken != size(self.frame) {
+            self.own_size = Some(taken);
+        }
+        (self.settled == Some(taken)).then_some(Rect {
+            x: real.x,
+            y: real.y,
+            ..self.frame
+        })
     }
 
     fn late(&self, real: Rect, now: Instant) -> bool {
@@ -71,6 +110,10 @@ impl Asked {
     }
 }
 
+fn size(frame: Rect) -> (i32, i32) {
+    (frame.width, frame.height)
+}
+
 fn fits(real: Rect, asked: Rect) -> bool {
     let short = |real: i32, asked: i32| (0..SIZE_STEP).contains(&(asked - real));
     (real.x, real.y) == (asked.x, asked.y)
@@ -82,6 +125,7 @@ pub(crate) struct WaylandDesktop {
     link: OnceLock<Arc<dyn Compositor>>,
     known: BTreeMap<WindowId, Window>,
     kept: BTreeSet<WindowId>,
+    above: BTreeSet<WindowId>,
     asked: Mutex<BTreeMap<WindowId, Asked>>,
     released: bool,
     clock: Box<dyn Clock>,
@@ -108,6 +152,7 @@ impl Default for WaylandDesktop {
             link: OnceLock::new(),
             known: BTreeMap::new(),
             kept: BTreeSet::new(),
+            above: BTreeSet::new(),
             asked: Mutex::default(),
             released: false,
             clock: Box::new(SystemClock),
@@ -196,6 +241,7 @@ impl WaylandDesktop {
             .collect();
         let known = &self.known;
         self.kept.retain(|id| known.contains_key(id));
+        self.above.retain(|id| known.contains_key(id));
         self.asked
             .get_mut()
             .unwrap_or_else(|p| p.into_inner())
@@ -290,6 +336,19 @@ impl WaylandDesktop {
         let mut observed = super::apps::observed(window);
         observed.traits.title.clone_from(title);
         self.dialog_rules.floats(observed.app())
+    }
+
+    fn full_screen(window: &Window) -> bool {
+        window.fullscreen
+            && window.normal
+            && !window.transient
+            && !window.nimble
+            && !window.left_alone()
+            && (!window.minimised || window.hidden_by_nimble)
+    }
+
+    fn is_full_screen(&self, id: WindowId) -> bool {
+        self.known.get(&id).is_some_and(|window| window.fullscreen)
     }
 
     fn started(&self, pid: i32) -> Option<(u64, u64)> {
@@ -397,6 +456,25 @@ impl Desktop for WaylandDesktop {
         (window.dialog() && !self.listable(&window)).then(|| super::apps::observed(&window))
     }
 
+    fn full_screen_outside_layout(&self) -> Vec<Observed> {
+        self.known
+            .values()
+            .filter(|window| Self::full_screen(window))
+            .map(super::apps::observed)
+            .collect()
+    }
+
+    fn focused_full_screen(&self) -> Option<WindowId> {
+        if !self.known.values().any(Self::full_screen) {
+            return None;
+        }
+        let id = self.compositor().ok()?.focused().ok()?;
+        self.known
+            .get(&id)
+            .is_some_and(Self::full_screen)
+            .then_some(id)
+    }
+
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         let id = self
             .compositor()
@@ -465,6 +543,41 @@ impl Desktop for WaylandDesktop {
 
     fn close(&self, id: WindowId) -> Result<(), String> {
         self.changing()?.close(id)
+    }
+
+    fn covering(&self) -> BTreeSet<WindowId> {
+        let asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
+        self.known
+            .values()
+            .filter(|window| window.maximised && asked.contains_key(&window.id))
+            .map(|window| window.id)
+            .collect()
+    }
+
+    fn resized_by_hand(&self) -> Option<BTreeSet<WindowId>> {
+        let asked = self.asked.lock().unwrap_or_else(|p| p.into_inner());
+        let by_hand = |window: &&Window| {
+            window.resized_by_hand.unwrap_or_else(|| {
+                asked
+                    .get(&window.id)
+                    .is_none_or(|asked| asked.own_size != Some(size(window.frame.into())))
+            })
+        };
+        Some(
+            self.known
+                .values()
+                .filter(by_hand)
+                .map(|window| window.id)
+                .collect(),
+        )
+    }
+
+    fn unshown(&self) -> BTreeSet<WindowId> {
+        self.known
+            .values()
+            .filter(|window| !window.shown())
+            .map(|window| window.id)
+            .collect()
     }
 
     fn known_ids(&self) -> Option<BTreeSet<WindowId>> {
@@ -557,7 +670,10 @@ impl Desktop for WaylandDesktop {
             return;
         }
         match self.changing().and_then(|compositor| compositor.keep(&new)) {
-            Ok(()) => self.kept.extend(new),
+            Ok(()) => {
+                self.above.retain(|id| !new.contains(id));
+                self.kept.extend(new);
+            }
             Err(error) => eprintln!("Nimble could not take over a window. {error}"),
         }
     }
@@ -567,6 +683,7 @@ impl Desktop for WaylandDesktop {
             None if self.released => return,
             None => {
                 self.kept.clear();
+                self.above.clear();
                 let result = self
                     .changing()
                     .and_then(|compositor| compositor.release(None));
@@ -591,10 +708,39 @@ impl Desktop for WaylandDesktop {
         }
     }
 
+    fn leave_out(&mut self, windows: &[WindowId]) {
+        self.release(Some(windows));
+        let above: Vec<WindowId> = self
+            .known
+            .values()
+            .filter(|window| window.main_window_of_nimble() || windows.contains(&window.id))
+            .filter(|window| {
+                !window.fullscreen
+                    && !window.minimised
+                    && window.on_current_workspace()
+                    && !self.above.contains(&window.id)
+            })
+            .map(|window| window.id)
+            .collect();
+        if above.is_empty() {
+            return;
+        }
+        match self
+            .changing()
+            .and_then(|compositor| compositor.float_above_tiles(&above))
+        {
+            Ok(()) => {
+                self.released = false;
+                self.above.extend(above);
+            }
+            Err(error) => eprintln!("Nimble could not keep a window above the tiles. {error}"),
+        }
+    }
+
     fn place(&mut self, moves: &[Move]) -> Result<(), String> {
         let targets: BTreeMap<WindowId, Rect> = moves
             .iter()
-            .filter(|change| !self.elsewhere(change.id))
+            .filter(|change| !self.elsewhere(change.id) && !self.is_full_screen(change.id))
             .map(|change| (change.id, change.frame))
             .collect();
         let placed = |window: &Window| targets.contains_key(&window.id);
@@ -614,7 +760,7 @@ impl Desktop for WaylandDesktop {
     fn apply(&mut self, moves: &[Move]) {
         let moves: Vec<Move> = moves
             .iter()
-            .filter(|change| !self.elsewhere(change.id))
+            .filter(|change| !self.elsewhere(change.id) && !self.is_full_screen(change.id))
             .copied()
             .collect();
         if moves.is_empty() {
@@ -623,22 +769,18 @@ impl Desktop for WaylandDesktop {
         self.released = false;
         let at = Instant::now();
         let known = &self.known;
-        self.asked
-            .get_mut()
-            .unwrap_or_else(|p| p.into_inner())
-            .extend(moves.iter().map(|change| {
-                let asked = Asked {
-                    frame: change.frame,
-                    before: known
-                        .get(&change.id)
-                        .map(|window| (window.frame.width, window.frame.height)),
-                    settled: None,
-                    arrived: false,
-                    at,
-                    corrections: 0,
-                };
-                (change.id, asked)
-            }));
+        let goes_back = self
+            .link
+            .get()
+            .is_some_and(|compositor| compositor.session() == super::Session::Sway);
+        let held = self.asked.get_mut().unwrap_or_else(|p| p.into_inner());
+        for change in &moves {
+            let before = known
+                .get(&change.id)
+                .map(|window| size(window.frame.into()));
+            let asked = Asked::new(change.frame, before, goes_back, held.get(&change.id), at);
+            held.insert(change.id, asked);
+        }
         self.kept.extend(moves.iter().map(|change| change.id));
         if let Err(error) = self
             .changing()
@@ -939,6 +1081,206 @@ mod tests {
         }
     }
 
+    fn tiling(desktop: WaylandDesktop) -> impl FnMut() {
+        use crate::tiling::{Command, Screen, Tiler, TilingConfig};
+        let screens = [Screen {
+            id: "monitor-0".into(),
+            name: "Display 1".into(),
+            work_area: frame(0, 0, 1000, 800).into(),
+            primary: true,
+            built_in: false,
+            app_kit_screen_index: None,
+            former_name: None,
+            dpi: None,
+            bounds: None,
+        }];
+        let config: TilingConfig =
+            serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0})).unwrap();
+        let mut tiler = Tiler::new(Box::new(desktop));
+        move || {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .unwrap();
+        }
+    }
+
+    fn frames(fake: &crate::wayland::fake::Fake) -> Vec<super::super::model::Frame> {
+        let windows = fake.windows.lock().unwrap();
+        windows.iter().map(|window| window.frame).collect()
+    }
+
+    fn change(fake: &crate::wayland::fake::Fake, id: WindowId, change: impl FnOnce(&mut Window)) {
+        let mut windows = fake.windows.lock().unwrap();
+        change(windows.iter_mut().find(|window| window.id == id).unwrap());
+    }
+
+    #[test]
+    fn a_window_that_takes_its_own_size_a_moment_late_leaves_the_tiles_even() {
+        let (fake, desktop) = desktop(vec![window(1, 40, "editor"), window(2, 41, "terminal")]);
+        *fake.focused.lock().unwrap() = 1;
+        let mut tick = tiling(desktop);
+        for _ in 0..3 {
+            tick();
+        }
+        let even = frames(&fake);
+        assert_eq!(even, [frame(0, 0, 500, 800), frame(500, 0, 500, 800)]);
+        for (width, height) in [(360, 180), (600, 800), (200, 800)] {
+            let mut prompt = window(3, 40, "zenity");
+            prompt.frame = frame(300, 200, width, height);
+            fake.windows.lock().unwrap().push(prompt);
+            for _ in 0..30 {
+                tick();
+                change(&fake, 3, |window| {
+                    window.frame.width = width;
+                    window.frame.height = height;
+                });
+            }
+            fake.moves.lock().unwrap().clear();
+            tick();
+            assert!(fake.moves.lock().unwrap().is_empty(), "{width} x {height}");
+            fake.windows.lock().unwrap().pop();
+            for _ in 0..3 {
+                tick();
+            }
+            let now = frames(&fake);
+            assert!(
+                now.iter()
+                    .zip(&even)
+                    .all(|(now, even)| now.width.abs_diff(even.width) <= 2),
+                "{width} x {height}: {now:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_terminal_that_rounds_its_size_snaps_back_when_dragged_by_its_title_bar() {
+        for told in [None, Some(false)] {
+            let (fake, desktop) = desktop(vec![window(1, 40, "foot"), window(2, 41, "foot")]);
+            *fake.focused.lock().unwrap() = 1;
+            let mut tick = tiling(desktop);
+            for _ in 0..3 {
+                tick();
+                change(&fake, 2, |window| {
+                    window.resized_by_hand = told;
+                    window.frame.width = 493;
+                    window.frame.height = 789;
+                });
+            }
+            for x in [80, 430] {
+                change(&fake, 2, |window| {
+                    window.frame = frame(x, 30, 493, 789);
+                });
+                for _ in 0..3 {
+                    tick();
+                }
+                let now = frames(&fake);
+                assert_eq!(now[0], frame(0, 0, 500, 800), "dragged to {x}");
+                assert_eq!((now[1].x, now[1].y), (500, 0), "dragged to {x}");
+                change(&fake, 2, |window| {
+                    window.frame.width = 493;
+                    window.frame.height = 789;
+                });
+                tick();
+            }
+        }
+    }
+
+    #[test]
+    fn the_desktops_own_tile_and_maximise_keys_leave_the_neighbour_alone() {
+        let told = |id, class| Window {
+            resized_by_hand: Some(false),
+            ..window(id, 40 + id as i32, class)
+        };
+        let (fake, desktop) = desktop(vec![told(1, "editor"), told(2, "terminal")]);
+        *fake.focused.lock().unwrap() = 2;
+        let mut tick = tiling(desktop);
+        for _ in 0..3 {
+            tick();
+        }
+        let tiles = frames(&fake);
+        change(&fake, 2, |window| window.frame = frame(0, 0, 400, 800));
+        for _ in 0..3 {
+            tick();
+        }
+        assert_eq!(frames(&fake), tiles, "tiled to the other side");
+
+        let whole = frame(0, 0, 1000, 800);
+        change(&fake, 2, |window| {
+            window.maximised = true;
+            window.frame = whole;
+        });
+        for _ in 0..3 {
+            tick();
+        }
+        assert_eq!(frames(&fake), [tiles[0], whole], "maximised");
+        change(&fake, 2, |window| {
+            window.maximised = false;
+            window.frame = frame(480, 10, 480, 700);
+        });
+        for _ in 0..3 {
+            tick();
+        }
+        assert_eq!(frames(&fake), tiles, "no longer maximised");
+    }
+
+    #[test]
+    fn dragging_a_border_still_resizes_the_neighbour() {
+        for told in [None, Some(true)] {
+            let (fake, desktop) = desktop(vec![window(1, 40, "editor"), window(2, 41, "terminal")]);
+            *fake.focused.lock().unwrap() = 1;
+            let mut tick = tiling(desktop);
+            for _ in 0..3 {
+                tick();
+            }
+            if told.is_none() {
+                std::thread::sleep(TAKING);
+            }
+            for width in [540, 620, 700] {
+                change(&fake, 1, |window| {
+                    window.resized_by_hand = told;
+                    window.frame.width = width;
+                });
+                for _ in 0..3 {
+                    tick();
+                }
+                assert_eq!(
+                    frames(&fake),
+                    [frame(0, 0, width, 800), frame(width, 0, 1000 - width, 800)],
+                    "{told:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_is_not_tiled_until_it_has_been_shown() {
+        let (fake, desktop) = desktop(vec![window(1, 40, "editor")]);
+        *fake.focused.lock().unwrap() = 1;
+        let mut tick = tiling(desktop);
+        for _ in 0..3 {
+            tick();
+        }
+        fake.moves.lock().unwrap().clear();
+        let mut slow = window(2, 41, "slow");
+        slow.shown = Some(false);
+        slow.frame = frame(0, 0, 0, 0);
+        fake.windows.lock().unwrap().push(slow);
+        for _ in 0..3 {
+            tick();
+        }
+        assert!(fake.moves.lock().unwrap().is_empty());
+        change(&fake, 2, |window| {
+            window.shown = Some(true);
+            window.resized_by_hand = Some(false);
+            window.frame = frame(200, 100, 640, 480);
+        });
+        for _ in 0..3 {
+            tick();
+        }
+        let widths: Vec<_> = frames(&fake).iter().map(|frame| frame.width).collect();
+        assert_eq!(widths, [500, 500]);
+    }
+
     #[test]
     fn scrolling_centres_a_clicked_side_window_once_the_button_is_up() {
         let (fake, desktop) = desktop(vec![
@@ -1056,6 +1398,7 @@ mod tests {
         let mut tiled = window(2, 40, "editor");
         tiled.frame = frame(427, 8, 427, 800);
         let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), tiled]);
+        *fake.session.lock().unwrap() = Some(crate::wayland::Session::Sway);
         desktop.windows().unwrap();
         let target = Rect {
             x: 432,
@@ -1091,10 +1434,52 @@ mod tests {
     }
 
     #[test]
+    fn the_other_tiles_make_room_for_a_window_too_wide_for_its_tile() {
+        use crate::{
+            tiling::{Command, Screen, Tiler, TilingConfig},
+            wayland::Session,
+        };
+        for session in [Session::Kde, Session::Gnome] {
+            let mut wide = window(4, 43, "editor");
+            wide.frame = frame(300, 100, 360, 300);
+            let (fake, desktop) = desktop(vec![
+                window(1, 40, "terminal"),
+                window(2, 41, "terminal"),
+                window(3, 42, "terminal"),
+                wide,
+            ]);
+            *fake.session.lock().unwrap() = Some(session);
+            fake.narrowest.lock().unwrap().insert(4, 360);
+            let screens: Vec<Screen> = serde_json::from_value(serde_json::json!([{
+                "id": "display", "name": "Display", "primary": true,
+                "workArea": {"x": 0, "y": 0, "width": 1280, "height": 800},
+            }]))
+            .unwrap();
+            let config: TilingConfig =
+                serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0})).unwrap();
+            let mut tiler = Tiler::new(Box::new(desktop));
+            let mut tick = |times| {
+                for _ in 0..times {
+                    tiler
+                        .run(Command::Tick { active: true }, &screens, &config)
+                        .unwrap();
+                }
+            };
+            tick(20);
+            let last = fake.windows.lock().unwrap()[3].frame;
+            assert_eq!((last.x, last.width), (920, 360), "{session:?}");
+            fake.moves.lock().unwrap().clear();
+            tick(20);
+            assert!(fake.moves.lock().unwrap().is_empty(), "{session:?}");
+        }
+    }
+
+    #[test]
     fn a_window_resized_to_another_size_after_it_arrived_is_left_alone() {
         let mut tiled = window(2, 40, "editor");
         tiled.frame = frame(427, 8, 427, 800);
         let (fake, mut desktop) = desktop(vec![window(1, 40, "editor"), tiled]);
+        *fake.session.lock().unwrap() = Some(crate::wayland::Session::Sway);
         desktop.windows().unwrap();
         let target = Rect {
             x: 432,

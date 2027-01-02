@@ -319,6 +319,7 @@ describe("Configure GitHub", () => {
       nimble: { name: "nimble", problem: "format" },
       "northwind/archiv": { name: "northwind/archiv", problem: "notFound" },
       "northwind/private": { name: "northwind/private", problem: "noAccess" },
+      "northwind/limited": { name: "northwind/limited", problem: "paused" },
       "northwind/relay": { name: "northwind/relay", problem: null },
       "https://github.com/northwind/lens/pull/52": { name: "northwind/lens", problem: null },
     };
@@ -332,6 +333,7 @@ describe("Configure GitHub", () => {
       ["nimble", "Use a name like northwind/lens or a link to a repository on github.com."],
       ["northwind/archiv", "We couldn’t find this repository. Check the spelling and your access."],
       ["northwind/private", "You don’t have access to this repository. Ask its owner for access."],
+      ["northwind/limited", "GitHub paused checks. Try again in 10 to 30 minutes."],
       ["northwind/relay", "You’ve already added this repository."],
     ]) {
       await user.clear(input);

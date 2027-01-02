@@ -3,7 +3,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use crate::{
-    session::{Frame, Image, Nimble, OTHER_WINDOW, wait_until},
+    session::{Frame, Image, Nimble, OTHER_WINDOW, title, wait_until},
     wayland::{self, BAR_ON, Seen, Shell},
 };
 
@@ -81,6 +81,28 @@ pub const CASES: &[(&str, Case)] = &[
     ("Hyprland: a fullscreen window is left alone", || {
         on_hyprland(fullscreen_stays_alone)
     }),
+    (
+        "Hyprland: a full screen window hides and returns with its Workspace",
+        || on_hyprland(wayland::full_screen_switch),
+    ),
+    (
+        "Hyprland: a maximised window comes back maximised with its Workspace",
+        || on_hyprland(maximised_and_back),
+    ),
+    ("Hyprland: a dialog hides and returns with its app", || {
+        on_hyprland(wayland::dialogs_follow_their_app)
+    }),
+    ("Hyprland: a dialog stays above the tiles you click", || {
+        on_hyprland(wayland::dialogs_stay_above_tiles)
+    }),
+    (
+        "Hyprland: Nimble's own window stays above the tiles",
+        || on_hyprland(wayland::main_window_stays_above_tiles),
+    ),
+    (
+        "Hyprland: the windows of an unplugged display move to the one that is left",
+        || on_hyprland(|shell| wayland::unplugged_display(shell, second_display)),
+    ),
     ("Hyprland: the highlight follows the focused window", || {
         on_hyprland(|shell| wayland::highlight(shell, capture))
     }),
@@ -284,6 +306,31 @@ fn fullscreen_stays_alone(shell: &dyn Shell) -> Result<(), String> {
         return Err(wayland::explain(shell, "Nimble moved a fullscreen window."));
     }
     tell(OTHER_WINDOW, "window.fullscreen", "mode = \"fullscreen\",")
+}
+
+fn maximised_and_back(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    let names = wayland::numbers(2);
+    wayland::tiled(shell, &nimble, 2)?;
+    let large = title(1);
+    shell.focus(&large)?;
+    tell(&large, "window.fullscreen", "mode = \"maximized\",")?;
+    let maximised = || Ok(client(&large)?["fullscreen"] == 1);
+    wait_until("Hyprland maximises window 1", maximised)?;
+    for _ in 0..2 {
+        nimble.cli(&["workspace-switch", "2"])?;
+        wait_until("both windows are hidden", || {
+            wayland::all_hidden(shell, &names)
+        })
+        .map_err(|error| wayland::explain(shell, &error))?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        wait_until("both windows are back and window 1 is maximised", || {
+            Ok(wayland::all_shown(shell, &names)? && maximised()?)
+        })
+        .map_err(|error| wayland::explain(shell, &error))?;
+    }
+    Ok(())
 }
 
 pub fn capture() -> Result<Image, String> {

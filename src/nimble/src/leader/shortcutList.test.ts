@@ -41,6 +41,28 @@ describe("listing what shortcuts open", () => {
     expect(things.map(({ name, detail, cuts }) => [name, detail, cuts.length])).toEqual([["Project", "App · ~/project", 1], ["Visual Studio Code", "", 0]]);
   });
 
+  it("lists each app that shares a program, with its own shortcut", () => {
+    const app = { kind: "exe", path: "C:\\Chrome\\chrome_proxy.exe" } as const;
+    const mail: InstalledApp = { name: "Mail", app, args: ["--app-id=mail"] };
+    const maps: InstalledApp = { name: "Maps", app, args: ["--app-id=maps"] };
+    const things = listThings(lanesOf([leader("main", [appItem("m", maps, "windows")])], false), [mail, maps], [], [], "windows");
+    expect(things.map(({ name, detail, cuts }) => [name, detail, cuts.length])).toEqual([["Mail", "", 0], ["Maps", "", 1]]);
+  });
+
+  it("keeps an app's shortcut after the app updates into a new version folder", () => {
+    const discord = (version: string, args?: string[]): MenuItem => {
+      const item = appItem("d", { name: "Discord", app: { kind: "exe", path: `C:\\Users\\Me\\AppData\\Local\\Discord\\${version}\\Discord.exe` } }, "windows");
+      const target = item.type === "action" ? item.action.targets.windows : null;
+      if (target?.type === "app" && args) target.args = args;
+      return item;
+    };
+    const now: InstalledApp = { name: "Discord", app: { kind: "exe", path: "c:/Users/Me/AppData/Local/Discord/app-1.0.9002/Discord.exe" } };
+    const things = (...items: MenuItem[]) => listThings(lanesOf([leader("main", items)], false), [now], [], [], "windows").map(({ detail, cuts }) => [detail, cuts.length]);
+    expect(things(discord("app-1.0.9001"))).toEqual([["", 1]]);
+    expect(things(discord("beta"))).toEqual([["", 0], ["Not installed here", 1]]);
+    expect(things(discord("app-1.0.9001", ["--quiet"]), { ...discord("app-1.0.9002", ["--quiet"]), key: "e" })).toEqual([["", 0], ["App · --quiet", 2]]);
+  });
+
   it("finds an app by its name, its initials and its key", () => {
     const leaders = [leader("main", [opens("f", CODE)])];
     const names = (query: string) => searchThings(list(leaders), query, lanesOf(leaders, false)[0]).map(({ name }) => name);

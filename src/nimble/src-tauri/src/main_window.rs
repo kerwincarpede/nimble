@@ -570,6 +570,8 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
         let _ = window.show();
         place(app);
         let _ = window.set_focus();
+        #[cfg(target_os = "linux")]
+        crate::wayland::focus_main_window();
     }
 }
 

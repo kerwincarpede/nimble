@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { runtime } from "../runtime/api";
 import { useConfigReload, useLatestReply, usePageEvent } from "../runtime/usePageEvent";
 import { leader, TRIGGER_STATUS_EVENT } from "./api";
+import { draftAfter, leadersAfter, type DeletedFrom, type SnippetChange } from "./snippetCuts";
 import type { LeaderConfig, LeaderStatus, LoadedConfig } from "./types";
 
 export function stable(value: unknown): string {
@@ -40,6 +41,8 @@ export function useLeaderStore(): Leaders {
   const revision = useRef<string | null>(null);
   const savedRef = useRef<LeaderConfig | null>(null);
   const configRef = useRef<LeaderConfig | null>(null);
+  const snippetChanges = useRef<SnippetChange[]>([]);
+  const deletedSnippet = useRef<DeletedFrom<LeaderConfig> | null>(null);
   const replies = useLatestReply();
   const dirty = !!config && config !== saved;
 
@@ -55,17 +58,29 @@ export function useLeaderStore(): Leaders {
 
   const hasEdits = useCallback(() => !!configRef.current && configRef.current !== savedRef.current, []);
 
+  const followSnippets = useCallback(() => {
+    const changes = snippetChanges.current;
+    snippetChanges.current = [];
+    const [before, draft] = [savedRef.current, configRef.current];
+    if (!changes.length || !before || !draft) return;
+    const after = changes.reduce(leadersAfter, before);
+    setSaved(after);
+    setConfig(draft === before ? after : changes.reduce((next, change) => draftAfter(next, change, leadersAfter, deletedSnippet), draft));
+  }, [setConfig, setSaved]);
+
   const keepEdits = useCallback((loaded: LoadedConfig) => {
     const known = loaded.revision === revision.current;
     setRecoveredFrom(loaded.recoveredFrom);
-    if (stable(loaded.config) !== stable(savedRef.current)) {
+    const expected = savedRef.current && snippetChanges.current.reduce(leadersAfter, savedRef.current);
+    if (stable(loaded.config) !== stable(expected)) {
       if (!known) setChangedOutside(true);
       return;
     }
+    followSnippets();
     revision.current = loaded.revision;
     setChangedOutside(false);
     setError((current) => (known && !current?.includes(CHANGED_OUTSIDE) ? current : null));
-  }, []);
+  }, [followSnippets]);
 
   const reload = useCallback(() => {
     const configBefore = configRef.current;
@@ -78,6 +93,7 @@ export function useLeaderStore(): Leaders {
           return;
         }
         revision.current = loaded.revision;
+        snippetChanges.current = [];
         setSaved(loaded.config);
         setConfig(loaded.config);
         setRecoveredFrom(loaded.recoveredFrom);
@@ -109,6 +125,11 @@ export function useLeaderStore(): Leaders {
     else reload();
   }, [changedOutside, error, follow, hasEdits, reload]);
   useConfigReload((change) => {
+    if (change?.snippet && hasEdits()) {
+      snippetChanges.current.push(change.snippet);
+      follow();
+      return;
+    }
     if (change) {
       catchUp(change.revision);
       return;
@@ -131,6 +152,7 @@ export function useLeaderStore(): Leaders {
       replies.settle();
       setSaved(target);
       if (configRef.current === config) setConfig(target);
+      followSnippets();
       setError(null);
       setChangedOutside(false);
       return true;
@@ -142,7 +164,7 @@ export function useLeaderStore(): Leaders {
     } finally {
       setSaving(false);
     }
-  }, [config, replies, setConfig, setSaved]);
+  }, [config, followSnippets, replies, setConfig, setSaved]);
 
   const edit = useCallback((next: LeaderConfig) => {
     setConfig(next);

@@ -72,6 +72,7 @@ function ActionAdder({ kind, benches, disabled, onAdd, onClose }: {
         <AppPicker
           platform={platform}
           title="Open an app"
+          programs
           onClose={onClose}
           onPick={(label, app) => {
             onAdd({ app: appIdValue(app), label });

@@ -35,7 +35,7 @@ import { awayDisplays, forgetRule, keptIds, noteDisplays, withoutDisplay, type N
 import { DISPLAY_BAR_ID, DISPLAYS, focusOn, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
 import { usePageFit } from "./pageFit";
 import { DisplayHead, PageHead, SaveStatus, type SaveState } from "./PageParts";
-import { preferring } from "./preferences";
+import { preferring, undoPreferences } from "./preferences";
 import { displayState, type Displays } from "./presentation";
 import { ruleRows } from "./ruleModel";
 import { clearDisplayMainAndStack } from "./mainAndStack";
@@ -52,7 +52,7 @@ import { useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
 import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
 import { WorkspaceCards, WorkspaceHead } from "./WorkspaceDetail";
 import WorkspaceMenu, { type MenuEntry } from "./WorkspaceMenu";
-import type { ZoneCommit } from "./zones/commit";
+import { undoUnchanged, type ZoneCommit } from "./zones/commit";
 import { DEFAULT_LEVEL, layoutTitle, resolveZones } from "./zones/settings";
 import ZoneEditor, { type ZoneEditorTarget } from "./zones/ZoneEditor";
 import "./workspaces.css";
@@ -73,6 +73,10 @@ const MANAGEMENT_REFUSALS: Record<string, string> = {
   unsupported: "Window management isn’t available on this system.",
   quitting: "Nimble is quitting.",
 };
+
+function sameWorkspace(snapshot: WorkspaceSnapshot | null, { id, name }: NamedWorkspace): NamedWorkspace | undefined {
+  return snapshot?.workspaces.find((row) => id ? row.id === id : row.name === name);
+}
 
 export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }: {
   start?: Page;
@@ -178,7 +182,15 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const dialogueBase = setup ? null : dialogue?.base;
     return queueEdit(() => saveEdit(edit, dialogueBase ?? latest.current));
   };
-  const saveEdit = async (edit: WorkspaceEdit, base: WorkspaceSnapshot | null): Promise<boolean> => {
+  const failSave = (error: unknown) => setFailure({ message: String(error), kind: "save" });
+  const failUndo = (error: unknown) => toast(`Couldn’t undo that. ${String(error).replace(/^Error: /, "")}`, "warn");
+  const loadNow = async () => {
+    const now = await liveWorkspaces({ kind: "load" });
+    accept(now);
+    return now;
+  };
+  const undo = (task: (now: WorkspaceSnapshot) => Promise<unknown>) => void queueEdit(async () => { await task(await loadNow()); }).catch(failUndo);
+  const saveEdit = async (edit: WorkspaceEdit, base: WorkspaceSnapshot | null, fail = failSave): Promise<boolean> => {
     if (!base) return false;
     setFailure(null);
     const gone = edit.kind === "remove" ? base.workspaces.find((row) => row.name === edit.name) : undefined;
@@ -212,14 +224,15 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
               : "Workspace saved.");
       return true;
     } catch (error) {
-      setFailure({ message: String(error), kind: "save" });
+      fail(error);
       return false;
     }
   };
-  const saveSteps = (steps: WorkspaceEdit[]) => queueEdit(async () => {
-    for (const step of steps) if (!(await saveEdit(step, latest.current))) return false;
+  const runSteps = async (steps: WorkspaceEdit[], fail = failSave) => {
+    for (const step of steps) if (!(await saveEdit(step, latest.current, fail))) return false;
     return true;
-  });
+  };
+  const saveSteps = (steps: WorkspaceEdit[]) => queueEdit(() => runSteps(steps));
   const offerRestore = (row: NamedWorkspace, index: number, keys: ReturnType<typeof workspaceBindings>, target: string | null) => {
     toast(`Removed ${row.name}.${target ? ` Its windows moved to ${target}, and stay there if you undo.` : ""}`, "ok", { label: "Undo", run: () => restore(row, index, keys) });
   };
@@ -238,33 +251,39 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         ...Object.entries(row.displayLayouts ?? {}).map(([display, settings]) => ({ workspace: row.name, display, settings })),
       ] },
     });
-    void saveSteps(steps).then((saved) => {
-      if (saved && keys.length) void saveSettings((settings) => restoreBindings(settings, keys));
+    undo(async () => {
+      if (await runSteps(steps, failUndo) && keys.length) await writeSettings((settings) => restoreBindings(settings, keys), undefined, failUndo);
     });
   };
   const savePreferred = (name: string, change: (displays: string[]) => string[], message: string) => {
-    const from = rows.find((row) => row.name === name)?.displays;
-    if (from === undefined || saving) return;
-    void saveSteps([{ kind: "displays", name, displays: change(from) }]).then((saved) => {
-      if (saved) toast(message, "ok", { label: "Undo", run: () => void saveSteps([{ kind: "displays", name, displays: from }]) });
+    const row = rows.find((row) => row.name === name);
+    if (!row || saving) return;
+    void saveSteps([{ kind: "displays", name, displays: change(row.displays) }]).then((saved) => {
+      const after = sameWorkspace(latest.current, row)?.displays;
+      if (saved && after) toast(message, "ok", { label: "Undo", run: () => undo(async (now) => {
+        const current = sameWorkspace(now, row);
+        if (!current) return failUndo(`${name} has been removed.`);
+        await runSteps([{ kind: "displays", name: current.name, displays: undoPreferences(current.displays, row.displays, after) }], failUndo);
+      }) });
     });
   };
   const moveWorkspace = (name: string, target: Displays[number]) =>
     savePreferred(name, (displays) => preferring(displays, target, status.displays), `Moved ${name} to ${target.name}`);
   const removeAction = (edit: Extract<WorkspaceEdit, { kind: "removeAction" }>) => {
-    const actions = rows.find((row) => row.name === edit.name)?.[edit.trigger] ?? [];
-    const action = actions[edit.index];
-    if (!action || saving) return;
+    const row = rows.find((row) => row.name === edit.name);
+    const action = row?.[edit.trigger][edit.index];
+    if (!row || !action || saving) return;
     const { name, trigger, index } = edit;
     void saveSteps([edit]).then((saved) => {
-      if (saved) toast("Action removed", "ok", { label: "Undo", run: () => {
-        const last = latest.current?.workspaces.find((row) => row.name === name)?.[trigger].length;
-        if (last === undefined) return;
-        void saveSteps([
-          { kind: "addAction", name, trigger, action },
-          ...(index < last ? [{ kind: "reorderAction" as const, name, trigger, from: last, to: index }] : []),
-        ]);
-      } });
+      if (saved) toast("Action removed", "ok", { label: "Undo", run: () => undo(async (now) => {
+        const current = sameWorkspace(now, row);
+        if (!current) return failUndo(`${name} has been removed.`);
+        const last = current[trigger].length;
+        await runSteps([
+          { kind: "addAction", name: current.name, trigger, action },
+          ...(index < last ? [{ kind: "reorderAction" as const, name: current.name, trigger, from: last, to: index }] : []),
+        ], failUndo);
+      }) });
     });
   };
   const manage = (action: Management) => queueEdit(async () => {
@@ -289,7 +308,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       return false;
     }
   }, false);
-  const saveSettings: SetupProps["save"] = (update, options) => queue(async () => {
+  const writeSettings = async (...[update, options, fail = failSave]: [...Parameters<SetupProps["save"]>, fail?: typeof failSave]) => {
     const base = latest.current;
     if (!base) return false;
     const current = base.tiling ?? {};
@@ -303,9 +322,19 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       void reload();
       return true;
     } catch (error) {
-      setFailure({ message: String(error), kind: "save" });
+      fail(error);
       return false;
     }
+  };
+  const saveSettings: SetupProps["save"] = (update, options) => queue(async () => {
+    if (!options?.undo) return writeSettings(update, options);
+    try {
+      await loadNow();
+    } catch (error) {
+      failUndo(error);
+      return false;
+    }
+    return writeSettings(update, options, failUndo);
   });
   const applyZones = (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done = `Applied zones for ${place}`) => queue(async () => {
     const persist = (snapshot: WorkspaceSnapshot, update: ZoneCommit) => liveWorkspaces({
@@ -317,9 +346,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     toast(done, "ok", {
       label: "Undo",
       run: () => void queue(async () => {
-        accept(await persist(latest.current ?? next, undo));
+        const now = await loadNow();
+        const remaining = undoUnchanged(undo, next, now);
+        if (!remaining.levels.length && !remaining.layouts.length) return failUndo("These zones have changed since.");
+        accept(await persist(now, remaining));
         toast("Zone changes undone");
-      }).catch((error: unknown) => toast(String(error), "warn")),
+      }).catch(failUndo),
     });
   });
   const openTiling = () => openConfigFile("tiling").catch((e: unknown) => toast(String(e), "warn"));
@@ -386,7 +418,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       : part === "main area" ? clearDisplayMainAndStack(settings, info, displays) : setDisplayLayout(settings, info, displays, null))
       .then((saved) => {
         if (saved) toast(`Removed the ${part} for ${display.name}`, "ok", {
-          label: "Undo", run: () => void saveSettings((settings) => restoreRule(settings, rule, KEPT_FIELDS[part])),
+          label: "Undo", run: () => void saveSettings((settings) => restoreRule(settings, rule, KEPT_FIELDS[part]), { undo: true }),
         });
       });
   };
@@ -420,8 +452,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     },
     { page: "themes", icon: "palette", title: "Themes", summary: themeText(bar.status) },
     ...(barShown ? [{ page: "widgets", icon: "widgets", title: "Widgets", summary: widgetsText(bar.status, widgetsSetUp) } as MenuEntry] : []),
-    { page: "keys", icon: "key", title: "Keys", problem: !!status.shortcutError,
-      summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : keyCount ? `${keyCount} set` : "None set" },
+    { page: "keys", icon: "key", title: "Keys", problem: !!status.shortcutError || !!status.serviceKeyError,
+      summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : status.serviceKeyError ? "Service keys are off" : keyCount ? `${keyCount} set` : "None set" },
     { page: "rules", icon: "exclude", title: "App rules", problem: blockedReleases > 0 || emptyRules > 0,
       summary: blockedReleases ? `${plural(blockedReleases, "window")} not released yet` : emptyRules ? `${plural(emptyRules, "rule matches", "rules match")} nothing` : ruleCount ? plural(ruleCount, "rule") : "No rules" },
     { page: "mouse", icon: "follow", title: "Mouse and trackpad", problem: !!status.moveDragRefused && !waylandLinux,

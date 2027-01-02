@@ -81,6 +81,19 @@ pub const CASES: &[(&str, Case)] = &[
         "the pointer follows a window focused by a key",
         pointer_follows_focus,
     ),
+    (
+        "full screen and hiding an app leave other Workspaces hidden",
+        windows_macos_puts_back_hide_again,
+    ),
+    (
+        "Stage Manager leaves the chosen Workspace alone",
+        stage_manager_keeps_the_workspace,
+    ),
+    ("an Open panel is not tiled", open_panel_is_not_tiled),
+    (
+        "a picture-in-picture video is not tiled or hidden",
+        picture_in_picture_is_left_alone,
+    ),
 ];
 
 const LEADER_MENU: &str = "Nimble leader";
@@ -2363,4 +2376,273 @@ fn pointer_follows_focus() -> Result<(), String> {
             Err(format!("The pointer is at {at:?}, not {spot:?}."))
         }
     })
+}
+
+const LONGER_THAN_HIDING_AGAIN: Duration = Duration::from_secs(4);
+
+fn wait_lasting(
+    what: &str,
+    lasting: Duration,
+    mut check: impl FnMut() -> Result<(), String>,
+) -> Result<(), String> {
+    let mut since = None;
+    wait_within(lasting + 2 * WAIT, what, || match check() {
+        Ok(()) => Ok(since.get_or_insert_with(std::time::Instant::now).elapsed() >= lasting),
+        Err(error) => {
+            since = None;
+            Err(error)
+        }
+    })
+}
+
+fn expect(good: bool, problem: impl FnOnce() -> String) -> Result<(), String> {
+    if good { Ok(()) } else { Err(problem()) }
+}
+
+fn on_workspace(nimble: &Nimble, name: &str) -> Result<(), String> {
+    let status = nimble.cli(&["status"])?;
+    expect(focused_workspace(&status).as_deref() == Some(name), || {
+        format!("Expected Workspace {name}: {status}")
+    })
+}
+
+fn windows_macos_puts_back_hide_again() -> Result<(), String> {
+    let (system, nimble) = start_managed(false, "")?;
+    let bounds = system.display_bounds();
+    let windows = nimble.open_windows(&system, 2)?;
+    nimble.keeps_tiling(2)?;
+    system.focus(&title(2))?;
+    nimble.cli(&["workspace-send", "2"])?;
+    let stays_hidden = |after: &str| {
+        wait_lasting(
+            &format!("Workspace 2 stays hidden after {after}"),
+            LONGER_THAN_HIDING_AGAIN,
+            || {
+                on_workspace(&nimble, "1")?;
+                let shown = require_frame(&system, &title(1))?;
+                let hidden = require_frame(&system, &title(2))?;
+                expect(
+                    !is_parked(shown, bounds) && is_parked(hidden, bounds),
+                    || format!("{shown:?}, {hidden:?}"),
+                )
+            },
+        )
+    };
+    stays_hidden("sending a window there")?;
+
+    system.focus(&title(1))?;
+    windows.tell("fullscreen 1 on")?;
+    wait_stable("the window enters full screen", || {
+        system.fullscreen(&title(1))
+    })?;
+    windows.tell("fullscreen 1 off")?;
+    wait_stable("the window leaves full screen", || {
+        system.fullscreen(&title(1)).map(|full| !full)
+    })?;
+    stays_hidden("full screen")?;
+
+    system.hide_app(TEST_BUNDLE_A, true)?;
+    std::thread::sleep(STABLE);
+    system.hide_app(TEST_BUNDLE_A, false)?;
+    stays_hidden("hiding and showing the app")?;
+
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 2 still shows its window", || {
+        let hidden = require_frame(&system, &title(1))?;
+        let shown = require_frame(&system, &title(2))?;
+        Ok(is_parked(hidden, bounds) && !is_parked(shown, bounds))
+    })
+}
+
+struct StageManager;
+
+impl StageManager {
+    fn set(on: bool) -> Result<(), String> {
+        let status = Command::new("/usr/bin/defaults")
+            .args([
+                "write",
+                "com.apple.WindowManager",
+                "GloballyEnabled",
+                "-bool",
+                if on { "true" } else { "false" },
+            ])
+            .status()
+            .map_err(|error| error.to_string())?;
+        std::thread::sleep(Duration::from_millis(1800));
+        expect(status.success(), || {
+            "Could not change Stage Manager.".to_owned()
+        })
+    }
+
+    fn turn_on() -> Result<Self, String> {
+        Self::set(true).map(|()| Self)
+    }
+}
+
+impl Drop for StageManager {
+    fn drop(&mut self) {
+        if let Err(error) = Self::set(false) {
+            eprintln!("{error}");
+        }
+    }
+}
+
+fn stage_manager_keeps_the_workspace() -> Result<(), String> {
+    let _stage = StageManager::turn_on()?;
+    let (system, nimble) = start_managed(false, "")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let _others = nimble.open_app(&system, "TestWindowsB", TEST_BUNDLE_B, "Other", 1)?;
+    nimble.keeps_tiling(2)?;
+    nimble.cli(&["workspace-send", "2"])?;
+    for name in ["2", "1", "2", "1"] {
+        nimble.cli(&["workspace-switch", name])?;
+        let until = std::time::Instant::now() + LONGER_THAN_HIDING_AGAIN;
+        while std::time::Instant::now() < until {
+            on_workspace(&nimble, name)?;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    Ok(())
+}
+
+struct Closed(&'static str);
+
+impl Drop for Closed {
+    fn drop(&mut self) {
+        let _ = Command::new("/usr/bin/pkill")
+            .args(["-KILL", "-x", self.0])
+            .status();
+    }
+}
+
+fn open_panel_is_not_tiled() -> Result<(), String> {
+    const TEXT_EDIT: &str = "TextEdit";
+    let (system, nimble) = start_managed(false, "")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let note = nimble.home().join("note.txt");
+    fs::write(&note, "A note").map_err(|error| error.to_string())?;
+    let _closed = Closed(TEXT_EDIT);
+    let opened = Command::new("/usr/bin/open")
+        .args(["-a", TEXT_EDIT])
+        .arg(&note)
+        .status()
+        .map_err(|error| error.to_string())?;
+    expect(opened.success(), || {
+        "TextEdit did not open the note.".to_owned()
+    })?;
+    nimble.keeps_tiling(2)?;
+    let document = system
+        .on_screen(TEXT_EDIT, "note")
+        .ok_or_else(|| format!("No note is open. {}", system.describe_windows()))?;
+    system.click((document.x + document.width / 2, document.y + 100))?;
+    let tile = require_frame(&system, &title(1))?;
+    let mut asked = None;
+    wait_within(2 * WAIT, "the Open panel opens", || {
+        if system.on_screen(TEXT_EDIT, "Open").is_some() {
+            return Ok(true);
+        }
+        if asked.is_none_or(|at: std::time::Instant| at.elapsed() > Duration::from_secs(4)) {
+            asked = Some(std::time::Instant::now());
+            system.command("O")?;
+        }
+        Err(system.describe_windows())
+    })?;
+    nimble.keeps_tiling(2)?;
+    let now = require_frame(&system, &title(1))?;
+    system.capture_to(&report_folder().join("open-panel.png"))?;
+    system.tap("Escape")?;
+    expect(now.near(tile, TOLERANCE), || {
+        format!("The Open panel moved a tile from {tile:?} to {now:?}.")
+    })
+}
+
+fn tiled_windows(system: &System, nimble: &Nimble) -> Result<u64, String> {
+    let mut last = None;
+    wait_lasting(
+        "the number of tiled windows settles",
+        Duration::from_secs(2),
+        || {
+            let status = nimble.cli(&["status"])?;
+            let tiled = status["tiledWindows"].as_u64();
+            expect(last.replace(tiled) == Some(tiled), || {
+                format!("{status} {}", system.describe_windows())
+            })
+        },
+    )?;
+    last.flatten()
+        .ok_or("Nimble reports no tiled windows.".into())
+}
+
+fn picture_in_picture_is_left_alone() -> Result<(), String> {
+    const CHROME: &str = "Google Chrome";
+    const SMALL: &str = "Picture in picture";
+    let (system, nimble) = start_managed(false, "")?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    let page = nimble.home().join("page.html");
+    let film = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../nimble-docs/public/videos/bar-overview.mp4");
+    fs::copy(film, nimble.home().join("film.mp4")).map_err(|error| error.to_string())?;
+    fs::write(
+        &page,
+        "<title>Film</title><body style='margin:0;height:100vh' onclick='document.pictureInPictureElement||v.requestPictureInPicture()'><video id=v src=film.mp4 muted autoplay loop style='width:200px;pointer-events:none'></video>",
+    )
+    .map_err(|error| error.to_string())?;
+    let _closed = Closed(CHROME);
+    let _chrome = Command::new("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        .args([
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--use-mock-keychain",
+            "--disable-background-networking",
+        ])
+        .arg(format!(
+            "--user-data-dir={}",
+            nimble.home().join("chrome").display()
+        ))
+        .arg(format!("file://{}", page.display()))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    wait_within(4 * WAIT, "Chrome shows the film", || {
+        Ok(system.on_screen(CHROME, "Film").is_some())
+    })?;
+    let tiled = tiled_windows(&system, &nimble)?;
+    let small = || {
+        system
+            .on_screen(CHROME, SMALL)
+            .or_else(|| system.on_screen(CHROME, "Picture in Picture"))
+    };
+    let mut asked = None;
+    wait_within(2 * WAIT, "the small video opens", || {
+        if small().is_some() {
+            return Ok(true);
+        }
+        if asked.is_none_or(|at: std::time::Instant| at.elapsed() > Duration::from_secs(4)) {
+            asked = Some(std::time::Instant::now());
+            let page = system.on_screen(CHROME, "Film").ok_or("The film closed.")?;
+            system.click((page.x + page.width / 2, page.y + page.height - 120))?;
+        }
+        Err(system.describe_windows())
+    })?;
+    let with_video = tiled_windows(&system, &nimble)?;
+    expect(with_video == tiled, || {
+        format!(
+            "Tiled windows went from {tiled} to {with_video}. {}",
+            system.describe_windows()
+        )
+    })?;
+    let before = small().ok_or("The small video closed.")?;
+    system.capture_to(&report_folder().join("picture-in-picture.png"))?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_lasting(
+        "the small video stays in view on Workspace 2",
+        Duration::from_secs(2),
+        || {
+            let now = small().ok_or_else(|| system.describe_windows())?;
+            expect(now.near(before, TOLERANCE), || {
+                format!("It moved from {before:?} to {now:?}.")
+            })
+        },
+    )
 }

@@ -362,7 +362,8 @@ export default function LeaderPage({ focus, workspaceLayerDraft }: { focus: Lead
 
   return (
     <div className="lc" style={{ "--band": band.value } as CSSProperties}>
-      {shortcutsOpen && <ShortcutsPanel leaders={leaders} hyper={hyperSupported && (hyperConfigured || !!hyperLeader?.items.length)} start={main?.id ?? null}
+      {shortcutsOpen && <ShortcutsPanel leaders={leaders} hyper={hyperSupported && (hyperConfigured || !!hyperLeader?.items.length)}
+        hyperPlace={hyperConfigured && status?.hyper?.active ? hyperKeySlotCode(hyperConfigFromStatus(status.hyper).key) : null} start={main?.id ?? null}
         profiles={profiles} workspaces={managesWorkspaces ? workspaces.snapshot?.workspaces : undefined}
         onLeaders={(next) => edit({ leaders: next })} onClose={() => setShortcutsOpen(false)} />}
       <PanelRow panel="leaders" first={

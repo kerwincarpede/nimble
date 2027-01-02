@@ -384,6 +384,17 @@ describe("leadersProblem", () => {
     expect(leadersProblem([leader("1", "", [work])], "macos", profiles)).toBe("Leader 1: Work: its Bench was removed. Choose another one.");
   });
 
+  it("keeps a saved key whose Bench or window layout has gone, but refuses a new one", () => {
+    const cut = (profileId: string, mode: "activate" | "restore"): MenuItem => ({ type: "workspace", key: "w", label: "Work", profileId, mode });
+    const profiles: Profile[] = [{ id: "work", name: "Work", items: [] }];
+    const problem = (item: MenuItem, ...saved: MenuItem[]) => leadersProblem([leader("1", "", [item])], "macos", profiles, [leader("1", "", saved)]);
+    expect(problem(cut("gone", "activate"), cut("gone", "activate"))).toBeNull();
+    expect(problem({ type: "submenu", key: "m", label: "Moved", items: [cut("gone", "activate")] }, cut("gone", "activate"))).toBeNull();
+    expect(problem(cut("other", "activate"), cut("gone", "activate"))).toMatch(/its Bench was removed/);
+    expect(problem(cut("work", "restore"), cut("work", "restore"))).toBeNull();
+    expect(problem(cut("work", "restore"), cut("work", "activate"))).toMatch(/no window layout/);
+  });
+
   it("asks for a full address in a new link, but keeps an older one that was already saved", () => {
     const link = (url: string): MenuItem => {
       const item = action("l");

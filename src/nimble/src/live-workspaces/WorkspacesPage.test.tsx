@@ -191,6 +191,7 @@ describe("Workspaces", () => {
   it.each<{ name: string; overrides: Partial<WorkspaceSnapshot["status"]>; label: string; tiling?: WorkspaceSnapshot["tiling"] }>([
     { name: "keys another app holds", overrides: { shortcutError: "Cannot register alt+Digit7, alt+Digit8: taken" }, label: "Keys, 2 keys held by another app" },
     { name: "keys that are off", overrides: { shortcutError: "The shortcut service stopped." }, label: "Keys, Keys are off" },
+    { name: "service keys that are off", overrides: { serviceKeyError: "Unknown window command: nonsense" }, label: "Keys, Service keys are off" },
     { name: "a window a rule hasn't released", overrides: { pendingExclusionReleases: [{ bundleId: "com.grabit.app", appName: "Grab-it", workspace: "Code", state: "blocked" }] }, label: "App rules, 1 window not released yet" },
     { name: "a failed Event", tiling: { hooks: { focusChanged: "missing" } }, overrides: { hooks: { focusChanged: { at: 1, ok: false, code: 127, message: "not found" } } }, label: "Events, 1 failed" },
     { name: "failed Workspace actions", overrides: { actionResults: { Mail: { enter: [{ ok: false, message: "No app", atMs: 1 }], leave: [{ ok: false, message: "No app", atMs: 1 }] } } }, label: "Mail, Workspace 1 of 1, 2 actions failed" },

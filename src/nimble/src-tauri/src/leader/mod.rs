@@ -1779,6 +1779,19 @@ fn leaders_changed(on_disk: &str, based_on: &str) -> bool {
         != runtime::config::revision_part(based_on, "leaders")
 }
 
+fn keep_unread(raw: Option<Value>, edited: Value) -> Value {
+    let Some(raw) = raw.filter(|raw| raw.get("leaders").is_some_and(Value::is_array)) else {
+        return edited;
+    };
+    let previous = read_config(Some(&raw))
+        .ok()
+        .and_then(|read| serde_json::to_value(read).ok());
+    match previous {
+        Some(previous) => runtime::edits::apply_edits(&raw, &previous, edited),
+        None => edited,
+    }
+}
+
 fn save_config<R: Runtime>(
     app: &AppHandle<R>,
     config: LeaderConfig,
@@ -1822,7 +1835,7 @@ fn save_config<R: Runtime>(
         restore();
         return Err(error);
     }
-    let saved = store.save_namespace("leader", value, based_on);
+    let saved = store.update_namespace("leader", based_on, |raw| Ok(keep_unread(raw, value)));
     let revision = match saved {
         Ok(revision) => revision,
         Err(error) => {
@@ -1981,6 +1994,7 @@ pub enum LeaderRequest {
     RecordTrigger {
         enabled: bool,
     },
+    StillActive,
     SetHyper {
         #[serde(flatten)]
         config: hyper::HyperConfig,
@@ -2189,6 +2203,13 @@ async fn run_bench(
     claim.report(app, result)
 }
 
+async fn still_active() -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    return runtime::blocking(crate::x11_client::nimble_is_active).await;
+    #[cfg(not(target_os = "linux"))]
+    Ok(false)
+}
+
 #[tauri::command]
 pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Value, String> {
     match request {
@@ -2230,6 +2251,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             runtime::blocking(move || record(&handle, enabled)).await??;
             Ok(Value::Null)
         }
+        LeaderRequest::StillActive => still_active().await.map(Value::Bool),
         LeaderRequest::Run {
             leader_id,
             keys,
@@ -3465,6 +3487,184 @@ mod tests {
         assert!(status(app).refused.is_empty());
         assert_eq!(status(app).error, None);
         assert!(keys.holds("Control+Alt+KeyE") && !keys.holds("Control+Alt+KeyC"));
+    }
+
+    #[test]
+    fn a_cut_moved_to_another_key_takes_its_comments_along() {
+        let text = r#"version = 2
+
+[leaders.main]
+name = "Main"
+
+[leaders.main.trigger]
+key = "F7"
+mode = "tap"
+
+[leaders.main.keys]
+# Every day
+t = { url = "https://example.com", label = "Example" } # home
+w = { snippets = true } # words
+# Deep
+"g h" = { url = "https://example.org", label = "Other" } # far
+
+[leaders.main.menus]
+g = "Go" # out
+"#;
+        let moved = |change: &dyn Fn(&mut Vec<MenuItem>)| {
+            let home = tempfile::tempdir().unwrap();
+            let file = home.path().join("settings.toml");
+            std::fs::write(&file, text).unwrap();
+            let store = runtime::config::ConfigStore::new(home.path());
+            let mut config = saved_config(&store);
+            change(&mut config.leaders[0].items);
+            let edited = serde_json::to_value(&config).unwrap();
+            store
+                .update_namespace("leader", &store.current_revision().unwrap(), |raw| {
+                    Ok(keep_unread(raw, edited))
+                })
+                .unwrap();
+            assert_eq!(saved_config(&store), config);
+            std::fs::read_to_string(&file).unwrap()
+        };
+        fn rekey(item: &mut MenuItem, to: &str) {
+            match item {
+                MenuItem::Action { key, .. }
+                | MenuItem::Snippets { key, .. }
+                | MenuItem::Submenu { key, .. } => *key = to.into(),
+                _ => unreachable!(),
+            }
+        }
+        assert_eq!(
+            moved(&|items| rekey(&mut items[0], "x")),
+            text.replace(
+                "t = { url = \"https://example.com\", label = \"Example\" }",
+                "x = { url = \"https://example.com\", label = \"Example\", id = \"main:t\" }"
+            )
+        );
+        let swapped = moved(&|items| {
+            rekey(&mut items[0], "w");
+            rekey(&mut items[1], "t");
+        });
+        assert!(
+            swapped.contains("# Every day\nw = ")
+                && swapped.contains("t = { snippets = true } # words"),
+            "{swapped}"
+        );
+        let menu = moved(&|items| rekey(&mut items[2], "k"));
+        assert!(
+            menu.contains("# Deep\n\"k h\" = ")
+                && menu.contains("} # far")
+                && menu.contains("k = \"Go\" # out"),
+            "{menu}"
+        );
+        let relabelled = moved(&|items| {
+            rekey(&mut items[0], "x");
+            let MenuItem::Action { action, .. } = &mut items[0] else {
+                unreachable!();
+            };
+            action.label = "Home page".into();
+        });
+        assert!(
+            relabelled.contains("# Every day\nx = ") && relabelled.contains("} # home"),
+            "{relabelled}"
+        );
+    }
+
+    #[test]
+    fn renaming_a_leader_changes_only_its_name_in_the_file() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join("settings.toml");
+        let text = r#"version = 2
+
+[leaders.main]
+name = "Main"
+note = "mine"
+
+[leaders.main.trigger]
+key = "F7"
+mode = "tap"
+note = "left"
+
+[leaders.main.keys]
+t = { url = "https://example.com", label = "Example", note = "kept" }
+"g h" = { url = "https://example.org", label = "Other" }
+
+[leaders.main.menus]
+g = "Go"
+"#;
+        std::fs::write(&file, text).unwrap();
+        let store = runtime::config::ConfigStore::new(home.path());
+        let save = |change: &dyn Fn(&mut LeaderConfig)| {
+            let mut config = saved_config(&store);
+            change(&mut config);
+            let edited = serde_json::to_value(config).unwrap();
+            store
+                .update_namespace("leader", &store.current_revision().unwrap(), |raw| {
+                    Ok(keep_unread(raw, edited))
+                })
+                .unwrap();
+            std::fs::read_to_string(&file).unwrap()
+        };
+        let renamed = text.replace("\"Main\"", "\"Everything\"");
+        assert_eq!(
+            save(&|config| config.leaders[0].name = "Everything".into()),
+            renamed
+        );
+        let relabelled = save(&|config| {
+            let MenuItem::Action { action, .. } = &mut config.leaders[0].items[0] else {
+                panic!("the first cut opens a URL");
+            };
+            action.label = "Home page".into();
+        });
+        assert!(
+            relabelled.contains("Home page") && relabelled.contains(r#"note = "kept""#),
+            "{relabelled}"
+        );
+        assert!(!save(&|config| config.leaders.clear()).contains("leaders"));
+    }
+
+    #[test]
+    fn saving_leaders_keeps_what_nimble_cannot_read_in_the_file() {
+        if input::session() == input::Session::Wayland {
+            return;
+        }
+        let home = tempfile::tempdir().unwrap();
+        let folder = |name: &str| home.path().join(name);
+        let text = r#"version = 2
+
+[leaders.main]
+name = "Main"
+note = "mine"
+
+[leaders.main.trigger]
+key = "Control+Alt+KeyA"
+mode = "shortcut"
+
+[leaders.main.keys]
+t = { url = "https://example.com", label = "Example", note = "kept" }
+"#;
+        std::fs::create_dir_all(folder("nimble")).unwrap();
+        let file = folder("nimble").join("settings.toml");
+        std::fs::write(&file, text).unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(LeaderState::default())
+            .manage(RuntimeState::open_in(
+                folder("config"),
+                folder("data"),
+                folder("workspaces"),
+                &folder("nimble"),
+            ))
+            .manage(shortcut::FakeKeys::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let store = app.state::<RuntimeState>().store();
+        let mut config = saved_config(&store);
+        config.leaders[0].name = "Everything".into();
+        save_config(app.handle(), config, &store.current_revision().unwrap()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            text.replace("\"Main\"", "\"Everything\"")
+        );
     }
 
     #[cfg(target_os = "linux")]

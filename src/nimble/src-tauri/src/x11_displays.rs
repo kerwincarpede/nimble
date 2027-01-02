@@ -322,6 +322,7 @@ pub(crate) fn read(conn: &RustConnection, root: u32, atoms: &Atoms) -> Result<Di
     {
         first.primary = true;
     }
+    let outputs = distinct(outputs);
     let panels: Vec<Panel> = owners
         .into_iter()
         .filter_map(|(strut, managed, pid, attributes)| {
@@ -344,6 +345,18 @@ pub(crate) fn read(conn: &RustConnection, root: u32, atoms: &Atoms) -> Result<Di
         panels,
         unlisted,
     })
+}
+
+fn distinct(outputs: Vec<Output>) -> Vec<Output> {
+    let mut kept: Vec<Output> = Vec::new();
+    for output in outputs {
+        match kept.iter_mut().find(|other| other.bounds == output.bounds) {
+            Some(same) if output.primary => *same = output,
+            Some(_) => {}
+            None => kept.push(output),
+        }
+    }
+    kept
 }
 
 /// `size` grown to cover every output.
@@ -399,6 +412,24 @@ mod tests {
         height: 1080,
     };
     const DESKTOP: (i32, i32) = (4480, 1440);
+
+    #[test]
+    fn mirrored_displays_count_as_one() {
+        let output = |id: &str, bounds: Rect, primary: bool| Output {
+            id: id.into(),
+            output: 0,
+            bounds,
+            primary,
+        };
+        let shown = distinct(vec![
+            output("DP-2", EXTERNAL, false),
+            output("HDMI-1", LAPTOP, false),
+            output("eDP-1", LAPTOP, true),
+            output("DP-3", EXTERNAL, false),
+        ]);
+        let ids: Vec<_> = shown.iter().map(|output| output.id.as_str()).collect();
+        assert_eq!(ids, ["DP-2", "eDP-1"]);
+    }
 
     #[test]
     fn the_desktop_covers_displays_past_the_screen() {

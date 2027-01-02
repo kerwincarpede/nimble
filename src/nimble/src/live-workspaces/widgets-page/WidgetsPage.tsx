@@ -78,7 +78,7 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
   useEffect(() => {
     if (refused) returnTo.current = null;
   }, [refused]);
-  const { make, undoOf, said } = useChanges(save);
+  const { make, undoOf, said } = useChanges(bar);
 
   if (!status) return <div className="wp-page tp-page"><PageHead title="Widgets" saveStatus={saveStatus} sub="Loading…" /></div>;
 

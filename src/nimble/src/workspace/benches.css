@@ -39,7 +39,7 @@
 
 .insp-pane { min-width: 0; min-height: 0; overflow: hidden; container: bench-centre / inline-size; }
 .wi-title { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 10px 20px; min-width: 0; padding: 18px clamp(14px, 4.2cqi, 32px) 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
-.wi-scroll { min-height: 0; overflow: auto; padding: 0 clamp(14px, 4.2cqi, 32px) 40px; scroll-padding-block: 14px; scrollbar-gutter: stable; }
+.wi-scroll { position: relative; min-height: 0; overflow: auto; padding: 0 clamp(14px, 4.2cqi, 32px) 40px; scroll-padding-block: 14px; scrollbar-gutter: stable; }
 .wi-scroll > :is(.notice, .row, .confirm) { margin-top: 12px; }
 .bench-pinned { position: relative; z-index: 4; background: var(--bg); }
 .wi-head { display: flex; align-items: center; gap: 14px; min-width: 0; }

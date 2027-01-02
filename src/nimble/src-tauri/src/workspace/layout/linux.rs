@@ -179,6 +179,14 @@ impl WindowAccess for Desktop {
         managed::send(pid as i32, &managed_handle(*window), desk)
     }
 
+    fn order_desk(&self, desk: &str, windows: &[Self::Handle]) -> Result<(), String> {
+        let windows: Vec<_> = windows
+            .iter()
+            .filter_map(|(window, _)| Some((self.pid(*window)? as i32, managed_handle(*window))))
+            .collect();
+        managed::order(desk, &windows)
+    }
+
     fn place_bench_frame(
         &self,
         window: &Self::Handle,

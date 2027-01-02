@@ -223,6 +223,15 @@ impl<R: Clone + PartialEq> Watch<R> {
         }
     }
 
+    pub fn poke_later_session(&self, generation: u64) {
+        let state = self.state();
+        if state.generation != generation
+            && let Some(worker) = &state.worker
+        {
+            worker.notify();
+        }
+    }
+
     /// Shows an interim reading, unless the bar stopped showing the widget
     /// since `generation`'s worker started, even when it shows it again.
     pub fn show(&self, generation: u64, reading: R) -> bool {

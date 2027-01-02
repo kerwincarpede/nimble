@@ -31,6 +31,23 @@ function reachable(element: HTMLElement): boolean {
   return element.matches("summary") && element.parentElement === closed && !closed.parentElement?.closest("details:not([open])");
 }
 
+const SCROLLS = ".dlg-body, .upd-changes";
+
+function markScrolling(panel: HTMLElement, name: string) {
+  for (const area of panel.querySelectorAll<HTMLElement>(SCROLLS)) {
+    if (area.scrollHeight > area.clientHeight + 1) {
+      if (area.dataset.scrollStop) continue;
+      area.dataset.scrollStop = "true";
+      area.tabIndex = 0;
+      if (!area.hasAttribute("role")) area.setAttribute("role", "group");
+      if (!area.hasAttribute("aria-label") && !area.hasAttribute("aria-labelledby")) area.setAttribute("aria-labelledby", name);
+    } else if (area.dataset.scrollStop && area !== document.activeElement) {
+      delete area.dataset.scrollStop;
+      area.removeAttribute("tabindex");
+    }
+  }
+}
+
 function underneath(own: HTMLElement | null): HTMLElement | null {
   const below = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].filter((dialog) => dialog !== own).pop();
   return below ? [...below.querySelectorAll<HTMLElement>(FOCUSABLE)].find(reachable) ?? below : null;
@@ -72,7 +89,28 @@ export default function Dialog({ title, eyebrow, onClose, children, footer, clas
     };
   }, []);
 
+  useEffect(() => {
+    const own = panel.current;
+    if (!own) return;
+    let frame = 0;
+    const mark = () => markScrolling(own, titleId);
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(mark);
+    };
+    mark();
+    const content = new MutationObserver(later);
+    content.observe(own, { childList: true, subtree: true, characterData: true });
+    window.addEventListener("resize", later);
+    return () => {
+      content.disconnect();
+      window.removeEventListener("resize", later);
+      cancelAnimationFrame(frame);
+    };
+  }, [titleId]);
+
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Tab" && panel.current) markScrolling(panel.current, titleId);
     handleKey?.(event);
     if (event.defaultPrevented) return;
     if (event.key === "Escape") {

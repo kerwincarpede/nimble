@@ -17,7 +17,9 @@ import { pressesTrigger } from "./triggers";
 import type { Leader } from "./types";
 import { undoLeaders } from "./undo";
 import { useHeldKeys } from "./useHeldKeys";
+import { useHyperHeld } from "./useHyperHeld";
 import { usePausedKeys } from "./usePausedKeys";
+import { useWindowLeft } from "./useWindowLeft";
 import "../live-workspaces/keyStyles.css";
 import "./shortcutsPanel.css";
 
@@ -25,9 +27,10 @@ const SHOWN = 4;
 
 const rowId = (index: number) => `shortcut-row-${index}`;
 
-export default function ShortcutsPanel({ leaders, hyper, start, profiles, workspaces, onLeaders, onClose }: {
+export default function ShortcutsPanel({ leaders, hyper, hyperPlace = null, start, profiles, workspaces, onLeaders, onClose }: {
   leaders: Leader[];
   hyper: boolean;
+  hyperPlace?: string | null;
   start: string | null;
   profiles: Profile[];
   workspaces?: { id?: string; name: string }[];
@@ -47,6 +50,8 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   const input = useRef<HTMLInputElement>(null);
   const spent = useRef(false);
   const stillHeld = useHeldKeys(platform);
+  const linuxHyper = platform === "linux" ? hyperPlace : null;
+  const { isHyperKey, withHeld } = useHyperHeld(linuxHyper);
   usePausedKeys(!!rec, platform);
 
   useEffect(() => {
@@ -170,21 +175,23 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
     if (stillHeld(event)) return take();
     spent.current = true;
     if ((event.key === "Enter" || event.key === " ") && document.activeElement?.closest("button")) return;
-    const pressed = lanes.find((each) => pressesTrigger(event, each.trigger, platform));
+    const held = platform === "linux" ? withHeld(event) : event;
+    const pressed = lanes.find((each) => pressesTrigger(held, each.trigger, platform));
     if (pressed) {
       take();
       return choose(pressed.id);
     }
+    if (isHyperKey(event)) return take();
     if (event.key === "Tab" || isModifierKey(event.key)) return;
     take();
     const hyperLane = lanes.find((each) => each.hyper);
-    if (hyperLane && event.ctrlKey && event.altKey && event.metaKey) {
+    if (hyperLane && held.ctrlKey && held.altKey && held.metaKey) {
       const key = hyperPressed(event, platform);
       choose(hyperLane.id);
       if (key) press(key, hyperLane, []);
       return;
     }
-    if (event.ctrlKey || event.metaKey) {
+    if (held.ctrlKey || held.metaKey) {
       return setRec({ ...live, note: `Start with ${lanes.map((each) => leadCap(each, platform)).join(", ").replace(/, ([^,]*)$/, " or $1")}. Other combinations stay with your apps.` });
     }
     if (event.key === "Escape") return live.clash ? setRec({ ...live, clash: null }) : stop();
@@ -200,14 +207,10 @@ export default function ShortcutsPanel({ leaders, hyper, start, profiles, worksp
   };
   useEffect(() => {
     if (!rec) return;
-    const left = () => setRec(null);
     window.addEventListener("keydown", record, true);
-    window.addEventListener("blur", left);
-    return () => {
-      window.removeEventListener("keydown", record, true);
-      window.removeEventListener("blur", left);
-    };
+    return () => window.removeEventListener("keydown", record, true);
   });
+  useWindowLeft(!!rec, !!linuxHyper, () => setRec(null));
   usePageEvent(CAPS_LOCK_EVENT, () => {
     const caps = lanes.find(({ trigger }) => trigger.key === "CapsLock") ?? lanes.find((each) => each.hyper);
     if (caps) choose(caps.id);

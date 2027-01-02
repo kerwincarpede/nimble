@@ -251,6 +251,7 @@ fn last_app() -> Option<apps::InstalledApp> {
             file_name: None,
             other_names: Vec::new(),
             app: AppId::BundleId { id },
+            args: Vec::new(),
         })
     }
     #[cfg(not(target_os = "macos"))]
@@ -259,6 +260,7 @@ fn last_app() -> Option<apps::InstalledApp> {
         file_name: None,
         other_names: Vec::new(),
         app,
+        args: Vec::new(),
     })
 }
 
@@ -620,7 +622,7 @@ fn open_plan<'a>(
     wrap_bench_plan(plan, false)
 }
 
-fn hold_recipe<D>(
+fn hold_recipe<D: WindowAccess>(
     plan: &LayoutPlan<'_, BenchDesktop<D>>,
     routing: bool,
 ) -> Option<crate::manager::Recipe> {
@@ -628,6 +630,22 @@ fn hold_recipe<D>(
         desktop.routing.set(routing);
     }
     (!routing).then(crate::manager::reserve_recipe)
+}
+
+/// Whether the manager is on and places this Bench's windows itself. A Bench that took placement
+/// away from it would bring every hidden window back and drop the Workspace actions in hand.
+fn manager_places<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    managing: impl FnOnce() -> bool,
+) -> bool {
+    match plan {
+        LayoutPlan::Selected { desktop, .. } => desktop.manages_desks(),
+        _ => managing(),
+    }
+}
+
+fn manager_is_on() -> bool {
+    crate::manager::desks_unavailable().is_none()
 }
 
 pub(crate) fn bench_count(store: &crate::runtime::config::ConfigStore) -> usize {
@@ -658,7 +676,7 @@ fn begin_activate(
             id: run_id,
             generation,
         };
-        let routing = run::routes(run.mode, false, || joins_desks(&profile, &plan));
+        let routing = run::routes(run.mode, false, || manager_places(&plan, manager_is_on));
         let reserved = hold_recipe(&plan, routing);
         let mut requested_apps = Vec::new();
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
@@ -780,7 +798,7 @@ fn bring_back<D: WindowAccess>(
     platform: Platform,
     launcher: &dyn crate::runtime::executor::Launcher,
     presence: impl FnOnce(&AppId) -> apps::Presence,
-    requested_apps: &mut Vec<AppId>,
+    requested_apps: &mut activation::RequestedApps,
 ) -> bool {
     let Target::App { app, .. } = item.targets.for_platform(platform) else {
         return false;
@@ -792,7 +810,7 @@ fn bring_back<D: WindowAccess>(
         && lacks_a_window(plan, app, presence(app))
         && crate::runtime::executor::run(item, platform, launcher).is_ok();
     if reopened {
-        requested_apps.push(app.clone());
+        requested_apps.push((app.clone(), Vec::new()));
     }
     reopened
 }
@@ -959,11 +977,6 @@ fn bench_desks<'a, D: WindowAccess>(
     desks
 }
 
-fn joins_desks<D: WindowAccess>(profile: &Profile, plan: &LayoutPlan<'_, D>) -> bool {
-    matches!(plan, LayoutPlan::Selected { desktop, .. } if desktop.manages_desks())
-        && !bench_desks(profile, plan).is_empty()
-}
-
 fn apply_desk_layout<D: WindowAccess>(
     activations: &Activations,
     profile: &Profile,
@@ -1013,6 +1026,30 @@ fn apply_desk_layout<D: WindowAccess>(
         .flatten()
 }
 
+/// Runs after the Workspaces have their layouts, since changing a layout can rearrange windows.
+fn apply_desk_order<D: WindowAccess>(
+    activations: &Activations,
+    plan: &LayoutPlan<'_, D>,
+    run_id: u32,
+    generation: u64,
+    cancelled: bool,
+) -> Option<String> {
+    let LayoutPlan::Selected {
+        desktop,
+        placements,
+        ..
+    } = plan
+    else {
+        return None;
+    };
+    if cancelled {
+        return None;
+    }
+    activations
+        .with_current_run(run_id, generation, || desktop.order_joined(placements))
+        .flatten()
+}
+
 fn notes(first: Option<String>, second: Option<String>) -> Option<String> {
     match (first, second) {
         (Some(first), Some(second)) => Some(format!("{first} {second}")),
@@ -1020,7 +1057,10 @@ fn notes(first: Option<String>, second: Option<String>) -> Option<String> {
     }
 }
 
-fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, BenchDesktop<D>> {
+fn wrap_bench_plan<D: WindowAccess>(
+    plan: LayoutPlan<'_, D>,
+    routing: bool,
+) -> LayoutPlan<'_, BenchDesktop<D>> {
     match plan {
         LayoutPlan::Selected {
             desktop,
@@ -1034,6 +1074,7 @@ fn wrap_bench_plan<D>(plan: LayoutPlan<'_, D>, routing: bool) -> LayoutPlan<'_, 
             desktop: BenchDesktop {
                 desktop,
                 routing: routing.into(),
+                joined: Default::default(),
             },
             displays,
             placements,
@@ -1087,7 +1128,7 @@ async fn begin_restore(
             id: progress.id,
             generation,
         };
-        let routing = run::routes(run.mode, reapply, || joins_desks(&profile, &plan));
+        let routing = run::routes(run.mode, reapply, || manager_places(&plan, manager_is_on));
         let reserved = hold_recipe(&plan, routing);
         announce_blocking(&app);
         (hooks.started)();

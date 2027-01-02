@@ -1,28 +1,13 @@
-use std::{
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::{process::Command, time::Duration};
 
 use serde_json::Value;
 
 use crate::{
     cases::{shown_bars, tiled},
+    drag_cases::{LONGER_THAN_A_CHECK, lasts},
     session::{Nimble, OTHER_WINDOW, settled, title, wait_until, wait_within},
     system::{System, has_taskbar},
 };
-
-const LONGER_THAN_A_CHECK: Duration = Duration::from_millis(1700);
-
-pub fn lasts(what: &str, mut check: impl FnMut() -> Result<bool, String>) -> Result<(), String> {
-    let end = Instant::now() + LONGER_THAN_A_CHECK;
-    while Instant::now() < end {
-        if !check()? {
-            return Err(format!("This did not last: {what}."));
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Ok(())
-}
 
 pub fn switches_across_virtual_desktops() -> Result<(), String> {
     let system = System::open()?;

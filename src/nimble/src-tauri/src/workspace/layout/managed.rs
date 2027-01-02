@@ -52,6 +52,10 @@ pub(super) fn set_layout(desk: &str, mode: Mode) -> Result<(), String> {
     manager::set_bench_layout(desk, mode).map_err(explain)
 }
 
+pub(super) fn order(desk: &str, windows: &[(i32, WindowHandle)]) -> Result<(), String> {
+    manager::order_bench_windows(desk, windows).map_err(explain)
+}
+
 pub(super) fn place(
     pid: i32,
     window: &WindowHandle,

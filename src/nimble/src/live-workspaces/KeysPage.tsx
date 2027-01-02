@@ -234,7 +234,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     toast("Key style saved.", "ok", { label: "Undo", run: () => {
       void save((settings) => ({
         ...undoShortcuts(settings, change), layout: settings.layout === change.after?.layout ? change.before?.layout : settings.layout,
-      })).then(async (undone) => {
+      }), { undo: true }).then(async (undone) => {
         if (!undone) return;
         await restoreHyper?.();
         if (wasManaging && choice.style === "snap") await startTiling();
@@ -255,7 +255,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
     if (!done) return;
     setResetting(false);
     toast("Keys reset.", "ok", { label: "Undo", run: () => {
-      void save((settings) => undoShortcuts(settings, change)).then((undone) => { if (undone) toast("Your keys are back."); });
+      void save((settings) => undoShortcuts(settings, change), { undo: true }).then((undone) => { if (undone) toast("Your keys are back."); });
     } });
   };
   const wrap = wrapState(tiling);
@@ -405,6 +405,7 @@ export default function KeysPage({ snapshot, disabled, save, saveError, saveStat
       {works && waylandKeys(host) && <p className="notice info" role="note"><Icon name="info" /><span>On Wayland, your desktop asks before Nimble can use these keys. If it has no shortcuts portal, such as Sway, bind a command like <code>nimble workspace-switch code</code> in its keyboard settings instead.</span></p>}
       {works && !workspaceLayer(tiling).enabled && <p className="notice info" role="note"><Icon name="info" /><span>The Workspace shortcut layer is off. Turn it back on in Leader Cuts → Workspace shortcuts.</span></p>}
       {snapshot.status.shortcutError && <p className="notice warn" role="alert"><Icon name="warn" /><span>{snapshot.status.shortcutError}</span></p>}
+      {snapshot.status.serviceKeyError && <p className="notice warn" role="alert"><Icon name="warn" /><span>Your service keys are off until this is fixed. {snapshot.status.serviceKeyError}</span></p>}
       {plan && <Dialog title={plan.scope === "window" ? "Suggested window keys" : "Suggested keys"} className="ws-plan-dialog" onClose={() => setPlan(null)}
         footer={<>
           <button type="button" className="btn ghost" onClick={() => setPlan(null)}>Cancel</button>

@@ -189,6 +189,10 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
     Ok(out)
 }
 
+pub(super) fn service_mistake(config: &ShortcutConfig) -> Option<String> {
+    bindings(config, true).err()
+}
+
 pub(super) fn configured_keys(config: &ShortcutConfig) -> BTreeSet<u32> {
     [false, true]
         .into_iter()

@@ -66,6 +66,37 @@ fn starting(entry: &str, program: &str) -> Option<String> {
     Some(lines.join("\n") + "\n")
 }
 
+fn unescaped(text: &str) -> String {
+    let mut letters = text.chars();
+    let mut plain = String::new();
+    while let Some(letter) = letters.next() {
+        plain.push(match letter {
+            '\\' => letters.next().unwrap_or(letter),
+            _ => letter,
+        });
+    }
+    plain
+}
+
+fn program_in(command: &str) -> Option<String> {
+    let program = command.strip_suffix(LOGIN_ARG)?.trim_end();
+    let quoted = program
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'));
+    Some(quoted.map_or_else(
+        || program.to_owned(),
+        |quoted| unescaped(&unescaped(quoted)).replace("%%", "%"),
+    ))
+}
+
+fn following(entry: &str, program: &str) -> Option<String> {
+    let started = program_in(find(entry, "Exec")?.1)?;
+    if started != program && Path::new(&started).exists() {
+        return None;
+    }
+    starting(entry, program)
+}
+
 fn app_file(exe: PathBuf, appimage: Option<PathBuf>, appdir: Option<PathBuf>) -> PathBuf {
     let mounted = appdir
         .and_then(|folder| folder.canonicalize().ok())
@@ -103,6 +134,17 @@ pub(super) fn turned_off<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 pub(super) fn follow_the_app<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    rewrite(app, following)
+}
+
+pub(super) fn start_this_app<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    rewrite(app, starting)
+}
+
+fn rewrite<R: Runtime>(
+    app: &AppHandle<R>,
+    change: impl FnOnce(&str, &str) -> Option<String>,
+) -> Result<(), String> {
     let (Some(path), Some(program)) = (path(app), running(app)) else {
         return Ok(());
     };
@@ -114,7 +156,7 @@ pub(super) fn follow_the_app<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.to_string()),
     };
-    match starting(&entry, program) {
+    match change(&entry, program) {
         Some(entry) => crate::runtime::config::write_atomic(&path, entry.as_bytes())
             .map_err(|error| error.to_string()),
         None => Ok(()),
@@ -147,6 +189,27 @@ mod tests {
         );
         let installed = starting(&moved, "/usr/bin/nimble").unwrap();
         assert_eq!(exec(&installed), "\"/usr/bin/nimble\" --nimble-login-item");
+    }
+
+    #[test]
+    fn running_another_copy_leaves_the_entry_while_its_app_is_there() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["Nimble.AppImage", "My $5 `new` 100% \\ app.AppImage"] {
+            let kept = folder.path().join(name);
+            let kept_path = kept.to_str().unwrap();
+            let entry = format!("[Desktop Entry]\nExec={}\n", command(kept_path));
+            std::fs::write(&kept, "").unwrap();
+            assert_eq!(following(&entry, "/downloads/Nimble.AppImage"), None);
+            assert_eq!(following(&entry, kept_path), None);
+
+            let unquoted = format!("[Desktop Entry]\nExec={kept_path} {LOGIN_ARG}\n");
+            assert_eq!(following(&unquoted, "/downloads/Nimble.AppImage"), None);
+            assert_eq!(following(&unquoted, kept_path), Some(entry.clone()));
+
+            std::fs::remove_file(&kept).unwrap();
+            let moved = following(&entry, "/new/Nimble.AppImage").unwrap();
+            assert_eq!(exec(&moved), command("/new/Nimble.AppImage"));
+        }
     }
 
     #[test]

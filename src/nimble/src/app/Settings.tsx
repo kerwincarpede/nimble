@@ -430,7 +430,7 @@ function KeyboardHelperRow() {
         <b>Keyboard helper</b>
         <p>
           Wayland doesn't let apps watch keys, so Tap, Hold and Hyper need a small helper that runs as a system service.
-          It can read every key you type on every keyboard, including at the lock screen and for other users. It only tells Nimble which leader you used,
+          It can read every key you type on every keyboard, including at the lock screen and for other users, and clicks and scrolling while you hold a leader key. It only tells Nimble which leader you used,
           keeps no keys, writes no files and has no network access. Hold both Shift keys and Escape to turn it off at any time.
         </p>
         {helper?.state === "unavailable" && <p>{helper.reason}</p>}

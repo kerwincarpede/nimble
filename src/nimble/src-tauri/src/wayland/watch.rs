@@ -120,6 +120,8 @@ struct Watcher {
     shown: Option<Focused>,
     changed: Option<Instant>,
     connected: bool,
+    covers: bool,
+    restacked: Option<Instant>,
 }
 
 impl Watcher {
@@ -132,6 +134,8 @@ impl Watcher {
             shown: None,
             changed: None,
             connected: false,
+            covers: false,
+            restacked: None,
         }
     }
 
@@ -141,10 +145,14 @@ impl Watcher {
         loop {
             let now = Instant::now();
             let polls = drawing && self.connected && !self.compositor.reports_moves();
-            let wait = [self.quiet.wait(now), self.drag.due_in(now)]
-                .into_iter()
-                .flatten()
-                .fold(pace(polls, self.changed, now), Duration::min);
+            let wait = [
+                self.quiet.wait(now),
+                self.drag.due_in(now),
+                self.covers.then(|| restack_in(self.restacked, now)),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(pace(polls, self.changed, now), Duration::min);
             let mut batch = Batch::default();
             match receive.recv_timeout(wait) {
                 Ok(signal) => {
@@ -155,6 +163,7 @@ impl Watcher {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             if batch.lost {
+                self.covers = false;
                 self.connected = false;
                 self.show(None);
             } else if batch.read {
@@ -170,7 +179,13 @@ impl Watcher {
             if self.connected && (batch.read || woke || polls) {
                 self.read();
             }
+            let due = self.covers && restack_in(self.restacked, Instant::now()).is_zero();
+            let restack = self.connected && (batch.read || due);
             self.settle(batch);
+            if restack {
+                self.covers = self.compositor.keep_above_tiles().unwrap_or(false);
+                self.restacked = Some(Instant::now());
+            }
         }
     }
 
@@ -222,6 +237,12 @@ fn pace(polls: bool, changed: Option<Instant>, now: Instant) -> Duration {
     } else {
         WATCHING
     }
+}
+
+fn restack_in(last: Option<Instant>, now: Instant) -> Duration {
+    last.map_or(Duration::ZERO, |last| {
+        WATCHING.saturating_sub(now.duration_since(last))
+    })
 }
 
 fn moved(before: Option<&Focused>, now: Option<&Focused>) -> bool {
@@ -302,6 +323,15 @@ mod tests {
             listener(Event::Displays);
             Err("The connection closed.".into())
         }
+    }
+
+    #[test]
+    fn a_window_over_a_tile_is_checked_at_the_slow_pace_even_while_the_focus_moves() {
+        let now = Instant::now();
+        assert_eq!(restack_in(None, now), Duration::ZERO);
+        assert_eq!(restack_in(Some(now), now), WATCHING);
+        assert_eq!(restack_in(Some(now), now + FOLLOWING), WATCHING - FOLLOWING);
+        assert_eq!(restack_in(Some(now), now + WATCHING), Duration::ZERO);
     }
 
     #[test]

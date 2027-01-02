@@ -9,6 +9,7 @@ import { OpenAppRulesContext } from "./app/openAppRules";
 import { OpenSetupContext } from "./app/openSetup";
 import { OpenSettingsContext, type SettingsSection } from "./app/openSettings";
 import Settings from "./app/Settings";
+import { shortcutKey } from "./leader/menuKeys";
 import Toolbar, { type View } from "./app/Toolbar";
 import { ToastProvider } from "./app/toasts";
 import { useToast } from "./app/toast";
@@ -24,6 +25,7 @@ import { useReadKeyLayout } from "./live-workspaces/useKeyLayout";
 import WorkspacesPage from "./live-workspaces/WorkspacesPage";
 import { remember, remembered } from "./leader/storage";
 import LeaderPage, { type LeaderFocus } from "./leader/LeaderPage";
+import { useDraftSnippets } from "./leader/useDraftSnippets";
 import type { WorkspaceLayerDraft } from "./leader/useWorkspaceLayerEditor";
 import { OpenSnippetsContext } from "./leader/openSnippets";
 import SaveBar from "./leader/SaveBar";
@@ -69,6 +71,7 @@ function App() {
   const landed = useLanded();
   const leaders = useLeaderStore();
   const workspaceLayerDraft = useState<WorkspaceLayerDraft | null>(null);
+  useDraftSnippets(workspaceLayerDraft);
   const snippetDraft = useState<SnippetDraft | null>(null);
   const [askedSnippet, setAskedSnippet] = useState<string | null>(null);
   const [view, setView] = useState<View>(() => ORDER.find((view) => view === remembered("nimble.view")) ?? "live-workspaces");
@@ -128,7 +131,7 @@ function App() {
       if (event.defaultPrevented) return;
       const macos = host.platform === "macos";
       const modifier = macos ? event.metaKey : event.ctrlKey;
-      if (modifier && event.key === ",") {
+      if (modifier && shortcutKey(event) === ",") {
         event.preventDefault();
         if (updateDialog) return;
         setKeysOpen(false);

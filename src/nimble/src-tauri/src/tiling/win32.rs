@@ -100,7 +100,15 @@ pub(crate) struct FrameStyle {
 
 impl FrameStyle {
     pub(crate) fn fixed_size(self) -> bool {
-        self.title_bar && !self.resize_border && !self.maximise_button
+        self.title_bar && !self.resizable()
+    }
+
+    fn resizable(self) -> bool {
+        self.resize_border || self.maximise_button
+    }
+
+    pub(crate) fn may_open_before_the_main_window(self, fills_screen: bool) -> bool {
+        !self.resizable() && !fills_screen
     }
 }
 
@@ -657,6 +665,37 @@ mod tests {
             },
         ] {
             assert!(!resizable.fixed_size(), "{resizable:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_resized_may_open_before_the_main_one() {
+        let borderless = FrameStyle::default();
+        let titled = FrameStyle {
+            title_bar: true,
+            ..borderless
+        };
+        for updater in [borderless, titled] {
+            assert!(
+                updater.may_open_before_the_main_window(false),
+                "{updater:?}"
+            );
+            assert!(
+                !updater.may_open_before_the_main_window(true),
+                "full screen: {updater:?}"
+            );
+            for main in [
+                FrameStyle {
+                    resize_border: true,
+                    ..updater
+                },
+                FrameStyle {
+                    maximise_button: true,
+                    ..updater
+                },
+            ] {
+                assert!(!main.may_open_before_the_main_window(false), "{main:?}");
+            }
         }
     }
 

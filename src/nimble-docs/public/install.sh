@@ -11,6 +11,9 @@
 #          unless run as root); otherwise, or when that fails, the AppImage
 #          in ~/.local/bin with an app menu entry.
 #
+# It never replaces a newer Nimble, such as one from the Edge channel, with an
+# older one. It can't tell the version of an AppImage, so it replaces that.
+#
 # On macOS and with the AppImage, it then runs `nimble install-cli`, which
 # links the nimble command into ~/.local/bin and adds that folder to PATH in
 # your shell's startup file. A .deb or .rpm puts it in /usr/bin already.
@@ -120,6 +123,25 @@ launch() {
   nohup "$1" >/dev/null 2>&1 &
 }
 
+# Whether version $1 is newer than version $2.
+is_newer() {
+  [ "$1" != "$2" ] &&
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -rV | head -n 1)" = "$1" ]
+}
+
+say_kept() {
+  say "Nimble $1 is already installed, and it is newer than the latest Stable version ($version). Nothing was changed."
+}
+
+# Prints the version of the installed .deb or .rpm, if there is one.
+installed_package() {
+  found=$(dpkg-query -W -f='${db:Status-Status} ${Version}' nimble 2>/dev/null) || found=""
+  case "$found" in
+    "installed "*) printf '%s\n' "${found#installed }" ;;
+    *) found=$(rpm -q --qf '%{VERSION}\n' nimble 2>/dev/null) && printf '%s\n' "$found" ;;
+  esac
+}
+
 detect_arch() {
   case "$(uname -m)" in
     x86_64 | amd64) arch=x86_64 ;;
@@ -145,6 +167,14 @@ install_macos() {
   url=$(platform_url "darwin-$arch-app")
   [ -n "$url" ] || no_build "macOS app"
 
+  dest="/Applications/Nimble.app"
+  installed=$(defaults read "$dest/Contents/Info" CFBundleShortVersionString 2>/dev/null) || installed=""
+  if [ -n "$installed" ] && is_newer "$installed" "$version"; then
+    say_kept "$installed"
+    open "$dest"
+    return
+  fi
+
   say "Downloading Nimble $version for macOS..."
   download "$url" "$tmp/Nimble.app.tar.gz"
   mkdir "$tmp/app"
@@ -152,7 +182,6 @@ install_macos() {
   app=$(find "$tmp/app" -maxdepth 1 -name '*.app' | head -n 1)
   [ -n "$app" ] || fail "the download has no .app in it."
 
-  dest="/Applications/Nimble.app"
   run=""
   if [ ! -w /Applications ] || { [ -e "$dest" ] && [ ! -w "$dest" ]; }; then
     say "/Applications is not writable by you, so this step uses sudo."
@@ -198,6 +227,8 @@ pick_linux_native() {
 # .deb with apt, or .rpm with dnf or zypper, as chosen by pick_linux_native.
 # Returns 1 when the package manager or sudo refuses, so main() can use the
 # AppImage. `set -e` is off in here because main() tests the result.
+# apt, dnf and zypper skip a version that is already installed, so that one is
+# put back in a way that replaces its files.
 install_linux_native() {
   say "Downloading Nimble $version (.$kind)..."
   pkg="$tmp/nimble.$kind"
@@ -213,14 +244,20 @@ install_linux_native() {
       # GTK) that a missing or stale index cannot find.
       as_root apt-get update ||
         say "Could not refresh every package list. Trying the install anyway."
-      as_root apt-get install -y "$pkg" || return 1
+      if [ "$installed" = "$version" ]; then
+        as_root apt-get install -y --reinstall "$pkg" || return 1
+      else
+        as_root apt-get install -y "$pkg" || return 1
+      fi
       bin=$(dpkg-deb -c "$pkg" | awk '{print $NF}' | sed -n 's|^\./usr/bin/|/usr/bin/|p' | head -n 1)
       ;;
     rpm)
-      if has dnf; then
+      # The .rpm is not GPG-signed; its download is verified by HTTPS.
+      if [ "$installed" = "$version" ]; then
+        as_root rpm -U --replacepkgs --nosignature "$pkg" || return 1
+      elif has dnf; then
         as_root dnf install -y "$pkg" || return 1
       else
-        # The .rpm is not GPG-signed; its download is verified by HTTPS.
         as_root zypper --non-interactive install --allow-unsigned-rpm "$pkg" || return 1
       fi
       bin=$(rpm -qlp "$pkg" 2>/dev/null | grep '^/usr/bin/' | head -n 1 || true)
@@ -229,6 +266,13 @@ install_linux_native() {
 
   say "Nimble $version is installed."
   launch "${bin:-/usr/bin/nimble}"
+}
+
+# Fails when the AppImage $1 can't start, such as where glibc is too old, and
+# leaves the reason in $why. Where AppImages can't be mounted, it unpacks.
+can_run() {
+  "$1" help >/dev/null 2>&1 ||
+    why=$(APPIMAGE_EXTRACT_AND_RUN=1 "$1" help 2>&1 >/dev/null)
 }
 
 install_linux_appimage() {
@@ -243,9 +287,18 @@ install_linux_appimage() {
   say "Downloading Nimble $version (AppImage)..."
   download "$url" "$tmp/Nimble.AppImage"
   chmod 755 "$tmp/Nimble.AppImage"
-  mkdir -p "$bin_dir" "$apps_dir" "$icon_dir"
+  mkdir -p "$bin_dir"
+  # Tried in the folder it stays in, because programs in /tmp may not run.
+  new="$bin_dir/.Nimble.AppImage.new"
+  mv -f "$tmp/Nimble.AppImage" "$new"
+  if ! can_run "$new"; then
+    fail "Nimble $version can't run on this system, so it was not installed.
+$(printf '%s\n' "$why" | tail -n 1)
+See https://kerwincarpede.github.io/nimble/install/ for the systems it runs on."
+  fi
+  mkdir -p "$apps_dir" "$icon_dir"
   # A new file in its place, so a running copy keeps working until it quits.
-  mv -f "$tmp/Nimble.AppImage" "$appimage"
+  mv -f "$new" "$appimage"
 
   # The icon is cosmetic; a failed download leaves the menu's default.
   curl -fsSL -o "$icon_dir/nimble.png" "$ICON_URL" 2>/dev/null ||
@@ -296,7 +349,8 @@ main() {
     fail "jq or python3 is required to read the release manifest."
 
   tmp=$(mktemp -d 2>/dev/null || mktemp -d -t nimble)
-  trap 'rm -rf "$tmp"' EXIT
+  new=""
+  trap 'rm -rf "$tmp" ${new:+"$new"}' EXIT
   trap 'exit 130' INT TERM
 
   MANIFEST="$tmp/latest.json"
@@ -307,13 +361,24 @@ main() {
   if [ "$os" = darwin ]; then
     install_macos
   else
+    installed=$(installed_package) || installed=""
+    if [ -n "$installed" ] && is_newer "$installed" "$version"; then
+      say_kept "$installed"
+      launch /usr/bin/nimble
+      return 0
+    fi
     pick_linux_native
     if [ -n "$kind" ]; then
       if install_linux_native; then
         return 0
       fi
-      say "The .$kind could not be installed, so Nimble uses the AppImage instead."
+      [ -n "$installed" ] ||
+        say "The .$kind could not be installed, so Nimble uses the AppImage instead."
     fi
+    # An AppImage beside the package would be a second copy.
+    [ -z "$installed" ] ||
+      fail "could not replace the installed package, Nimble $installed, with $version.
+That needs your package manager and sudo."
     install_linux_appimage
   fi
 }

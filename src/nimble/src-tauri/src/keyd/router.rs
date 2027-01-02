@@ -4,7 +4,10 @@
 //! on its own waits: released (Tap) or held long enough (Hold), it tells Nimble
 //! which leader was used; pressed with another key, it is replayed first so the
 //! chord still works. A right modifier leader also opens on a quick tap, and
-//! waits even while a typed key is still on its way up. Keys typed while
+//! waits even while a typed key is still on its way up. Apps see it go down at
+//! once, so a click keeps it, and a key that types nothing is tapped before it
+//! comes up, so the desktop doesn't take it for a press of its own. A click or
+//! scroll while a leader waits keeps the menu closed. Keys typed while
 //! Nimble's menu opens are held, replayed once it is open, or dropped after a
 //! second.
 
@@ -23,6 +26,7 @@ pub const KEY_LEFTMETA: u16 = 125;
 pub const KEY_RIGHTCTRL: u16 = 97;
 pub const KEY_RIGHTALT: u16 = 100;
 pub const KEY_RIGHTMETA: u16 = 126;
+pub const KEY_UNKNOWN: u16 = 240;
 const RIGHT_MODIFIERS: [u16; 3] = [KEY_RIGHTCTRL, KEY_RIGHTALT, KEY_RIGHTMETA];
 const MODIFIERS: [u16; 8] = [
     KEY_LEFTCTRL,
@@ -97,6 +101,7 @@ impl Router {
         }
         self.config = config;
         if let Some(pending) = self.pending.take() {
+            self.lift_unused(pending.leader.key, &mut out);
             self.swallowed.insert(pending.leader.key);
         }
         out
@@ -114,6 +119,16 @@ impl Router {
         MODIFIERS
             .iter()
             .any(|key| self.down.contains(key) || self.emitted.contains(key))
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn pointer_used(&mut self) -> Vec<Output> {
+        let mut out = Vec::new();
+        self.pass_waiting_leader(&mut out);
+        out
     }
 
     /// The soonest time `tick` has something to do.
@@ -186,6 +201,7 @@ impl Router {
                         || RIGHT_MODIFIERS.contains(&code)
                         || now >= pending.at + held
                     {
+                        self.lift_unused(code, &mut out);
                         self.fire(pending.leader.id, now, &mut out);
                     } else {
                         self.emit(code, PRESSED, &mut out);
@@ -195,9 +211,7 @@ impl Router {
                 return out;
             }
             if value == PRESSED {
-                let key = pending.leader.key;
-                self.pending = None;
-                self.emit(key, PRESSED, &mut out);
+                self.pass_waiting_leader(&mut out);
             }
         } else if value == PRESSED
             && !self.config.menu_open
@@ -206,6 +220,9 @@ impl Router {
             && let Some(leader) = self.leader(code)
         {
             self.pending = Some(Pending { leader, at: now });
+            if RIGHT_MODIFIERS.contains(&code) {
+                self.emit(code, PRESSED, &mut out);
+            }
             return out;
         }
         self.emit(code, value, &mut out);
@@ -220,9 +237,10 @@ impl Router {
             && pending.leader.mode == Mode::Hold
             && now >= pending.at + Duration::from_millis(pending.leader.hold_ms)
         {
-            let id = pending.leader.id;
-            self.swallowed.insert(pending.leader.key);
+            let (id, key) = (pending.leader.id, pending.leader.key);
             self.pending = None;
+            self.lift_unused(key, &mut out);
+            self.swallowed.insert(key);
             self.fire(id, now, &mut out);
         }
         if let Some(menu) = &self.menu
@@ -291,6 +309,21 @@ impl Router {
             .iter()
             .find(|leader| leader.key == code)
             .cloned()
+    }
+
+    fn pass_waiting_leader(&mut self, out: &mut Vec<Output>) {
+        if let Some(pending) = self.pending.take()
+            && !self.emitted.contains(&pending.leader.key)
+        {
+            self.emit(pending.leader.key, PRESSED, out);
+        }
+    }
+
+    fn lift_unused(&mut self, key: u16, out: &mut Vec<Output>) {
+        if self.emitted.contains(&key) {
+            self.tap(KEY_UNKNOWN, out);
+            self.emit(key, RELEASED, out);
+        }
     }
 
     fn fire(&mut self, id: u32, now: Instant, out: &mut Vec<Output>) {
@@ -482,16 +515,84 @@ mod tests {
         assert!(router.key(TAB, 0, start).is_empty());
     }
 
+    fn opened_unused(key: u16, leader: u32) -> [Output; 4] {
+        [
+            emit(KEY_UNKNOWN, 1),
+            emit(KEY_UNKNOWN, 0),
+            emit(key, 0),
+            Output::Leader(leader),
+        ]
+    }
+
     #[test]
     fn a_quick_tap_of_a_held_right_modifier_opens_its_leader() {
         let mut router = router(vec![hold(4, KEY_RIGHTMETA, 300)], None);
         let start = Instant::now();
-        assert!(router.key(KEY_RIGHTMETA, 1, start).is_empty());
+        assert_eq!(
+            router.key(KEY_RIGHTMETA, 1, start),
+            [emit(KEY_RIGHTMETA, 1)]
+        );
         assert_eq!(
             router.key(KEY_RIGHTMETA, 0, start + Duration::from_millis(120)),
-            [Output::Leader(4)]
+            opened_unused(KEY_RIGHTMETA, 4)
         );
         assert!(router.tick(start + Duration::from_millis(300)).is_empty());
+    }
+
+    #[test]
+    fn a_click_keeps_a_right_modifier_and_its_menu_closed() {
+        let start = Instant::now();
+        for leader in [tap(5, KEY_RIGHTCTRL), hold(5, KEY_RIGHTCTRL, 300)] {
+            let mut router = router(vec![leader], None);
+            assert_eq!(
+                router.key(KEY_RIGHTCTRL, 1, start),
+                [emit(KEY_RIGHTCTRL, 1)],
+                "the app has Ctrl before the click"
+            );
+            assert!(router.waiting());
+            assert!(router.pointer_used().is_empty());
+            assert!(!router.waiting());
+            assert!(router.tick(start + Duration::from_secs(1)).is_empty());
+            assert_eq!(
+                router.key(KEY_RIGHTCTRL, 0, start + Duration::from_secs(1)),
+                [emit(KEY_RIGHTCTRL, 0)]
+            );
+            assert!(router.release_all().is_empty(), "no key stays down");
+        }
+    }
+
+    #[test]
+    fn a_click_while_a_typing_leader_waits_types_it_and_keeps_its_menu_closed() {
+        let mut router = router(vec![hold(3, TAB, 300)], None);
+        let start = Instant::now();
+        assert!(router.pointer_used().is_empty());
+        router.key(TAB, 1, start);
+        assert_eq!(router.pointer_used(), [emit(TAB, 1)]);
+        assert!(router.tick(start + Duration::from_secs(1)).is_empty());
+        assert_eq!(router.key(TAB, 0, start), [emit(TAB, 0)]);
+    }
+
+    #[test]
+    fn a_right_modifier_pressed_with_another_key_is_passed_on_once() {
+        let mut router = router(vec![hold(4, KEY_RIGHTALT, 300)], None);
+        let now = Instant::now();
+        assert_eq!(router.key(KEY_RIGHTALT, 1, now), [emit(KEY_RIGHTALT, 1)]);
+        assert_eq!(router.key(A, 1, now), [emit(A, 1)]);
+        assert_eq!(router.key(A, 0, now), [emit(A, 0)]);
+        assert_eq!(router.key(KEY_RIGHTALT, 0, now), [emit(KEY_RIGHTALT, 0)]);
+    }
+
+    #[test]
+    fn a_new_config_lifts_a_waiting_right_modifier() {
+        let mut router = router(vec![tap(1, KEY_RIGHTMETA)], None);
+        let now = Instant::now();
+        router.key(KEY_RIGHTMETA, 1, now);
+        assert_eq!(
+            router.configure(Config::default()),
+            opened_unused(KEY_RIGHTMETA, 1)[..3]
+        );
+        assert!(router.key(KEY_RIGHTMETA, 0, now).is_empty());
+        assert!(router.release_all().is_empty(), "no key stays down");
     }
 
     #[test]
@@ -500,14 +601,17 @@ mod tests {
         for leader in [tap(5, KEY_RIGHTMETA), hold(5, KEY_RIGHTMETA, 300)] {
             let mut router = router(vec![leader.clone()], None);
             assert_eq!(router.key(A, 1, start), [emit(A, 1)]);
-            assert!(router.key(KEY_RIGHTMETA, 1, start).is_empty());
+            assert_eq!(
+                router.key(KEY_RIGHTMETA, 1, start),
+                [emit(KEY_RIGHTMETA, 1)]
+            );
             assert_eq!(router.key(A, 0, start), [emit(A, 0)]);
             let opened = if leader.mode == Mode::Hold {
                 router.tick(start + Duration::from_millis(300))
             } else {
                 router.key(KEY_RIGHTMETA, 0, start)
             };
-            assert_eq!(opened, [Output::Leader(5)], "{:?}", leader.mode);
+            assert_eq!(opened, opened_unused(KEY_RIGHTMETA, 5), "{:?}", leader.mode);
         }
     }
 

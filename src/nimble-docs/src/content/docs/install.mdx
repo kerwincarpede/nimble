@@ -20,9 +20,9 @@ curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh
 It downloads the latest Stable Nimble for your computer, installs it and opens it. It needs `curl` and `tar`, and on Linux `jq` or `python3`.
 
 - **macOS:** Nimble goes into **Applications**, ready to open without the "Apple could not verify" prompt. Nimble runs on Macs with Apple silicon (M1 or later).
-- **Linux:** the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) is installed with your package manager, which asks for your password. On other distributions, without `sudo`, or when the package can't be installed, the AppImage goes into `~/.local/bin` and Nimble appears in your app menu.
+- **Linux:** the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) is installed with your package manager, which asks for your password. On other distributions, without `sudo`, or when the package can't be installed, the AppImage goes into `~/.local/bin` and Nimble appears in your app menu. If Nimble can't run on your system, as on RHEL 9, the command says so and installs nothing.
 
-It also puts the [`nimble` command](/nimble/commands/) on your `PATH`; open a new terminal to use it. Run the same command again any time to reinstall the latest version: on a Mac it quits the running Nimble first. Prefer to read it first? [View install.sh](/nimble/install.sh).
+It also puts the [`nimble` command](/nimble/commands/) on your `PATH`; open a new terminal to use it. Run the same command again any time to reinstall the latest version: on a Mac it quits the running Nimble first. If the app or package you have is newer, as it can be on the [Edge channel](/nimble/updates/#stable-and-edge), it stays as it is. An AppImage is always replaced. Prefer to read it first? [View install.sh](/nimble/install.sh).
 
 ## macOS: Homebrew
 
@@ -43,7 +43,7 @@ Select the file for your computer to download it, or open the **[latest release]
 | **Windows** 10 or 11 | <a data-file="msi" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_x64_en-US.msi</code></a> | For x64 PCs. |
 | **Mac** with Apple silicon | <a data-file="dmg" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_aarch64.dmg</code></a> | M1 or later. Intel Macs are not supported. |
 | **Ubuntu**, Debian | <a data-file="deb" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_amd64.deb</code></a> | Also Mint and Pop!_OS. |
-| **Fedora**, openSUSE | <a data-file="rpm" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble-&lt;version&gt;-1.x86_64.rpm</code></a> | Also RHEL. |
+| **Fedora**, openSUSE | <a data-file="rpm" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble-&lt;version&gt;-1.x86_64.rpm</code></a> | Also RHEL 10, with [EPEL](https://docs.fedoraproject.org/en-US/epel/) turned on. RHEL 9 is too old. |
 | **Other Linux** | <a data-file="appimage" href="https://github.com/kerwincarpede/nimble/releases/latest"><code>Nimble_&lt;version&gt;_amd64.AppImage</code></a> | Runs without installing. |
 
 <LatestRelease />

@@ -13,6 +13,11 @@ const POLL: Duration = Duration::from_millis(200);
 const SIGN_IN_PAGE: &str = "https://auth.openai.com/";
 
 pub(super) fn check(machine: &Machine) -> Result<Reading, Error> {
+    if let Some(home) = &machine.codex_home
+        && !home.join(LOGIN_FILE).exists()
+    {
+        return Err(Error::SignIn);
+    }
     let (mut server, output) = match initialise(machine, true) {
         Err(Error::Unavailable | Error::TimedOut) => initialise(machine, false)?,
         result => result?,

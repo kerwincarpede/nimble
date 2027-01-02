@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT, type BarSettingsStatus } from "./bar/api";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { resetSettings } from "./runtime/settingStore";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,7 @@ import { SWAY } from "./test/compositors";
 import { barStatus, ownerSetup } from "./test/mockBarSettings";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
-import type { LiveWorkspaceRequest, WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
+import { saveTiling, type LiveWorkspaceRequest, type WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
 import { NEW_SNIPPET_EVENT, type Snippet } from "./snippets/api";
 import type { WorkspaceSnapshot } from "./workspace/api";
 
@@ -111,7 +111,8 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
         case "revision":
           return `r${revision}`;
         case "saveNamespace":
-          return `l${++revision}`;
+          revision += 1;
+          return request.namespace === "tiling" ? config.saveTiling(request.value as LiveSnapshot["tiling"]) : `l${revision}`;
         default:
           throw new Error(`Unexpected runtime ${request.kind}`);
       }
@@ -211,6 +212,34 @@ it("gives a snippet a key in Leader Cuts and keeps the draft you left", async ()
   expect(within(screen.getByRole("complementary", { name: "Inspector" })).getByText("Address")).toBeInTheDocument();
   await user.click(within(sections()).getByRole("button", { name: "Snippets" }));
   expect(await screen.findByLabelText("Text")).toHaveValue("1 Main Road!");
+});
+
+it("keeps unsaved Workspace shortcuts in step when a snippet is renamed on another page", async () => {
+  const user = userEvent.setup();
+  resetSettings({ autosave: false });
+  const items = [{ type: "snippet" as const, key: "e", snippet: "Email", label: "Email" }, { type: "snippets" as const, key: "s", label: "Snippets" }];
+  backend({
+    platform: "macos",
+    liveWorkspaces: { ...NOT_MANAGING, status: { ...NOT_MANAGING.status, ownership: "manager", enabled: true }, tiling: { shortcuts: { workspaceLayer: { enabled: true, modifier: "Alt", items } } } },
+  });
+  render(<App />);
+  await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+  await user.click(await screen.findByRole("button", { name: /Workspace shortcuts/ }));
+  const map = () => within(screen.getByRole("group", { name: "Keys in this menu" }));
+  await user.click(await waitFor(() => map().getByLabelText(/^S, /, { selector: "button" })));
+  const inspector = within(screen.getByRole("complementary", { name: "Inspector" }));
+  await user.click(inspector.getByRole("button", { name: "Delete…" }));
+  await user.click(inspector.getByRole("button", { name: "Delete" }));
+  expect(map().queryByLabelText(/^S, Snippets/, { selector: "button" })).toBeNull();
+  await user.click(within(sections()).getByRole("button", { name: "Snippets" }));
+  const renamed = [{ ...items[0], snippet: "Address", label: "Address" }, items[1]];
+  await saveTiling({ shortcuts: { workspaceLayer: { enabled: true, modifier: "Alt", items: renamed } } }, NOT_MANAGING.revision, true);
+  await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "r2", snippet: { kind: "renamed", from: "Email", to: "Address" } }));
+  await user.click(within(sections()).getByRole("button", { name: "Leader Cuts" }));
+  await user.click(await screen.findByRole("button", { name: /Workspace shortcuts/ }));
+  expect(await screen.findByLabelText(/^E, .*Address/, { selector: "button" })).toBeInTheDocument();
+  expect(map().queryByLabelText(/^S, Snippets/, { selector: "button" })).toBeNull();
+  resetSettings();
 });
 
 it("goes from a cut with nothing to paste to the Snippets page", async () => {
@@ -625,6 +654,14 @@ describe("App", () => {
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
     await user.keyboard("{Control>},{/Control}");
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("opens Settings with the comma key in another script", async () => {
+    backend({ platform: "linux" });
+    render(<App />);
+    await ready("Ctrl+,");
+    fireEvent.keyDown(window, { key: "б", code: "Comma", ctrlKey: true });
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   });
 
   it("leaves Ctrl , to a key being recorded instead of opening Settings", async () => {

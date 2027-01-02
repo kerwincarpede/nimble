@@ -142,9 +142,25 @@ pub const CASES: &[(&str, Case)] = &[
         || on_sway(fullscreen_and_back),
     ),
     (
-        "Sway: a fullscreen window stays fullscreen after a Workspace switch and back",
-        || on_sway(fullscreen_after_switch),
+        "Sway: a full screen window hides and returns with its Workspace",
+        || on_sway(wayland::full_screen_switch),
     ),
+    ("Sway: a dialog hides and returns with its app", || {
+        on_sway(wayland::dialogs_follow_their_app)
+    }),
+    ("Sway: a dialog stays above the tiles you click", || {
+        on_sway(wayland::dialogs_stay_above_tiles)
+    }),
+    ("Sway: Nimble's own window stays above the tiles", || {
+        on_sway(wayland::main_window_stays_above_tiles)
+    }),
+    (
+        "Sway: the windows of an unplugged display move to the one that is left",
+        || on_sway(|shell| wayland::unplugged_display(shell, second_display)),
+    ),
+    ("Sway: Nimble waits while no display is connected", || {
+        on_sway(no_display)
+    }),
     (
         "Sway: sending a window away and straight back keeps it tiled",
         || on_sway(wayland::send_and_back),
@@ -315,8 +331,12 @@ impl Shell for Sway {
 }
 
 fn second_display(on: bool) -> Result<(), String> {
+    display("HEADLESS-2", on)
+}
+
+fn display(name: &str, on: bool) -> Result<(), String> {
     let state = if on { "enable" } else { "disable" };
-    swaymsg(&["-r", &format!("output HEADLESS-2 {state}")])?;
+    swaymsg(&["-r", &format!("output {name} {state}")])?;
     wayland::displays_are(1 + usize::from(on), || {
         let outputs = swaymsg(&["-r", "-t", "get_outputs"])?;
         Ok(outputs
@@ -326,7 +346,7 @@ fn second_display(on: bool) -> Result<(), String> {
             .filter(|output| output["active"] == true)
             .count())
     })?;
-    if on { drawn("HEADLESS-2") } else { Ok(()) }
+    if on { drawn(name) } else { Ok(()) }
 }
 
 /// Sway 1.9 draws a headless display it turns back on only once something on
@@ -395,30 +415,36 @@ fn fullscreen_and_back(shell: &dyn Shell) -> Result<(), String> {
     .map(drop)
 }
 
-fn fullscreen_after_switch(shell: &dyn Shell) -> Result<(), String> {
-    let nimble = Nimble::start_managed()?;
+fn no_display(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed_with_rules(
+        "\n[[rules]]\ntitle = \"Test window 1\"\nmanage = \"float\"\n",
+    )?;
     let _windows = nimble.open_shell_windows(shell, 3)?;
-    wayland::tiled(shell, &nimble, 3)?;
-    let covering = title(3);
-    let fullscreen = || Ok(find(&covering)?.0["fullscreen_mode"] == 1);
-    tell(&covering, "fullscreen enable")?;
-    wait_until("Sway makes window 3 fullscreen", fullscreen)?;
-    nimble.cli(&["workspace-switch", "2"])?;
-    wait_until("Workspace 2 hides window 1", || {
-        Ok(shell.require(&title(1))?.hidden)
-    })?;
-    nimble.cli(&["workspace-switch", "1"])?;
-    wait_until("Workspace 1 shows window 1 and focuses window 3", || {
-        Ok(!shell.require(&title(1))?.hidden && shell.require(&covering)?.focused)
-    })?;
-    std::thread::sleep(Duration::from_millis(500));
-    if !fullscreen()? {
-        return Err("Window 3 left fullscreen after the switch back.".into());
-    }
-    Ok(())
+    let status = |tiled: usize| {
+        wait_until(&format!("{tiled} windows are tiled"), || {
+            Ok(nimble.cli(&["status"])?["tiledWindows"] == tiled)
+        })
+        .map_err(|error| wayland::explain(shell, &error))
+    };
+    status(2)?;
+    swaymsg(&["-r", "output * disable"])?;
+    std::thread::sleep(Duration::from_secs(4));
+    let waiting = nimble.cli(&["status"]);
+    swaymsg(&["-r", "output * enable"])?;
+    drawn("HEADLESS-2")?;
+    waiting?;
+    status(2)?;
+    wait_until("every window is back", || {
+        wayland::all_shown(shell, &wayland::numbers(3))
+    })
 }
 
+/// Nimble meets the display that is then unplugged first, because Sway lists
+/// a display it turned back on after the others.
 fn highlight_after_unplug(shell: &dyn Shell) -> Result<(), String> {
+    display("HEADLESS-1", false)?;
+    display("HEADLESS-1", true)?;
+    swaymsg(&["-r", "focus output HEADLESS-1"])?;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_shell_windows(shell, 2)?;
     wayland::tiled(shell, &nimble, 2)?;

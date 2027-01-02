@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { shortcutKey } from "../../leader/menuKeys";
 import type { Rect } from "../map/layout";
 import {
   dividerLabel, dividers, mergeBounds, moveDivider, proportion, sliceAt, sliceAxis, snapDivider, splitZone, stepDivider, zoneAt, zonesWithin, zoneToward,
@@ -180,7 +181,7 @@ export default function ZoneCanvas({ zones, geometry, selected, onSelect, onSele
         focusZone(next.id);
         onSelect(next.id, event.shiftKey);
       }
-    } else if (onKeyEdit(event.key.toLowerCase(), zone.id)) event.preventDefault();
+    } else if (onKeyEdit(shortcutKey(event), zone.id)) event.preventDefault();
   };
 
   const screenContents = <div ref={canvas} className={`zone-canvas${overlay ? " overlay" : ""}`} style={{ aspectRatio: `${screen.width} / ${screen.height}` }}

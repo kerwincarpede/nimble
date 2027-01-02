@@ -590,10 +590,37 @@ pub(super) fn names_folder(title: &str, folder: &str) -> bool {
     if name.is_empty() {
         return false;
     }
-    let title = format!(" - {} - ", plain(title.trim()));
+    let shown = plain(title.trim());
+    let title = format!(" - {shown} - ");
     [" - ", "/", "\\"]
         .iter()
         .any(|before| title.contains(&format!("{before}{name} - ")))
+        || lists_folder(&shown, &name)
+}
+
+/// Sublime Text lists a window's folders in brackets before its own name:
+/// `main.rs (site, docs) - Sublime Text`.
+fn lists_folder(title: &str, name: &str) -> bool {
+    let Some((head, _)) = title.rsplit_once(" - ") else {
+        return false;
+    };
+    let Some(inner) = head.strip_suffix(')') else {
+        return false;
+    };
+    let mut depth = 1;
+    for (at, letter) in inner.char_indices().rev() {
+        match letter {
+            ')' => depth += 1,
+            '(' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let before = &inner[..at];
+            return (before.is_empty() || before.ends_with(' '))
+                && format!(", {}, ", &inner[at + 1..]).contains(&format!(", {name}, "));
+        }
+    }
+    false
 }
 
 fn slots_clash(left: (&str, Option<&str>), right: (&str, Option<&str>)) -> bool {
@@ -1008,7 +1035,7 @@ pub(super) trait WindowAccess {
     fn capture_assignment(&self, _: &Self::Handle) -> (CapturedAssignment, Option<Rect>) {
         (CapturedAssignment::unsupported(), None)
     }
-    type Handle;
+    type Handle: Clone;
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String>;
     fn place(&self, window: &Self::Handle, app: &AppId, rect: Rect) -> Result<(), String>;
     fn focus(&self, _window: &Self::Handle, _app: &AppId) -> Result<(), String> {
@@ -1034,6 +1061,16 @@ pub(super) trait WindowAccess {
     }
     fn set_desk_layout(&self, _desk: &str, _mode: crate::tiling::tree::Mode) -> Result<(), String> {
         Err("Workspaces are not managed on this platform.".into())
+    }
+    /// Puts windows that are in a Workspace in this order.
+    fn order_desk(&self, _desk: &str, _windows: &[Self::Handle]) -> Result<(), String> {
+        Ok(())
+    }
+    /// Notes that a slot's window is in the slot's Workspace.
+    fn joined_desk(&self, _slot: &Placement, _window: &Self::Handle) {}
+    /// Puts the windows this run sent to each Workspace in the order of their slots.
+    fn order_joined(&self, _slots: &[Placement]) -> Option<String> {
+        None
     }
     fn manages_desks(&self) -> bool {
         false
@@ -1078,9 +1115,11 @@ pub(super) trait WindowAccess {
     }
 }
 
-pub(super) struct BenchDesktop<D> {
+pub(super) struct BenchDesktop<D: WindowAccess> {
     pub desktop: D,
     pub routing: std::cell::Cell<bool>,
+    /// The window each slot sent to its Workspace, by slot ID.
+    pub joined: std::cell::RefCell<HashMap<String, D::Handle>>,
 }
 
 impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
@@ -1117,6 +1156,37 @@ impl<D: WindowAccess> WindowAccess for BenchDesktop<D> {
     }
     fn set_desk_layout(&self, desk: &str, mode: crate::tiling::tree::Mode) -> Result<(), String> {
         self.desktop.set_desk_layout(desk, mode)
+    }
+    fn joined_desk(&self, slot: &Placement, window: &Self::Handle) {
+        self.joined
+            .borrow_mut()
+            .insert(slot.id.clone(), window.clone());
+    }
+    fn order_joined(&self, slots: &[Placement]) -> Option<String> {
+        let joined = self.joined.borrow();
+        let mut desks: Vec<(String, &str, Vec<D::Handle>)> = Vec::new();
+        for slot in slots {
+            let (Some(window), Some(desk)) = (joined.get(&slot.id), slot.desk.as_deref()) else {
+                continue;
+            };
+            let id = self.desk_id(desk.trim());
+            match desks.iter_mut().find(|(seen, ..)| *seen == id) {
+                Some((_, _, windows)) => windows.push(window.clone()),
+                None => desks.push((id, desk.trim(), vec![window.clone()])),
+            }
+        }
+        let failed: Vec<String> = desks
+            .iter()
+            .filter(|(_, _, windows)| windows.len() > 1)
+            .filter_map(|(_, desk, windows)| {
+                let reason = self.desktop.order_desk(desk, windows).err()?;
+                Some(format!(
+                    "Workspace '{}' order unchanged: {reason}",
+                    crate::manager::desk_config::live_name(desk)
+                ))
+            })
+            .collect();
+        (!failed.is_empty()).then(|| failed.join(" "))
     }
     fn manages_desks(&self) -> bool {
         self.desktop.manages_desks()
@@ -1544,6 +1614,9 @@ pub(super) fn restore_with_focus<D: WindowAccess>(
                         focus_index = Some(idx);
                     }
                     let routed = placement.desk.is_some() && desk_note.is_none();
+                    if routed {
+                        desktop.joined_desk(placement, &window.handle);
+                    }
                     let mut message = if routed {
                         format!(
                             "Window joined Workspace '{}'.",
@@ -3028,6 +3101,26 @@ mod tests {
             assert!(!names_folder(title, folder), "{title}");
         }
         assert!(!names_folder("anything", "/"));
+        for title in [
+            "main.rs (nimble) - Sublime Text",
+            "main.rs \u{2022} (docs, nimble) - Sublime Text (UNREGISTERED)",
+            "untitled (nimble, docs) \u{2014} Sublime Text",
+        ] {
+            assert!(names_folder(title, "/dev/nimble"), "{title}");
+        }
+        assert!(names_folder(
+            "a.rs (site (old)) - Sublime Text",
+            "/dev/site (old)"
+        ));
+        for title in [
+            "nimble (docs) - Sublime Text",
+            "a.rs (nimble-docs) - Sublime Text",
+            "a (nimble).rs (docs) - Sublime Text",
+            "a(nimble) - Sublime Text",
+            "main.rs (nimble)",
+        ] {
+            assert!(!names_folder(title, "/dev/nimble"), "{title}");
+        }
         assert!(names_folder("main.rs — Caf\u{e9}", "/Users/me/Cafe\u{301}"));
         assert!(names_folder("main.rs — Cafe\u{301}", "/Users/me/Caf\u{e9}"));
         assert!(slots_clash(

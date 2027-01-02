@@ -14,13 +14,16 @@ use std::{
 use x11rb::{
     CURRENT_TIME,
     connection::Connection,
+    cookie::Cookie,
     protocol::{
         Event,
         randr::ConnectionExt as _,
+        res::{self, ClientIdMask, ClientIdSpec, ConnectionExt as _},
         shape::{ConnectionExt as _, SK},
         xinput::{self, ConnectionExt as _, Device, XIEventMask},
         xproto::{
             Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, GetPropertyReply,
+            MapState,
         },
     },
     rust_connection::RustConnection,
@@ -58,9 +61,19 @@ struct Known {
     /// Held in memory only.
     title: String,
     seen: std::time::Instant,
+    normal: bool,
 }
 
 impl Known {
+    fn settled_normal(&self) -> bool {
+        self.normal && self.seen.elapsed() >= super::title_latch::SETTLE
+    }
+
+    fn belongs_to(&self, owner: x11::Process, same_class: impl FnOnce(&str) -> bool) -> bool {
+        (self.pid, self.started) == owner
+            && (self.pid != x11::NO_PROCESS || same_class(&self.class))
+    }
+
     /// Watches the title of a window that just appeared: reads it again only
     /// in the window's first [`SETTLE`](super::title_latch::SETTLE), so a
     /// retile or focus move of an older window reads no title.
@@ -75,6 +88,8 @@ pub(super) struct Connected {
     conn: RustConnection,
     root: u32,
     atoms: Atoms,
+    names_processes: bool,
+    manager_selection: Atom,
     /// The way of restoring that last worked with this window manager,
     /// tried first next time.
     restore_first: std::cell::Cell<Restore>,
@@ -91,22 +106,48 @@ enum Restore {
     State,
 }
 
+struct OwnerCookies<'a> {
+    server: Option<Cookie<'a, RustConnection, res::QueryClientIdsReply>>,
+    property: Option<Cookie<'a, RustConnection, GetPropertyReply>>,
+}
+
+impl OwnerCookies<'_> {
+    fn read(self) -> Option<x11::Process> {
+        let server = self
+            .server
+            .and_then(|cookie| cookie.reply().ok())
+            .and_then(|reply| reply.ids.iter().find_map(|id| id.value.first().copied()));
+        let property = self.property?.reply().ok()?;
+        let property = property.value32().and_then(|mut values| values.next());
+        Some(x11::owner(server, property, process_start))
+    }
+}
+
 impl Connected {
     pub(super) fn new((conn, root, atoms): (RustConnection, u32, Atoms)) -> Self {
-        let supported =
-            crate::x11_client::values(&conn, root, atoms._NET_SUPPORTED, AtomEnum::ATOM)
-                .unwrap_or_default();
-        let ewmh = [
-            atoms._NET_CLIENT_LIST,
-            atoms._NET_MOVERESIZE_WINDOW,
-            atoms._NET_ACTIVE_WINDOW,
-        ]
-        .iter()
-        .all(|atom| supported.contains(atom));
+        let ewmh = supports_windows(&conn, root, &atoms);
+        let screen = conn
+            .setup()
+            .roots
+            .iter()
+            .position(|screen| screen.root == root)
+            .unwrap_or_default();
+        let manager_selection = conn
+            .intern_atom(false, format!("WM_S{screen}").as_bytes())
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .map_or(x11rb::NONE, |reply| reply.atom);
+        let names_processes = conn
+            .res_query_version(1, 2)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|version| (version.server_major, version.server_minor) >= (1, 2));
         Self {
             conn,
             root,
             atoms,
+            names_processes,
+            manager_selection,
             restore_first: std::cell::Cell::new(Restore::Map),
             support: Support {
                 management: ewmh,
@@ -125,13 +166,16 @@ pub(crate) struct X11Desktop {
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
     hidden: BTreeSet<WindowId>,
+    asked_back: BTreeSet<WindowId>,
+    unclaimed_since: Option<Instant>,
     /// When Nimble last asked to minimise each hidden window, since the
     /// window manager handles the request in its own time.
     requested: BTreeMap<WindowId, Instant>,
     homes: BTreeMap<WindowId, Rect>,
     /// The frame Nimble last asked each window to take.
     requested_frames: BTreeMap<WindowId, Rect>,
-    /// Listed windows that were fullscreen at the last scan.
+    /// Listed windows that were fullscreen, or maximised after Nimble placed
+    /// them, at the last scan.
     covering: BTreeSet<WindowId>,
     glides: Glides<X11Glider>,
     app: Option<tauri::AppHandle>,
@@ -149,10 +193,19 @@ pub(super) static ASKED_FOCUS: x11::AskedFocus = x11::AskedFocus::new();
 /// move a window.
 const SETTLE: Duration = Duration::from_millis(600);
 const MINIMISE_LIMIT: Duration = Duration::from_secs(2);
+const START_LIMIT: Duration = Duration::from_secs(30);
+const SUPPORT_LIMIT: Duration = Duration::from_secs(2);
+const UNCLAIMED_LIMIT: Duration = Duration::from_secs(5);
 const STEP: Duration = Duration::from_millis(250);
 const POLL: Duration = Duration::from_millis(15);
 const SETTLE_HOLD: Duration = Duration::from_millis(60);
+const ASTRAY_HOLD: Duration = Duration::from_millis(200);
 const HOME_HOLD: Duration = Duration::from_millis(12);
+const REST: Rest = Rest {
+    hold: SETTLE_HOLD,
+    limit: SETTLE,
+    poll: POLL,
+};
 
 /// Whether this session is X11 with a local display, and not Wayland even
 /// with XWayland running.
@@ -168,6 +221,29 @@ pub(crate) fn connect() -> Option<(RustConnection, u32, Atoms)> {
     let (conn, root) = crate::x11_client::connect(None).ok()?;
     let atoms = Atoms::new(&conn).ok()?.reply().ok()?;
     Some((conn, root, atoms))
+}
+
+fn supports_windows(conn: &RustConnection, root: u32, atoms: &Atoms) -> bool {
+    let supported = crate::x11_client::values(conn, root, atoms._NET_SUPPORTED, AtomEnum::ATOM)
+        .unwrap_or_default();
+    [
+        atoms._NET_CLIENT_LIST,
+        atoms._NET_MOVERESIZE_WINDOW,
+        atoms._NET_ACTIVE_WINDOW,
+    ]
+    .iter()
+    .all(|atom| supported.contains(atom))
+}
+
+pub(crate) fn wait_for_window_manager() {
+    let Some(x) = connect().map(Connected::new) else {
+        return;
+    };
+    if x.support.management || !backoff::wait_until(|| x.managed(), START_LIMIT, STEP) {
+        return;
+    }
+    let ready = || supports_windows(&x.conn, x.root, &x.atoms);
+    backoff::wait_until(ready, SUPPORT_LIMIT, POLL);
 }
 
 fn wait_for_each(windows: &[u32], limit: Duration, mut done: impl FnMut(u32) -> bool) -> Vec<u32> {
@@ -226,9 +302,36 @@ impl Connected {
         )
     }
 
-    fn pid(&self, window: u32) -> u32 {
+    fn stated_pid(&self, window: u32) -> Option<u32> {
         self.first(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
-            .unwrap_or_default()
+    }
+
+    fn owner(&self, window: u32) -> Option<x11::Process> {
+        self.ask_owner(window).read()
+    }
+
+    fn ask_owner(&self, window: u32) -> OwnerCookies<'_> {
+        let specs = [ClientIdSpec {
+            client: window,
+            mask: ClientIdMask::LOCAL_CLIENT_PID,
+        }];
+        OwnerCookies {
+            server: self
+                .names_processes
+                .then(|| self.conn.res_query_client_ids(&specs).ok())
+                .flatten(),
+            property: self
+                .conn
+                .get_property(
+                    false,
+                    window,
+                    self.atoms._NET_WM_PID,
+                    AtomEnum::CARDINAL,
+                    0,
+                    1,
+                )
+                .ok(),
+        }
     }
 
     fn states(&self, window: u32) -> Vec<u32> {
@@ -240,6 +343,31 @@ impl Connected {
             .contains(&self.atoms._NET_WM_STATE_HIDDEN)
     }
 
+    fn managed(&self) -> bool {
+        let owned = self
+            .conn
+            .get_selection_owner(self.manager_selection)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|reply| reply.owner != x11rb::NONE);
+        let check = self.atoms._NET_SUPPORTING_WM_CHECK;
+        owned
+            || self
+                .first(self.root, check, AtomEnum::WINDOW)
+                .is_some_and(|window| self.first(window, check, AtomEnum::WINDOW) == Some(window))
+    }
+
+    fn unlisted(&self, window: u32) -> Option<x11::Unlisted> {
+        let attributes = self.conn.get_window_attributes(window).ok()?;
+        let state = self.first(window, self.atoms.WM_STATE, AtomEnum::ANY);
+        let mapped = attributes.reply().ok()?.map_state != MapState::UNMAPPED;
+        Some(x11::unlisted(state, mapped))
+    }
+
+    fn out_of_view(&self, window: u32) -> bool {
+        self.minimised(window) || self.unlisted(window) == Some(x11::Unlisted::Withdrawn)
+    }
+
     fn class(&self, window: u32) -> String {
         x11::wm_class(&self.bytes(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into()))
     }
@@ -247,7 +375,7 @@ impl Connected {
     /// The process and candidate facts for every window, with every request
     /// sent before any reply is read, so a scan costs one round trip rather
     /// than several per window.
-    fn facts(&self, windows: &[u32]) -> Vec<(u32, u32, Candidate)> {
+    fn facts(&self, windows: &[u32]) -> Vec<Facts> {
         let request = |window: u32, property: Atom, kind: AtomEnum| {
             self.conn
                 .get_property(false, window, property, kind, 0, 1024)
@@ -258,7 +386,8 @@ impl Connected {
             .map(|&window| {
                 (
                     window,
-                    request(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL),
+                    self.ask_owner(window),
+                    request(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING),
                     request(window, self.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM),
                     request(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM),
                     request(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW),
@@ -283,24 +412,28 @@ impl Connected {
         };
         pending
             .into_iter()
-            .filter_map(|(window, pid, kinds, states, transient, desktop, shape)| {
-                let pid = values(pid).first().copied().unwrap_or_default();
-                let kinds = values(kinds);
-                let states = values(states);
-                let transient = values(transient);
-                let desktop = values(desktop).first().copied();
-                let [hints, motif, shadow] = shape.map(values);
-                (pid != 0).then(|| {
-                    (
+            .filter_map(
+                |(window, owner, class, kinds, states, transient, desktop, shape)| {
+                    let class = class
+                        .and_then(|cookie| cookie.reply().ok())
+                        .map_or_else(String::new, |reply| x11::wm_class(&reply.value));
+                    let kinds = values(kinds);
+                    let states = values(states);
+                    let transient = values(transient);
+                    let desktop = values(desktop).first().copied();
+                    let [hints, motif, shadow] = shape.map(values);
+                    let owner = owner.read()?;
+                    Some(Facts {
                         window,
-                        pid,
-                        Candidate {
+                        owner,
+                        class,
+                        candidate: Candidate {
                             fixed_size: x11::fixed_size(&hints, &motif, &shadow),
-                            ..self.candidate_from(pid, &kinds, &states, &transient, desktop)
+                            ..self.candidate_from(owner.0, &kinds, &states, &transient, desktop)
                         },
-                    )
-                })
-            })
+                    })
+                },
+            )
             .collect()
     }
 
@@ -318,6 +451,8 @@ impl Connected {
             transient: transient.first().is_some_and(|owner| *owner != 0),
             skip_taskbar: states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR),
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
+            maximised: states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_HORZ)
+                && states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_VERT),
             hidden: states.contains(&self.atoms._NET_WM_STATE_HIDDEN),
             desktop,
             fixed_size: false,
@@ -328,10 +463,8 @@ impl Connected {
     fn same_window(&self, identity: &Identity) -> bool {
         let window = identity.number;
         let pid = u32::try_from(identity.pid).unwrap_or_default();
-        self.clients().contains(&window)
-            && self.pid(window) == pid
-            && process_start(pid) == Some(identity.started)
-            && self.class(window) == identity.identifier
+        self.owner(window) == Some((pid, identity.started))
+            && (pid != x11::NO_PROCESS || self.class(window) == identity.identifier)
             && self.candidate(window, pid).recoverable_or_dialog()
     }
 
@@ -346,6 +479,8 @@ impl Connected {
                 .is_some_and(|owner| owner != 0),
             skip_taskbar: states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR),
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
+            maximised: states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_HORZ)
+                && states.contains(&self.atoms._NET_WM_STATE_MAXIMIZED_VERT),
             hidden: states.contains(&self.atoms._NET_WM_STATE_HIDDEN),
             desktop: self.first(window, self.atoms._NET_WM_DESKTOP, AtomEnum::CARDINAL),
             fixed_size: false,
@@ -599,11 +734,12 @@ impl Connected {
             .facts(&stacking)
             .into_iter()
             .rev()
-            .filter(|(_, _, window)| {
-                !window.hidden
-                    && (window.desktop == Some(x11::ALL_DESKTOPS) || window.on_desktop(current))
+            .filter(|Facts { candidate, .. }| {
+                !candidate.hidden
+                    && (candidate.desktop == Some(x11::ALL_DESKTOPS)
+                        || candidate.on_desktop(current))
             })
-            .map(|(window, _, _)| window)
+            .map(|facts| facts.window)
             .collect();
         let frames = self.frames(&shown);
         shown
@@ -682,17 +818,14 @@ impl Connected {
     }
 
     fn wait_home(&self, windows: &[u32], homes: Option<Vec<Option<Rect>>>) {
-        let rest = Rest {
-            hold: SETTLE_HOLD,
-            limit: SETTLE,
-            poll: POLL,
-        };
         let frames = || -> Result<Vec<_>, std::convert::Infallible> { Ok(self.frames(windows)) };
-        let Ok(()) = backoff::wait_home(&SystemClock, &rest, homes.as_ref(), HOME_HOLD, frames);
+        let Ok(()) = backoff::wait_home(&SystemClock, &REST, homes.as_ref(), HOME_HOLD, frames);
     }
 
     fn wait_minimised(&self, windows: &[u32], minimised: bool, limit: Duration) -> Vec<u32> {
-        wait_for_each(windows, limit, |window| self.minimised(window) == minimised)
+        wait_for_each(windows, limit, |window| {
+            self.out_of_view(window) == minimised
+        })
     }
 
     fn show_after_late_minimise(&self, late: &[u32], active: Option<u32>) -> Result<(), String> {
@@ -735,7 +868,9 @@ impl Connected {
         let mut left = windows.to_vec();
         for method in methods {
             for &window in &left {
+                let withdrawn = self.unlisted(window) == Some(x11::Unlisted::Withdrawn);
                 match method {
+                    _ if withdrawn => {}
                     Restore::Map => {
                         self.conn.map_window(window).map_err(error)?;
                         self.conn.flush().map_err(error)?;
@@ -789,28 +924,58 @@ impl Connected {
         Ok(left)
     }
 
+    fn hide_again(&self, hidden: &[u32]) -> Result<bool, String> {
+        let states = self.atoms._NET_WM_STATE;
+        let pending: Vec<_> = hidden
+            .iter()
+            .map(|&window| {
+                let states = self
+                    .conn
+                    .get_property(false, window, states, AtomEnum::ATOM, 0, 1024);
+                (window, states.ok())
+            })
+            .collect();
+        let hidden_state = self.atoms._NET_WM_STATE_HIDDEN;
+        let mut back: Vec<u32> = pending
+            .into_iter()
+            .filter_map(|(window, states)| {
+                let states = states?.reply().ok()?;
+                let minimised = states
+                    .value32()
+                    .is_some_and(|mut states| states.any(|state| state == hidden_state));
+                (!minimised).then_some(window)
+            })
+            .collect();
+        back.retain(|&window| !self.out_of_view(window));
+        for &window in &back {
+            self.message(
+                window,
+                self.atoms.WM_CHANGE_STATE,
+                [ICONIC_STATE, 0, 0, 0, 0],
+            )?;
+        }
+        self.wait_minimised(&back, true, SETTLE);
+        Ok(!back.is_empty())
+    }
+
     fn active(&self) -> Option<u32> {
         self.first(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
             .filter(|&window| window != 0)
             .map(crate::bar::x11_app_behind)
     }
 
-    fn describe(&self, window: u32, pid: u32, started: (u64, u64)) -> Known {
-        let class = self.class(window);
+    fn describe(&self, window: u32, (pid, started): x11::Process, class: String) -> Known {
         let title = self.title(window);
         let app = crate::workspace::app_of_pid(pid);
-        let entry = match &app {
-            Some(AppId::DesktopId { id }) => Some(id.as_str()),
-            _ => None,
-        };
         Known {
             pid,
             started,
-            name: x11::app_name(entry, &class),
+            name: app_name(app.as_ref(), &class),
             app,
             class,
             title,
             seen: std::time::Instant::now(),
+            normal: false,
         }
     }
 
@@ -841,8 +1006,23 @@ fn extents_from(values: Vec<u32>) -> [i32; 4] {
         .unwrap_or_default()
 }
 
+fn app_name(app: Option<&AppId>, class: &str) -> String {
+    let entry = match app {
+        Some(AppId::DesktopId { id }) => Some(id.as_str()),
+        _ => None,
+    };
+    x11::app_name(entry, class)
+}
+
 fn process_start(pid: u32) -> Option<(u64, u64)> {
     x11::start_time(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+struct Facts {
+    window: u32,
+    owner: x11::Process,
+    class: String,
+    candidate: Candidate,
 }
 
 /// A window one scan lists: its handle, what Nimble knows about it, and
@@ -859,6 +1039,8 @@ impl X11Desktop {
             x: connect().map(Connected::new),
             known: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            asked_back: BTreeSet::new(),
+            unclaimed_since: None,
             requested: BTreeMap::new(),
             homes: BTreeMap::new(),
             requested_frames: BTreeMap::new(),
@@ -868,6 +1050,17 @@ impl X11Desktop {
             dialogs: BTreeMap::new(),
             dialog_rules: super::DialogRules::default(),
         }
+    }
+
+    fn listed(&self, number: u32) -> bool {
+        self.x.as_ref().is_some_and(|x| {
+            x.clients().contains(&number)
+                || match x.unlisted(number) {
+                    Some(x11::Unlisted::Unclaimed) => true,
+                    Some(x11::Unlisted::Withdrawn) => self.hidden.contains(&WindowId::from(number)),
+                    None => false,
+                }
+        })
     }
 
     pub(crate) fn with_app(app: tauri::AppHandle) -> Self {
@@ -883,21 +1076,35 @@ impl X11Desktop {
             .ok_or_else(|| "Nimble could not reach the X11 display.".into())
     }
 
-    fn learn(&mut self, window: u32, pid: u32) -> Option<Known> {
+    fn learn(&mut self, window: u32, owner: x11::Process, class: String) -> Option<Known> {
         let id = WindowId::from(window);
-        let started = process_start(pid)?;
         if let Some(known) = self.known.get_mut(&id)
-            && known.pid == pid
-            && known.started == started
+            && known.belongs_to(owner, |known| known == class)
         {
             if let Some(x) = self.x.as_ref() {
                 known.watch_title(std::time::Instant::now(), || x.title(window));
             }
+            if known.class != class {
+                known.name = app_name(known.app.as_ref(), &class);
+                known.class = class;
+            }
             return Some(known.clone());
         }
-        let known = self.x.as_ref()?.describe(window, pid, started);
+        let known = self.x.as_ref()?.describe(window, owner, class);
         self.known.insert(id, known.clone());
         Some(known)
+    }
+
+    fn unclaimed(&self, clients: &[u32]) -> Vec<u32> {
+        let Some(x) = self.x.as_ref() else {
+            return Vec::new();
+        };
+        self.known
+            .keys()
+            .filter_map(|&id| window(id))
+            .filter(|window| !clients.contains(window))
+            .filter(|&window| x.unlisted(window) == Some(x11::Unlisted::Unclaimed))
+            .collect()
     }
 
     /// One pass over the client list: the windows to tile on the current
@@ -905,17 +1112,39 @@ impl X11Desktop {
     /// A dialog is listed only when a float rule brings it in, or while
     /// Nimble has it hidden.
     fn scan(&mut self) -> (Vec<Listed>, BTreeSet<WindowId>) {
+        let Some(clients) = self.x.as_ref().map(Connected::clients) else {
+            return (Vec::new(), BTreeSet::new());
+        };
+        let unclaimed = self.unclaimed(&clients);
         let Some(x) = self.x.as_ref() else {
             return (Vec::new(), BTreeSet::new());
         };
         let current = x.current_desktop();
-        let found = x.facts(&x.clients());
+        let mut found = x.facts(&clients);
+        let unclaimed_hidden: Vec<u32> = unclaimed
+            .iter()
+            .copied()
+            .filter(|&window| self.hidden.contains(&WindowId::from(window)))
+            .collect();
+        found.extend(x.facts(&unclaimed_hidden).into_iter().map(|mut facts| {
+            facts.candidate.hidden = true;
+            facts
+        }));
         let mut listed = Vec::new();
-        let mut live = BTreeSet::new();
+        let mut live = BTreeSet::from_iter(unclaimed.into_iter().map(WindowId::from));
         let mut dialogs = BTreeSet::new();
         self.covering.clear();
-        for (window, pid, candidate) in found {
+        for Facts {
+            window,
+            owner,
+            class,
+            mut candidate,
+        } in found
+        {
             let id = WindowId::from(window);
+            if self.known.get(&id).is_some_and(Known::settled_normal) {
+                candidate.transient = false;
+            }
             let mut hidden = self.hidden.contains(&id);
             let requested = self.requested.get(&id).map(Instant::elapsed);
             if candidate.hidden {
@@ -933,9 +1162,12 @@ impl X11Desktop {
             if dialog && let Some(held) = self.dialogs.remove(&id) {
                 self.known.entry(id).or_insert(held);
             }
-            let Some(known) = self.learn(window, pid) else {
+            let Some(known) = self.learn(window, owner, class) else {
                 continue;
             };
+            if let Some(known) = self.known.get_mut(&id) {
+                known.normal = !dialog;
+            }
             let fixed_size = candidate.fixed_size && !candidate.fullscreen;
             if dialog
                 && !hidden
@@ -953,7 +1185,9 @@ impl X11Desktop {
             if candidate.listed(current, hidden)
                 || (dialog && candidate.listed_dialog(current, hidden))
             {
-                if candidate.fullscreen {
+                if candidate.fullscreen
+                    || (candidate.maximised && self.requested_frames.contains_key(&id))
+                {
                     self.covering.insert(id);
                 }
                 listed.push((window, known, fixed_size, dialog));
@@ -970,7 +1204,10 @@ impl X11Desktop {
             .ok_or("The window is no longer known.")?;
         let window = window(id).ok_or("The window is no longer known.")?;
         let x = self.x()?;
-        if x.pid(window) != known.pid || process_start(known.pid) != Some(known.started) {
+        let same = x
+            .owner(window)
+            .is_some_and(|owner| known.belongs_to(owner, |class| x.class(window) == class));
+        if !same {
             return Err("The window closed.".into());
         }
         Ok(window)
@@ -1025,7 +1262,7 @@ impl Desktop for X11Desktop {
 
     fn minimised(&self, id: WindowId) -> Result<bool, String> {
         let window = self.handle(id)?;
-        Ok(self.x()?.minimised(window))
+        Ok(self.x()?.out_of_view(window))
     }
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
@@ -1049,12 +1286,14 @@ impl Desktop for X11Desktop {
             let frames = x.frames(&windows);
             for (&id, &window) in ids.iter().zip(&windows) {
                 self.hidden.insert(id);
+                self.asked_back.remove(&id);
                 self.requested.insert(id, Instant::now());
                 x.end_drag(window)?;
                 x.message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
             }
             let late = x.wait_minimised(&windows, true, MINIMISE_LIMIT);
             if !late.is_empty() {
+                self.asked_back.extend(ids);
                 x.show_after_late_minimise(&late, active)?;
                 return Err("The X11 window manager did not minimise the window.".into());
             }
@@ -1072,12 +1311,24 @@ impl Desktop for X11Desktop {
             .iter()
             .map(|id| self.homes.get(id).copied().map(Some))
             .collect();
-        let left = x.restore(&windows)?;
+        self.asked_back.extend(ids);
+        let mut left = x.restore(&windows)?;
         x.wait_home(&windows, homes.filter(|_| !bar_hold.bar_has_keyboard()));
+        let along: Vec<u32> = self
+            .hidden
+            .iter()
+            .filter(|id| !self.asked_back.contains(id))
+            .filter_map(|&id| window(id))
+            .collect();
+        if x.hide_again(&along)? {
+            left = x.restore(&windows)?;
+            x.wait_still(&windows);
+        }
         drop(bar_hold);
         for (id, window) in ids.iter().zip(&windows) {
             if !left.contains(window) {
                 self.hidden.remove(id);
+                self.asked_back.remove(id);
                 self.requested.remove(id);
             }
         }
@@ -1108,6 +1359,28 @@ impl Desktop for X11Desktop {
         Ok(true)
     }
 
+    fn away(&mut self) -> bool {
+        let Some(x) = self.x.as_ref().filter(|x| x.support.management) else {
+            return false;
+        };
+        if !x.managed() {
+            return true;
+        }
+        if self.unclaimed(&x.clients()).is_empty() {
+            self.unclaimed_since = None;
+            return false;
+        }
+        let since = *self.unclaimed_since.get_or_insert_with(Instant::now);
+        since.elapsed() < UNCLAIMED_LIMIT
+    }
+
+    fn still_open(&self, id: WindowId) -> bool {
+        let Some((x, window)) = self.x.as_ref().zip(window(id)) else {
+            return false;
+        };
+        !x.clients().contains(&window) && x.unlisted(window) == Some(x11::Unlisted::Unclaimed)
+    }
+
     fn window_handles(&self) -> Vec<(WindowId, WindowHandle)> {
         self.known
             .keys()
@@ -1121,7 +1394,13 @@ impl Desktop for X11Desktop {
             .ok_or("Window identity is unavailable.")?;
         let pid = u32::try_from(pid).map_err(|_| "Window identity is unavailable.")?;
         let window = window(id).ok_or("Window identity is unavailable.")?;
-        self.learn(window, pid)
+        let x = self.x()?;
+        let owner = x
+            .owner(window)
+            .filter(|owner| owner.0 == pid || x.stated_pid(window) == Some(pid))
+            .ok_or("Window identity is unavailable.")?;
+        let class = x.class(window);
+        self.learn(window, owner, class)
             .ok_or("Window identity is unavailable.")?;
         Ok(id)
     }
@@ -1131,6 +1410,7 @@ impl Desktop for X11Desktop {
         let (windows, live) = self.scan();
         self.known.retain(|id, _| live.contains(id));
         self.hidden.retain(|id| live.contains(id));
+        self.asked_back.retain(|id| live.contains(id));
         self.homes.retain(|id, _| live.contains(id));
         self.requested.retain(|id, _| live.contains(id));
         self.requested_frames.retain(|id, _| live.contains(id));
@@ -1160,11 +1440,11 @@ impl Desktop for X11Desktop {
         let x = self.x.as_ref()?;
         let window = x.active()?;
         let id = WindowId::from(window);
-        let pid = x.pid(window);
-        if self.known.contains_key(&id) || !x.candidate(window, pid).dialog() {
+        let owner = x.owner(window)?;
+        if self.known.contains_key(&id) || !x.candidate(window, owner.0).dialog() {
             return None;
         }
-        let known = x.describe(window, pid, process_start(pid)?);
+        let known = x.describe(window, owner, x.class(window));
         Some(Self::observed(id, &known, false, true, Rect::default()))
     }
 
@@ -1174,18 +1454,12 @@ impl Desktop for X11Desktop {
         let id = WindowId::from(window);
         let known = self.known.get(&id);
         let app = known.map_or_else(
-            || crate::workspace::app_of_pid(x.pid(window)),
+            || crate::workspace::app_of_pid(x.owner(window)?.0),
             |known| known.app.clone(),
         );
         let class = known.map_or_else(|| x.class(window), |known| known.class.clone());
         let name = known.map_or_else(
-            || {
-                let entry = match &app {
-                    Some(AppId::DesktopId { id }) => Some(id.as_str()),
-                    _ => None,
-                };
-                x11::app_name(entry, &class)
-            },
+            || app_name(app.as_ref(), &class),
             |known| known.name.clone(),
         );
         Some(FocusedWindowApp {
@@ -1267,6 +1541,18 @@ impl Desktop for X11Desktop {
         let x = self.x.as_ref()?;
         let stacking = x.values(x.root, x.atoms._NET_CLIENT_LIST_STACKING, AtomEnum::WINDOW);
         x11::front(&stacking, candidates)
+    }
+
+    fn front_to_back(&self, ids: &[WindowId]) -> Vec<WindowId> {
+        let Some(x) = self.x.as_ref() else {
+            return Vec::new();
+        };
+        x.values(x.root, x.atoms._NET_CLIENT_LIST_STACKING, AtomEnum::WINDOW)
+            .into_iter()
+            .rev()
+            .map(u64::from)
+            .filter(|id| ids.contains(id))
+            .collect()
     }
 
     fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
@@ -1356,19 +1642,21 @@ impl Desktop for X11Desktop {
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
         let id = WindowId::from(identity.number);
         let pid = u32::try_from(identity.pid).unwrap_or_default();
+        let listed = self.listed(identity.number);
         let Some(x) = self.x.as_ref() else {
             return Err(IdentityError::Read(
                 "Nimble could not reach the X11 display.".into(),
             ));
         };
         let window = identity.number;
-        if !x.same_window(identity) {
+        if !listed || !x.same_window(identity) {
             return Ok(None);
         }
         // A window recovery recorded and still minimised is one Nimble hid,
         // including after a restart and on another virtual desktop.
-        let hidden = x.minimised(window);
-        if self.learn(window, pid).is_none() {
+        let hidden = x.out_of_view(window);
+        let class = x.class(window);
+        if self.learn(window, (pid, identity.started), class).is_none() {
             return Ok(None);
         }
         if hidden {
@@ -1382,7 +1670,9 @@ impl Desktop for X11Desktop {
     }
 
     fn isolation_window_open(&mut self, identity: &Identity) -> bool {
-        self.x.as_ref().is_none_or(|x| x.same_window(identity))
+        self.x
+            .as_ref()
+            .is_none_or(|x| self.listed(identity.number) && x.same_window(identity))
     }
 
     fn isolation_window_visible(&self, identity: &Identity, _: &Topology) -> bool {
@@ -1409,20 +1699,15 @@ impl Desktop for X11Desktop {
         for _ in 0..2 {
             self.apply(moves);
             let x = self.x()?;
-            let mut last = before.clone();
-            let done = crate::backoff::wait_until(
-                || {
-                    let now = frames(x);
-                    let done = x11::placed(&windows, &before, &last, &now);
-                    last = now;
-                    done
-                },
-                SETTLE,
-                POLL,
+            let settled = backoff::wait_settled(
+                &SystemClock,
+                &REST,
+                &before,
+                |now| x11::all_reached(&windows, now),
+                ASTRAY_HOLD,
+                || frames(x),
             );
-            if done {
-                let settled = frames(x);
-                crate::backoff::holds(|| frames(x) == settled, SETTLE_HOLD, POLL);
+            if settled {
                 return Ok(());
             }
         }
@@ -1597,7 +1882,7 @@ fn display_topology(x: &Connected) -> Result<Topology, String> {
         return Err("No display is available for Workspace recovery.".into());
     }
     topology.sort_unstable_by_key(|&(id, _)| id);
-    Ok(topology)
+    Ok(x11::without_mirrors(topology))
 }
 
 /// The tiling window manager running in this X11 session, if any, from the
@@ -1641,6 +1926,7 @@ mod tests {
             class: "browser".into(),
             title: "New tab".into(),
             seen,
+            normal: false,
         }
     }
 

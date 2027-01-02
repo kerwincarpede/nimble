@@ -8,8 +8,9 @@ import { liveWorkspaces, saveTiling, type NamedWorkspace, type WorkspaceEdit, ty
 import { workspaceLabels } from "../live-workspaces/labels";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { applyStyle, currentStyle, DEFAULT_STYLE, defaultModifier, HYPER, planStyle, type StyleChoice, type StyleContext } from "../live-workspaces/keyStyles";
-import type { KeyLayout, Platform } from "../runtime/types";
+import { sameArgs, type KeyLayout, type Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
+import { targetFor } from "../workspace/apps";
 import { tileLater } from "./dismissed";
 
 export const NUMBERED = ["1", "2", "3", "4"];
@@ -55,11 +56,11 @@ export function mainLeader(config: LeaderConfig | null): Leader | null {
 
 export function opens(item: MenuItem, app: InstalledApp): boolean {
   return item.type === "action" && Object.values(item.action.targets)
-    .some((target) => target.type === "app" && JSON.stringify(target.app) === JSON.stringify(app.app));
+    .some((target) => target.type === "app" && JSON.stringify(target.app) === JSON.stringify(app.app) && sameArgs(target.args, app.args));
 }
 
 export function sameApp(a: InstalledApp, b: InstalledApp): boolean {
-  return JSON.stringify(a.app) === JSON.stringify(b.app);
+  return JSON.stringify(a.app) === JSON.stringify(b.app) && sameArgs(a.args, b.args);
 }
 
 export function letterFor(apps: Record<string, InstalledApp>, app: InstalledApp): string | null {
@@ -80,7 +81,7 @@ export function suggestLetters(chosen: Record<string, InstalledApp>, apps: Insta
 export function appItem(key: string, app: InstalledApp, platform: Platform): MenuItem {
   const item = newItem("app", key, platform, app.name);
   if (item.type !== "action") return item;
-  return { ...item, action: { ...item.action, targets: { ...item.action.targets, [platform]: { type: "app", app: app.app } } } };
+  return { ...item, action: { ...item.action, targets: { ...item.action.targets, [platform]: targetFor(app) } } };
 }
 
 const typedNames = (names: string[]) => names.map((name, index) => name.trim() || String(index + 1));

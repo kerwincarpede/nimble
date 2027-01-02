@@ -65,7 +65,9 @@ pub(super) struct Desks {
     laid_out: BTreeSet<WindowId>,
     excluded_frames: BTreeMap<WindowId, Rect>,
     pending: BTreeMap<WindowId, u8>,
+    overlay_tries: BTreeMap<WindowId, (String, u8)>,
     sent: BTreeMap<WindowId, (String, crate::tiling::NewWindows)>,
+    recalled: BTreeSet<WindowId>,
     places: bool,
     fresh: BTreeMap<WindowId, Fresh>,
     /// The app of each known window, minimised ones included.
@@ -520,6 +522,7 @@ impl Desks {
             }
             self.last.retain(|_, history| !history.is_empty());
             self.pending.retain(|id, _| live.contains(id));
+            self.overlay_tries.retain(|id, _| live.contains(id));
         }
     }
 
@@ -643,9 +646,11 @@ impl Desks {
             || (self.reopen.on && self.reopen.ready);
         if !self.places {
             self.sent.clear();
+            self.recalled.clear();
             self.fresh.clear();
             return;
         }
+        let mut recalled = BTreeSet::new();
         let ids: Vec<&str> = self
             .config
             .named
@@ -667,11 +672,34 @@ impl Desks {
                     Some(workspace) => Some((w.id, (workspace, placement.windows))),
                     None => {
                         let workspace = self.recalled(w)?;
+                        recalled.insert(w.id);
                         Some((w.id, (workspace, crate::tiling::NewWindows::Every)))
                     }
                 }
             })
             .collect();
+        self.recalled = recalled;
+    }
+
+    pub fn waiting(
+        &self,
+        windows: &[Observed],
+        screens: &[Screen],
+        held: BTreeSet<WindowId>,
+        unshown: BTreeSet<WindowId>,
+    ) -> BTreeSet<WindowId> {
+        let hidden_by_rule = |id: &WindowId| {
+            !self.recalled.contains(id)
+                && windows
+                    .iter()
+                    .find(|window| window.id == *id)
+                    .and_then(|window| self.sent_to(window))
+                    .is_some_and(|desk| !self.is_selected(&desk, screens))
+        };
+        let unshown = unshown
+            .into_iter()
+            .filter(|id| !self.members.contains_key(id) && !hidden_by_rule(id));
+        held.into_iter().chain(unshown).collect()
     }
 
     /// The Workspace a rule sends a new window to. A rule for the app's first
@@ -1411,8 +1439,9 @@ impl Desks {
             _ => return Err("Unknown Workspace command.".into()),
         }
         .clone();
-        let screen = self.config.named[self.config.index(&name).unwrap()]
+        let screen = &self.config.named[self.config.index(&name).unwrap()]
             .screen(screens)
+            .cloned()
             .ok_or("No display is available.")?;
         let stay = command == "desk-send";
         let send = stay
@@ -1446,7 +1475,11 @@ impl Desks {
             if (transfer || (!stay && self.overlay(w)))
                 && !(self.laid_out.contains(&w.id)
                     && display_of(screens, w.frame).is_some_and(|here| here.id == screen.id))
-                && let Some(m) = move_to(w, screen, screens)
+                && let Some(m) = if transfer {
+                    move_to(w, screen, screens)
+                } else {
+                    self.overlay_move(w, screen, screens)
+                }
             {
                 if transfer && self.is_excluded(w.id) {
                     self.excluded_frames.insert(w.id, m.frame);
@@ -1576,7 +1609,39 @@ impl Desks {
         self.laid_out = windows;
     }
 
+    fn overlay_move(
+        &mut self,
+        window: &Observed,
+        target: &Screen,
+        screens: &[Screen],
+    ) -> Option<Move> {
+        let Some(movement) = move_to(window, target, screens) else {
+            self.overlay_tries.remove(&window.id);
+            return None;
+        };
+        let (display, tries) = self.overlay_tries.entry(window.id).or_default();
+        if *display != target.id {
+            *display = target.id.clone();
+            *tries = 0;
+        }
+        if *tries >= REHOME_ATTEMPTS {
+            return None;
+        }
+        *tries += 1;
+        Some(movement)
+    }
+
+    #[cfg(test)]
     pub fn follow(&mut self, screens: &[Screen], windows: &[Observed]) -> Vec<Move> {
+        self.follow_answering(screens, windows, &BTreeSet::new())
+    }
+
+    pub fn follow_answering(
+        &mut self,
+        screens: &[Screen],
+        windows: &[Observed],
+        stale: &BTreeSet<WindowId>,
+    ) -> Vec<Move> {
         if screens != self.previous_screens {
             for (id, name) in self.members.iter() {
                 let Some(desk) = self.config.index(name).map(|i| &self.config.named[i]) else {
@@ -1598,33 +1663,36 @@ impl Desks {
             self.previous_screens = screens.to_vec();
         }
         self.pending.retain(|id, _| !self.laid_out.contains(id));
+        let overlay_target = self
+            .config
+            .index(self.current())
+            .and_then(|i| self.config.named[i].screen(screens))
+            .cloned();
         let mut moves = Vec::new();
-        for w in windows {
-            let overlay = self.overlay(w);
-            let Some(name) = (if overlay {
-                Some(self.current())
-            } else if self.pending.contains_key(&w.id) {
-                self.members.get(&w.id).map(String::as_str)
-            } else {
-                None
-            }) else {
+        for w in windows.iter().filter(|w| !stale.contains(&w.id)) {
+            if self.overlay(w) {
+                if let Some(target) = &overlay_target {
+                    moves.extend(self.overlay_move(w, target, screens));
+                }
+                continue;
+            }
+            let Some(attempts) = self.pending.get_mut(&w.id) else {
                 continue;
             };
             let Some(target) = self
-                .config
-                .index(name)
+                .members
+                .get(&w.id)
+                .and_then(|name| self.config.index(name))
                 .and_then(|i| self.config.named[i].screen(screens))
             else {
                 continue;
             };
             let m = move_to(w, target, screens);
-            if !overlay && let Some(attempts) = self.pending.get_mut(&w.id) {
-                if m.is_none() || *attempts >= REHOME_ATTEMPTS {
-                    self.pending.remove(&w.id);
-                    continue;
-                }
-                *attempts += 1;
+            if m.is_none() || *attempts >= REHOME_ATTEMPTS {
+                self.pending.remove(&w.id);
+                continue;
             }
+            *attempts += 1;
             moves.extend(m);
         }
         moves

@@ -112,6 +112,12 @@ impl WindowAccess for Scripted {
         }
         Ok(())
     }
+    fn order_desk(&self, desk: &str, windows: &[u32]) -> Result<(), String> {
+        self.log
+            .borrow_mut()
+            .push(format!("order {windows:?} {desk}"));
+        Ok(())
+    }
     fn manages_desks(&self) -> bool {
         self.managed
     }
@@ -157,7 +163,11 @@ fn slot(item: &str, desk: Option<&str>) -> Placement {
 fn plan(desktop: Scripted, slots: &[Placement]) -> LayoutPlan<'_, BenchDesktop<Scripted>> {
     let routing = desktop.managed.into();
     LayoutPlan::Selected {
-        desktop: BenchDesktop { desktop, routing },
+        desktop: BenchDesktop {
+            desktop,
+            routing,
+            joined: Default::default(),
+        },
         displays: vec![Display {
             id: "screen".into(),
             name: "Main".into(),
@@ -452,21 +462,76 @@ fn a_folder_item_waits_for_its_own_window_and_never_takes_the_only_open_one() {
 }
 
 #[test]
-fn launch_joins_only_where_workspaces_are_managed_and_named() {
-    let named = [slot("code", Some(" Dev "))];
-    let loose = [slot("code", None)];
+fn windows_a_run_sends_end_up_in_their_saved_order_however_late_they_open() {
+    let titled = |title: &str, desk| Placement {
+        title: title.into(),
+        ..slot(title, desk)
+    };
+    let slots = [
+        titled("code", Some("Dev")),
+        titled("web", Some("Mail")),
+        titled("notes", Some(" Dev ")),
+        titled("closed", Some("Dev")),
+        titled("loose", None),
+    ];
+    let plan = plan(
+        Scripted {
+            managed: true,
+            windows: RefCell::new(vec![
+                (20, "web".into()),
+                (30, "notes".into()),
+                (40, "loose".into()),
+            ]),
+            ..Default::default()
+        },
+        &slots,
+    );
+    let LayoutPlan::Selected { desktop, .. } = &plan else {
+        unreachable!()
+    };
+    let mut late = LatePlacements::new(&plan, Platform::Macos, POLL);
+    for id in ["code", "web", "notes", "closed", "loose"] {
+        let launched = &ItemResult::HandedOff;
+        late.place(
+            &item(id, None),
+            launched,
+            Duration::ZERO,
+            Duration::ZERO,
+            || Ok(()),
+        );
+    }
+    desktop
+        .desktop
+        .windows
+        .borrow_mut()
+        .push((10, "code".into()));
+    late.finish(|| Ok(()), |_, _| {});
+    desktop.desktop.log.borrow_mut().clear();
+    let activations = Activations::default();
+    let (run, generation) = activations.start_switch_run(&bench(None, None)).unwrap();
+    let order = |id, cancelled| apply_desk_order(&activations, &plan, id, generation, cancelled);
+    assert_eq!(order(run.id, true), None);
+    assert_eq!(order(run.id + 1, false), None);
+    assert!(log(&plan).is_empty());
+    assert_eq!(order(run.id, false), None);
+    assert_eq!(log(&plan), ["order [10, 30] Dev"]);
+}
+
+#[test]
+fn launch_leaves_placement_with_the_manager_whether_or_not_the_bench_names_a_workspace() {
     let managed = || Scripted {
         managed: true,
         ..Default::default()
     };
-    let none = bench(None, None);
-    assert!(joins_desks(&none, &plan(managed(), &named)));
-    assert!(joins_desks(
-        &bench(None, Some("Main")),
-        &plan(managed(), &loose)
-    ));
-    assert!(!joins_desks(&none, &plan(managed(), &loose)));
-    assert!(!joins_desks(&none, &plan(Scripted::default(), &named)));
+    let unasked = || -> bool { panic!("the desktop says whether Nimble manages windows") };
+    for slots in [[slot("code", Some(" Dev "))], [slot("code", None)]] {
+        assert!(manager_places(&plan(managed(), &slots), unasked));
+        assert!(!manager_places(&plan(Scripted::default(), &slots), unasked));
+    }
+    for on in [false, true] {
+        let commands_only: LayoutPlan<'_, Scripted> = LayoutPlan::None;
+        assert_eq!(manager_places(&commands_only, || on), on);
+    }
 }
 
 #[test]
@@ -1147,7 +1212,7 @@ fn launch_shows_a_hidden_app_and_reopens_one_whose_windows_are_closed_or_unknown
     let menu_bar_only = apps::Presence::default();
     let closed = plan(Scripted::default(), &[]);
     assert!(back(&closed, Platform::Macos, IN_DOCK));
-    assert_eq!(requested.take(), [code_app()]);
+    assert_eq!(requested.take(), [(code_app(), Vec::new())]);
     assert_eq!(opened.0.take(), reopened);
     assert!(!back(&closed, Platform::Macos, menu_bar_only));
     assert!(!back(&closed, Platform::Linux, IN_DOCK));
@@ -1316,7 +1381,10 @@ fn the_home_folders_window_is_found_by_the_folders_real_name() {
 fn a_second_item_for_an_app_the_run_has_opened_waits_for_its_own_window() {
     let mail = item("mail", None);
     let docs = item("docs", None);
-    let run = |running: bool, requested: &mut Vec<AppId>, item: &Action, switch: bool| {
+    let run = |running: bool,
+               requested: &mut crate::workspace::activation::RequestedApps,
+               item: &Action,
+               switch: bool| {
         let opened = Opened::default();
         let result = if switch {
             execute_switch_action(

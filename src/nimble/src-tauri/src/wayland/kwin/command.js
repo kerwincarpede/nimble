@@ -6,8 +6,15 @@ function find(id) {
 
 function place(window, frame) {
   if (window.tile) window.tile = null;
-  if (window.maximizeMode) window.setMaximize(false, false);
+  if (window.maximizeMode !== 0) window.setMaximize(false, false);
   window.frameGeometry = frame;
+}
+
+function minimise(window, minimised) {
+  window.minimized = minimised;
+  open
+    .filter((own) => own.transientFor && number(own.transientFor) === number(window))
+    .forEach((own) => minimise(own, minimised));
 }
 
 function activate(window) {
@@ -33,7 +40,7 @@ for (const step of steps) {
     window.keepAbove = true;
   }
   if (step.frame) place(window, step.frame);
-  if (step.minimised !== undefined) window.minimized = step.minimised;
+  if (step.minimised !== undefined) minimise(window, step.minimised);
   if (step.focus) activate(window);
   if (step.handBack && ownSurface(workspace.activeWindow) && !window.minimized && here(window)) {
     workspace.activeWindow = window;

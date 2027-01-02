@@ -79,10 +79,26 @@ export function restorable(profile: Profile): boolean {
   return (profile.layouts ?? []).some((layout) => layout.placements.length > 0) || !!profile.waylandCommand;
 }
 
-function savedLinks(items: MenuItem[], found = new Set<string>()): ReadonlySet<string> {
+type BenchCut = Extract<MenuItem, { type: "workspace" }>;
+
+export function benchLost({ profileId }: BenchCut, profiles: readonly Profile[]): boolean {
+  return !!profileId.trim() && !profiles.some(({ id }) => id === profileId);
+}
+
+export function layoutMissing({ mode, profileId }: BenchCut, profiles: readonly Profile[]): Profile | undefined {
+  return mode === "restore" ? profiles.find((profile) => profile.id === profileId && !restorable(profile)) : undefined;
+}
+
+const benchRef = (profileId: string) => `bench ${profileId}`;
+const layoutRef = (profileId: string) => `layout ${profileId}`;
+
+function savedRefs(items: MenuItem[], found = new Set<string>()): ReadonlySet<string> {
   for (const item of items) {
-    if (item.type === "submenu") savedLinks(item.items, found);
-    else if (item.type === "action") for (const platform of PLATFORMS) {
+    if (item.type === "submenu") savedRefs(item.items, found);
+    else if (item.type === "workspace") {
+      found.add(benchRef(item.profileId));
+      if (item.mode === "restore") found.add(layoutRef(item.profileId));
+    } else if (item.type === "action") for (const platform of PLATFORMS) {
       const target = item.action.targets[platform];
       if (target.type === "url" || target.type === "urls") found.add(JSON.stringify(target));
     }
@@ -91,7 +107,7 @@ function savedLinks(items: MenuItem[], found = new Set<string>()): ReadonlySet<s
 }
 
 export function menuProblem(items: MenuItem[], profiles?: readonly Profile[], saved: MenuItem[] = []): string | null {
-  return itemsProblem(items, profiles, savedLinks(saved));
+  return itemsProblem(items, profiles, savedRefs(saved));
 }
 
 const CHOOSE_A_SNIPPET = "Choose a snippet for this key.";
@@ -104,7 +120,7 @@ export function notSaved(reason: string): string {
   return `Not saved${wantsSnippet(reason) ? "." : ":"} ${reason}`;
 }
 
-function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefined, links: ReadonlySet<string>): string | null {
+function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefined, saved: ReadonlySet<string>): string | null {
   const seen = new Set<string>();
   for (const item of items) {
     const keyProblem = menuKeyProblem(item.key);
@@ -113,7 +129,7 @@ function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefine
     seen.add(item.key);
     if (item.type === "submenu") {
       if (!item.label.trim()) return "Give the menu a label.";
-      const nested = itemsProblem(item.items, profiles, links);
+      const nested = itemsProblem(item.items, profiles, saved);
       if (nested) return nested;
     } else if (item.type === "bench" || item.type === "snippets") {
       if (!item.label.trim()) return "Give the action a label.";
@@ -124,11 +140,9 @@ function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefine
       if (!item.label.trim()) return "Give the action a label.";
       if (!item.profileId.trim()) return `${item.label}: choose a Bench.`;
       if (profiles) {
-        const profile = profiles.find(({ id }) => id === item.profileId);
-        if (!profile) return `${item.label}: its Bench was removed. Choose another one.`;
-        if (item.mode === "restore" && !restorable(profile)) {
-          return `${item.label}: ${profile.name} has no window layout to rearrange. Add one in Benches, or choose Launch.`;
-        }
+        if (benchLost(item, profiles) && !saved.has(benchRef(item.profileId))) return `${item.label}: its Bench was removed. Choose another one.`;
+        const bare = layoutMissing(item, profiles);
+        if (bare && !saved.has(layoutRef(item.profileId))) return `${item.label}: ${bare.name} has no window layout to rearrange. Add one in Benches, or choose Launch.`;
       }
     } else if (!item.action.label.trim()) {
       return "Give the action a label.";
@@ -139,7 +153,7 @@ function itemsProblem(items: MenuItem[], profiles: readonly Profile[] | undefine
         if (urls.some((url) => /^raycast:/i.test(url) && !/^raycast:\/\/[^/?#\s]/i.test(url))) {
           return "Paste the full Raycast deeplink.";
         }
-        const problem = targetProblem(target, platform, links.has(JSON.stringify(target)));
+        const problem = targetProblem(target, platform, saved.has(JSON.stringify(target)));
         if (problem) return `${item.action.label} on ${PLATFORM_NAMES[platform]}: ${problem}`;
       }
     }

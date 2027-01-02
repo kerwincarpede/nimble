@@ -89,6 +89,9 @@ impl Desktop for FakeDesktop {
         self.0.lock().unwrap().focused = id;
         Ok(())
     }
+    fn front_to_back(&self, ids: &[WindowId]) -> Vec<WindowId> {
+        ids.to_vec()
+    }
     fn pointer(&self) -> Option<(i32, i32)> {
         self.0.lock().unwrap().pointer
     }
@@ -264,6 +267,33 @@ fn focus_at_edge(criterion: &mut Criterion) {
         assert_eq!(state.lock().unwrap().focused, 1);
         group.bench_function(BenchmarkId::from_parameter(count), |b| {
             b.iter(|| tiler.action(black_box(edge), &screens, &config));
+        });
+    }
+    group.finish();
+}
+
+fn focus_under_float(criterion: &mut Criterion) {
+    let screens = [screen()];
+    let config = TilingConfig::default();
+    let mut group = criterion.benchmark_group("focus-under-float");
+    for count in [10, 50, 200] {
+        let (mut tiler, state) = settled_tiler(count, &config, None);
+        let tick = |tiler: &mut Tiler| {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .expect("check the benchmark windows");
+        };
+        tiler
+            .action(Action::Float, &screens, &config)
+            .expect("float a benchmark window");
+        tick(&mut tiler);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                for id in [2, 3] {
+                    state.lock().unwrap().focused = id;
+                    tick(&mut tiler);
+                }
+            });
         });
     }
     group.finish();
@@ -882,6 +912,7 @@ criterion_group!(
     window_actions,
     window_move_with_full_history,
     focus_at_edge,
+    focus_under_float,
     scrolling_focus,
     layout_focus,
     workspace_switch,

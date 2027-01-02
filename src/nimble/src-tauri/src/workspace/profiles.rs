@@ -6,11 +6,12 @@ use serde_json::Value;
 use crate::runtime::{
     action::{Action, CommandSpec, Target},
     config::{ConfigError, ConfigStore},
+    edits::apply_edits,
 };
 
 use crate::tiling::tree::Mode;
 
-use super::layout::{self, Rect, SavedLayout, same_display_areas};
+use super::layout::{self, SavedLayout};
 
 const NAMESPACE: &str = "workspace";
 
@@ -385,76 +386,6 @@ fn preserve_unknown(
     };
     let previous = project().map_err(|error| ConfigError::Invalid(error.to_string()))?;
     Ok(apply_edits(&raw, &previous, edited))
-}
-
-fn apply_edits(
-    raw: &serde_json::Value,
-    previous: &serde_json::Value,
-    edited: serde_json::Value,
-) -> serde_json::Value {
-    use serde_json::Value;
-    if *previous == edited {
-        return raw.clone();
-    }
-    match (raw, previous, edited) {
-        (Value::Object(raw), Value::Object(previous), Value::Object(edited)) => {
-            let mut result = raw.clone();
-            for key in previous.keys().filter(|key| !edited.contains_key(*key)) {
-                result.remove(key);
-            }
-            for (key, value) in edited {
-                let old = previous.get(&key);
-                if old != Some(&value) {
-                    let value = match (raw.get(&key), old) {
-                        (Some(raw), Some(old)) => apply_edits(raw, old, value),
-                        _ => value,
-                    };
-                    result.insert(key, value);
-                }
-            }
-            Value::Object(result)
-        }
-        (Value::Array(raw), Value::Array(previous), Value::Array(edited)) => Value::Array(
-            edited
-                .into_iter()
-                .map(|entry| {
-                    let old = previous.iter().position(|old| same_entry(&entry, old));
-                    match old.and_then(|i| raw.get(i).zip(previous.get(i))) {
-                        Some((raw, previous)) => apply_edits(raw, previous, entry),
-                        None => entry,
-                    }
-                })
-                .collect(),
-        ),
-        (_, _, edited) => edited,
-    }
-}
-
-fn same_entry(entry: &serde_json::Value, old: &serde_json::Value) -> bool {
-    if let Some(id) = entry.get("id") {
-        return old.get("id") == Some(id);
-    }
-    fn topology(value: &serde_json::Value) -> Option<std::collections::BTreeSet<&str>> {
-        value
-            .get("displays")?
-            .as_array()?
-            .iter()
-            .map(serde_json::Value::as_str)
-            .collect()
-    }
-    let areas = |value: &serde_json::Value| {
-        value.get("displayWorkAreas").map_or_else(
-            || Some(BTreeMap::new()),
-            |value| serde_json::from_value::<BTreeMap<String, Rect>>(value.clone()).ok(),
-        )
-    };
-    entry
-        .get("platform")
-        .is_some_and(|platform| old.get("platform") == Some(platform))
-        && topology(entry).is_some_and(|displays| topology(old).as_ref() == Some(&displays))
-        && areas(entry)
-            .zip(areas(old))
-            .is_some_and(|(left, right)| same_display_areas(&left, &right))
 }
 
 #[cfg(test)]

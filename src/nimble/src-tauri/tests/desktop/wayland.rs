@@ -262,6 +262,67 @@ pub fn tiled(shell: &dyn Shell, nimble: &Nimble, count: usize) -> Result<Vec<Fra
     )
 }
 
+fn side_by_side(shell: &dyn Shell, nimble: &Nimble) -> Result<([String; 2], Vec<Frame>), String> {
+    let mut names = numbers(2);
+    let frames = tiled(shell, nimble, 2)?;
+    if frames[0].x > frames[1].x {
+        names.reverse();
+    }
+    let frames = self::frames(shell, &names)?;
+    let [left, right] = <[String; 2]>::try_from(names).map_err(|_| "Two windows are needed.")?;
+    Ok(([left, right], frames))
+}
+
+pub fn desktop_keys(
+    shell: &dyn Shell,
+    tile_left: fn(&str) -> Result<(), String>,
+    maximise: fn(&str, bool) -> Result<(), String>,
+) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    let (names, before) = side_by_side(shell, &nimble)?;
+    shell.focus(&names[1])?;
+    wait_until("the right window has focus", || {
+        Ok(shell.require(&names[1])?.focused)
+    })?;
+    tile_left(&names[1])?;
+    std::thread::sleep(Duration::from_millis(500));
+    settled(shell, &names, "the window goes back to its tile", |now| {
+        now == before.as_slice()
+    })?;
+    maximise(&names[1], true)?;
+    std::thread::sleep(Duration::from_millis(500));
+    settled(shell, &names, "only the right window is maximised", |now| {
+        now[0] == before[0] && now[1].width > before[0].width + before[1].width / 2
+    })?;
+    maximise(&names[1], false)?;
+    settled(shell, &names, "the window is back on its tile", |now| {
+        now == before.as_slice()
+    })
+    .map(drop)
+}
+
+type Drag = fn((i32, i32), (i32, i32)) -> Result<(), String>;
+
+pub fn border_drag(shell: &dyn Shell, beyond: i32, drag: Drag) -> Result<(), String> {
+    const BY: i32 = 120;
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    let (names, before) = side_by_side(shell, &nimble)?;
+    std::thread::sleep(Duration::from_millis(1500));
+    shell.focus(&names[0])?;
+    let left = before[0];
+    let edge = (left.x + left.width + beyond, left.y + left.height / 2);
+    drag(edge, (edge.0 - BY, edge.1))?;
+    settled(shell, &names, "the neighbour takes the space", |now| {
+        let taken = left.width - now[0].width;
+        (BY / 2..=BY + 10).contains(&taken)
+            && (now[1].width - before[1].width - taken).abs() <= 4
+            && apart(now)
+    })
+    .map(drop)
+}
+
 pub fn pointer_follows_focus(shell: &dyn Shell) -> Result<(), String> {
     let nimble = Nimble::start_tiling("pointer = { followsFocus = \"window\" }\n", false)?;
     let _windows = nimble.open_shell_windows(shell, 2)?;
@@ -456,6 +517,186 @@ pub fn switching(shell: &dyn Shell) -> Result<(), String> {
         return Err("Switching Workspaces showed a window you had hidden.".into());
     }
     Ok(())
+}
+
+pub fn full_screen_switch(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_shell_windows(shell, 3)?;
+    tiled(shell, &nimble, 3)?;
+    let covering = title(3);
+    let whole = |frame: Frame| frame.x == 0 && frame.y == 0 && frame.width == DISPLAY_WIDTH;
+    windows.tell("fullscreen 3 on")?;
+    let tiles = settled(
+        shell,
+        &numbers(2),
+        "window 3 covers the display and the others share it",
+        |now| {
+            now[0].height.abs_diff(now[1].height) <= TOLERANCE
+                && now[0].width > DISPLAY_WIDTH / 3
+                && shell.require(&covering).is_ok_and(|seen| whole(seen.frame))
+        },
+    )?;
+    shell.focus(&covering)?;
+    for _ in 0..2 {
+        nimble.cli(&["workspace-switch", "2"])?;
+        wait_until("Workspace 2 hides the full screen window too", || {
+            all_hidden(shell, &numbers(3))
+        })
+        .map_err(|error| explain(shell, &error))?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        wait_until("window 3 is back in full screen with the keyboard", || {
+            let seen = shell.require(&covering)?;
+            Ok(!seen.hidden && seen.focused && whole(seen.frame))
+        })
+        .map_err(|error| explain(shell, &error))?;
+        settled(shell, &numbers(2), "the others keep their tiles", |now| {
+            now.iter()
+                .zip(&tiles)
+                .all(|(now, before)| now.near(*before, TOLERANCE))
+        })?;
+        if !whole(shell.require(&covering)?.frame) {
+            return Err(explain(shell, "Window 3 left full screen."));
+        }
+    }
+    windows.tell("fullscreen 3 off")?;
+    tiled(shell, &nimble, 3).map(drop)
+}
+
+pub fn dialogs_follow_their_app(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_shell_windows(shell, 2)?;
+    tiled(shell, &nimble, 2)?;
+    let dialog = title(3);
+    windows.tell("open-dialog 1")?;
+    wait_until("the dialog opens", || Ok(shell.find(&dialog)?.is_some()))?;
+    let names = numbers(3);
+    let before = settled(shell, &names, "the dialog settles", |now| now.len() == 3)?;
+    for _ in 0..3 {
+        nimble.cli(&["workspace-switch", "2"])?;
+        wait_until("the dialog hides with its app", || {
+            all_hidden(shell, &names)
+        })
+        .map_err(|error| explain(shell, &error))?;
+        nimble.cli(&["workspace-switch", "1"])?;
+        settled(shell, &names, "the dialog is back in its place", |now| {
+            now.iter()
+                .zip(&before)
+                .all(|(now, before)| now.near(*before, TOLERANCE))
+        })?;
+    }
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("the dialog hides again", || all_hidden(shell, &names))?;
+    nimble.stop()?;
+    wait_until("quitting shows the dialog too", || all_shown(shell, &names))
+        .map_err(|error| explain(shell, &error))
+}
+
+fn stays_above_tiles(shell: &dyn Shell, above: &str, tiles: usize) -> Result<(), String> {
+    for _ in 0..2 {
+        for number in 1..=tiles {
+            let tile = shell.require(&title(number))?.frame;
+            let over = shell.require(above)?.frame;
+            let covered = |point: i32, start: i32, length: i32| {
+                (start - 8..start + length + 8).contains(&point)
+            };
+            let (x, y) = [
+                (tile.x + 20, tile.y + tile.height - 20),
+                (tile.x + tile.width - 20, tile.y + tile.height - 20),
+                (tile.x + 20, tile.y + tile.height / 2),
+                (tile.x + tile.width - 20, tile.y + tile.height / 2),
+            ]
+            .into_iter()
+            .find(|(x, y)| !covered(*x, over.x, over.width) || !covered(*y, over.y, over.height))
+            .ok_or_else(|| explain(shell, &format!("{above} covers all of a tile.")))?;
+            shell.click((x, y))?;
+            if !overlap(tile, over) {
+                continue;
+            }
+            wait_until(&format!("{above} stays above {}", title(number)), || {
+                let order = shell.stacking()?;
+                let at = |title: &str| order.iter().position(|seen| seen == title);
+                Ok(at(above).is_some() && at(above) < at(&self::title(number)))
+            })
+            .map_err(|error| explain(shell, &error))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn dialogs_stay_above_tiles(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let windows = nimble.open_shell_windows(shell, 2)?;
+    tiled(shell, &nimble, 2)?;
+    let dialog = title(3);
+    windows.tell("open-dialog 1")?;
+    wait_until("the dialog opens", || Ok(shell.find(&dialog)?.is_some()))?;
+    settled(shell, &numbers(3), "the dialog settles", |now| {
+        now.len() == 3
+    })?;
+    stays_above_tiles(shell, &dialog, 2)
+}
+
+pub fn main_window_stays_above_tiles(shell: &dyn Shell) -> Result<(), String> {
+    const MAIN: &str = "Nimble";
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    tiled(shell, &nimble, 2)?;
+    nimble.cli(&["toggle-nimble"])?;
+    wait_until("Nimble opens as a window above the tiles", || {
+        Ok(shell.find(MAIN)?.is_some_and(|seen| !seen.hidden)
+            && shell.floats(MAIN)?
+            && shell.stacking()?.first().is_some_and(|top| top == MAIN))
+    })
+    .map_err(|error| explain(shell, &error))?;
+    shell.move_to(
+        MAIN,
+        Frame {
+            x: 300,
+            y: 100,
+            width: 680,
+            height: 420,
+        },
+    )?;
+    settled(shell, &[MAIN.to_owned()], "Nimble settles", |now| {
+        now.len() == 1
+    })?;
+    stays_above_tiles(shell, MAIN, 2)?;
+    nimble.cli(&["disable"])?;
+    wait_until("turning management off tiles Nimble again", || {
+        Ok(!shell.floats(MAIN)? && shell.marks(MAIN)? == 0)
+    })
+    .map_err(|error| explain(shell, &error))
+}
+
+pub fn unplugged_display(
+    shell: &dyn Shell,
+    second_display: fn(bool) -> Result<(), String>,
+) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    tiled(shell, &nimble, 2)?;
+    let names = numbers(2);
+    let mut frame = shell.require(&title(2))?.frame;
+    frame.x = DISPLAY_WIDTH + 120;
+    shell.move_to(&title(2), frame)?;
+    settled(shell, &names, "each window fills its own display", |now| {
+        now[0].x < DISPLAY_WIDTH && now[1].x >= DISPLAY_WIDTH && now[1].width > 900
+    })?;
+    second_display(false)?;
+    let moved = wait_until("both windows are on the display that is left", || {
+        Ok(names
+            .iter()
+            .map(|name| {
+                let seen = shell.require(name)?;
+                Ok(!seen.hidden && seen.frame.x < DISPLAY_WIDTH && !shell.is_elsewhere(name)?)
+            })
+            .collect::<Result<Vec<bool>, String>>()?
+            .into_iter()
+            .all(|here| here))
+    })
+    .map_err(|error| explain(shell, &error));
+    second_display(true)?;
+    moved
 }
 
 pub fn elsewhere(shell: &dyn Shell) -> Result<(), String> {

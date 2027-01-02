@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
+import { targetFor, type AppWithArgs } from "./apps";
+import { newAddDraft, type AddDraft } from "./addDraft";
 import { addKinds, type AddKind } from "./profile";
 import { runtime } from "../runtime/api";
 import { AppPicker, FolderInput } from "../runtime/TargetFields";
-import { addressProblem, newShellCommand, unavailableTargets, unquoted, type Action, type AppId, type Platform, type Target } from "../runtime/types";
+import { addressProblem, newShellCommand, unavailableTargets, unquoted, type Action, type Platform, type Target } from "../runtime/types";
 
 function addChoices(platform: Platform) {
   const manager = fileManager(platform);
@@ -76,20 +78,21 @@ export function AddMenu({ onChoose, label = "Add" }: { onChoose: (kind: AddKind)
 
 interface AdderProps {
   kind: AddKind;
-  taken: AppId[];
+  draft?: AddDraft;
+  onDraft?: (update: (draft: AddDraft) => AddDraft) => void;
+  taken: AppWithArgs[];
   onAdd: (action: Action) => void;
   onAddMany?: (actions: Action[]) => void;
   onClose: () => void;
   bare?: boolean;
 }
 
-export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: AdderProps) {
+export function Adder({ kind, draft, onDraft, taken, onAdd, onAddMany, onClose, bare = false }: AdderProps) {
   const { platform } = useHost();
   const ids = useId();
-  const [path, setPath] = useState("");
-  const [url, setUrl] = useState("");
-  const [name, setName] = useState("");
-  const [command, setCommand] = useState(newShellCommand());
+  const [ownDraft, setOwnDraft] = useState(newAddDraft);
+  const { path, url, name, command } = draft ?? ownDraft;
+  const change = (next: Partial<AddDraft>) => (onDraft ?? setOwnDraft)((current) => ({ ...current, ...next }));
   const [problem, setProblem] = useState<string | null>(null);
   const toAction = (label: string, target: Target): Action => ({ id: crypto.randomUUID(), label, targets: { ...unavailableTargets(), [platform]: target } });
   const add = (label: string, target: Target) => onAdd(toAction(label, target));
@@ -103,8 +106,8 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
 
   if (kind === "app") {
     return <AppPicker bare={bare} platform={platform} title={onAddMany ? "Choose apps" : "Choose an app"} taken={taken} onClose={onClose}
-      onPick={(label, app) => add(label, { type: "app", app })}
-      onPickMany={onAddMany ? (apps) => onAddMany(apps.map(({ name, app }) => toAction(name, { type: "app", app }))) : undefined} />;
+      onPick={(label, app, args) => add(label, targetFor({ app, args }))}
+      onPickMany={onAddMany ? (apps) => onAddMany(apps.map((app) => toAction(app.name, targetFor(app)))) : undefined} />;
   }
   if (kind === "folder") {
     const submit = (event: FormEvent) => {
@@ -118,7 +121,7 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
         <div className="row">
           <button type="button" className="btn" autoFocus data-autofocus onClick={() => runtime({ kind: "pickFolder" }).then((picked) => {
             if (!picked) return;
-            setPath(picked);
+            change({ path: picked });
             setProblem(null);
           }).catch((e: unknown) => setProblem(String(e)))}>
             <Icon name="folder" />
@@ -130,13 +133,13 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
           <div className="field">
             <label htmlFor={`${ids}-path`}>Folder</label>
             <input id={`${ids}-path`} type="text" className="mono" value={path} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder={platform === "windows" ? "C:\\Users\\you\\Projects" : "~/Projects"} autoComplete="off" spellCheck={false} onChange={(e) => {
-              setPath(unquoted(e.target.value, platform));
+              change({ path: unquoted(e.target.value, platform) });
               setProblem(null);
             }} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-name`}>Name</label>
-            <input id={`${ids}-name`} type="text" value={name} placeholder="Projects" autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            <input id={`${ids}-name`} type="text" value={name} placeholder="Projects" autoComplete="off" onChange={(e) => change({ name: e.target.value })} />
           </div>
         </div>
         <div className="row">
@@ -165,13 +168,13 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
           <div className="field">
             <label htmlFor={`${ids}-url`}>Address</label>
             <input id={`${ids}-url`} type="url" className="mono" value={url} aria-invalid={!!(issue ?? problem)} aria-describedby={issue ?? problem ? `${ids}-problem` : undefined} placeholder="https://linear.app/acme" autoComplete="off" spellCheck={false} autoFocus data-autofocus onChange={(e) => {
-              setUrl(e.target.value);
+              change({ url: e.target.value });
               setProblem(null);
             }} />
           </div>
           <div className="field">
             <label htmlFor={`${ids}-name`}>Name</label>
-            <input id={`${ids}-name`} type="text" value={name} placeholder="Linear" autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            <input id={`${ids}-name`} type="text" value={name} placeholder="Linear" autoComplete="off" onChange={(e) => change({ name: e.target.value })} />
           </div>
         </div>
         {(issue ?? problem) && <p className="msg bad" role="alert" id={`${ids}-problem`}>{issue ?? problem}</p>}
@@ -193,18 +196,18 @@ export function Adder({ kind, taken, onAdd, onAddMany, onClose, bare = false }: 
       <div className="field">
         <label htmlFor={`${ids}-cmd`}>Command</label>
         <textarea id={`${ids}-cmd`} value={command.mode === "shell" ? command.script : ""} aria-invalid={!!problem} aria-describedby={problem ? `${ids}-problem` : undefined} placeholder="docker compose up" spellCheck={false} autoFocus data-autofocus onChange={(e) => {
-          setCommand({ ...newShellCommand(e.target.value), cwd: command.cwd });
+          change({ command: { ...newShellCommand(e.target.value), cwd: command.cwd } });
           setProblem(null);
         }} />
       </div>
       <div className="adder-grid">
         <div className="field">
           <label htmlFor={`${ids}-cwd`}>Run in folder (optional)</label>
-          <FolderInput id={`${ids}-cwd`} label="the folder to run in" value={command.cwd ?? ""} placeholder="~/Projects/app" onChange={(cwd) => setCommand({ ...command, cwd: cwd || null })} />
+          <FolderInput id={`${ids}-cwd`} label="the folder to run in" value={command.cwd ?? ""} placeholder="~/Projects/app" onChange={(cwd) => change({ command: { ...command, cwd: cwd || null } })} />
         </div>
         <div className="field">
           <label htmlFor={`${ids}-name`}>Name</label>
-          <input id={`${ids}-name`} type="text" value={name} placeholder="Start services" autoComplete="off" onChange={(e) => setName(e.target.value)} />
+          <input id={`${ids}-name`} type="text" value={name} placeholder="Start services" autoComplete="off" onChange={(e) => change({ name: e.target.value })} />
         </div>
       </div>
       <div className="row">

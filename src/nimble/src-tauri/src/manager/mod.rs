@@ -390,6 +390,7 @@ struct State {
     tiled: usize,
     tiling_error: Option<String>,
     shortcut_error: Option<String>,
+    service_key_error: Option<String>,
     command_error: Option<String>,
     key_registration: command_log::Code,
     key_action_error: Option<String>,
@@ -522,7 +523,8 @@ impl State {
             "pointerUnavailable":self.pointer_moves.as_ref().err(),
             "permission":if env.supported {Some(env.permission)} else {None},"access":Access::current().code(),
             "enabled":self.requested,"ownership":self.ownership(),"conflict":self.conflict,
-            "shortcutError":self.shortcut_error,"keyActionError":self.key_action_error,"paused":self.paused,"tiledWindows":self.tiled,"tilingError":self.tiling_error,
+            "shortcutError":self.shortcut_error,"serviceKeyError":self.service_key_error,
+            "keyActionError":self.key_action_error,"paused":self.paused,"tiledWindows":self.tiled,"tilingError":self.tiling_error,
             "recoveryError":self.isolation_recovery_error.as_ref().or(self.recovery_error.as_ref()),
             "pendingExclusionReleases":self.pending_exclusion_releases,
             "deskMode":mode,"deskFallbackReason":self.isolation_reason,
@@ -744,6 +746,7 @@ impl Manager {
                 tiled: 0,
                 tiling_error: None,
                 shortcut_error: None,
+                service_key_error: None,
                 command_error: None,
                 key_registration: command_log::Code::Idle,
                 key_action_error: None,
@@ -1307,6 +1310,40 @@ impl Manager {
         Ok(())
     }
 
+    /// Puts a Bench's windows in their saved order within a Workspace.
+    fn order_bench(
+        &self,
+        workspace: &str,
+        identify: impl FnOnce(&mut crate::tiling::Tiler) -> Vec<crate::tiling::WindowId>,
+    ) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        if state.ownership() != Ownership::Manager {
+            return Err(state.ownership().code().into());
+        }
+        if !state.tiling() || state.workspace_edit_pending {
+            return Err(if state.paused {
+                "Window management is paused.".into()
+            } else {
+                "Window management isn't ready.".into()
+            });
+        }
+        let screens = state.screens().to_vec();
+        let mut tiler = self.tiler.lock().unwrap();
+        tiler.set_desks(state.desks.view(&screens));
+        let ids = identify(&mut tiler);
+        if !tiler.order_windows(workspace, &ids)? {
+            return Ok(());
+        }
+        save_layout(&mut tiler, &state, &screens, "");
+        state.revision += 1;
+        drop((tiler, state));
+        self.finish(Finish {
+            announce: None,
+            wake: true,
+        });
+        Ok(())
+    }
+
     fn finish(&self, closing: Finish) {
         self.announce_layout(closing.announce);
         self.notify_changed();
@@ -1711,9 +1748,11 @@ impl Manager {
         config: &crate::tiling::TilingConfig,
     ) {
         let isolation = &state.isolation;
-        let mut sent = state.desks.sent_to_hide(&tiler.observed, screens, |id| {
-            isolation.parked_frame(id).is_some()
-        });
+        let mut sent = state
+            .desks
+            .sent_to_hide(&tiler.with_full_screen(), screens, |id| {
+                isolation.parked_frame(id).is_some()
+            });
         let stale = tiler.desktop().stale();
         sent.retain(|(id, ..)| !stale.contains(id));
         if sent.is_empty() {
@@ -1723,7 +1762,7 @@ impl Manager {
         for (id, display, movement) in sent {
             by_display.entry(display).or_default().push((id, movement));
         }
-        let candidates = tiler.isolation_candidates(config);
+        let candidates = tiler.isolation_candidates(config, screens);
         let view = state.desks.view(screens);
         for (display, windows) in by_display {
             if !windows
@@ -1777,7 +1816,7 @@ impl Manager {
         } else if state.isolation.visible_inactive_windows(
             topology,
             &view,
-            &tiler.isolation_candidates(&state.tiling_config),
+            &tiler.isolation_candidates(&state.tiling_config, screens),
         ) {
             Some(
                 "An inactive Workspace has a visible window. Switch to its Workspace to reconcile."
@@ -2500,8 +2539,9 @@ impl Manager {
             tiler.set_parked(&state.isolation);
         }
         desks.prune(known_windows);
-        desks.update_exclusions(&tiler.observed, &effective_config);
-        desks.update_placements(&tiler.observed, &effective_config);
+        let windows = tiler.with_full_screen().into_owned();
+        desks.update_exclusions(&windows, &effective_config);
+        desks.update_placements(&windows, &effective_config);
         desks.set_laid_out(tiler.windows_in_strips());
         let focused = tiler.focused();
         if bench
@@ -2514,12 +2554,18 @@ impl Manager {
         {
             return Err("Excluded · not positioned".into());
         }
-        desks.observe_with_mode(
+        let waiting = desks.waiting(
             &tiler.observed,
-            focused,
+            &screens,
+            tiler.held_newcomers(),
+            tiler.unshown(),
+        );
+        desks.observe_with_mode(
+            &windows,
+            focused.or_else(|| tiler.focused_full_screen()),
             &screens,
             topology.is_some(),
-            &tiler.held_newcomers(),
+            &waiting,
         );
         if bench
             && sent.is_some_and(|id| {
@@ -2561,7 +2607,7 @@ impl Manager {
                 command,
                 target,
                 no_wrap,
-                &tiler.observed,
+                &windows,
                 sent.or(focused),
                 &screens,
             ),
@@ -2569,7 +2615,7 @@ impl Manager {
                 let Some(desk) = desks.member(window).map(str::to_owned) else {
                     return Ok(DeskOutcome::Done);
                 };
-                desks.switch_to_window(&desk, window, &tiler.observed, &screens)
+                desks.switch_to_window(&desk, window, &windows, &screens)
             }
             _ => {
                 let wanted = |window: &crate::tiling::Observed| match request {
@@ -2623,19 +2669,26 @@ impl Manager {
                     }));
                 }
                 let desk = desk.to_owned();
-                desks.switch_to_window(&desk, window, &tiler.observed, &screens)
+                desks.switch_to_window(&desk, window, &windows, &screens)
             }
         }?;
-        let Some(switch) = switch else {
+        let Some(mut switch) = switch else {
             return Ok(DeskOutcome::Done);
         };
+        switch
+            .moves
+            .retain(|movement| tiler.observed.iter().any(|window| window.id == movement.id));
         if _layout_change.is_none() {
             _layout_change = tiler.desktop().layout_change();
         }
-        let mut overlay_error = None;
+        let (overlay_moves, transfers) = switch
+            .moves
+            .iter()
+            .copied()
+            .partition::<Vec<_>, _>(|movement| desks.member(movement.id).is_none());
         if let Some(topology) = &topology {
             let view = desks.view(&screens);
-            let candidates = tiler.isolation_candidates(&effective_config);
+            let candidates = tiler.isolation_candidates(&effective_config, &screens);
             if sent.is_some_and(|id| {
                 !desks.is_excluded(id) && !candidates.iter().any(|window| window.id == id)
             }) {
@@ -2694,27 +2747,21 @@ impl Manager {
                 .copied()
                 .collect::<Vec<_>>();
             tiler.record_transfers(&transferred);
-            let overlay_moves = switch
-                .moves
-                .iter()
-                .filter(|movement| !view.members.contains_key(&movement.id))
-                .copied()
-                .collect::<Vec<_>>();
-            if let Err(error) = tiler.place(&overlay_moves, &screens) {
-                overlay_error = Some(match tiler.undo(&overlay_moves) {
-                    Ok(()) => error,
-                    Err(undo) => format!(
-                        "{error} Could not undo the transfer: {undo} Choose Bring all windows back to retry recovery."
-                    ),
-                });
-            }
-        } else if let Err(error) = tiler.place(&switch.moves, &screens) {
-            return match tiler.undo(&switch.moves) {
+        } else if let Err(error) = tiler.place(&transfers, &screens) {
+            return match tiler.undo(&transfers) {
                 Ok(()) => Err(error),
                 Err(undo) => Err(format!(
                     "{error} Could not undo the transfer: {undo} Choose Bring all windows back to retry recovery."
                 )),
             };
+        }
+        let stale = tiler.desktop().stale();
+        let overlay_moves = overlay_moves
+            .into_iter()
+            .filter(|movement| !stale.contains(&movement.id))
+            .collect::<Vec<_>>();
+        if tiler.place(&overlay_moves, &screens).is_err() {
+            let _ = tiler.undo(&overlay_moves);
         }
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         self.bar_rows.show_early(|| desks.bar_rows(&screens));
@@ -2739,7 +2786,7 @@ impl Manager {
         } else {
             tiler.focused()
         };
-        desks.acknowledge_focus(focused);
+        desks.acknowledge_focus(focused.or_else(|| tiler.focused_full_screen()));
         tiler.set_desks(desks.view(&screens));
         if state.tiling() {
             let retiled = if topology.is_some() && switch.moves.is_empty() {
@@ -2816,7 +2863,7 @@ impl Manager {
             DeskRequest::Window { .. } => focus_result?,
             _ => drop(focus_result),
         }
-        overlay_error.map_or(Ok(DeskOutcome::Done), Err)
+        Ok(DeskOutcome::Done)
     }
 
     #[cfg(test)]
@@ -2932,12 +2979,18 @@ impl Manager {
             desks.prune(tiler.known_ids());
             desks.update_exclusions(&tiler.observed, tiling_config);
             desks.update_placements(&tiler.observed, tiling_config);
+            let waiting = desks.waiting(
+                &tiler.observed,
+                &screens,
+                tiler.held_newcomers(),
+                tiler.unshown(),
+            );
             desks.observe_with_mode(
                 &tiler.observed,
                 tiler.focused(),
                 &screens,
                 topology.is_some(),
-                &tiler.held_newcomers(),
+                &waiting,
             );
         }
         if let Some(id) = id
@@ -3336,13 +3389,14 @@ impl Manager {
             state.reselect_current = false;
             let screens = state.screens().to_vec();
             let current = state.desks.focus().0.to_owned();
-            let focus_hides = self
-                .tiler
-                .lock()
-                .unwrap()
+            let tiler = self.tiler.lock().unwrap();
+            let focus_hides = tiler
                 .focused()
+                .or_else(|| tiler.focused_full_screen())
+                .filter(|id| !state.desks.is_excluded(*id))
                 .and_then(|id| state.desks.member(id))
                 .is_some_and(|desk| !state.desks.is_selected(desk, &screens));
+            drop(tiler);
             let mut desks = state
                 .desks
                 .view(&screens)
@@ -3364,12 +3418,16 @@ impl Manager {
             if let Err(error) = selected {
                 let mut state = self.state.lock().unwrap();
                 state.desks.set_current(current);
-                if error == WINDOW_MOVING_FOR_COMMAND
-                    && state.rehide == Rehide::Idle
-                    && state.rehide_tries + 1 < REHIDE_TRIES
-                {
-                    state.rehide_tries += 1;
-                    state.rehide = Rehide::Ready;
+                if state.rehide == Rehide::Idle {
+                    if crate::tiling::windows_returning(&error) {
+                        state.rehide = Rehide::Ready;
+                    } else if (error == WINDOW_MOVING_FOR_COMMAND
+                        || crate::tiling::isolation::app_not_answering(&error))
+                        && state.rehide_tries + 1 < REHIDE_TRIES
+                    {
+                        state.rehide_tries += 1;
+                        state.rehide = Rehide::Ready;
+                    }
                 }
                 break;
             }
@@ -3475,6 +3533,7 @@ impl Manager {
             active: state.tiling(),
         };
         let mut tick_focus = None;
+        let mut follow_error = None;
         let result = tiler.run(command, &screens, &config).and_then(|tiled| {
             tick_focus = tiler.tick_focus();
             if state.ownership() == Ownership::Manager
@@ -3491,17 +3550,23 @@ impl Manager {
                     tiler.set_parked(&state.isolation);
                 }
                 state.desks.prune(known);
-                state.desks.update_exclusions(&tiler.observed, &config);
-                state.desks.update_placements(&tiler.observed, &config);
-                state.desks.note_shapes(|| tiler.shapes(&screens));
+                {
+                    let windows = tiler.with_full_screen();
+                    state.desks.update_exclusions(&windows, &config);
+                    state.desks.update_placements(&windows, &config);
+                }
+                if !screens.is_empty() {
+                    state.desks.note_shapes(|| tiler.shapes(&screens));
+                }
                 adopt_reassigned(tiler, &mut state.desks, &screens);
                 if tiler.take_zone_placement_changed() {
                     save_layout(tiler, state, &screens, " after dropping a window");
                 }
                 layout_change = tiler.take_layout_change();
                 let focused = tick_focus.unwrap_or_else(|| tiler.focused());
+                let in_front = focused.or_else(|| tiler.focused_full_screen());
                 if restoring && tiler.restart.pending.is_none() {
-                    state.desks.acknowledge_focus(focused);
+                    state.desks.acknowledge_focus(in_front);
                 }
                 if let Some((x, y)) = state.click.take()
                     && let Some(kept) = state.desks.focus_off_current(&screens)
@@ -3514,12 +3579,18 @@ impl Manager {
                     state.desks.acknowledge_focus(None);
                     tiler.leave_key_display();
                 }
-                let shown_by_focus = state.desks.observe_with_mode(
+                let waiting = state.desks.waiting(
                     &tiler.observed,
-                    focused,
+                    &screens,
+                    tiler.held_newcomers(),
+                    tiler.unshown(),
+                );
+                let shown_by_focus = state.desks.observe_with_mode(
+                    &tiler.with_full_screen(),
+                    in_front,
                     &screens,
                     topology.is_some(),
-                    &tiler.held_newcomers(),
+                    &waiting,
                 );
                 state.reselect_current |= shown_by_focus && topology.is_some();
                 if !state.paused
@@ -3530,13 +3601,16 @@ impl Manager {
                 }
                 if !state.paused {
                     state.desks.set_laid_out(tiler.windows_in_strips());
-                    let mut moves = state
-                        .desks
-                        .follow(&screens, &tiler.managed_observed(&config));
+                    let stale = tiler.desktop().stale();
+                    let mut moves = state.desks.follow_answering(
+                        &screens,
+                        &tiler.managed_observed(&config),
+                        &stale,
+                    );
                     moves.retain(|m| {
                         !tiler.just_tiled(m.id) && state.isolation.parked_frame(m.id).is_none()
                     });
-                    tiler.place(&moves, &screens)?;
+                    follow_error = tiler.place(&moves, &screens).err();
                 }
                 if let Some(topology) = &topology {
                     Self::report_desk_visibility(state, tiler, &screens, topology);
@@ -3556,7 +3630,7 @@ impl Manager {
                 error = Some(e);
             }
         }
-        state.tiling_error = error;
+        state.tiling_error = error.or(follow_error);
         let pointer_moves = tiler.desktop().pointer_moves();
         let pointer_changed = pointer_moves != state.pointer_moves;
         state.pointer_moves = pointer_moves;
@@ -4224,6 +4298,8 @@ pub(crate) fn start(app: tauri::AppHandle, login_launch: bool) {
     recover_before_system_quits(&app);
     std::thread::spawn(install::set_up_at_startup);
     std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        crate::tiling::x11_desktop::wait_for_window_manager();
         let support = crate::tiling::system_support();
         let config_app = app.clone();
         let settings_app = app.clone();
@@ -4451,9 +4527,25 @@ struct KeyLoop<'a, R> {
     tx: &'a std::sync::mpsc::Sender<Event>,
     keys: shortcuts::Shortcuts,
     service_error: Option<String>,
+    service_checked: Option<(BTreeMap<String, String>, Option<String>)>,
 }
 
 impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
+    fn service_mistake(&mut self, config: &crate::tiling::TilingConfig) -> Option<String> {
+        if self.registrar.portal() {
+            return None;
+        }
+        let keys = &config.shortcuts.service;
+        if let Some((checked, mistake)) = &self.service_checked
+            && checked == keys
+        {
+            return mistake.clone();
+        }
+        let mistake = shortcuts::service_mistake(&config.shortcuts);
+        self.service_checked = Some((keys.clone(), mistake.clone()));
+        mistake
+    }
+
     fn sync(
         &mut self,
         manager: &Manager,
@@ -4462,6 +4554,21 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
     ) -> Result<(), String> {
         let active = scope == shortcuts::Scope::All;
         let service = active && self.keys.in_service();
+        let mistake = active.then(|| self.service_mistake(config)).flatten();
+        manager.update(|state| {
+            if state.service_key_error == mistake {
+                return false;
+            }
+            if state.key_action_error.is_some() && state.key_action_error == state.service_key_error
+            {
+                state.key_action_error = None;
+            }
+            state.service_key_error.clone_from(&mistake);
+            true
+        });
+        if service && let Some(mistake) = mistake {
+            return Err(mistake);
+        }
         let result = self.keys.sync(
             self.registrar,
             self.tx,
@@ -4538,7 +4645,7 @@ impl<R: shortcuts::Registrar> KeyLoop<'_, R> {
                 } else {
                     config.shortcuts = next.shortcuts;
                 }
-                result
+                result.and_then(|()| self.service_mistake(config).map_or(Ok(()), Err))
             }
             Action::Service => {
                 self.keys.service();
@@ -4883,6 +4990,7 @@ fn run_loop(
         tx: &tx,
         keys: shortcuts::Shortcuts::system(),
         service_error: None,
+        service_checked: None,
     };
     let mut hooks = hooks::Hooks::default();
     let mut queue = LoopQueue::new(Instant::now());
@@ -5705,6 +5813,21 @@ pub(crate) fn set_bench_layout(desk: &str, mode: crate::tiling::tree::Mode) -> R
     manager.refresh();
     let resolved = manager.resolve_workspace(desk);
     manager.set_bench_layout(&resolved, mode)
+}
+
+pub(crate) fn order_bench_windows(
+    desk: &str,
+    windows: &[(i32, crate::tiling::WindowHandle)],
+) -> Result<(), String> {
+    let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
+    manager.refresh();
+    let resolved = manager.resolve_workspace(desk);
+    manager.order_bench(&resolved, |tiler| {
+        windows
+            .iter()
+            .filter_map(|(pid, window)| tiler.identify(*pid, window).ok())
+            .collect()
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -8164,6 +8287,83 @@ mod tests {
         assert!(!journey.in_view(1));
     }
 
+    fn open_overlay_on_the_first_display(journey: &FocusJourney) {
+        journey.desktop.lock().unwrap().windows.extend([
+            observed_win(4, "com.example.Side", "Side", 1100, 60, 300, 300),
+            observed_win(9, "com.example.Whispr", "OpenWhispr", 300, 300, 200, 80),
+        ]);
+        journey.wait_and_tick();
+        journey.focus(4);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("6"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        assert!(journey.parked(2));
+    }
+
+    #[test]
+    fn an_overlay_busy_as_focus_crosses_displays_follows_later_and_keeps_workspaces_hidden() {
+        for noticed in [false, true] {
+            let journey = FocusJourney::start();
+            open_overlay_on_the_first_display(&journey);
+            let written = {
+                let mut desktop = journey.desktop.lock().unwrap();
+                desktop.focused = Some(4);
+                desktop.motion.immovable = Some(9);
+                if noticed {
+                    desktop.stale = [9].into();
+                }
+                desktop.written.len()
+            };
+            journey.wait_and_tick();
+            assert!(journey.parked(2) && !journey.in_view(2));
+            {
+                let mut desktop = journey.desktop.lock().unwrap();
+                let tried = desktop.written[written..].iter().any(|m| m.id == 9);
+                assert_eq!(tried, !noticed);
+                desktop.motion.immovable = None;
+                desktop.stale.clear();
+            }
+            for _ in 0..3 {
+                journey.wait_and_tick();
+            }
+            assert!(frame_in(&journey.desktop, 9).x >= 1000);
+            assert!(journey.parked(2) && !journey.in_view(2));
+        }
+    }
+
+    #[test]
+    fn an_overlay_that_keeps_its_place_is_left_there_and_lets_workspaces_switch() {
+        let journey = FocusJourney::start();
+        open_overlay_on_the_first_display(&journey);
+        journey.desktop.lock().unwrap().motion.immovable = Some(9);
+        let tries = || {
+            let desktop = journey.desktop.lock().unwrap();
+            desktop.written.iter().filter(|m| m.id == 9).count()
+        };
+        journey.focus(4);
+        for _ in 0..4 {
+            journey.wait_and_tick();
+        }
+        let given_up = tries();
+        journey.wait_and_tick();
+        assert_eq!(tries(), given_up);
+        assert!(journey.parked(2) && !journey.in_view(2));
+
+        for (workspace, hidden) in [("7", 2), ("2", 1), ("7", 1), ("1", 2)] {
+            journey.switch(workspace);
+            journey.wait_and_tick();
+            assert_eq!(journey.workspace(), workspace);
+            assert!(
+                journey.parked(hidden) && !journey.in_view(hidden),
+                "{workspace}"
+            );
+        }
+        assert_eq!(snapshot(&journey.manager)["deskMode"], "isolated");
+    }
+
     #[test]
     fn choosing_a_hidden_window_that_macos_put_back_in_view_goes_to_its_workspace() {
         let journey = FocusJourney::start();
@@ -8581,6 +8781,40 @@ mod tests {
                 .hidden_or_protected
                 .contains(&2)
         );
+    }
+
+    #[test]
+    fn excluding_an_app_that_is_itself_hidden_lets_go_of_it_and_keeps_workspaces_working() {
+        let journey = FocusJourney::start();
+        let excluding = || {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                "inner": 0,
+                "outer": 0,
+                "exclude": [{"bundleId": "com.example.Browser"}]
+            })))
+            .unwrap()
+        };
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.hidden_or_protected = [2, 3].into();
+            desktop.motion.hidden_apps = [2, 3].into();
+        }
+        journey.wait_and_tick();
+        assert!(journey.parked(2));
+
+        journey.manager.tile(&mut excluding(), || Ok(excluding()));
+        let shown = snapshot(&journey.manager);
+        assert_eq!(shown["pendingExclusionReleases"], json!([]));
+        assert!(!journey.parked(2));
+        assert!(frame_in(&journey.desktop, 2).x < 999);
+        assert!(
+            journey
+                .manager
+                .desk_command(DeskVerb::Switch, Some("3"), false)
+                .is_ok()
+        );
+        assert_eq!(journey.workspace(), "3");
+        assert!(journey.parked(1));
     }
 
     #[test]
@@ -9060,6 +9294,43 @@ mod tests {
         journey.tick();
         assert_eq!(left(), given_up, "stops trying");
         assert!(given_up > 0);
+    }
+
+    #[test]
+    fn a_display_change_while_away_hides_other_workspaces_once_a_slow_app_answers() {
+        let journey = FocusJourney::start();
+        let tick = || {
+            std::thread::sleep(std::time::Duration::from_millis(520));
+            journey
+                .manager
+                .tick(true, &mut rider_config(false), || Ok(rider_config(false)));
+        };
+        journey.desktop.lock().unwrap().away = true;
+        tick();
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.away = false;
+            desktop.stale = [3].into();
+            desktop.fresh_snapshot = false;
+        }
+        tick();
+        let (displays, topology) = only_the_first_display();
+        journey.observation.lock().unwrap().displays = displays;
+        journey.desktop.lock().unwrap().topology = topology;
+        for _ in 0..4 {
+            tick();
+        }
+        assert!(!journey.parked(2), "still waiting for the slow app");
+        {
+            let mut desktop = journey.desktop.lock().unwrap();
+            desktop.stale.clear();
+            desktop.fresh_snapshot = true;
+        }
+        for _ in 0..4 {
+            tick();
+        }
+        assert!(journey.parked(2));
+        assert_eq!(journey.workspace(), "1");
     }
 
     fn hide_app_beside_another_hidden_workspace(journey: &FocusJourney) {
@@ -9902,6 +10173,55 @@ mod tests {
         assert!(minimised().is_empty());
     }
 
+    #[test]
+    fn a_window_back_from_the_taskbar_or_another_virtual_desktop_switches_to_its_workspace() {
+        for (focus_lags, at_once) in [(false, false), (true, false), (false, true)] {
+            let (desktop, manager, _dir) = minimising_manager(vec![
+                observed_win(1, "com.example.Terminal", "Terminal", 10, 40, 300, 300),
+                observed_win(2, "com.example.Notes", "Notes", 20, 40, 300, 300),
+                observed_win(3, "com.example.Mail", "Mail", 30, 40, 300, 300),
+            ]);
+            let mut config = rider_config(false);
+            let mut tick = || {
+                manager.tile(&mut config, || Ok(rider_config(false)));
+                manager.show_restored_window();
+                manager.state.lock().unwrap().desks.focus().0.to_owned()
+            };
+            tick();
+            manager
+                .desk_command(DeskVerb::Send, Some("Post"), false)
+                .unwrap();
+            desktop.lock().unwrap().focused = Some(2);
+            tick();
+            desktop.lock().unwrap().hidden_or_protected = [2].into();
+            desktop.lock().unwrap().focused = Some(3);
+            tick();
+            manager
+                .desk_command(DeskVerb::Switch, Some("Post"), false)
+                .unwrap();
+            if !at_once {
+                assert_eq!(tick(), "Post");
+                assert_eq!(tick(), "Post");
+            }
+            assert_eq!(desktop.lock().unwrap().minimised, Some([3].into()));
+
+            desktop.lock().unwrap().hidden_or_protected.clear();
+            if focus_lags {
+                desktop.lock().unwrap().focused = Some(1);
+                assert_eq!(
+                    tick(),
+                    "Post",
+                    "a window that only comes back takes nothing"
+                );
+            }
+            desktop.lock().unwrap().focused = Some(2);
+            assert_eq!(tick(), "1", "focus lags: {focus_lags}, at once: {at_once}");
+            assert_eq!(desktop.lock().unwrap().focused, Some(2));
+            assert_eq!(desktop.lock().unwrap().minimised, Some([1].into()));
+            assert_eq!(tick(), "1");
+        }
+    }
+
     fn minimising_manager(
         windows: Vec<crate::tiling::Observed>,
     ) -> (Arc<Mutex<IsolatedDesktopState>>, Manager, tempfile::TempDir) {
@@ -9955,6 +10275,51 @@ mod tests {
             app_ids: vec![crate::runtime::action::AppId::DesktopId { id: app.into() }],
             ..observed_win(id, app, app, x, 40, 300, 300)
         }
+    }
+
+    #[test]
+    fn a_bench_puts_its_windows_in_their_saved_order_and_leaves_the_others_in_place() {
+        let (_desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "terminal", 10),
+            local_window(2, "browser", 20),
+            local_window(3, "editor", 30),
+            local_window(4, "music", 40),
+        ]);
+        let order = |desk: &str| -> Vec<_> {
+            let tiler = manager.tiler.lock().unwrap();
+            tiler
+                .capture_order()
+                .into_iter()
+                .filter(|(_, member, _)| member == desk)
+                .map(|(id, ..)| id)
+                .collect()
+        };
+        assert_eq!(order("1"), [1, 2, 3, 4]);
+        manager.order_bench("1", |_| vec![4, 3, 1]).unwrap();
+        assert_eq!(order("1"), [4, 2, 3, 1]);
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        assert_eq!(order("1"), [4, 2, 3, 1]);
+
+        manager
+            .set_bench_layout("1", crate::tiling::tree::Mode::MainAndStack)
+            .unwrap();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        manager.order_bench("1", |_| vec![1, 2, 3, 4]).unwrap();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        assert_eq!(order("1"), [1, 2, 3, 4]);
+
+        for id in [3, 2] {
+            manager.send_bench("mail", |_| Ok(id)).unwrap();
+        }
+        assert_eq!(order("Post"), [3, 2]);
+        manager.order_bench("Post", |_| vec![2, 3]).unwrap();
+        assert_eq!(order("Post"), [2, 3]);
+        assert!(manager.order_bench("Gone", |_| vec![1]).is_err());
+        manager.pause(true);
+        assert_eq!(
+            manager.order_bench("1", |_| vec![1, 4]),
+            Err("Window management is paused.".into())
+        );
     }
 
     #[test]
@@ -10309,6 +10674,187 @@ mod tests {
         });
         assert_eq!(failed, Err("GNOME Shell did not answer.".into()));
         assert_eq!(*fake.reads.lock().unwrap(), 1);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn wayland_manager(
+        windows: Vec<crate::wayland::model::Window>,
+    ) -> (
+        Arc<crate::wayland::fake::Fake>,
+        Arc<Mutex<Observation>>,
+        Manager,
+        tempfile::TempDir,
+    ) {
+        use crate::wayland::fake::{desktop, display, frame};
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, desktop) = desktop(windows);
+        *fake.displays.lock().unwrap() = vec![
+            display(0, frame(0, 0, 1000, 800)),
+            display(1, frame(1000, 0, 800, 500)),
+        ];
+        *fake.focused.lock().unwrap() = 1;
+        let observation = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let seen = observation.clone();
+        let manager = Manager::with_config(
+            move || seen.lock().unwrap().clone(),
+            || {
+                let mut config = desks::Config::legacy();
+                config.named[1].id = "mail".into();
+                config.named[1].name = "Post".into();
+                Ok(config)
+            },
+            Box::new(desktop),
+        );
+        let journal = dir.path().join("recovery.json");
+        manager.update(|state| {
+            state.requested = true;
+            state.isolation = Isolation::open(Ok(journal));
+            true
+        });
+        manager.refresh();
+        manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        (fake, observation, manager, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn hidden_for_a_workspace(fake: &crate::wayland::fake::Fake) -> Vec<crate::tiling::WindowId> {
+        let windows = fake.windows.lock().unwrap();
+        let hidden = windows.iter().filter(|w| w.minimised && w.hidden_by_nimble);
+        hidden.map(|w| w.id).collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_screen_window_hides_and_returns_with_its_workspace() {
+        use crate::wayland::fake::{frame, window};
+        let mut opened_full_screen = window(3, 42, "game");
+        opened_full_screen.fullscreen = true;
+        opened_full_screen.frame = frame(1000, 0, 800, 500);
+        let (fake, _, manager, _dir) = wayland_manager(vec![
+            window(1, 40, "terminal"),
+            window(2, 41, "browser"),
+            opened_full_screen,
+        ]);
+        let tick = || manager.tile(&mut rider_config(false), || Ok(rider_config(false)));
+        let switch = |desk: &str| {
+            manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+                .unwrap();
+            tick();
+        };
+        {
+            let mut windows = fake.windows.lock().unwrap();
+            windows[1].fullscreen = true;
+            windows[1].frame = frame(0, 0, 1000, 800);
+        }
+        *fake.focused.lock().unwrap() = 2;
+        tick();
+        fake.moves.lock().unwrap().clear();
+
+        switch("mail");
+        assert_eq!(hidden_for_a_workspace(&fake), [1, 2]);
+        switch("1");
+        assert!(hidden_for_a_workspace(&fake).is_empty());
+        assert_eq!(*fake.focused.lock().unwrap(), 2);
+        let moved = |id| fake.moves.lock().unwrap().iter().any(|(at, _)| *at == id);
+        assert!(!moved(2), "a full screen window keeps its place");
+
+        let other = manager
+            .state
+            .lock()
+            .unwrap()
+            .desks
+            .member(3)
+            .unwrap()
+            .to_owned();
+        assert_ne!(other, "1", "the second display has its own Workspace");
+        manager.refresh();
+        assert!(!moved(3));
+
+        switch("mail");
+        fake.windows.lock().unwrap()[1].fullscreen = false;
+        tick();
+        assert_eq!(
+            hidden_for_a_workspace(&fake),
+            [1, 2],
+            "it stays hidden when it leaves full screen"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nimble_waits_while_no_display_is_connected() {
+        use crate::wayland::fake::window;
+        let (fake, observation, manager, _dir) =
+            wayland_manager(vec![window(1, 40, "terminal"), window(2, 41, "browser")]);
+        let config = || {
+            crate::tiling::TilingConfig::from_namespace(Some(
+                &json!({"rules": [{"title": "terminal", "manage": "float"}]}),
+            ))
+            .unwrap()
+        };
+        let tick = || manager.tile(&mut config(), || Ok(config()));
+        tick();
+        let displays = std::mem::take(&mut *fake.displays.lock().unwrap());
+        let seen = std::mem::take(&mut observation.lock().unwrap().displays);
+        manager.refresh();
+        tick();
+
+        *fake.displays.lock().unwrap() = displays;
+        observation.lock().unwrap().displays = seen;
+        manager.refresh();
+        tick();
+        assert_eq!(manager.state.lock().unwrap().tiling_error, None);
+        assert_eq!(manager.state.lock().unwrap().desks.member(1), Some("1"));
+    }
+
+    #[test]
+    fn hiding_again_leaves_the_focus_in_an_excluded_app() {
+        let (desktop, manager, _dir) = minimising_manager(vec![
+            local_window(1, "recorder", 10),
+            local_window(2, "terminal", 400),
+        ]);
+        let config = || {
+            crate::tiling::TilingConfig::from_namespace(Some(
+                &json!({"exclude": [{"desktopId": "recorder"}]}),
+            ))
+            .unwrap()
+        };
+        let tick = || manager.tile(&mut config(), || Ok(config()));
+        let focus = |id| {
+            desktop.lock().unwrap().focused = Some(id);
+            tick();
+        };
+        focus(1);
+        focus(2);
+        manager
+            .desk_command(DeskVerb::Send, Some("mail"), false)
+            .unwrap();
+        manager
+            .desk_command(DeskVerb::Switch, Some("mail"), false)
+            .unwrap();
+        tick();
+        focus(1);
+        {
+            let state = manager.state.lock().unwrap();
+            assert!(state.desks.is_excluded(1));
+            assert_eq!(state.desks.member(1), Some("1"));
+            assert_eq!(state.desks.focus().0, "Post");
+        }
+        desktop.lock().unwrap().raised.clear();
+        manager.update(|state| {
+            state.rehide = Rehide::Waiting;
+            true
+        });
+        tick();
+        tick();
+        assert_ne!(manager.state.lock().unwrap().rehide, Rehide::Waiting);
+        let desktop = desktop.lock().unwrap();
+        assert_eq!(desktop.focused, Some(1));
+        assert!(desktop.raised.is_empty());
     }
 
     #[test]
@@ -13608,6 +14154,41 @@ mod tests {
     }
 
     #[test]
+    fn an_app_opens_on_the_empty_workspace_switched_to_on_another_display() {
+        for takes_focus in [true, false] {
+            let setup = two_display_setup();
+            settle_with(&setup, &plain_config());
+            setup
+                .manager
+                .desk_command(DeskVerb::Switch, Some("Media"), false)
+                .unwrap();
+            settle_with(&setup, &plain_config());
+            {
+                let mut desktop = setup.desktop.lock().unwrap();
+                desktop.windows.push(observed_win(
+                    4,
+                    "com.example.four",
+                    "Four",
+                    20,
+                    40,
+                    300,
+                    300,
+                ));
+                if takes_focus {
+                    desktop.focused = Some(4);
+                }
+            }
+            settle_with(&setup, &plain_config());
+            assert_eq!(
+                members_of(&setup)[&4],
+                "Media",
+                "takes focus: {takes_focus}"
+            );
+            assert_eq!(current_desk(&setup).0, "Media");
+        }
+    }
+
+    #[test]
     fn display_commands_work_on_a_display_without_a_workspace() {
         let setup = EditorSetup::new(
             "version = 1\n[workspaces]\nnamed = [{ name = '1' }, { name = '2' }, { name = '3' }, { name = '4' }]\n",
@@ -14382,6 +14963,7 @@ mod tests {
             tx: &tx,
             keys: shortcuts::Shortcuts::default(),
             service_error: None,
+            service_checked: None,
         };
         let mut config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
             "shortcuts": { "direct": { "Alt+1": "workspace-switch 1" }, "service": { "J": "next" } }
@@ -14459,6 +15041,119 @@ mod tests {
     }
 
     #[test]
+    fn a_service_key_error_goes_once_the_file_is_fixed() {
+        let manager = Manager::with_config(
+            || Observation {
+                displays: isolated_displays(),
+                ..observation()
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(Fake(Arc::new(Mutex::new(Vec::new())))),
+        );
+        manager.update(|s| {
+            s.requested = true;
+            true
+        });
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let registrar = FakeRegistrar::default();
+        let mut keys = KeyLoop {
+            registrar: &registrar,
+            tx: &tx,
+            keys: shortcuts::Shortcuts::default(),
+            service_error: None,
+            service_checked: None,
+        };
+        let shortcuts = |service: &str| {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({ "shortcuts": {
+                "direct": { "Alt+1": "focus left" }, "service": { "J": service }
+            } })))
+            .unwrap()
+        };
+        let mut config = shortcuts("nonsense");
+        keys.sync(&manager, &config, shortcuts::Scope::All).unwrap();
+        let pressed =
+            keys.window_binding(&manager, Action::Service, &mut config, || unreachable!());
+        manager.complete_window_command(Action::Service, pressed, None, false);
+        assert_eq!(
+            snapshot(&manager)["keyActionError"],
+            "Unknown window command: nonsense"
+        );
+        let _ = keys.sync(&manager, &shortcuts("focus left"), shortcuts::Scope::All);
+        assert_eq!(snapshot(&manager)["keyActionError"], Value::Null);
+    }
+
+    #[test]
+    fn a_service_key_mistake_is_reported_on_reload_and_goes_once_fixed() {
+        let manager = Manager::with_config(
+            || Observation {
+                displays: isolated_displays(),
+                ..observation()
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(Fake(Arc::new(Mutex::new(Vec::new())))),
+        );
+        manager.update(|s| {
+            s.requested = true;
+            true
+        });
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let registrar = FakeRegistrar::default();
+        registrar
+            .refuse_only
+            .set(Some(crate::leader::shortcut::parse("Alt+2").unwrap()));
+        let mut keys = KeyLoop {
+            registrar: &registrar,
+            tx: &tx,
+            keys: shortcuts::Shortcuts::default(),
+            service_error: None,
+            service_checked: None,
+        };
+        let shortcuts = |service: &str| {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({ "shortcuts": {
+                "direct": { "Alt+1": "focus left", "Alt+2": "focus right" },
+                "service": { "J": service }
+            } })))
+            .unwrap()
+        };
+        let mut config = shortcuts("focus left");
+        keys.sync(&manager, &config, shortcuts::Scope::All).unwrap();
+        let held = snapshot(&manager)["shortcutError"].clone();
+        assert!(held.as_str().unwrap().starts_with("Cannot register "));
+        assert_eq!(snapshot(&manager)["serviceKeyError"], Value::Null);
+
+        let mistake = "Unknown window command: nonsense";
+        for action in [Action::Reload, Action::Service] {
+            let next = shortcuts("nonsense");
+            let result = keys.window_binding(&manager, action, &mut config, || Ok(next));
+            assert_eq!(result, Err(mistake.to_owned()));
+            manager.complete_window_command(action, result, None, false);
+            keys.sync(&manager, &config, shortcuts::Scope::All).unwrap();
+            let status = snapshot(&manager);
+            assert_eq!(status["serviceKeyError"], mistake);
+            assert_eq!(status["keyActionError"], mistake);
+            assert_eq!(status["shortcutError"], held);
+            let direct = crate::leader::shortcut::parse("Alt+1").unwrap().id();
+            assert!(
+                keys.keys
+                    .key(direct, true, std::time::Instant::now())
+                    .is_some()
+            );
+            keys.keys.key(direct, false, std::time::Instant::now());
+        }
+
+        let next = shortcuts("focus left");
+        keys.window_binding(&manager, Action::Reload, &mut config, || Ok(next))
+            .unwrap();
+        let status = snapshot(&manager);
+        assert_eq!(status["serviceKeyError"], Value::Null);
+        assert_eq!(status["keyActionError"], Value::Null);
+        assert_eq!(status["shortcutError"], held);
+        keys.window_binding(&manager, Action::Service, &mut config, || unreachable!())
+            .unwrap();
+        assert!(keys.keys.in_service());
+    }
+
+    #[test]
     fn diagnostics_follow_key_registration_health_and_log_completed_keys() {
         let folder = tempfile::tempdir().unwrap();
         let mut manager = Manager::with_config(
@@ -14482,6 +15177,7 @@ mod tests {
             tx: &tx,
             keys: shortcuts::Shortcuts::default(),
             service_error: None,
+            service_checked: None,
         };
         let mut config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
             "shortcuts": {
@@ -14762,6 +15458,96 @@ mod tests {
     fn chat_frame(journey: &ChatJourney, id: crate::tiling::WindowId) -> crate::tiling::Rect {
         let state = journey.desktop.lock().unwrap();
         state.windows.iter().find(|w| w.id == id).unwrap().frame
+    }
+
+    #[cfg(target_os = "linux")]
+    fn writer_opens_before_gnome_shows_it(
+        rules: Value,
+    ) -> (
+        Arc<crate::wayland::fake::Fake>,
+        Manager,
+        impl FnMut(&Manager),
+        tempfile::TempDir,
+    ) {
+        use crate::wayland::fake::{desktop, display, frame, window};
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, gnome) = desktop(vec![window(1, 40, "editor"), window(2, 41, "writer")]);
+        *fake.displays.lock().unwrap() = vec![
+            display(0, frame(0, 0, 1000, 800)),
+            display(1, frame(1000, 0, 800, 500)),
+        ];
+        *fake.focused.lock().unwrap() = 1;
+        let observation = Observation {
+            displays: isolated_displays(),
+            ..observation()
+        };
+        let manager = Manager::with_config(
+            move || observation.clone(),
+            || Ok(desks::Config::legacy()),
+            Box::new(gnome),
+        );
+        let journal = dir.path().join("recovery.json");
+        manager.update(|state| {
+            state.requested = true;
+            state.isolation = Isolation::open(Ok(journal));
+            true
+        });
+        manager.refresh();
+        let ruled = rules != json!([]);
+        let mut config = Default::default();
+        let mut tick = move |manager: &Manager| {
+            let next = crate::tiling::TilingConfig::from_namespace(Some(
+                &json!({"inner": 0, "outer": 0, "rules": rules}),
+            ));
+            for _ in 0..3 {
+                manager.tile(&mut config, || Ok(next.clone().unwrap()));
+            }
+        };
+        tick(&manager);
+        if !ruled {
+            *fake.focused.lock().unwrap() = 2;
+            tick(&manager);
+            manager
+                .desk_command(DeskVerb::Send, Some("2"), false)
+                .unwrap();
+            tick(&manager);
+        }
+        fake.windows.lock().unwrap().retain(|window| window.id != 2);
+        *fake.focused.lock().unwrap() = 1;
+        tick(&manager);
+        let mut opening = window(3, 41, "writer");
+        opening.shown = Some(false);
+        opening.frame = frame(0, 0, 0, 0);
+        fake.windows.lock().unwrap().push(opening);
+        tick(&manager);
+        (fake, manager, tick, dir)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nimble_follows_a_reopened_app_to_its_workspace_once_gnome_shows_it() {
+        let (fake, manager, mut tick, _dir) = writer_opens_before_gnome_shows_it(json!([]));
+        assert!(!fake.windows.lock().unwrap()[1].minimised);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
+        {
+            let mut windows = fake.windows.lock().unwrap();
+            windows[1].shown = Some(true);
+            windows[1].frame = crate::wayland::fake::frame(200, 100, 640, 480);
+        }
+        *fake.focused.lock().unwrap() = 3;
+        tick(&manager);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
+        let windows = fake.windows.lock().unwrap();
+        assert!(windows[0].minimised && !windows[1].minimised);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_rule_hides_a_window_before_gnome_shows_it() {
+        let rules = json!([{"desktopId": "writer", "manage": "tile", "workspace": "2"}]);
+        let (fake, manager, _, _dir) = writer_opens_before_gnome_shows_it(rules);
+        assert!(fake.windows.lock().unwrap()[1].minimised);
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
     }
 
     #[test]

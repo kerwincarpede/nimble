@@ -23,6 +23,7 @@ pub(super) fn installed() -> Vec<InstalledApp> {
                 app: AppId::DesktopId {
                     id: desktop_id(&id).to_owned(),
                 },
+                args: Vec::new(),
             })
         })
         .collect()

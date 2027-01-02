@@ -101,6 +101,7 @@ fn plan(
                 ..Default::default()
             },
             routing: routing.into(),
+            joined: Default::default(),
         },
         displays: vec![Display {
             id: "screen".into(),
@@ -539,6 +540,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
         desktop: BenchDesktop {
             desktop: cap_desktop,
             routing: true.into(),
+            joined: Default::default(),
         },
         displays: vec![display.clone()],
         placements: &placements,
@@ -590,6 +592,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
                 capture_calls: Cell::new(0),
             },
             routing: true.into(),
+            joined: Default::default(),
         },
         displays: vec![display.clone()],
         placements: &[],
@@ -686,6 +689,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
                 capture_calls: Cell::new(0),
             },
             routing: false.into(),
+            joined: Default::default(),
         },
         displays: vec![display.clone()],
         placements: &placements,

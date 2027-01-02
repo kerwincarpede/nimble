@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value as Json, json};
 use toml::{Table, Value};
@@ -71,14 +71,35 @@ struct Flat<'a> {
 
 impl Flat<'_> {
     fn kept(&self, chord: &str, long: &Map<String, Json>) -> Option<Value> {
-        let old = self.old_keys?.get(chord)?;
-        let Ok(Json::Object(entry)) = serde_json::to_value(old) else {
-            return None;
+        let old_keys = self.old_keys?;
+        let read = |from: &str, old: &Value| {
+            let Ok(Json::Object(entry)) = serde_json::to_value(old) else {
+                return None;
+            };
+            if long.get("type") == Some(&json!(SNIPPET)) && !earlier_versions_read(&entry) {
+                return None;
+            }
+            (expand(self.leader, from, entry.clone()) == *long).then_some(entry)
         };
-        if long.get("type") == Some(&json!(SNIPPET)) && !earlier_versions_read(&entry) {
-            return None;
+        if let Some(old) = old_keys.get(chord)
+            && read(chord, old).is_some()
+        {
+            return Some(old.clone());
         }
-        (expand(self.leader, chord, entry) == *long).then(|| old.clone())
+        let (old, mut entry) = old_keys
+            .iter()
+            .find_map(|(from, old)| Some((old, read(from, old)?)))?;
+        if expand(self.leader, chord, entry.clone()) == *long {
+            return Some(old.clone());
+        }
+        let named = long.get("action").and_then(Json::as_object).unwrap_or(long);
+        for key in ["id", "label"] {
+            if let Some(value) = named.get(key) {
+                entry.entry(key).or_insert_with(|| value.clone());
+            }
+        }
+        (expand(self.leader, chord, entry.clone()) == *long)
+            .then(|| super::config::to_toml(&Json::Object(entry)))?
     }
 
     fn flatten(&mut self, items: &[Json], prefix: &str) {
@@ -455,6 +476,57 @@ fn menu_order<'a>(chords: impl Iterator<Item = &'a String>) -> Vec<&'a String> {
     }
     placed.sort_by(|a, b| a.0.cmp(&b.0));
     placed.into_iter().map(|(_, chord)| chord).collect()
+}
+
+type Cut = Map<String, Json>;
+
+pub fn moved_cuts(leader: &str, old: &Table, new: &Table) -> BTreeMap<String, String> {
+    let read = |keys: &Table| -> Vec<(String, Cut)> {
+        keys.iter()
+            .filter_map(|(chord, entry)| {
+                let Ok(Json::Object(entry)) = serde_json::to_value(entry) else {
+                    return None;
+                };
+                Some((chord.clone(), expand(leader, chord, entry)))
+            })
+            .collect()
+    };
+    let same_cut = |one: &Cut, other: &Cut| {
+        let id = |cut: &Cut| cut.get("action")?.get("id").cloned();
+        if let (Some(one), Some(other)) = (id(one), id(other)) {
+            return one == other;
+        }
+        let what = |cut: &Cut| {
+            let mut cut = cut.clone();
+            cut.remove("label");
+            cut.remove("autoLabel");
+            cut
+        };
+        one.get("type") != Some(&json!("submenu")) && what(one) == what(other)
+    };
+    let (mut before, mut after) = (read(old), read(new));
+    let stays = |chord: &str, cut: &Cut, others: &[(String, Cut)]| {
+        others
+            .iter()
+            .any(|(other, kept)| other == chord && same_cut(cut, kept))
+    };
+    let all = before.clone();
+    before.retain(|(chord, cut)| !stays(chord, cut, &after));
+    after.retain(|(chord, cut)| !stays(chord, cut, &all));
+    let mut moved = BTreeMap::new();
+    for same in [
+        &(|one: &Cut, other: &Cut| one == other) as &dyn Fn(&Cut, &Cut) -> bool,
+        &same_cut,
+    ] {
+        after.retain(|(to, cut)| {
+            let found = before.iter().position(|(_, old)| same(old, cut));
+            if let Some(found) = found {
+                moved.insert(before.remove(found).0, to.clone());
+            }
+            found.is_none()
+        });
+    }
+    moved
 }
 
 pub fn moved_keys(before: &Table, after: &Table) -> Vec<(Vec<String>, Vec<String>)> {

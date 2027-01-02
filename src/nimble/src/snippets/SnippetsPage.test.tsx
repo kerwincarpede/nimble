@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import userEvent from "@testing-library/user-event";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
@@ -640,6 +640,16 @@ describe("Keyboard", () => {
     await user.keyboard("{Meta>}s{/Meta}");
     expect(store.snippets).toEqual([address]);
     await user.keyboard("{Control>}s{/Control}");
+    expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
+    expect(store.snippets).toEqual([{ ...address, text: "1 Main Road!" }]);
+  });
+
+  it("saves with Ctrl+S in another script", async () => {
+    const user = userEvent.setup();
+    const store = open([address], { platform: "linux" });
+    await user.click(await screen.findByRole("button", { name: "Address" }));
+    await user.type(screen.getByLabelText("Text"), "!");
+    fireEvent.keyDown(screen.getByLabelText("Text"), { key: "ы", code: "KeyS", ctrlKey: true });
     expect(await screen.findByText("Snippet saved")).toBeInTheDocument();
     expect(store.snippets).toEqual([{ ...address, text: "1 Main Road!" }]);
   });

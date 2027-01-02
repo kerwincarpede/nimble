@@ -1340,7 +1340,11 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
             }
             if !context_woken && !extension_draws() {
                 let now = monitor_key(&app);
-                if now != monitors {
+                #[cfg(target_os = "linux")]
+                let lost = linux_overlay::lost_surface();
+                #[cfg(not(target_os = "linux"))]
+                let lost = false;
+                if lost || now != monitors {
                     monitors = now;
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
