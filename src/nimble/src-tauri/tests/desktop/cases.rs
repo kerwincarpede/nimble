@@ -2176,6 +2176,12 @@ fn bench_resizing_window() -> Result<(), String> {
         .map_err(|error| format!("{error} Nimble reported {run}"))
 }
 
+fn bench_finishes(nimble: &mut Nimble) -> Result<(), String> {
+    wait_until("the Bench finishes", || {
+        Ok(nimble.request(&json!({ "kind": "activation" }))?["state"] == "finished")
+    })
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn bench_late_window() -> Result<(), String> {
     let system = System::open()?;
@@ -2198,9 +2204,7 @@ fn bench_late_window() -> Result<(), String> {
     })?;
     let _windows = nimble.open_windows(&system, 1)?;
     expect_workspace(&system, &nimble, "First", &[], &[&late])?;
-    wait_until("the Bench finishes", || {
-        Ok(nimble.request(&json!({ "kind": "activation" }))?["state"] == "finished")
-    })?;
+    bench_finishes(&mut nimble)?;
     nimble.cli(&["workspace-switch", "second"])?;
     expect_workspace(&system, &nimble, "Second", &[&late], &[])
 }
@@ -4042,10 +4046,8 @@ fn held_leader_runs_cuts() -> Result<(), String> {
         wait_until("the hold menu opens before F10 is released", || {
             system.shown(LEADER_MENU)
         })?;
-        for round in 0..3 {
-            // The windows open away from their Bench places. A reset in the first round
-            // could still be on its way and undo what the cut does.
-            for (index, placed) in bench.frames.iter().enumerate().filter(|_| round > 0) {
+        for _ in 0..3 {
+            for (index, placed) in bench.frames.iter().enumerate() {
                 let number = index + 1;
                 windows.tell(&format!("reset {number}"))?;
                 wait_until(&format!("{} leaves its Bench place", title(number)), || {
@@ -4054,6 +4056,9 @@ fn held_leader_runs_cuts() -> Result<(), String> {
             }
             system.tap("S")?;
             expect_placed(&system, &bench)?;
+            // Nimble still checks the windows after they arrive, and reports one that
+            // moves away in an error that takes the next key.
+            bench_finishes(&mut nimble)?;
             closed_or_state(&system, &mut nimble)?;
         }
         Ok(())
