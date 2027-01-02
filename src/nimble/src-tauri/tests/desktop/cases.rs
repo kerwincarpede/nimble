@@ -2347,9 +2347,7 @@ fn workspace_restored_window() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
     let windows = nimble.open_windows(&system, 2)?;
-    wait_until("two windows are tiled", || {
-        Ok(side_by_side(&system)?.is_some())
-    })?;
+    wait_until("two windows are tiled", || Ok(tiled(&system)?.is_some()))?;
     nimble.cli(&["workspace-switch", "2"])?;
     wait_until("Workspace 1's windows are minimised", || {
         Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
@@ -2374,9 +2372,7 @@ fn workspace_restored_minimised_window() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
     let windows = nimble.open_windows(&system, 2)?;
-    wait_until("two windows are tiled", || {
-        Ok(side_by_side(&system)?.is_some())
-    })?;
+    wait_until("two windows are tiled", || Ok(tiled(&system)?.is_some()))?;
     windows.tell("minimise 1")?;
     wait_until("you minimised window 1", || system.minimised(&title(1)))?;
     nimble.cli(&["workspace-switch", "2"])?;
@@ -2393,9 +2389,7 @@ fn workspace_after_another_desktop() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_windows(&system, 2)?;
-    wait_until("two windows are tiled", || {
-        Ok(side_by_side(&system)?.is_some())
-    })?;
+    wait_until("two windows are tiled", || Ok(tiled(&system)?.is_some()))?;
     let away = system.virtual_desktop(&title(1))?;
     wait_until("Nimble lets go of the windows on the other desktop", || {
         Ok(nimble.cli(&["status"])?["tiledWindows"] == 0)
@@ -2709,9 +2703,7 @@ fn workspace_recovery() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_windows(&system, 2)?;
-    wait_until("two windows are tiled", || {
-        Ok(side_by_side(&system)?.is_some())
-    })?;
+    wait_until("two windows are tiled", || Ok(tiled(&system)?.is_some()))?;
     nimble.cli(&["workspace-switch", "2"])?;
     // Kill Nimble while it may still be minimising windows.
     let home = nimble.force_quit()?;
@@ -2884,9 +2876,7 @@ fn workspace_recovery_other_desktop() -> Result<(), String> {
     let system = System::open()?;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_windows(&system, 2)?;
-    wait_until("two windows are tiled", || {
-        Ok(side_by_side(&system)?.is_some())
-    })?;
+    wait_until("two windows are tiled", || Ok(tiled(&system)?.is_some()))?;
     nimble.cli(&["workspace-switch", "2"])?;
     wait_until("Workspace 1's windows are minimised", || {
         Ok(system.minimised(&title(1))? && system.minimised(&title(2))?)
