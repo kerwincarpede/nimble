@@ -106,6 +106,10 @@ impl Snapshot {
                 items.iter().map(|item| item.key().to_owned()).collect(),
             );
             for item in items {
+                if let MenuItem::Snippets { key, .. } = item {
+                    let list = [path, std::slice::from_ref(key)].concat();
+                    menus.insert(list, Default::default());
+                }
                 if cfg!(target_os = "macos")
                     && let MenuItem::Submenu { key, items, .. } = item
                 {
@@ -1026,12 +1030,18 @@ async fn paste_after_the_menu(
     runtime::blocking(move || {
         let state = handle.state::<LeaderState>();
         let front = crate::snippets::front(&handle);
+        let waiting = crate::snippets::Waiting::start();
         let _turn = lock(&state.pasting);
+        drop(waiting);
         #[cfg(target_os = "linux")]
         let held = held
             || session == input::Session::X11
                 && !(state.native.menu_keys_given_back(CLOSE_LIMIT)
                     && state.native.hyper_let_go(HYPER_LIMIT));
+        #[cfg(target_os = "linux")]
+        if session == input::Session::X11 {
+            state.native.end_hold_on_x11();
+        }
         #[cfg(target_os = "linux")]
         let _paused = (session == input::Session::X11
             && state
@@ -2569,6 +2579,21 @@ mod tests {
         assert!(live.shortcut_item(&["apps".into(), "h".into()]).is_none());
         assert!(live.shortcut_item(&["gone".into(), "w".into()]).is_none());
         assert!(live.shortcut_item(&[]).is_none());
+    }
+
+    #[test]
+    fn a_list_of_snippets_is_a_menu_without_cuts_of_its_own() {
+        let mut live = two_leaders();
+        live.config.leaders[0].trigger.mode = model::TriggerMode::Hold;
+        live.config.leaders[0].trigger.key = "MetaRight".into();
+        live.config.leaders[0].items.push(MenuItem::Snippets {
+            key: "s".into(),
+            auto_label: None,
+            label: "Find a snippet".into(),
+        });
+        let menus = live.chords(&live.config.bindings(true));
+        assert!(menus[&vec!["main".to_owned()]].contains("s"));
+        assert!(menus[&vec!["main".to_owned(), "s".to_owned()]].is_empty());
     }
 
     #[cfg(target_os = "macos")]

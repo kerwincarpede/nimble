@@ -80,7 +80,7 @@ function open(start: Snippet[] = [], options: { leaders?: Leaders; platform?: Pl
       return { tiling: { shortcuts: { workspaceLayer: { modifier: "Alt", items: store.shortcuts } } } } as WorkspaceSnapshot;
     },
     workspace_request: ({ request }) => {
-      if (request.kind === "apps") return APPS.map((name) => ({ name, app: { kind: "bundleId" as const, id: name } }));
+      if (request.kind === "apps") return APPS.map((name) => ({ name, app: { kind: "bundleId" as const, id: name }, otherNames: name === "Microsoft Teams" ? ["\u200eMSTeams"] : undefined }));
       if (request.kind === "appIcons") return request.apps.map(() => null);
       throw new Error(`Unexpected ${request.kind}`);
     },
@@ -404,6 +404,13 @@ describe("Works in", () => {
     expect(names()).toEqual(["Notes", "Microsoft Teams", "Slack Beta"]);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("knows an app by the name it gives itself", async () => {
+    const { user } = await begin(review);
+    await user.type(field(), "MSTeams{Enter}");
+    expect(chips()).toEqual(["Slack", "MSTeams"]);
+    expect(screen.queryByText(/can't find/)).not.toBeInTheDocument();
   });
 
   it("says once when it doesn't know an app you add, and keeps it", async () => {

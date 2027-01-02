@@ -70,6 +70,7 @@ fn listed(entry: ShellEntry) -> Option<InstalledApp> {
     (!is_helper(&entry.name)).then_some(InstalledApp {
         name: entry.name,
         file_name: None,
+        other_names: Vec::new(),
         app,
     })
 }
@@ -590,6 +591,7 @@ mod tests {
             Some(InstalledApp {
                 name: "Chat".into(),
                 file_name: None,
+                other_names: Vec::new(),
                 app: AppId::Exe {
                     path: current.to_str().unwrap().into(),
                 },

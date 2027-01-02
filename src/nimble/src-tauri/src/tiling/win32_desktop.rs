@@ -101,7 +101,8 @@ pub(crate) struct Win32Desktop {
     known: BTreeMap<WindowId, Known>,
     /// Windows Nimble minimised to hide another Workspace. They stay in the
     /// window list while minimised; windows the user minimised do not.
-    hidden: BTreeSet<WindowId>,
+    hidden: BTreeMap<WindowId, win32::Hidden>,
+    restored: BTreeMap<WindowId, Instant>,
     /// Names the administrator apps the last scan left floating.
     elevated_note: Option<String>,
     elevated_self: bool,
@@ -152,7 +153,8 @@ impl Win32Desktop {
     pub(crate) fn new() -> Self {
         Self {
             known: BTreeMap::new(),
-            hidden: BTreeSet::new(),
+            hidden: BTreeMap::new(),
+            restored: BTreeMap::new(),
             elevated_note: None,
             insets: std::cell::RefCell::new(BTreeMap::new()),
             covering: BTreeSet::new(),
@@ -266,6 +268,31 @@ impl Win32Desktop {
         }
     }
 
+    fn look_at_hidden(&mut self, id: WindowId, visible: bool) -> Option<win32::Hidden> {
+        let hidden = self.hidden.get_mut(&id)?;
+        *hidden = hidden.seen(visible, Instant::now());
+        Some(*hidden)
+    }
+
+    fn arriving(&self, id: WindowId, candidate: &Candidate) -> bool {
+        candidate.arriving(self.restored.get(&id).map(Instant::elapsed))
+    }
+
+    fn same_window(&self, identity: &Identity) -> Option<Candidate> {
+        let id = WindowId::from(identity.number);
+        let window = hwnd(id);
+        let pid = u32::try_from(identity.pid).unwrap_or_default();
+        if !unsafe { IsWindow(Some(window)) }.as_bool()
+            || window_pid(window) != pid
+            || process_start(pid) != Some(identity.started)
+            || class_name(window) != identity.identifier
+        {
+            return None;
+        }
+        let candidate = Self::candidate(None, window, pid);
+        (candidate.recoverable(true) || self.arriving(id, &candidate)).then_some(candidate)
+    }
+
     fn learn_with_starts(
         &mut self,
         window: HWND,
@@ -321,12 +348,15 @@ impl Win32Desktop {
                 continue;
             }
             let id = id_of(window);
-            let mut hidden = self.hidden.contains(&id);
-            if !hidden && !unsafe { IsWindowVisible(window) }.as_bool() {
+            let visible = unsafe { IsWindowVisible(window) }.as_bool();
+            let mut hidden = self
+                .look_at_hidden(id, visible)
+                .is_some_and(win32::Hidden::by_nimble);
+            if !hidden && !visible {
                 continue;
             }
             let mut candidate = Self::candidate(Some(&desktops), window, pid);
-            if !candidate.recoverable(hidden) {
+            if !candidate.recoverable(hidden) && !self.arriving(id, &candidate) {
                 continue;
             }
             let Some(known) = self.learn_with_starts(window, pid, &mut starts) else {
@@ -337,7 +367,7 @@ impl Win32Desktop {
                 live.insert(id);
             }
             let iconic = candidate.iconic;
-            if hidden && !win32::still_hidden(iconic, candidate.visible) {
+            if !win32::still_hidden(iconic, candidate.visible) {
                 self.hidden.remove(&id);
                 hidden = false;
             }
@@ -416,6 +446,12 @@ impl Win32Desktop {
         Ok(window)
     }
 
+    fn fills_display(&self, window: HWND) -> bool {
+        let maximised_tile =
+            self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool();
+        maximised_tile || covers_monitor(window)
+    }
+
     fn managed(&self, id: WindowId) -> Option<&Known> {
         self.known.get(&id).filter(|known| !known.elevated)
     }
@@ -428,7 +464,7 @@ impl Win32Desktop {
         })
         .map(id_of)
         .find(|id| {
-            self.managed(*id).is_some() && (*id == id_of(window) || !self.hidden.contains(id))
+            self.managed(*id).is_some() && (*id == id_of(window) || !self.hidden.contains_key(id))
         })
     }
 
@@ -520,9 +556,17 @@ impl Desktop for Win32Desktop {
         };
         let _ = unsafe { ShowWindow(window, command) };
         if minimise {
-            self.hidden.insert(id);
+            self.hidden
+                .insert(id, win32::Hidden::Minimised(Instant::now()));
+            self.restored.remove(&id);
         } else {
             self.hidden.remove(&id);
+            self.restored.insert(id, Instant::now());
+            if self.fills_display(window) {
+                self.covering.insert(id);
+            } else {
+                self.covering.remove(&id);
+            }
         }
         let on = BOOL::from(false);
         let _ = unsafe {
@@ -567,16 +611,17 @@ impl Desktop for Win32Desktop {
         let (windows, live) = self.scan_all();
         self.known
             .retain(|id, known| known.elevated || live.contains(id));
-        self.hidden.retain(|id| live.contains(id));
+        self.hidden.retain(|id, hidden| {
+            live.contains(id)
+                || (!hidden.by_nimble() && unsafe { IsWindow(Some(hwnd(*id))) }.as_bool())
+        });
+        self.restored.retain(|id, _| live.contains(id));
         self.insets.get_mut().retain(|id, _| live.contains(id));
         self.placed.retain(|id, _| live.contains(id));
-        let maximised_tile = |window: HWND| {
-            self.placed.contains_key(&id_of(window)) && unsafe { IsZoomed(window) }.as_bool()
-        };
         self.covering = windows
             .iter()
             .map(|(window, _)| *window)
-            .filter(|window| covers_monitor(*window) || maximised_tile(*window))
+            .filter(|window| self.fills_display(*window))
             .map(id_of)
             .collect();
         Ok(windows
@@ -765,11 +810,14 @@ impl Desktop for Win32Desktop {
         let id = WindowId::from(identity.number);
         let window = hwnd(id);
         let pid = u32::try_from(identity.pid).unwrap_or_default();
-        if !unsafe { IsWindow(Some(window)) }.as_bool()
-            || window_pid(window) != pid
-            || process_start(pid) != Some(identity.started)
-            || class_name(window) != identity.identifier
-            || !Self::candidate(None, window, pid).recoverable(true)
+        let Some(candidate) = self.same_window(identity) else {
+            return Ok(None);
+        };
+        let out_of_sight = win32::still_hidden(candidate.iconic, candidate.visible);
+        if out_of_sight
+            && self
+                .look_at_hidden(id, candidate.visible)
+                .is_some_and(|hidden| !hidden.by_nimble())
         {
             return Ok(None);
         }
@@ -778,16 +826,19 @@ impl Desktop for Win32Desktop {
         };
         // A window recovery recorded and still out of sight is one Nimble
         // hid, including after a restart.
-        if win32::still_hidden(
-            unsafe { IsIconic(window) }.as_bool(),
-            unsafe { IsWindowVisible(window) }.as_bool(),
-        ) {
-            self.hidden.insert(id);
+        if out_of_sight {
+            self.hidden
+                .entry(id)
+                .or_insert_with(|| win32::Hidden::Minimised(Instant::now()));
         }
         let frame = self
             .frame(window)
             .ok_or_else(|| IdentityError::Read("Could not read a hidden window's frame.".into()))?;
         Ok(Some((id, frame)))
+    }
+
+    fn isolation_window_open(&mut self, identity: &Identity) -> bool {
+        self.same_window(identity).is_some()
     }
 
     fn isolation_window_visible(&self, identity: &Identity, _: &Topology) -> bool {
@@ -1437,7 +1488,9 @@ mod tests {
         let id = id_of(editor);
         let mut desktop = Win32Desktop::new();
         desktop.known.insert(id, known(7, false));
-        desktop.hidden.insert(id);
+        desktop
+            .hidden
+            .insert(id, win32::Hidden::Minimised(Instant::now()));
         assert_eq!(desktop.managed_owner(save_as), None);
         assert_eq!(desktop.app_in(save_as).window, None);
         assert_eq!(desktop.managed_owner(editor), Some(id));

@@ -7561,6 +7561,9 @@ mod tests {
         settles: bool,
         loses_permission_on_focus: bool,
         narrowest: Option<(crate::tiling::WindowId, i32)>,
+        immovable: Option<crate::tiling::WindowId>,
+        stage_manager: bool,
+        stage_manager_reads: std::cell::Cell<usize>,
         unlisted: Option<crate::tiling::Observed>,
         hidden_apps: std::collections::BTreeSet<crate::tiling::WindowId>,
         resizes:
@@ -7639,6 +7642,13 @@ mod tests {
 
         fn away(&mut self) -> bool {
             self.0.lock().unwrap().away
+        }
+
+        fn stage_manager(&self) -> bool {
+            let state = self.0.lock().unwrap();
+            let reads = &state.motion.stage_manager_reads;
+            reads.set(reads.get() + 1);
+            state.motion.stage_manager
         }
 
         fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
@@ -7880,6 +7890,9 @@ mod tests {
             let mut state = self.0.lock().unwrap();
             for &movement in moves {
                 state.written.push(movement);
+                if state.motion.immovable == Some(movement.id) {
+                    continue;
+                }
                 if state.refuse_parking.is_some_and(|(id, displays)| {
                     id == movement.id
                         && state.topology.iter().any(|(display, bounds)| {
@@ -8097,6 +8110,186 @@ mod tests {
         click(frame_in(&journey.desktop, 1).centre());
         assert_eq!(journey.workspace(), "1");
         assert!(!journey.manager.click_back.clicked(|| unreachable!()));
+    }
+
+    impl FocusJourney {
+        fn put(&self, id: crate::tiling::WindowId, frame: crate::tiling::Rect) {
+            let mut desktop = self.desktop.lock().unwrap();
+            let window = desktop.windows.iter_mut().find(|w| w.id == id).unwrap();
+            window.frame = frame;
+        }
+
+        fn in_view(&self, id: crate::tiling::WindowId) -> bool {
+            !crate::tiling::isolation::hidden(frame_in(&self.desktop, id), &isolated_topology())
+        }
+
+        fn switch(&self, desk: &str) {
+            self.manager
+                .desk_command(DeskVerb::Switch, Some(desk), false)
+                .unwrap();
+            self.wait_and_tick();
+        }
+    }
+
+    #[test]
+    fn a_hidden_window_that_macos_puts_back_in_view_is_hidden_again_and_the_others_stay_hidden() {
+        let journey = FocusJourney::start();
+        journey.focus(3);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
+        journey.focus(1);
+        journey.wait_and_tick();
+        let put_back = crate::tiling::Rect {
+            x: 108,
+            y: 85,
+            width: 673,
+            height: 439,
+        };
+        journey.put(2, put_back);
+        for _ in 0..3 {
+            journey.wait_and_tick();
+            assert!(!journey.in_view(2));
+            assert!(!journey.in_view(3));
+            assert!(snapshot(&journey.manager)["workspaceFallbackReason"].is_null());
+        }
+        assert!(journey.in_view(1));
+        assert_eq!(journey.workspace(), "1");
+
+        journey.put(2, put_back);
+        journey.switch("2");
+        assert_eq!(journey.workspace(), "2");
+        assert!(journey.in_view(2) && journey.in_view(3));
+        assert!(!journey.in_view(1));
+    }
+
+    #[test]
+    fn choosing_a_hidden_window_that_macos_put_back_in_view_goes_to_its_workspace() {
+        let journey = FocusJourney::start();
+        journey.put(2, frame_in(&journey.desktop, 1));
+        journey.focus(2);
+        journey.wait_and_tick();
+        journey.manager.follow_focus();
+        journey.wait_and_tick();
+        assert_eq!(journey.workspace(), "2");
+        assert!(journey.in_view(2));
+        assert!(!journey.in_view(1));
+    }
+
+    #[test]
+    fn a_hidden_window_that_will_not_hide_again_brings_every_window_back() {
+        let journey = FocusJourney::start();
+        journey.put(2, frame_in(&journey.desktop, 1));
+        journey.desktop.lock().unwrap().motion.immovable = Some(2);
+        journey.wait_and_tick();
+        assert!(journey.parked(2));
+        for _ in 0..5 {
+            journey.wait_and_tick();
+        }
+        assert!(!journey.parked(2));
+        assert_eq!(
+            snapshot(&journey.manager)["workspaceFallbackReason"],
+            "Could not confirm the parked windows' current frames."
+        );
+    }
+
+    #[test]
+    fn an_empty_workspace_stays_in_view_while_stage_manager_shows_hidden_windows_as_thumbnails() {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().motion.stage_manager = true;
+        journey.switch("4");
+        let thumbnail = crate::tiling::Rect {
+            x: 15,
+            y: 346,
+            width: 45,
+            height: 107,
+        };
+        journey.put(3, thumbnail);
+        journey.desktop.lock().unwrap().motion.immovable = Some(3);
+        for _ in 0..7 {
+            journey.wait_and_tick();
+            journey.manager.follow_focus();
+            assert_eq!(journey.workspace(), "4");
+            assert!(journey.parked(1) && journey.parked(2) && journey.parked(3));
+        }
+        assert!(!journey.in_view(1));
+        assert!(snapshot(&journey.manager)["workspaceFallbackReason"].is_null());
+        let writes = journey.desktop.lock().unwrap().written.len();
+        journey.wait_and_tick();
+        assert_eq!(journey.desktop.lock().unwrap().written.len(), writes);
+
+        journey.desktop.lock().unwrap().motion.immovable = None;
+        journey.desktop.lock().unwrap().motion.stage_manager = false;
+        journey.wait_and_tick();
+        assert!(!journey.in_view(3));
+        assert_eq!(journey.workspace(), "4");
+
+        journey.desktop.lock().unwrap().motion.stage_manager = true;
+        journey.put(3, thumbnail);
+        journey.switch("1");
+        assert_eq!(journey.workspace(), "1");
+        assert!(journey.in_view(1) && !journey.in_view(2));
+        assert_ne!(frame_in(&journey.desktop, 3), thumbnail);
+    }
+
+    #[test]
+    fn a_full_size_window_that_will_not_hide_again_brings_every_window_back_with_stage_manager_on()
+    {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().motion.stage_manager = true;
+        journey.put(2, frame_in(&journey.desktop, 1));
+        journey.desktop.lock().unwrap().motion.immovable = Some(2);
+        for _ in 0..6 {
+            journey.wait_and_tick();
+        }
+        assert!(!journey.parked(2));
+        assert_eq!(
+            snapshot(&journey.manager)["workspaceFallbackReason"],
+            "Could not confirm the parked windows' current frames."
+        );
+    }
+
+    #[test]
+    fn a_thumbnail_that_grows_to_full_size_is_hidden_again() {
+        let journey = FocusJourney::start();
+        journey.desktop.lock().unwrap().motion.stage_manager = true;
+        journey.switch("4");
+        let thumbnail = crate::tiling::Rect {
+            x: 15,
+            y: 346,
+            width: 45,
+            height: 107,
+        };
+        for _ in 0..6 {
+            journey.put(2, thumbnail);
+            journey.put(3, thumbnail);
+            journey.wait_and_tick();
+        }
+        assert_eq!(frame_in(&journey.desktop, 2), thumbnail);
+        assert_eq!(frame_in(&journey.desktop, 3), thumbnail);
+        let reads = |journey: &FocusJourney| {
+            let state = journey.desktop.lock().unwrap();
+            (state.scans, state.motion.stage_manager_reads.get())
+        };
+        let before = reads(&journey);
+        journey.wait_and_tick();
+        let after = reads(&journey);
+        assert!(after.1 > before.1);
+        assert!(after.1 - before.1 <= after.0 - before.0);
+
+        journey.put(
+            2,
+            crate::tiling::Rect {
+                x: 100,
+                y: 100,
+                width: 800,
+                height: 600,
+            },
+        );
+        journey.wait_and_tick();
+        assert!(journey.parked(2) && !journey.in_view(2));
+        assert_eq!(frame_in(&journey.desktop, 3), thumbnail);
     }
 
     #[test]
@@ -11793,6 +11986,10 @@ mod tests {
 
         desktop.lock().unwrap().stale.clear();
         desktop.lock().unwrap().windows[0].frame.x = 100;
+        desktop.lock().unwrap().motion.immovable = Some(1);
+        manager.tile(&mut config, settings);
+        assert!(snapshot(&manager)["workspaceFallbackReason"].is_null());
+        std::thread::sleep(std::time::Duration::from_millis(2100));
         manager.tile(&mut config, settings);
         assert_eq!(
             snapshot(&manager)["workspaceFallbackReason"],

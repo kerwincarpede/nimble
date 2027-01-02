@@ -112,7 +112,7 @@ pub(crate) fn remove(name: &str, program: &str) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(any(target_os = "macos", all(test, not(windows))))]
 pub(super) fn turned_off(_: &str) -> bool {
     false
 }

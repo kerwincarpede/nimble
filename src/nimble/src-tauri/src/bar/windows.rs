@@ -33,12 +33,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, FindWindowExW, GUI_POPUPMENUMODE, GUITHREADINFO,
-    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, IsZoomed,
-    MONITORINFOF_PRIMARY, SW_HIDE, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetShellWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
+    IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SW_HIDE, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -114,6 +114,7 @@ struct Bar {
     scale: f64,
     /// The strip the shell granted, while the bar is registered.
     strip: Option<ScreenRect>,
+    explorer: isize,
     displaced: Displaced,
     shown: bool,
     /// The bar's resting frame and its display's visible frame, which an
@@ -272,7 +273,7 @@ pub(super) fn start(app: &AppHandle) {
                 if changed {
                     reconcile(&handle);
                 } else {
-                    ask_for_missing_strips(&handle);
+                    keep_strips(&handle);
                 }
             }
         });
@@ -496,7 +497,7 @@ fn reconcile(app: &AppHandle) {
     }
 }
 
-fn ask_for_missing_strips(app: &AppHandle) {
+fn keep_strips(app: &AppHandle) {
     let mut desktop = desktop();
     if desktop.closing {
         return;
@@ -510,7 +511,6 @@ fn ask_for_missing_strips(app: &AppHandle) {
     for bar in bars.values_mut() {
         if let Some(frame) = bar.closed_frame
             && bar.shown
-            && bar.strip.is_none()
         {
             backend.hold_strip(bar, frame);
         }
@@ -960,6 +960,7 @@ impl BarWindows for Win32<'_> {
             },
             scale: 1.0,
             strip: None,
+            explorer: 0,
             displaced: Displaced::default(),
             shown: false,
             closed_frame: None,
@@ -1055,6 +1056,7 @@ impl Win32<'_> {
                 hwnd: bar.hwnd(),
                 monitor: bar.monitor,
                 clear,
+                explorer: &mut bar.explorer,
                 displaced: &mut bar.displaced,
             },
             bar.monitor,
@@ -1800,6 +1802,7 @@ struct AppBar<'a> {
     hwnd: HWND,
     monitor: ScreenRect,
     clear: ScreenRect,
+    explorer: &'a mut isize,
     displaced: &'a mut Displaced,
 }
 
@@ -1821,8 +1824,18 @@ impl AppBar<'_> {
     }
 }
 
+fn explorer_desktop() -> Option<isize> {
+    let desktop = unsafe { GetShellWindow() };
+    (!desktop.is_invalid()).then_some(desktop.0 as isize)
+}
+
 impl Shell for AppBar<'_> {
+    fn forgot(&self) -> bool {
+        explorer_desktop().is_some_and(|running| running != *self.explorer)
+    }
+
     fn add(&mut self) -> bool {
+        *self.explorer = explorer_desktop().unwrap_or_default();
         let mut data = APPBARDATA {
             cbSize: size_of::<APPBARDATA>() as u32,
             hWnd: self.hwnd,

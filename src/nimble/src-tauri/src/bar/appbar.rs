@@ -502,6 +502,7 @@ pub(super) const fn area_for_bar(monitor: ScreenRect, clear: ScreenRect) -> Scre
 }
 
 pub(super) trait Shell {
+    fn forgot(&self) -> bool;
     fn add(&mut self) -> bool;
     fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect;
     fn set(&mut self, edge: Edge, strip: ScreenRect);
@@ -515,7 +516,7 @@ pub(super) fn hold(
     mut held: Option<(Edge, ScreenRect)>,
 ) -> Option<(Edge, ScreenRect)> {
     let moves = |edge: Edge| wanted.is_none_or(|(next, _)| next != edge);
-    if held.is_some_and(|(edge, _)| moves(edge)) {
+    if held.is_some_and(|(edge, _)| moves(edge) || shell.forgot()) {
         shell.remove();
         held = None;
     }
@@ -1737,6 +1738,8 @@ mod tests {
     struct FakeShell {
         refuses: bool,
         added: bool,
+        restarted: bool,
+        taskbar_hides: bool,
         strip: Option<(Edge, ScreenRect)>,
     }
 
@@ -1758,17 +1761,23 @@ mod tests {
     }
 
     impl Shell for FakeShell {
+        fn forgot(&self) -> bool {
+            self.restarted
+        }
+
         fn add(&mut self) -> bool {
             let accepted = !self.added && !self.refuses;
             self.added |= accepted;
+            self.restarted &= !accepted;
             accepted
         }
 
         fn query(&mut self, edge: Edge, strip: ScreenRect) -> ScreenRect {
-            let raised = if edge == Edge::Bottom { TASKBAR } else { 0 };
+            let taskbar = if self.taskbar_hides { 0 } else { TASKBAR };
+            let raised = if edge == Edge::Bottom { taskbar } else { 0 };
             ScreenRect {
                 top: strip.top - raised,
-                bottom: strip.bottom.min(MONITOR.bottom - TASKBAR),
+                bottom: strip.bottom.min(MONITOR.bottom - taskbar),
                 ..strip
             }
         }
@@ -1783,6 +1792,42 @@ mod tests {
             self.added = false;
             self.strip = None;
         }
+    }
+
+    #[test]
+    fn a_bar_gets_its_space_back_after_explorer_restarts() {
+        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+            let wanted = Some((edge, 40));
+            let mut before = FakeShell::default();
+            let held = hold(&mut before, MONITOR, wanted, None);
+            let mut after = FakeShell {
+                restarted: true,
+                ..FakeShell::default()
+            };
+            let again = hold(&mut after, MONITOR, wanted, held);
+            assert_eq!(again, held, "{edge:?}");
+            assert_eq!(after.strip, held, "{edge:?}");
+        }
+    }
+
+    #[test]
+    fn a_bottom_bar_moves_with_a_taskbar_that_hides_and_comes_back() {
+        let wanted = Some((Edge::Bottom, 40));
+        let mut shell = FakeShell::default();
+        let beside_taskbar = hold(&mut shell, MONITOR, wanted, None);
+        shell.taskbar_hides = true;
+        let at_the_edge = hold(&mut shell, MONITOR, wanted, beside_taskbar);
+        assert_eq!(
+            at_the_edge.map(|(_, strip)| strip.bottom),
+            Some(MONITOR.bottom)
+        );
+        assert_eq!(shell.strip, at_the_edge);
+        shell.taskbar_hides = false;
+        assert_eq!(
+            hold(&mut shell, MONITOR, wanted, at_the_edge),
+            beside_taskbar
+        );
+        assert_eq!(shell.strip, beside_taskbar);
     }
 
     #[test]

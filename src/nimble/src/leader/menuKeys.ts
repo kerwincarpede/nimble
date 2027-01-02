@@ -1,3 +1,4 @@
+import { characterOf } from "../app/keys";
 import type { Platform } from "../runtime/types";
 
 export const RESERVED_ITEM_KEYS = ["?", "Escape", "Backspace"];
@@ -49,12 +50,26 @@ export function menuKeyProblem(key: string): string | null {
   return null;
 }
 
+interface PressedKey {
+  key: string;
+  code?: string;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  getModifierState?: (key: "CapsLock" | "AltGraph") => boolean;
+}
+
+function accentKeyOf(event: PressedKey, platform: Platform): string | null {
+  const thirdCharacter = platform === "macos" ? event.altKey : event.getModifierState?.("AltGraph");
+  return event.code && !thirdCharacter ? characterOf(event.code, !!event.shiftKey) : null;
+}
+
 export function menuKeyOf(
-  event: { key: string; code?: string; shiftKey?: boolean; getModifierState?: (key: "CapsLock") => boolean },
+  event: PressedKey,
   platform: Platform = "macos",
 ): string | null {
   if (event.code && NUMPAD.has(event.code)) return event.code;
   const { key } = event;
+  if (key === "Dead") return accentKeyOf(event, platform);
   if (key === " ") return "Space";
   if (key === "Help" && platform === "macos") return "Insert";
   if (NAMED.has(key) || key === "Escape" || key === "Backspace") return key;

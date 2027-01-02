@@ -29,6 +29,17 @@ pub(crate) fn place_own_window<R: Runtime>(window: &WebviewWindow<R>, area: Rect
     true
 }
 
+pub(crate) fn give_focus_back() {
+    if session() != Some(Session::Kde) {
+        return;
+    }
+    std::thread::spawn(|| {
+        if let Some(compositor) = compositor() {
+            let _ = compositor.give_focus_back();
+        }
+    });
+}
+
 pub(crate) fn zone_reference_windows(area: Rect) -> Vec<ZoneReferenceWindow> {
     let windows = compositor().and_then(|compositor| compositor.windows().ok());
     windows

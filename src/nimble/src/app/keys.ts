@@ -43,8 +43,11 @@ export function rememberCharacters(typed: KeyLayout["characters"] = {}) {
   characters = typed;
 }
 
+const KEYBOARD_SIGNS: Record<string, string> = { "ˆ": "^", "˜": "~" };
+
 export function characterOf(code: string, shifted: boolean): string | null {
-  return characters[code.replace(/^(Key|Digit)/, "")]?.[shifted ? 1 : 0] || null;
+  const typed = characters[code.replace(/^(Key|Digit)/, "")]?.[shifted ? 1 : 0];
+  return typed ? KEYBOARD_SIGNS[typed] ?? typed : null;
 }
 
 let recordedKeys: KeyLayout["recorded"] = {};

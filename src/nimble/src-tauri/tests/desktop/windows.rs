@@ -30,7 +30,10 @@ use windows::{
                 MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_D, VK_F4, VK_LCONTROL,
                 VK_LEFT, VK_LWIN, VK_RIGHT,
             },
-            Shell::{IVirtualDesktopManager, VirtualDesktopManager},
+            Shell::{
+                ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE,
+                APPBARDATA, IVirtualDesktopManager, SHAppBarMessage, VirtualDesktopManager,
+            },
             WindowsAndMessaging::{
                 AllowSetForegroundWindow, FindWindowW, GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE,
                 GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
@@ -138,19 +141,14 @@ impl System {
     /// The taskbar's frame while it keeps its space. An auto-hide taskbar
     /// keeps none, so it counts as no taskbar.
     pub fn taskbar(&self) -> Option<Frame> {
-        use windows::Win32::UI::Shell::{
-            ABM_GETSTATE, ABM_GETTASKBARPOS, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
-        };
         let mut data = APPBARDATA {
             cbSize: size_of::<APPBARDATA>() as u32,
             ..APPBARDATA::default()
         };
-        unsafe {
-            if SHAppBarMessage(ABM_GETSTATE, &raw mut data) & ABS_AUTOHIDE as usize != 0
-                || SHAppBarMessage(ABM_GETTASKBARPOS, &raw mut data) == 0
-            {
-                return None;
-            }
+        if taskbar_state() & ABS_AUTOHIDE as usize != 0
+            || unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &raw mut data) } == 0
+        {
+            return None;
         }
         let rc = data.rc;
         Some(Frame {
@@ -159,6 +157,11 @@ impl System {
             width: rc.right - rc.left,
             height: rc.bottom - rc.top,
         })
+    }
+
+    pub fn hide_taskbar_automatically(&self, on: bool) -> Result<(), String> {
+        TASKBAR_HIDES.remember_if_first(taskbar_state() & ABS_AUTOHIDE as usize != 0)?;
+        set_taskbar_hides(on)
     }
 
     /// The primary monitor's work area: what the taskbar and app bars leave.
@@ -904,7 +907,11 @@ impl VirtualDesktop<'_> {
         wait_until(&format!("{other_window} is on the second desktop"), || {
             Ok(self.desktops.contains(other)? && !self.desktops.contains(self.original)?)
         })?;
-        self.other = Some(other);
+        self.go_back(other_window)
+    }
+
+    pub fn go_back(&mut self, other_window: &str) -> Result<(), String> {
+        self.other = Some(self.system.require(other_window)?);
         self.desktops.go_to(self.original, VK_LEFT)
     }
 
@@ -995,6 +1002,30 @@ fn visible_titles() -> Result<Vec<String>, String> {
 static ANIMATIONS: Changed<bool> = Changed::new("animation-effects", settings_before);
 
 static APPS_LIGHT_IF_SET: Changed<Option<u32>> = Changed::new("app-theme", settings_before);
+
+static TASKBAR_HIDES: Changed<bool> = Changed::new("taskbar-hides", settings_before);
+
+fn taskbar_state() -> usize {
+    let mut data = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        ..APPBARDATA::default()
+    };
+    unsafe { SHAppBarMessage(ABM_GETSTATE, &raw mut data) }
+}
+
+fn set_taskbar_hides(on: bool) -> Result<(), String> {
+    let state = if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP };
+    let mut data = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.map_err(text)?,
+        lParam: LPARAM(state as isize),
+        ..APPBARDATA::default()
+    };
+    unsafe { SHAppBarMessage(ABM_SETSTATE, &raw mut data) };
+    wait_until("the taskbar takes its new setting", || {
+        Ok((taskbar_state() & ABS_AUTOHIDE as usize != 0) == on)
+    })
+}
 
 fn settings_before() -> std::path::PathBuf {
     std::env::temp_dir().join("nimble-desktop-settings-before")
@@ -1090,6 +1121,7 @@ pub fn let_go() -> Result<(), String> {
         ANIMATIONS.put_back_or_keep(animate),
         DRAG_CONTENTS.put_back_or_keep(drag_contents),
         APPS_LIGHT_IF_SET.put_back_or_keep(set_apps_light),
+        TASKBAR_HIDES.put_back_or_keep(set_taskbar_hides),
     ];
     independent_steps.into_iter().collect()
 }

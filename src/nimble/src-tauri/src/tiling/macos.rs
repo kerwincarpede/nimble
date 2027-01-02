@@ -913,6 +913,29 @@ fn poll_until(within: Duration, longest: Duration, mut done: impl FnMut() -> boo
     }
 }
 
+fn stage_manager_on() -> bool {
+    use core_foundation::string::CFStringRef;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFPreferencesAppSynchronize(application: CFStringRef) -> u8;
+        fn CFPreferencesCopyAppValue(key: CFStringRef, application: CFStringRef) -> CFTypeRef;
+    }
+
+    let domain = CFString::from_static_string("com.apple.WindowManager");
+    let key = CFString::from_static_string("GloballyEnabled");
+    let value = unsafe {
+        CFPreferencesAppSynchronize(domain.as_concrete_TypeRef());
+        CFPreferencesCopyAppValue(key.as_concrete_TypeRef(), domain.as_concrete_TypeRef())
+    };
+    if value.is_null() {
+        return false;
+    }
+    unsafe { CFType::wrap_under_create_rule(value) }
+        .downcast::<CFBoolean>()
+        .is_some_and(bool::from)
+}
+
 fn reduce_motion() -> bool {
     autoreleasepool(|_| NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion())
 }
@@ -975,10 +998,11 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
 
 fn unlisted_traits(
     subrole: Option<&str>,
+    like_dialog: bool,
     can_resize: bool,
     title: String,
 ) -> Option<super::WindowTraits> {
-    let dialog = subrole_kind(subrole, true)?;
+    let dialog = subrole_kind(subrole, like_dialog, true)?;
     Some(super::WindowTraits {
         title,
         dialog,
@@ -1018,6 +1042,8 @@ fn focused_unlisted(known: &BTreeMap<WindowId, Known>) -> Option<Observed> {
     }
     let traits = unlisted_traits(
         string(&window, "AXSubrole").ok()?.as_deref(),
+        is_file_panel(string(&window, "AXIdentifier").ok().flatten().as_deref())
+            || picture_in_picture(&window, None) == Ok(true),
         settable(&window, "AXSize"),
         string(&window, "AXTitle")
             .ok()
@@ -1169,11 +1195,61 @@ fn batch_flag(item: Result<Option<CFType>, i32>) -> Result<bool, i32> {
 /// rule could bring it in, and needs only a position Nimble can set.
 const DIALOG_SUBROLES: [&str; 2] = ["AXDialog", "AXSystemDialog"];
 
+const FILE_PANELS: [&str; 2] = ["open-panel", "save-panel"];
+
+fn is_file_panel(identifier: Option<&str>) -> bool {
+    identifier.is_some_and(|identifier| FILE_PANELS.contains(&identifier))
+}
+
+fn window_layer(number: u32, listed: Option<&[ServerWindow]>) -> Option<i64> {
+    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_graphics::window::{
+        copy_window_info, kCGWindowLayer, kCGWindowListOptionIncludingWindow,
+    };
+    if let Some((_, layer, ..)) =
+        listed.and_then(|listed| listed.iter().find(|(listed, ..)| *listed == number))
+    {
+        return Some(*layer);
+    }
+    let list = copy_window_info(kCGWindowListOptionIncludingWindow, number)?;
+    let item = *list.get(0)?;
+    if item.is_null() {
+        return None;
+    }
+    let info: CFDictionary<CFString, CFType> =
+        unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    let layer = unsafe { CFString::wrap_under_get_rule(kCGWindowLayer) };
+    info.find(&layer)?.downcast::<CFNumber>()?.to_i64()
+}
+
+fn is_picture_in_picture(minimise_enabled: Option<bool>, has_full_screen_button: bool) -> bool {
+    minimise_enabled == Some(false) && !has_full_screen_button
+}
+
+fn picture_in_picture(window: &CFType, listed: Option<&[ServerWindow]>) -> Result<bool, i32> {
+    let layer = window_number(window).and_then(|number| window_layer(number, listed));
+    if layer.is_none_or(|layer| layer <= 0) {
+        return Ok(false);
+    }
+    let minimise_enabled = match attribute(window, "AXMinimizeButton")? {
+        Some(button) => attribute(&button, "AXEnabled")?
+            .and_then(|enabled| enabled.downcast::<CFBoolean>())
+            .map(bool::from),
+        None => None,
+    };
+    let has_full_screen_button = attribute(window, "AXFullScreenButton")?.is_some();
+    Ok(is_picture_in_picture(
+        minimise_enabled,
+        has_full_screen_button,
+    ))
+}
+
 /// Whether a window with this subrole is one Nimble reads, and whether it is
 /// a dialog.
-fn subrole_kind(subrole: Option<&str>, dialogs: bool) -> Option<bool> {
+fn subrole_kind(subrole: Option<&str>, like_dialog: bool, dialogs: bool) -> Option<bool> {
     match subrole {
-        Some("AXStandardWindow") => Some(false),
+        Some("AXStandardWindow") if !like_dialog => Some(false),
+        Some("AXStandardWindow") if dialogs => Some(true),
         Some(subrole) if dialogs && DIALOG_SUBROLES.contains(&subrole) => Some(true),
         _ => None,
     }
@@ -1203,7 +1279,14 @@ fn eligible_window_from_batch(
         false
     } else {
         let subrole = batch_string(decode_batch_item(values[1]))?;
-        match subrole_kind(subrole.as_deref(), by_rule) {
+        let identifier = values
+            .get(6)
+            .and_then(|&value| batch_string(decode_batch_item(value)).ok().flatten());
+        match subrole_kind(
+            subrole.as_deref(),
+            is_file_panel(identifier.as_deref()),
+            by_rule,
+        ) {
             Some(dialog) => dialog,
             None => return Ok(None),
         }
@@ -1245,7 +1328,13 @@ fn eligible_sequential(
     let dialog = if overlay {
         false
     } else {
-        match subrole_kind(string(window, "AXSubrole")?.as_deref(), by_rule) {
+        let subrole = string(window, "AXSubrole")?;
+        let identifier = string(window, "AXIdentifier").ok().flatten();
+        match subrole_kind(
+            subrole.as_deref(),
+            is_file_panel(identifier.as_deref()),
+            by_rule,
+        ) {
             Some(dialog) => dialog,
             None => return Ok(None),
         }
@@ -1292,6 +1381,7 @@ fn eligible_attributes(overlay: bool) -> CFArray<CFString> {
             CFString::from_static_string("AXFullScreen"),
             CFString::from_static_string("AXPosition"),
             CFString::from_static_string("AXSize"),
+            CFString::from_static_string("AXIdentifier"),
         ])
     }
 }
@@ -1565,34 +1655,41 @@ impl AxDesktop {
         if uncached_external > 1 {
             std::thread::scope(|scope| {
                 let mut handles = Vec::new();
+                let mut own = None;
                 for (index, plan) in plans.iter_mut().enumerate() {
-                    if let Plan::Read { app, confirmed, .. } = plan
-                        && app.pid.unsigned_abs() != own_pid
-                    {
-                        let app = *app;
-                        let confirmed = std::mem::take(confirmed);
-                        handles.push((
-                            index,
-                            scope.spawn(move || {
-                                if Instant::now() < deadline {
-                                    read_app_windows(app, &confirmed, deadline)
-                                } else {
-                                    Err(CANNOT_COMPLETE)
-                                }
-                            }),
-                        ));
+                    let Plan::Read {
+                        app,
+                        listed,
+                        confirmed,
+                        ..
+                    } = plan
+                    else {
+                        continue;
+                    };
+                    let app = *app;
+                    let listed = listed.as_deref();
+                    let confirmed = std::mem::take(confirmed);
+                    if app.pid.unsigned_abs() == own_pid {
+                        own = Some((index, app, listed, confirmed));
+                        continue;
                     }
+                    handles.push((
+                        index,
+                        scope.spawn(move || {
+                            if Instant::now() < deadline {
+                                read_app_windows(app, listed, &confirmed, deadline)
+                            } else {
+                                Err(CANNOT_COMPLETE)
+                            }
+                        }),
+                    ));
                 }
-                for (index, plan) in plans.iter().enumerate() {
-                    if let Plan::Read { app, confirmed, .. } = plan
-                        && app.pid.unsigned_abs() == own_pid
-                    {
-                        reads[index] = Some(if Instant::now() < deadline {
-                            read_app_windows(app, confirmed, deadline)
-                        } else {
-                            Err(CANNOT_COMPLETE)
-                        });
-                    }
+                if let Some((index, app, listed, confirmed)) = own {
+                    reads[index] = Some(if Instant::now() < deadline {
+                        read_app_windows(app, listed, &confirmed, deadline)
+                    } else {
+                        Err(CANNOT_COMPLETE)
+                    });
                 }
                 for (index, handle) in handles {
                     reads[index] = Some(handle.join().unwrap_or(Err(CANNOT_COMPLETE)));
@@ -1617,7 +1714,7 @@ impl AxDesktop {
                     let read = match reads[index].take() {
                         Some(read) => read,
                         None if Instant::now() < deadline => {
-                            read_app_windows(app, &confirmed, deadline)
+                            read_app_windows(app, listed.as_deref(), &confirmed, deadline)
                         }
                         None => Err(CANNOT_COMPLETE),
                     };
@@ -1914,6 +2011,7 @@ struct AppRead {
 
 fn read_app_windows(
     app: &App,
+    server: Option<&[ServerWindow]>,
     confirmed_elements: &[SendElement],
     deadline: Instant,
 ) -> Result<AppRead, i32> {
@@ -1973,6 +2071,18 @@ fn read_app_windows(
                 .iter()
                 .any(|SendElement(known)| *known == window);
         match eligible_with_attributes(&window, app.overlay, app.by_rule, &attributes, confirmed) {
+            Ok(Some((frame, WindowKind::Normal))) if !app.overlay && !confirmed => {
+                match picture_in_picture(&window, server) {
+                    Ok(true) if app.by_rule => {
+                        identified.push((SendElement(window), frame, WindowKind::Dialog));
+                    }
+                    Ok(true) => {}
+                    Err(CANNOT_COMPLETE) => return Err(CANNOT_COMPLETE),
+                    Ok(false) | Err(_) => {
+                        identified.push((SendElement(window), frame, WindowKind::Normal));
+                    }
+                }
+            }
             Ok(Some((frame, kind))) => identified.push((SendElement(window), frame, kind)),
             Ok(None) => {}
             Err(INVALID_ELEMENT) => {}
@@ -2651,6 +2761,10 @@ impl Desktop for AxDesktop {
 
     fn confirms_focus(&self) -> bool {
         true
+    }
+
+    fn stage_manager(&self) -> bool {
+        stage_manager_on()
     }
 
     fn focus(&self, id: WindowId) -> Result<(), String> {
@@ -3789,6 +3903,27 @@ mod tests {
                 WindowKind::Dialog
             )))
         );
+        for (identifier, kind, kind_by_rule) in [
+            ("open-panel", None, WindowKind::Dialog),
+            ("save-panel", None, WindowKind::Dialog),
+            ("_NS:34", Some(WindowKind::Normal), WindowKind::Normal),
+        ] {
+            let identifier = CFString::new(identifier).as_CFType();
+            let mut window = standard.to_vec();
+            window.push(identifier.as_CFTypeRef());
+            let read = |by_rule| {
+                eligible_window_from_batch(&window, false, by_rule, |_| true)
+                    .map(|found| found.map(|(_, kind)| kind))
+            };
+            assert_eq!(read(false), Ok(kind));
+            assert_eq!(read(true), Ok(Some(kind_by_rule)));
+        }
+        let mut unread = standard.to_vec();
+        unread.push(api_disabled.as_CFTypeRef());
+        assert!(matches!(
+            eligible_window_from_batch(&unread, false, false, |_| true),
+            Ok(Some((_, WindowKind::Normal)))
+        ));
         assert_eq!(
             eligible_window_from_batch(&standard, false, true, |_| true)
                 .map(|found| found.map(|(_, kind)| kind)),
@@ -3804,8 +3939,11 @@ mod tests {
             eligible_window_from_batch(&standard, false, true, |attr| attr != "AXPosition"),
             Ok(None)
         );
-        assert_eq!(subrole_kind(Some("AXSystemDialog"), true), Some(true));
-        assert_eq!(subrole_kind(Some("AXFloatingWindow"), true), None);
+        assert_eq!(
+            subrole_kind(Some("AXSystemDialog"), false, true),
+            Some(true)
+        );
+        assert_eq!(subrole_kind(Some("AXFloatingWindow"), false, true), None);
 
         let minimized = [
             role_window.as_CFTypeRef(),
@@ -4627,7 +4765,7 @@ mod tests {
     #[test]
     fn a_window_nimble_does_not_list_says_whether_it_is_a_dialog_or_fixed_size() {
         let kind = |subrole, can_resize| {
-            unlisted_traits(Some(subrole), can_resize, "Settings".into())
+            unlisted_traits(Some(subrole), false, can_resize, "Settings".into())
                 .map(|traits| (traits.title, traits.dialog, traits.fixed_size))
         };
         let settings = |dialog, fixed_size| Some(("Settings".to_owned(), dialog, fixed_size));
@@ -4636,6 +4774,29 @@ mod tests {
         assert_eq!(kind("AXStandardWindow", false), settings(false, true));
         assert_eq!(kind("AXStandardWindow", true), settings(false, false));
         assert_eq!(kind("AXFloatingWindow", false), None);
+    }
+
+    #[test]
+    fn an_open_panel_or_small_video_nimble_does_not_list_is_a_dialog() {
+        let traits = unlisted_traits(Some("AXStandardWindow"), true, true, "Open".into()).unwrap();
+        assert!(traits.dialog);
+        assert!(!traits.fixed_size);
+    }
+
+    #[test]
+    fn a_small_video_is_told_from_windows_that_stay_on_top_and_windows_without_buttons() {
+        assert!(is_picture_in_picture(Some(false), false));
+        assert!(!is_picture_in_picture(Some(true), false));
+        assert!(!is_picture_in_picture(Some(true), true));
+        assert!(!is_picture_in_picture(None, false));
+        assert!(!is_picture_in_picture(Some(false), true));
+    }
+
+    #[test]
+    fn a_window_listed_by_the_server_gives_its_layer_without_another_read() {
+        let listed = [(41, 0, true, None), (42, 3, true, None)];
+        assert_eq!(window_layer(42, Some(&listed)), Some(3));
+        assert_eq!(window_layer(41, Some(&listed)), Some(0));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use toml_edit::{DocumentMut, Item, Key};
 const SNIPPETS: &str = "snippets";
 const SNIPPETS_LABEL: &str = "Snippets";
 const SNIPPET: &str = "snippet";
+const WORKSPACE_SHORTCUTS: &str = "/shortcuts/workspaceLayer/items";
 
 pub fn to_file(namespace: &Json, existing: Option<&Table>) -> Table {
     let Some(leaders) = namespace.get("leaders").and_then(Json::as_array) else {
@@ -74,6 +75,9 @@ impl Flat<'_> {
         let Ok(Json::Object(entry)) = serde_json::to_value(old) else {
             return None;
         };
+        if long.get("type") == Some(&json!(SNIPPET)) && !earlier_versions_read(&entry) {
+            return None;
+        }
         (expand(self.leader, chord, entry) == *long).then(|| old.clone())
     }
 
@@ -145,25 +149,57 @@ pub fn generated_id(leader: &str, chord: &str) -> String {
     format!("{leader}:{}", chord.replace(' ', "+"))
 }
 
-fn short(mut fields: Map<String, Json>) -> Map<String, Json> {
-    let typed = fields.get("autoLabel") == Some(&Json::Bool(false));
-    let (kind, value, label) = match fields.get("type").and_then(Json::as_str) {
-        Some(SNIPPETS) => (SNIPPETS, Json::Bool(true), json!(SNIPPETS_LABEL)),
-        Some(SNIPPET) => {
-            let name = fields.get(SNIPPET).cloned().unwrap_or_default();
-            (SNIPPET, name.clone(), name)
-        }
-        _ => return fields,
-    };
-    fields.remove("type");
-    fields.remove(SNIPPET);
-    if fields.get("label") == Some(&label) && !(typed && kind == SNIPPET) {
-        fields.remove("label");
+fn lists_snippets(entry: &Map<String, Json>) -> bool {
+    match entry.get("type") {
+        Some(kind) => kind == SNIPPETS,
+        None => entry.get(SNIPPETS) == Some(&Json::Bool(true)),
     }
+}
+
+fn earlier_versions_read(snippet_cut: &Map<String, Json>) -> bool {
+    lists_snippets(snippet_cut)
+        && (!snippet_cut.contains_key("type") || snippet_cut.contains_key("label"))
+}
+
+fn short(mut fields: Map<String, Json>) -> Map<String, Json> {
     let mut short = Map::new();
-    short.insert(kind.into(), value);
+    match fields.get("type").and_then(Json::as_str) {
+        Some(SNIPPETS) => {
+            fields.remove("type");
+            if fields.get("label") == Some(&json!(SNIPPETS_LABEL)) {
+                fields.remove("label");
+            }
+            short.insert(SNIPPETS.into(), Json::Bool(true));
+        }
+        Some(SNIPPET) => {
+            fields.remove("type");
+            let name = fields.remove(SNIPPET).unwrap_or_default();
+            let label = fields.remove("label").unwrap_or_else(|| name.clone());
+            short.insert("type".into(), json!(SNIPPETS));
+            short.insert("label".into(), label);
+            short.insert(SNIPPET.into(), name);
+        }
+        _ => {}
+    }
     short.extend(fields);
     short
+}
+
+fn retype_snippet_cuts(items: Option<&mut Json>, from: &str, to: &str) {
+    for item in items.and_then(Json::as_array_mut).into_iter().flatten() {
+        if item["type"] == from && item[SNIPPET].is_string() {
+            item["type"] = json!(to);
+        }
+        retype_snippet_cuts(item.get_mut("items"), from, to);
+    }
+}
+
+pub fn workspace_shortcuts_from_file(tiling: &mut Json) {
+    retype_snippet_cuts(tiling.pointer_mut(WORKSPACE_SHORTCUTS), SNIPPETS, SNIPPET);
+}
+
+pub fn workspace_shortcuts_to_file(tiling: &mut Json) {
+    retype_snippet_cuts(tiling.pointer_mut(WORKSPACE_SHORTCUTS), SNIPPET, SNIPPETS);
 }
 
 fn everywhere(target: Json) -> Json {
@@ -171,6 +207,10 @@ fn everywhere(target: Json) -> Json {
 }
 
 pub fn expand(leader: &str, chord: &str, mut entry: Map<String, Json>) -> Map<String, Json> {
+    if lists_snippets(&entry) && entry.get(SNIPPET).is_some_and(Json::is_string) {
+        entry.remove(SNIPPETS);
+        entry.insert("type".into(), json!(SNIPPET));
+    }
     if !entry.contains_key("type") && entry.get(SNIPPETS) == Some(&Json::Bool(true)) {
         entry.remove(SNIPPETS);
         entry.insert("type".into(), json!(SNIPPETS));
@@ -525,6 +565,7 @@ fn give_own_table(keys: &mut toml_edit::Table, chord: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::leader::model::MenuItem;
     use serde_json::json;
 
     fn sample() -> Json {
@@ -561,10 +602,16 @@ mod tests {
         );
     }
 
+    fn read_by_the_version_before_snippet_cuts(key: &str, entry: &Value) -> MenuItem {
+        let mut entry = entry.as_table().unwrap().clone();
+        entry.insert("key".into(), Value::String(key.into()));
+        serde_json::from_value(serde_json::to_value(entry).unwrap()).unwrap()
+    }
+
     #[test]
-    fn a_cut_that_pastes_one_snippet_is_written_the_short_way_and_goes_by_its_name() {
+    fn a_cut_that_pastes_one_snippet_is_written_so_earlier_versions_can_read_it() {
         let root: Table = toml::from_str(
-            "[leaders.main]\nname = \"Main\"\n[leaders.main.keys]\ne = { snippet = \"Email address\" }\n\"t e\" = { snippet = \"Email address\", label = \"Work\" }\nl = { type = \"snippet\", snippet = \"Link\" }\n",
+            "[leaders.main]\nname = \"Main\"\n[leaders.main.keys]\ne = { snippet = \"Email address\" }\n\"t e\" = { snippet = \"Email address\", label = \"Work\" }\nl = { type = \"snippet\", snippet = \"Link\" }\nm = { type = \"snippets\", label = \"Email address\", snippet = \"Email address\" }\nn = { snippets = true, label = \"Mine\", snippet = \"Link\" }\n",
         )
         .unwrap();
         let read = from_file(root.clone());
@@ -575,15 +622,35 @@ mod tests {
         );
         assert_eq!(items[1]["items"][0]["label"], "Work");
         assert_eq!(items[2]["label"], "Link");
-        let written = to_file(&read, None);
-        let keys = &written["leaders"]["main"]["keys"];
-        for key in ["e", "t e"] {
-            assert_eq!(keys[key], root["leaders"]["main"]["keys"][key]);
-        }
-        assert_eq!(from_file(written), read);
         assert_eq!(
-            to_file(&read, Some(&root))["leaders"]["main"]["keys"],
-            root["leaders"]["main"]["keys"]
+            items[3],
+            json!({ "type": "snippet", "key": "m", "label": "Email address", "snippet": "Email address" })
+        );
+        assert_eq!(
+            items[4],
+            json!({ "type": "snippet", "key": "n", "label": "Mine", "snippet": "Link" })
+        );
+        for existing in [None, Some(&root)] {
+            let written = to_file(&read, existing);
+            let keys = written["leaders"]["main"]["keys"].as_table().unwrap();
+            for key in ["e", "t e", "l", "m"] {
+                assert!(
+                    matches!(
+                        read_by_the_version_before_snippet_cuts(key, &keys[key]),
+                        MenuItem::Snippets { .. }
+                    ),
+                    "{keys}"
+                );
+            }
+            assert_eq!(
+                keys["e"], root["leaders"]["main"]["keys"]["m"],
+                "the label is always written, because earlier versions need it"
+            );
+            assert_eq!(from_file(written), read);
+        }
+        assert_eq!(
+            to_file(&read, Some(&root))["leaders"]["main"]["keys"]["n"],
+            root["leaders"]["main"]["keys"]["n"]
         );
         assert!(
             crate::leader::read_config(Some(&read))
@@ -601,8 +668,10 @@ mod tests {
         ] }] });
         let written = to_file(&namespace, None);
         let keys = &written["leaders"]["main"]["keys"];
-        assert_eq!(keys["e"]["label"].as_str(), Some("Email"));
-        assert!(keys["f"].get("label").is_none());
+        for (key, auto) in [("e", false), ("f", true)] {
+            assert_eq!(keys[key]["label"].as_str(), Some("Email"));
+            assert_eq!(keys[key]["autoLabel"].as_bool(), Some(auto));
+        }
         assert_eq!(from_file(written), namespace);
     }
 

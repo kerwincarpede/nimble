@@ -17,7 +17,8 @@ use crate::runtime::{self, RuntimeState, settings};
 pub(crate) use library::Library;
 use library::Snippet;
 pub(crate) use paste::{
-    Outcome, Start, clock, front, how_to_paste, menu_seen_with_keys, paste, waits_for_the_app,
+    Outcome, Start, Waiting, clock, front, how_to_paste, menu_seen_with_keys, paste,
+    waits_for_the_app,
 };
 use selector::Selector;
 pub use text::Prepared;
@@ -344,8 +345,8 @@ mod tests {
         let text = std::fs::read_to_string(store.file("settings")).unwrap();
         for kept in [
             "[snippets]\nAddress = \"me@example.com\"",
-            "# mine\ne = { snippet = \"Address\" }",
-            "\"t e\" = { snippet = \"Address\", label = \"Work\" }",
+            "# mine\ne = { snippet = \"Address\", label = \"Address\", type = \"snippets\" }",
+            "\"t e\" = { snippet = \"Address\", label = \"Work\", type = \"snippets\" }",
             "s = { snippets = true }",
         ] {
             assert!(text.contains(kept), "{text}");

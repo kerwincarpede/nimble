@@ -1,3 +1,4 @@
+mod destination;
 #[cfg(target_os = "linux")]
 mod keyboard;
 #[cfg(target_os = "linux")]
@@ -13,12 +14,14 @@ mod windows;
 #[cfg(target_os = "linux")]
 mod x11;
 
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 pub(super) use linux::warm;
 
 use super::text::{Placed, Prepared};
+use crate::leader::input::Hold;
 
 pub(crate) const MOST_LEFT: usize = 5_000;
 const STEP: Duration = Duration::from_millis(10);
@@ -27,6 +30,8 @@ const FRONT_LIMIT: Duration = Duration::from_millis(500);
 const READ_LIMIT: Duration = Duration::from_secs(1);
 const SETTLE: Duration = Duration::from_millis(150);
 const SETTLE_UNSURE: Duration = Duration::from_millis(400);
+const SETTLE_TYPING: Duration = Duration::from_millis(50);
+const SLOW_APP: Duration = Duration::from_millis(1_600);
 const NO_TEXT: &str = "There is no text on the clipboard to paste.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +70,19 @@ trait System {
     }
     fn send_paste(&mut self) -> Result<(), String>;
     fn reads(&self) -> usize;
+    #[cfg(target_os = "macos")]
+    fn left_leaves_the_text(&mut self, over_lines: bool) -> bool;
+    #[cfg(not(target_os = "macos"))]
+    fn left_leaves_the_text(&mut self, over_lines: bool) -> bool {
+        destination::here().left_leaves_the_text(over_lines, destination::runs_vim)
+    }
     fn send_left(&mut self, count: usize) -> Result<(), String>;
+    fn hold_typing(&mut self, _: Hold) -> bool {
+        false
+    }
+    fn a_paste_waits(&self) -> bool {
+        another_snippet_waits()
+    }
     fn owns(&mut self) -> bool;
     fn restore(&mut self);
     fn keep(&mut self);
@@ -110,7 +127,39 @@ fn filled(
     Ok(placed)
 }
 
+static WAITING: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) struct Waiting;
+
+impl Waiting {
+    pub(crate) fn start() -> Self {
+        WAITING.fetch_add(1, SeqCst);
+        Self
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        WAITING.fetch_sub(1, SeqCst);
+    }
+}
+
+fn another_snippet_waits() -> bool {
+    WAITING.load(SeqCst) > 0
+}
+
 fn run(
+    system: &mut impl System,
+    snippet: &Prepared,
+    reads_once: bool,
+    start: Start,
+) -> Result<Outcome, String> {
+    let outcome = offer_and_paste(system, snippet, reads_once, start);
+    system.hold_typing(Hold::Nothing);
+    outcome
+}
+
+fn offer_and_paste(
     system: &mut impl System,
     snippet: &Prepared,
     reads_once: bool,
@@ -122,6 +171,10 @@ fn run(
         && wait(system, MODIFIERS_LIMIT, |system| !system.modifiers_down())
         && system.prepare().is_ok()
         && comes_to_front(system, front);
+    let moves = ready
+        && (1..=MOST_LEFT).contains(&placed.left)
+        && !system.left_leaves_the_text(placed.over_lines);
+    let holds = moves && system.hold_typing(Hold::Everything);
     let before = system.reads();
     let pressed = ready && system.send_paste().is_ok();
     if cfg!(feature = "desktop-tests") {
@@ -142,10 +195,24 @@ fn run(
     if cfg!(feature = "desktop-tests") && !unsure {
         eprintln!("Snippet paste: read by the app at {} ms", clock());
     }
-    system.pump(if unsure { SETTLE_UNSURE } else { SETTLE });
-    if (1..=MOST_LEFT).contains(&placed.left) && still_in_front(system, front) {
+    let settle = match unsure {
+        true => SETTLE_UNSURE,
+        false if moves && !holds => SETTLE_TYPING,
+        false => SETTLE,
+    };
+    system.pump(settle);
+    if moves && still_in_front(system, front) {
         let _ = system.send_left(placed.left);
-        system.pump(SETTLE);
+        if !reads_once {
+            system.pump(SETTLE * 2 - settle);
+        }
+    }
+    if reads_once {
+        let paste_can_wait = system.hold_typing(Hold::FromAPaste);
+        system.pump(SETTLE_UNSURE.saturating_sub(settle));
+        if paste_can_wait {
+            wait(system, SLOW_APP, |system| system.a_paste_waits());
+        }
     }
     if system.owns() {
         system.restore();
@@ -201,7 +268,10 @@ pub(crate) fn front(app: &tauri::AppHandle) -> Front {
     front
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+#[cfg_attr(
+    not(any(target_os = "macos", target_os = "windows")),
+    allow(unused_variables)
+)]
 pub(crate) fn paste(
     app: &tauri::AppHandle,
     snippet: Prepared,
@@ -212,7 +282,7 @@ pub(crate) fn paste(
     #[cfg(target_os = "macos")]
     return run(&mut macos::Mac::new(app, start), &snippet, true, start);
     #[cfg(target_os = "windows")]
-    return windows::paste(snippet, start);
+    return windows::paste(app, snippet, start);
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     Err("Snippets can't be pasted on this system.".into())
 }
@@ -229,6 +299,7 @@ mod tests {
         reads_after_keys: bool,
         held_for: usize,
         refuses_keys: bool,
+        in_a_spreadsheet: bool,
         unprepared: bool,
         readers: Option<Readers>,
         managers_read_after: Vec<Duration>,
@@ -302,6 +373,9 @@ mod tests {
         }
         fn reads(&self) -> usize {
             self.reads.pasted
+        }
+        fn left_leaves_the_text(&mut self, _: bool) -> bool {
+            self.in_a_spreadsheet
         }
         fn send_left(&mut self, count: usize) -> Result<(), String> {
             self.log.push(format!("left {count}"));
@@ -402,6 +476,20 @@ mod tests {
         );
         assert_eq!(system.clipboard, "Hello");
         assert_eq!(system.log, ["offer", "paste", "left 3", "restore"]);
+    }
+
+    #[test]
+    fn a_snippet_in_a_spreadsheet_is_pasted_without_moving_to_another_cell() {
+        let mut system = Fake {
+            reads_after_keys: true,
+            in_a_spreadsheet: true,
+            ..Fake::default()
+        };
+        assert_eq!(
+            run(&mut system, &hello(3), false, AT_APP),
+            Ok(Outcome::Pasted)
+        );
+        assert_eq!(system.log, ["offer", "paste", "restore"]);
     }
 
     #[test]
@@ -674,5 +762,237 @@ mod tests {
             Ok(Outcome::Pasted)
         );
         assert_eq!(system.menu_leaves_after, 0);
+    }
+
+    const USER_PASTES: char = 'V';
+
+    #[derive(Default)]
+    struct Editor {
+        now: u64,
+        clipboard: String,
+        ours: bool,
+        tells_first_read_only: bool,
+        reads: usize,
+        manager_reads_at: Option<u64>,
+        pastes_after: u64,
+        lefts_take: u64,
+        pressed: Option<u64>,
+        pasted: bool,
+        typing: Vec<(u64, char)>,
+        can_hold: bool,
+        hold: Hold,
+        held: Vec<char>,
+        text: Vec<char>,
+        cursor: usize,
+        given_back_at: Option<u64>,
+    }
+
+    impl Editor {
+        fn insert(&mut self, text: &str) {
+            for character in text.chars() {
+                self.text.insert(self.cursor, character);
+                self.cursor += 1;
+            }
+        }
+
+        fn paste(&mut self) {
+            self.read();
+            let text = self.clipboard.clone();
+            self.insert(&text);
+        }
+
+        fn read(&mut self) {
+            if self.ours && !(self.tells_first_read_only && self.reads > 0) {
+                self.reads += 1;
+            }
+        }
+
+        fn types(&mut self, key: char) {
+            let waits = match self.hold {
+                Hold::Nothing => false,
+                Hold::FromAPaste => key == USER_PASTES,
+                Hold::Everything => true,
+            };
+            if waits || !self.held.is_empty() {
+                self.held.push(key);
+            } else if key == USER_PASTES {
+                self.paste();
+            } else {
+                self.insert(&key.to_string());
+            }
+        }
+
+        fn since_keys(&self) -> Option<u64> {
+            Some(self.now - self.pressed?)
+        }
+
+        fn text(&self) -> String {
+            self.text.iter().collect()
+        }
+
+        fn after(mut self, text: &str) -> Self {
+            self.clipboard = "old".into();
+            let (reads_once, can_hold) = (self.tells_first_read_only, self.can_hold);
+            assert!(!can_hold || reads_once);
+            run(&mut self, &snippet(text), reads_once, AT_APP).unwrap();
+            self.pump(Duration::from_secs(5));
+            assert!(self.held.is_empty(), "{:?} never arrived", self.held);
+            self
+        }
+    }
+
+    impl System for Editor {
+        fn front(&mut self) -> Front {
+            APP
+        }
+        fn clipboard_text(&mut self) -> Result<String, String> {
+            Ok(self.clipboard.clone())
+        }
+        fn offer(&mut self, text: &str) -> Result<(), String> {
+            self.clipboard = text.into();
+            self.ours = true;
+            Ok(())
+        }
+        fn pump(&mut self, time: Duration) {
+            for _ in 0..time.as_millis() {
+                self.now += 1;
+                if self.manager_reads_at == Some(self.now) {
+                    self.read();
+                }
+                let since_keys = self.since_keys();
+                if !self.pasted && since_keys.is_some_and(|since| since >= self.pastes_after) {
+                    self.pasted = true;
+                    self.paste();
+                }
+                let typed: Vec<char> = self
+                    .typing
+                    .iter()
+                    .filter(|(at, _)| since_keys == Some(*at))
+                    .map(|(_, key)| *key)
+                    .collect();
+                typed.into_iter().for_each(|key| self.types(key));
+            }
+        }
+        fn modifiers_down(&mut self) -> bool {
+            false
+        }
+        fn prepare(&mut self) -> Result<(), String> {
+            self.pump(Duration::from_millis(100));
+            Ok(())
+        }
+        fn send_paste(&mut self) -> Result<(), String> {
+            self.pressed = Some(self.now);
+            Ok(())
+        }
+        fn reads(&self) -> usize {
+            self.reads
+        }
+        fn left_leaves_the_text(&mut self, _: bool) -> bool {
+            false
+        }
+        fn send_left(&mut self, count: usize) -> Result<(), String> {
+            self.pump(Duration::from_millis(self.lefts_take));
+            self.cursor -= count;
+            Ok(())
+        }
+        fn hold_typing(&mut self, hold: Hold) -> bool {
+            if !self.can_hold {
+                return false;
+            }
+            self.hold = hold;
+            for key in std::mem::take(&mut self.held) {
+                self.types(key);
+            }
+            true
+        }
+        fn a_paste_waits(&self) -> bool {
+            self.held.contains(&USER_PASTES)
+        }
+        fn owns(&mut self) -> bool {
+            self.ours
+        }
+        fn restore(&mut self) {
+            self.clipboard = "old".into();
+            self.ours = false;
+            self.given_back_at = self.since_keys();
+        }
+        fn keep(&mut self) {}
+    }
+
+    #[test]
+    fn typing_on_after_a_snippet_goes_where_its_cursor_is() {
+        for manager_reads_at in [None, Some(50), Some(110)] {
+            for lefts_take in [0, 300, 2_700] {
+                for first in (20..4_000).step_by(35) {
+                    let editor = Editor {
+                        tells_first_read_only: true,
+                        can_hold: true,
+                        manager_reads_at,
+                        pastes_after: 20,
+                        lefts_take,
+                        typing: vec![(first, 'S'), (first + 80, 'a'), (first + 160, 'm')],
+                        ..Editor::default()
+                    };
+                    assert_eq!(
+                        editor.after("Hi {cursor}, thanks").text(),
+                        "Hi Sam, thanks",
+                        "typed {first} ms after the keys, lefts take {lefts_take} ms"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_cursor_moves_soon_after_the_paste_where_typing_cannot_be_held() {
+        for tells_first_read_only in [false, true] {
+            let editor = Editor {
+                tells_first_read_only,
+                pastes_after: 20,
+                typing: vec![(90, 'S'), (170, 'a'), (250, 'm')],
+                ..Editor::default()
+            };
+            assert_eq!(editor.after("Hi {cursor}, thanks").text(), "Hi Sam, thanks");
+        }
+    }
+
+    #[test]
+    fn a_slow_app_gets_the_snippet_even_if_a_clipboard_manager_read_it_first() {
+        for manager_reads_at in [None, Some(2), Some(60), Some(110), Some(350), Some(700)] {
+            for pastes_after in (0..=1_500).step_by(50) {
+                let editor = Editor {
+                    tells_first_read_only: true,
+                    can_hold: true,
+                    manager_reads_at,
+                    pastes_after,
+                    ..Editor::default()
+                };
+                assert_eq!(
+                    editor.after("Kind regards").text(),
+                    "Kind regards",
+                    "pasted after {pastes_after} ms, a manager read at {manager_reads_at:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pasting_by_hand_right_after_a_snippet_pastes_what_was_copied_before() {
+        for first in (20..2_500).step_by(35) {
+            let editor = Editor {
+                tells_first_read_only: true,
+                can_hold: true,
+                pastes_after: 20,
+                typing: vec![(first, USER_PASTES), (first + 30, '!')],
+                ..Editor::default()
+            }
+            .after("Hi {cursor}, thanks");
+            assert_eq!(editor.text(), "Hi old!, thanks", "pasted {first} ms after");
+            let given_back = editor.given_back_at.unwrap();
+            assert!(
+                given_back <= 450.max(first + 20),
+                "it waited until {given_back}"
+            );
+        }
     }
 }

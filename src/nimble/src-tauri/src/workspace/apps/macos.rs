@@ -72,8 +72,11 @@ fn listed(bundles: &[PathBuf], languages: &NSArray<NSString>) -> Vec<InstalledAp
             let bundle = NSBundle::bundleWithPath(&NSString::from_str(path.to_str()?))?;
             let id = bundle.bundleIdentifier()?.to_string();
             let name = shown_name(&bundle, &file_name, languages);
+            let mut other_names = own_names(&bundle, languages);
+            other_names.retain(|own| *own != name && *own != file_name);
             Some(InstalledApp {
                 file_name: (name != file_name).then_some(file_name),
+                other_names,
                 name,
                 app: AppId::BundleId { id },
             })
@@ -82,18 +85,44 @@ fn listed(bundles: &[PathBuf], languages: &NSArray<NSString>) -> Vec<InstalledAp
 }
 
 fn shown_name(bundle: &NSBundle, file_name: &str, languages: &NSArray<NSString>) -> String {
-    let renamed = bundle
-        .infoDictionary()
-        .and_then(|info| {
-            NAME_KEYS
-                .iter()
-                .find_map(|key| text(info.objectForKey(&NSString::from_str(key))))
-        })
-        .is_some_and(|name| name != file_name);
-    if renamed {
+    if unlocalized_name(bundle).is_some_and(|name| name != file_name) {
         return file_name.to_owned();
     }
     localized_name(bundle, languages).unwrap_or_else(|| file_name.to_owned())
+}
+
+fn unlocalized_name(bundle: &NSBundle) -> Option<String> {
+    let info = bundle.infoDictionary()?;
+    NAME_KEYS
+        .iter()
+        .find_map(|key| text(info.objectForKey(&NSString::from_str(key))))
+}
+
+fn own_names(bundle: &NSBundle, languages: &NSArray<NSString>) -> Vec<String> {
+    let mut names = Vec::new();
+    for name in [localized_name(bundle, languages), unlocalized_name(bundle)]
+        .into_iter()
+        .flatten()
+    {
+        if !name.trim().is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+pub(crate) fn names_at(path: &Path) -> Vec<String> {
+    autoreleasepool(|_| {
+        listed(&[path.to_owned()], &NSLocale::preferredLanguages())
+            .into_iter()
+            .flat_map(|app| {
+                [Some(app.name), app.file_name]
+                    .into_iter()
+                    .flatten()
+                    .chain(app.other_names)
+            })
+            .collect()
+    })
 }
 
 fn localized_name(bundle: &NSBundle, languages: &NSArray<NSString>) -> Option<String> {
@@ -281,7 +310,11 @@ mod tests {
             "CFBundleName = \"Code\";",
         )
         .unwrap();
-        assert_eq!(names(&[code], "de"), [named("Visual Studio Code")]);
+        assert_eq!(
+            names(std::slice::from_ref(&code), "de"),
+            [named("Visual Studio Code")]
+        );
+        assert_eq!(names_at(&code), ["Visual Studio Code", "Code"]);
     }
 
     #[test]

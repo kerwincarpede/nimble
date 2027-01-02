@@ -22,6 +22,8 @@ pub(in crate::workspace) struct InstalledApp {
     pub(in crate::workspace) name: String,
     #[serde(rename = "fileName", skip_serializing_if = "Option::is_none")]
     pub(in crate::workspace) file_name: Option<String>,
+    #[serde(rename = "otherNames", skip_serializing_if = "Vec::is_empty")]
+    pub(in crate::workspace) other_names: Vec<String>,
     pub(in crate::workspace) app: AppId,
 }
 
@@ -209,6 +211,7 @@ mod tests {
         InstalledApp {
             name: name.into(),
             file_name: None,
+            other_names: Vec::new(),
             app,
         }
     }

@@ -58,6 +58,40 @@ pub(crate) fn unshifted_symbol(symbol: u32) -> u32 {
     }
 }
 
+pub(crate) fn accent(symbol: u32) -> Option<char> {
+    Some(match symbol {
+        0xfe50 => '`',
+        0xfe51 => '´',
+        0xfe52 => '^',
+        0xfe53 => '~',
+        0xfe54 => '¯',
+        0xfe55 => '˘',
+        0xfe56 => '˙',
+        0xfe57 => '¨',
+        0xfe58 => '°',
+        0xfe59 => '˝',
+        0xfe5a => 'ˇ',
+        0xfe5b => '¸',
+        0xfe5c => '˛',
+        _ => return None,
+    })
+}
+
+pub(crate) fn accent_key(symbol: u32, on_another_key: impl Fn(u32) -> bool) -> Option<char> {
+    const ACUTE: u32 = 0xfe51;
+    const DIAERESIS: u32 = 0xfe57;
+    let quote = match symbol {
+        ACUTE => '\'',
+        DIAERESIS => '"',
+        _ => return accent(symbol),
+    };
+    if on_another_key(u32::from(quote)) {
+        accent(symbol)
+    } else {
+        Some(quote)
+    }
+}
+
 pub(crate) struct Mapping<'a> {
     pub first_keycode: u8,
     pub keysyms: &'a [u32],
@@ -109,6 +143,20 @@ impl Mapping<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_accent_key_is_the_quote_it_is_marked_with_where_no_other_key_has_one() {
+        for (symbol, international, german) in [
+            (0xfe51, '\'', '´'),
+            (0xfe57, '"', '¨'),
+            (0xfe52, '^', '^'),
+            (0xfe50, '`', '`'),
+        ] {
+            assert_eq!(accent_key(symbol, |_| false), Some(international));
+            assert_eq!(accent_key(symbol, |_| true), Some(german));
+        }
+        assert_eq!(accent_key(0x61, |_| false), None);
+    }
 
     fn mapping(keysyms: &[u32], columns: usize) -> Mapping<'_> {
         Mapping {

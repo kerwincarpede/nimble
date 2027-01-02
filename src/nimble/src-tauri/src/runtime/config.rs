@@ -159,6 +159,10 @@ fn shown(path: &Path) -> String {
     path.display().to_string()
 }
 
+fn nothing_to_import() -> ConfigError {
+    ConfigError::Invalid("No Nimble configuration files were found there.".into())
+}
+
 fn io(error: std::io::Error) -> ConfigError {
     ConfigError::Io(error.to_string())
 }
@@ -221,7 +225,12 @@ fn parse_uncached(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, C
     let text = std::str::from_utf8(bytes).map_err(|e| ConfigError::Invalid(e.to_string()))?;
     let root: toml::Table = toml::from_str(text)
         .map_err(|e| ConfigError::Invalid(format!("{}: {e}", file_name(name))))?;
-    split(name, root)
+    split(name, root).map_err(|error| match error {
+        ConfigError::Invalid(problem) => {
+            ConfigError::Invalid(format!("{}: {problem}", file_name(name)))
+        }
+        error => error,
+    })
 }
 
 fn parse(name: &str, bytes: &[u8]) -> Result<BTreeMap<String, Value>, ConfigError> {
@@ -295,9 +304,9 @@ fn held(name: &str) -> &'static [&'static str] {
 
 fn split(name: &str, mut root: toml::Table) -> Result<BTreeMap<String, Value>, ConfigError> {
     if let Some(version) = root.remove("version") {
-        let version = version.as_integer().ok_or_else(|| {
-            ConfigError::Invalid(format!("{}: version is not a number", file_name(name)))
-        })?;
+        let version = version
+            .as_integer()
+            .ok_or_else(|| ConfigError::Invalid("version is not a number".into()))?;
         if version > i64::from(CONFIG_VERSION) {
             return Err(ConfigError::NewerVersion(
                 u32::try_from(version).unwrap_or(u32::MAX),
@@ -317,11 +326,14 @@ fn split(name: &str, mut root: toml::Table) -> Result<BTreeMap<String, Value>, C
     if let Some(primary) = held.first()
         && !root.is_empty()
     {
-        let value = if *primary == "leader" {
+        let mut value = if *primary == "leader" {
             super::leaders_file::from_file(root)
         } else {
             serde_json::to_value(root).map_err(|e| ConfigError::Invalid(e.to_string()))?
         };
+        if *primary == "tiling" {
+            super::leaders_file::workspace_shortcuts_from_file(&mut value);
+        }
         namespaces.insert((*primary).to_owned(), value);
     }
     Ok(namespaces)
@@ -333,7 +345,7 @@ fn normalize_names(name: &str, root: &mut toml::Table) -> Result<(), ConfigError
     {
         if root.contains_key("desks") {
             return Err(ConfigError::Invalid(
-                "Use only one of [workspaces] and [desks] in tiling.toml.".into(),
+                "Use only one of `workspaces` and `desks`.".into(),
             ));
         }
         root.insert("desks".into(), workspaces);
@@ -377,7 +389,11 @@ fn join(
         let fields = if index == 0 && *namespace == "leader" {
             Some(super::leaders_file::to_file(value, existing))
         } else if index == 0 {
-            match to_toml(value) {
+            let mut value = value.clone();
+            if *namespace == "tiling" {
+                super::leaders_file::workspace_shortcuts_to_file(&mut value);
+            }
+            match to_toml(&value) {
                 Some(toml::Value::Table(fields)) => Some(fields),
                 _ => None,
             }
@@ -558,12 +574,27 @@ fn merge_item(item: &mut Item, value: &toml::Value, depth: usize) {
 fn merge_value(old: &mut toml_edit::Value, value: &toml::Value) {
     if let (Some(table), toml::Value::Table(fields)) = (old.as_inline_table_mut(), value) {
         table.retain(|key, _| fields.contains_key(key));
+        let closing = fields
+            .keys()
+            .any(|key| !table.contains_key(key))
+            .then(|| table.iter_mut().last())
+            .flatten()
+            .and_then(|(_, last)| {
+                let suffix = raw_text(last.decor().suffix()).to_owned();
+                suffix.trim().is_empty().then(|| {
+                    last.decor_mut().set_suffix("");
+                    suffix
+                })
+            });
         for (key, field) in fields {
             if let Some(entry) = table.get_mut(key) {
                 merge_value(entry, field);
             } else {
                 table.insert(key, new_value(field));
             }
+        }
+        if let (Some(closing), Some((_, last))) = (closing, table.iter_mut().last()) {
+            last.decor_mut().set_suffix(closing);
         }
     } else if let (Some(array), toml::Value::Array(values)) = (old.as_array_mut(), value) {
         merge_array(array, values);
@@ -1502,12 +1533,13 @@ impl ConfigStore {
                 ..snapshot
             });
         }
+        let upgrade_error = held_upgrade(&self.folder);
         let revision = self.current_revision()?;
         let mut document = ConfigDocument::default();
         let mut recovered = Vec::new();
         let benches = self.benches_if_unambiguous()?;
         for (name, _) in Self::active_files(benches) {
-            let (namespaces, recovered_from) = self.load_file(name, true)?;
+            let (namespaces, recovered_from) = self.load_file(name, upgrade_error.is_none())?;
             document.namespaces.extend(namespaces);
             recovered.extend(recovered_from);
         }
@@ -1519,7 +1551,7 @@ impl ConfigStore {
             bench_error: benches
                 .is_none()
                 .then(|| ConfigError::BenchFileConflict.to_string()),
-            upgrade_error: held_upgrade(&self.folder),
+            upgrade_error,
         })
     }
 
@@ -1805,12 +1837,9 @@ impl ConfigStore {
             .map_err(|e| ConfigError::Invalid(format!("The file is not a zip: {e}")))?;
         let mut files = BTreeMap::new();
         for (name, _) in FILES {
-            let Ok(mut entry) = archive.by_name(&file_name(name)) else {
-                continue;
-            };
-            let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut entry, &mut bytes).map_err(io)?;
-            files.insert(*name, bytes);
+            if let Some(bytes) = includes::read_zip(&mut archive, &file_name(name))? {
+                files.insert(*name, bytes);
+            }
         }
         self.replace_files(&files, based_on)
     }
@@ -1830,9 +1859,7 @@ impl ConfigStore {
         based_on: &str,
     ) -> Result<String, ConfigError> {
         if files.is_empty() {
-            return Err(ConfigError::Invalid(
-                "No Nimble configuration files were found there.".into(),
-            ));
+            return Err(nothing_to_import());
         }
         if files.contains_key(BENCHES) && files.contains_key(LEGACY_BENCHES) {
             return Err(ConfigError::BenchFileConflict);
@@ -1868,6 +1895,7 @@ impl ConfigStore {
         };
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        target.check_root_arrived()?;
         let copied = target.has_no_files();
         let finish = |target: Self, included: Option<PathBuf>| {
             if copied && let Err(error) = self.copy_themes(&target) {
@@ -2209,6 +2237,7 @@ impl ConfigStore {
         if self.uses_includes() {
             return Ok(on_disk);
         }
+        self.check_root_arrived()?;
         let name = "tiling";
         let before = self.writable(name)?;
         let mut after = before.clone();
@@ -3452,7 +3481,11 @@ vertical = 12 # rows
             include_str!("../../tests/fixtures/workspace-names/v1-tiling-without-desks.toml");
         for (before, expected_table, expected_hook) in [
             (Some(fixture), "[desks]", "deskChanged"),
-            (Some("version = 1\ninner = 8\n"), "[desks]", "deskChanged"),
+            (
+                Some("version = 1\ninner = 8\n"),
+                "[workspaces]",
+                "workspaceChanged",
+            ),
             (
                 Some("[hooks]\ndeskChanged = 'true'\n"),
                 "[desks]",
@@ -3503,6 +3536,57 @@ vertical = 12 # rows
         super::super::settings::save(&store, "deskDisplays", json!({"Code":"built-in"})).unwrap();
         let saved = file_text(&store, "settings");
         assert!(saved.contains("workspaceDisplays"), "{saved}");
+    }
+
+    #[test]
+    fn a_section_without_either_spelling_gets_the_documented_names() {
+        let (_dir, store) = store();
+        fs::write(
+            store.file("settings"),
+            "version = 2\n\n[settings]\ntheme = \"dark\"\n\n[tiling]\ninner = 4\n",
+        )
+        .unwrap();
+        super::super::settings::save(&store, "deskDisplays", json!({"1": "DELL"})).unwrap();
+        store
+            .modify_namespaces(|namespaces| {
+                namespaces.insert("desks".into(), json!({"mode": "focus"}));
+                namespaces.get_mut("tiling").unwrap()["hooks"] = json!({"deskChanged": "true"});
+            })
+            .unwrap();
+        let saved = file_text(&store, "settings");
+        assert!(saved.contains("[settings.workspaceDisplays]"), "{saved}");
+        assert!(saved.contains("[tiling.workspaces]"), "{saved}");
+        assert!(saved.contains("workspaceChanged"), "{saved}");
+        assert!(!saved.contains("desk"), "{saved}");
+
+        fs::write(
+            store.file("settings"),
+            saved.replace(
+                "[settings.workspaceDisplays]\n",
+                "[settings.workspaceDisplays]\n2 = \"Studio Display\"\n",
+            ),
+        )
+        .unwrap();
+        super::super::settings::save(&store, "theme", json!("light")).unwrap();
+        assert_eq!(
+            super::super::settings::resolve(&store, "deskDisplays"),
+            Some(json!({"1": "DELL", "2": "Studio Display"}))
+        );
+    }
+
+    #[test]
+    fn two_spellings_of_one_name_are_blamed_on_the_file_that_holds_them() {
+        let (_dir, store) = store();
+        for text in [
+            "version = 2\n[tiling.workspaces]\n[tiling.desks]\n",
+            "version = 2\n[settings.workspaceDisplays]\n[settings.deskDisplays]\n",
+        ] {
+            fs::write(store.file("settings"), text).unwrap();
+            let error = store.load().unwrap_err().to_string();
+            assert!(error.contains("Use only one of"), "{error}");
+            assert!(error.contains("settings.toml"), "{error}");
+            assert!(!error.contains("tiling.toml"), "{error}");
+        }
     }
 
     #[test]
@@ -3567,7 +3651,7 @@ vertical = 12 # rows
                 .contains("landingDesk = \"Code\" # Keep")
         );
         let linked = fs::read(&original).unwrap();
-        fs::write(fresh.file(BENCHES), "version = 1").unwrap();
+        fs::write(fresh.file(BENCHES), "version = 1\nprofiles = []\n").unwrap();
         store.import_folder(source.path(), &rev).unwrap();
         assert!(!store.file(BENCHES).exists());
         assert_eq!(fs::read_link(&link).unwrap(), original);
@@ -4203,6 +4287,249 @@ vertical = 12 # rows
         assert!(store.peek_namespace("leader").is_err());
     }
 
+    #[test]
+    fn a_snippet_on_a_workspace_shortcut_is_saved_so_earlier_versions_can_read_it() {
+        let (_dir, store) = store();
+        let shortcuts = |kind: &str| {
+            format!(
+                "[[tiling.shortcuts.workspaceLayer.items]]\ntype = \"{kind}\"\nkey = \"e\"\nlabel = \"Email\" # mine\nsnippet = \"Email\"\n\n[[tiling.shortcuts.workspaceLayer.items]]\ntype = \"submenu\"\nkey = \"t\"\nlabel = \"Text\"\nitems = [{{ type = \"{kind}\", key = \"m\", label = \"Mail\", snippet = \"Email\" }}]\n"
+            )
+        };
+        for kind in ["snippet", "snippets"] {
+            fs::write(
+                store.file("settings"),
+                format!("version = 2\n\n[tiling]\ninner = 4\n\n{}", shortcuts(kind)),
+            )
+            .unwrap();
+            let mut tiling = store.peek_namespace("tiling").unwrap().unwrap();
+            let items = &tiling["shortcuts"]["workspaceLayer"]["items"];
+            assert_eq!(items[0]["type"], "snippet");
+            assert_eq!(items[1]["items"][0]["type"], "snippet");
+            tiling["inner"] = json!(6);
+            store
+                .modify_namespace("tiling", |value| *value = Some(tiling.clone()))
+                .unwrap();
+            assert_eq!(store.peek_namespace("tiling").unwrap(), Some(tiling));
+            assert_eq!(
+                file_text(&store, "settings"),
+                format!(
+                    "version = 2\n\n[tiling]\ninner = 6\n\n{}",
+                    shortcuts("snippets")
+                )
+            );
+        }
+    }
+
+    fn zip_of(
+        path: &Path,
+        method: zip::CompressionMethod,
+        files: &[(&str, &[u8])],
+    ) -> Result<(), zip::result::ZipError> {
+        let options = zip::write::SimpleFileOptions::default().compression_method(method);
+        let mut archive = zip::ZipWriter::new(fs::File::create(path).unwrap());
+        for (name, bytes) in files {
+            archive.start_file(*name, options)?;
+            archive.write_all(bytes).unwrap();
+        }
+        archive.finish().map(drop)
+    }
+
+    #[test]
+    fn another_programs_settings_file_is_not_imported() {
+        let (dir, store) = store();
+        let store = store.upgraded();
+        super::super::settings::save(&store, "theme", json!("dark")).unwrap();
+        let revision = store.current_revision().unwrap();
+        let before = file_text(&store, "settings");
+        for text in [
+            "[server]\nport = 8080\n",
+            "",
+            "version = 1\n",
+            "version = 2\n",
+            "version = 2\n[server]\nport = 8080\n",
+            "version = 2\n[settings]\n[tiling]\n[leaders]\n",
+            "version = 2\n[settings]\nserver = 8080\n",
+        ] {
+            let source = tempfile::tempdir().unwrap();
+            fs::write(source.path().join("settings.toml"), text).unwrap();
+            let archive = dir.path().join("other.zip");
+            zip_of(
+                &archive,
+                zip::CompressionMethod::Stored,
+                &[("settings.toml", text.as_bytes())],
+            )
+            .unwrap();
+            for result in [
+                store.import_folder(source.path(), &revision),
+                store.import(&archive, &revision),
+            ] {
+                let error = result.unwrap_err().to_string();
+                assert!(
+                    error.contains("No Nimble configuration files were found there."),
+                    "{text}: {error}"
+                );
+            }
+            assert_eq!(file_text(&store, "settings"), before);
+            assert_eq!(store.current_revision().unwrap(), revision);
+        }
+        assert_eq!(store.load().unwrap().revision, revision);
+    }
+
+    #[test]
+    fn an_import_keeps_what_nimble_does_not_know_beside_what_it_does() {
+        for (name, text) in [
+            (
+                "settings",
+                "version = 2\n[server]\nport = 1\n[settings]\ntheme = \"dark\"\nmine = 1\n",
+            ),
+            ("settings", "theme = \"dark\"\nmine = 1\n"),
+            ("settings", "deskDisplays = { Code = \"DELL\" }\n"),
+            (
+                "settings",
+                "version = 2\n[settings.workspaceDisplays]\nCode = \"DELL\"\n",
+            ),
+            ("settings", "version = 2\n[snippets]\nEmail = \"me\"\n"),
+            ("settings", "version = 2\n[leaders.main]\nname = \"Main\"\n"),
+            (
+                "settings",
+                "version = 2\n[tiling.desks]\nmode = \"focus\"\n",
+            ),
+            ("tiling", "version = 1\ninner = 6\nmine = 1\n"),
+            (
+                BENCHES,
+                "version = 1\n[[profiles]]\nid = \"a\"\nname = \"A\"\nitems = []\n",
+            ),
+            ("leaders", "version = 1\n[leaders.main]\nname = \"Main\"\n"),
+        ] {
+            let (_dir, store) = store();
+            let store = store.upgraded();
+            let source = tempfile::tempdir().unwrap();
+            fs::write(source.path().join(file_name(name)), text).unwrap();
+            store
+                .import_folder(source.path(), &store.current_revision().unwrap())
+                .unwrap_or_else(|error| panic!("{text}: {error}"));
+            let kept = store
+                .load()
+                .unwrap()
+                .document
+                .namespaces
+                .values()
+                .any(|value| value.as_object().is_some_and(|fields| !fields.is_empty()));
+            assert!(kept, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_import_leaves_a_copy_of_the_settings_file_it_replaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let local = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path())
+            .with_local(local.path())
+            .upgraded();
+        super::super::settings::save(&store, "textScale", json!(120)).unwrap();
+        let mut replaced = Vec::new();
+        for theme in ["dark", "light"] {
+            replaced.push(file_text(&store, "settings"));
+            let source = tempfile::tempdir().unwrap();
+            fs::write(
+                source.path().join("settings.toml"),
+                format!("version = 2\n[settings]\ntheme = \"{theme}\"\n"),
+            )
+            .unwrap();
+            store
+                .import_folder(source.path(), &store.current_revision().unwrap())
+                .unwrap();
+        }
+        fs::write(store.file("settings"), "broken = ").unwrap();
+        replaced.push("broken = ".into());
+        let source = tempfile::tempdir().unwrap();
+        fs::write(source.path().join("settings.toml"), "theme = \"dark\"\n").unwrap();
+        store
+            .import_folder(source.path(), &store.current_revision().unwrap())
+            .unwrap();
+        let mut copies = fs::read_dir(local.path().join("before-import"))
+            .unwrap()
+            .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+            .collect::<Vec<_>>();
+        copies.sort();
+        replaced.sort();
+        assert_eq!(copies, replaced);
+    }
+
+    #[test]
+    fn a_compressed_zip_imports_in_either_layout() {
+        for files in [
+            &[
+                (
+                    "settings.toml",
+                    b"version = 2\ninclude = [\"parts/1-keys.toml\"]\n[settings]\ntheme = \"dark\"\n"
+                        .as_slice(),
+                ),
+                ("parts/1-keys.toml", b"[tiling]\ninner = 6 # Mine\n"),
+            ],
+            &[
+                ("settings.toml", b"version = 1\ntheme = \"dark\"\n".as_slice()),
+                ("tiling.toml", b"version = 1\ninner = 6 # Mine\n"),
+            ],
+        ] {
+            let (dir, store) = store();
+            let store = store.upgraded();
+            let archive = dir.path().join("again.zip");
+            zip_of(&archive, zip::CompressionMethod::DEFLATE, files).unwrap();
+            store
+                .import(&archive, &store.current_revision().unwrap())
+                .unwrap();
+            let saved = store.load().unwrap().document.namespaces;
+            assert_eq!(saved["settings"]["theme"], "dark");
+            assert_eq!(saved["tiling"]["inner"], 6);
+        }
+    }
+
+    #[test]
+    fn a_zip_that_unpacks_to_more_than_the_limit_is_refused() {
+        let filler = "#\n".repeat(5 * 1024 * 1024);
+        for (name, text) in [
+            (
+                "settings.toml",
+                format!("version = 2\n{filler}[settings]\ntheme = \"dark\"\n"),
+            ),
+            ("settings.toml", format!("{filler}theme = \"dark\"\n")),
+            ("tiling.toml", format!("{filler}inner = 6\n")),
+        ] {
+            let (dir, store) = store();
+            let store = store.upgraded();
+            let revision = store.current_revision().unwrap();
+            let archive = dir.path().join("large.zip");
+            zip_of(
+                &archive,
+                zip::CompressionMethod::DEFLATE,
+                &[(name, text.as_bytes())],
+            )
+            .unwrap();
+            assert!(fs::metadata(&archive).unwrap().len() < 100_000);
+            let error = store.import(&archive, &revision).unwrap_err().to_string();
+            assert!(error.contains("too large"), "{error}");
+            assert_eq!(store.current_revision().unwrap(), revision);
+        }
+    }
+
+    #[test]
+    fn an_export_stays_uncompressed_so_earlier_versions_can_import_it() {
+        let (dir, store) = store();
+        fs::write(store.file("tiling"), "version = 1\ninner = 8\n").unwrap();
+        for store in [store.clone(), store.upgraded()] {
+            let output = dir.path().join("export.zip");
+            store.export(&output).unwrap();
+            let mut archive = zip::ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+            for index in 0..archive.len() {
+                assert_eq!(
+                    archive.by_index(index).unwrap().compression(),
+                    zip::CompressionMethod::Stored
+                );
+            }
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn importing_without_a_linked_file_keeps_its_link() {
@@ -4214,7 +4541,11 @@ vertical = 12 # rows
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let store = store.upgraded();
         let source = tempfile::tempdir().unwrap();
-        fs::write(source.path().join("tiling.toml"), "version = 1\n").unwrap();
+        fs::write(
+            source.path().join("tiling.toml"),
+            "version = 1\ninner = 8\n",
+        )
+        .unwrap();
         let rev = store.current_revision().unwrap();
         store.import_folder(source.path(), &rev).unwrap();
         assert!(

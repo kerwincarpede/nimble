@@ -17,7 +17,8 @@ pub(crate) mod island;
 pub(crate) use front_app::names as front_app_names;
 #[cfg(target_os = "linux")]
 pub(crate) use front_app::{
-    note as note_front_app, report as report_front_app, wanted as shows_front_app,
+    front_window as window_in_front, note as note_front_app, report as report_front_app,
+    wanted as shows_front_app,
 };
 #[cfg(target_os = "linux")]
 pub(crate) use gnome::changed as gnome_changed;

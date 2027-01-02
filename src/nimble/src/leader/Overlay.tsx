@@ -79,7 +79,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     setOpened((count) => count + 1);
   }, [interrupt]);
 
-  useLayoutEffect(focus, [focus]);
+  useLayoutEffect(focus, [focus, opened]);
 
   useEffect(() => {
     const stops = [
@@ -87,20 +87,18 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
         // OverlayWindow opens a captured menu, and ignores one it already shows.
         if (event.payload?.capture !== undefined) return;
         reset(event.payload?.path ?? []);
-        focus();
       }),
       listen<string | NativeMenuError>(ERROR_EVENT, (event) => {
         if (typeof event.payload !== "string") return;
         reset();
         setFeedback(event.payload);
         setReporting(true);
-        focus();
       }),
     ];
     return () => {
       for (const stop of stops) void stop.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [reset, focus]);
+  }, [reset]);
 
   useEffect(() => interrupt, [interrupt]);
 
@@ -227,8 +225,8 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   };
 
   const applyNativeInput = useEffectEvent((input: NativeMenuInput) => {
-    if (input.kind === "key") press(input.key === "Shift+Tab" && !selecting ? "Tab" : input.key, latinKeyOf(input.key, input.latin));
-    else {
+    if (input.kind === "key" && !(selecting && input.accent)) press(input.key === "Shift+Tab" && !selecting ? "Tab" : input.key, latinKeyOf(input.key, input.latin));
+    else if (input.kind === "pointer") {
       const hit = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight);
       const button = hit?.closest("button");
       if (input.down && hit && hit === root.current) press("Escape");

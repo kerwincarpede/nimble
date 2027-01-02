@@ -1015,8 +1015,8 @@ impl Isolation {
                 if desktop.isolation_topology()? != *topology {
                     return Err(topology_changed());
                 }
-                if move_verified(desktop, &entry.identity, entry.parked, topology)? != entry.parked
-                {
+                let after = move_verified(desktop, &entry.identity, entry.parked, topology)?;
+                if !hidden(after, topology) {
                     return Err("The app window could not return to its parked frame.".into());
                 }
             }
@@ -1413,26 +1413,16 @@ impl Isolation {
                 }
                 resolved => resolved?,
             };
-            if let Some((resolved_id, before)) = resolved {
-                if !parks || hidden(before, &topology) {
-                    reveals.push(Transition {
-                        identity: entry.identity.clone(),
-                        before,
-                        after: entry.activation,
-                        id: resolved_id,
-                        visibility: Visibility::restore_for(hiding),
-                    });
-                } else if self.kept.contains(&id) {
-                    reveals.push(Transition {
-                        identity: entry.identity.clone(),
-                        before,
-                        after: entry.activation,
-                        id: resolved_id,
-                        visibility: Visibility::Unchanged,
-                    });
-                } else if self.revealed != Some(id) {
-                    return Err("A parked window no longer has its parked frame.".into());
-                }
+            if let Some((resolved_id, before)) = resolved
+                && (!parks || hidden(before, &topology) || self.revealed != Some(id))
+            {
+                reveals.push(Transition {
+                    identity: entry.identity.clone(),
+                    before,
+                    after: entry.activation,
+                    id: resolved_id,
+                    visibility: Visibility::restore_for(hiding),
+                });
             }
             next.remove(&id);
         }
@@ -3275,6 +3265,22 @@ mod tests {
         view.selected.insert("A".into(), "1".into());
         switch(&mut restarted, &mut fake, &windows, &screens, &view).unwrap();
         assert_eq!(fake.frames[&1], windows[0].frame);
+    }
+
+    #[test]
+    fn a_switch_takes_back_a_hidden_window_the_system_already_put_in_view() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        let (mut fake, windows, screens) = window_setup();
+        let mut view = view();
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert!(hidden(fake.frames[&1], &fake.topology));
+
+        fake.frames.insert(1, rect(108, 85, 300, 200));
+        view.selected.insert("A".into(), "1".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
+        assert_eq!(fake.frames[&1], windows[0].frame);
+        assert!(!isolation.needs_recovery());
     }
 
     #[test]
