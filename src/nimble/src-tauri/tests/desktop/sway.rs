@@ -331,8 +331,12 @@ impl Shell for Sway {
 }
 
 fn second_display(on: bool) -> Result<(), String> {
+    display("HEADLESS-2", on)
+}
+
+fn display(name: &str, on: bool) -> Result<(), String> {
     let state = if on { "enable" } else { "disable" };
-    swaymsg(&["-r", &format!("output HEADLESS-2 {state}")])?;
+    swaymsg(&["-r", &format!("output {name} {state}")])?;
     wayland::displays_are(1 + usize::from(on), || {
         let outputs = swaymsg(&["-r", "-t", "get_outputs"])?;
         Ok(outputs
@@ -342,7 +346,7 @@ fn second_display(on: bool) -> Result<(), String> {
             .filter(|output| output["active"] == true)
             .count())
     })?;
-    if on { drawn("HEADLESS-2") } else { Ok(()) }
+    if on { drawn(name) } else { Ok(()) }
 }
 
 /// Sway 1.9 draws a headless display it turns back on only once something on
@@ -435,7 +439,12 @@ fn no_display(shell: &dyn Shell) -> Result<(), String> {
     })
 }
 
+/// Nimble meets the display that is then unplugged first, because Sway lists
+/// a display it turned back on after the others.
 fn highlight_after_unplug(shell: &dyn Shell) -> Result<(), String> {
+    display("HEADLESS-1", false)?;
+    display("HEADLESS-1", true)?;
+    swaymsg(&["-r", "focus output HEADLESS-1"])?;
     let nimble = Nimble::start_managed()?;
     let _windows = nimble.open_shell_windows(shell, 2)?;
     wayland::tiled(shell, &nimble, 2)?;

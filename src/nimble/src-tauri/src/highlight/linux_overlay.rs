@@ -1,10 +1,13 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     f64::consts::FRAC_PI_2,
     ffi::c_void,
     rc::Rc,
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -24,6 +27,15 @@ struct Surface {
     xid: Option<u32>,
     cut: bool,
     dark: Rc<RefCell<bool>>,
+    closed: Rc<Cell<bool>>,
+}
+
+/// Set when the compositor closes a surface, as Sway does when its display
+/// is unplugged.
+static LOST: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn lost_surface() -> bool {
+    LOST.swap(false, Ordering::Relaxed)
 }
 
 #[derive(Default)]
@@ -218,17 +230,18 @@ pub(super) fn sync<R: Runtime>(app: &AppHandle<R>, displays: &[MonitorSpec], dar
     let is_wayland = wayland();
     SURFACES.with_borrow_mut(|surfaces| {
         let keep: Vec<&str> = displays.iter().map(|spec| spec.label.as_str()).collect();
-        let remove: Vec<String> = surfaces
-            .keys()
-            .filter(|label| !keep.contains(&label.as_str()))
-            .cloned()
-            .collect();
-        for label in remove {
-            if let Some(surface) = surfaces.remove(&label) {
-                surface.state.borrow_mut().glide_gen += 1;
+        surfaces.retain(|label, surface| {
+            let closed = surface.closed.get();
+            if !closed && keep.contains(&label.as_str()) {
+                return true;
+            }
+            surface.state.borrow_mut().glide_gen += 1;
+            if !closed {
+                surface.closed.set(true);
                 unsafe { surface.window.destroy() };
             }
-        }
+            false
+        });
         for spec in displays {
             let label = &spec.label;
             let index = spec.index;
@@ -274,6 +287,13 @@ pub(super) fn sync<R: Runtime>(app: &AppHandle<R>, displays: &[MonitorSpec], dar
             window.connect_draw(move |widget, cr| {
                 draw_surface(widget, cr, &draw_state.borrow(), *draw_dark.borrow());
                 gtk::glib::Propagation::Stop
+            });
+            let closed = Rc::new(Cell::new(false));
+            let now_closed = Rc::clone(&closed);
+            window.connect_destroy(move |_| {
+                if !now_closed.replace(true) {
+                    LOST.store(true, Ordering::Relaxed);
+                }
             });
             let mut xid = None;
             if is_wayland {
@@ -333,6 +353,7 @@ pub(super) fn sync<R: Runtime>(app: &AppHandle<R>, displays: &[MonitorSpec], dar
                     xid,
                     cut: !is_wayland,
                     dark: dark_cell,
+                    closed,
                 },
             );
         }
