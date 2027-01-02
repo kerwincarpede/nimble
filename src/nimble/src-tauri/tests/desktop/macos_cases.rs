@@ -94,10 +94,6 @@ pub const CASES: &[(&str, Case)] = &[
         "a picture-in-picture video is not tiled or hidden",
         picture_in_picture_is_left_alone,
     ),
-    (
-        "floating windows stay above a tile that gets focus",
-        floating_windows_stay_above_tiles,
-    ),
 ];
 
 const LEADER_MENU: &str = "Nimble leader";
@@ -2649,61 +2645,4 @@ fn picture_in_picture_is_left_alone() -> Result<(), String> {
             })
         },
     )
-}
-
-fn floating_windows_stay_above_tiles() -> Result<(), String> {
-    let other = "Other 1";
-    let (system, nimble) = start_managed_with_tiling(
-        false,
-        "",
-        &format!(
-            "[[rules]]\ntitleRegex = \"^({}|{other})$\"\nmanage = \"float\"\n",
-            title(3)
-        ),
-    )?;
-    let _windows = nimble.open_windows(&system, 3)?;
-    let _others = nimble.open_app(&system, "TestWindowsB", TEST_BUNDLE_B, "Other", 1)?;
-    nimble.keeps_tiling(2)?;
-    let bounds = system.display_bounds();
-    let same_app = title(3);
-    for (name, y) in [(other, 170), (same_app.as_str(), 400)] {
-        let frame = require_frame(&system, name)?;
-        system.set_frame(
-            name,
-            Frame {
-                x: bounds.x + (bounds.width - frame.width) / 2,
-                y: bounds.y + y,
-                ..frame
-            },
-        )?;
-    }
-    let stays = |tile: &str, above: bool| {
-        wait_lasting(
-            &format!("the floating window is above {tile}: {above}"),
-            Duration::from_secs(2),
-            || {
-                let stacking = system.stacking()?;
-                let at = |name: &str| stacking.iter().position(|window| window == name);
-                let focused = system.focused()?;
-                expect(
-                    focused == tile
-                        && at(tile).is_some()
-                        && at(other).is_some()
-                        && (at(other) < at(tile)) == above,
-                    || format!("Focus: {focused:?}, front to back: {stacking:?}"),
-                )
-            },
-        )
-    };
-    for tile in [1, 2, 2, 1] {
-        system.focus(&title(tile))?;
-        stays(&title(tile), true)?;
-    }
-    nimble.cli(&["focus", "right"])?;
-    wait_until("the focus moves to the other tile", || {
-        Ok(system.focused()? == title(2))
-    })?;
-    stays(&title(2), true)?;
-    nimble.cli(&["toggle-fullscreen"])?;
-    stays(&title(2), false)
 }

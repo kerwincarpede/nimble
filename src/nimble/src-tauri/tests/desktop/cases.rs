@@ -240,6 +240,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "a floating window stays above a tile that gets focus",
+        float_stays_above_tiles,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "a move-key resize past an app's size limits holds the far edges",
         resize_past_the_size_limits,
     ),
@@ -1532,6 +1537,62 @@ fn title_rule_window() -> Result<(), String> {
         Ok(system.frame(&title(4))?.is_some())
     })?;
     nimble.keeps_tiling(3)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn float_stays_above_tiles() -> Result<(), String> {
+    let system = System::open()?;
+    #[cfg(target_os = "linux")]
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let float = title(3);
+    let nimble = Nimble::start_managed_with_rules(&format!(
+        "[[rules]]\ntitleRegex = \"^{float}$\"\nmanage = \"float\"\n"
+    ))?;
+    let windows = nimble.open_windows(&system, 2)?;
+    nimble.keeps_tiling(2)?;
+    windows.tell("open")?;
+    wait_until("the floating window opens", || {
+        Ok(system.frame(&float)?.is_some())
+    })?;
+    nimble.keeps_tiling(2)?;
+    let over = frame(&system, 3)?;
+    let mut tiles = Vec::new();
+    for number in [1, 2] {
+        let tile = frame(&system, number)?;
+        if over.x < tile.x + tile.width && tile.x < over.x + over.width {
+            tiles.push(title(number));
+        }
+    }
+    if tiles.is_empty() {
+        return Err(format!("The floating window covers no tile: {over:?}."));
+    }
+    let settles = |tile: &str, above: bool| {
+        wait_until(
+            &format!("the floating window is above {tile}: {above}"),
+            || {
+                let stacking = system.stacking()?;
+                let at = |name: &str| stacking.iter().position(|window| window == name);
+                let (upper, lower) = (at(&float), at(tile));
+                if upper.is_some() && lower.is_some() && (upper < lower) == above {
+                    Ok(true)
+                } else {
+                    Err(format!("From the front, they are {stacking:?}."))
+                }
+            },
+        )?;
+        expect_lasting_focus(&system, tile)
+    };
+    for _ in 0..2 {
+        for tile in &tiles {
+            system.focus(&float)?;
+            system.focus(tile)?;
+            settles(tile, true)?;
+        }
+    }
+    nimble.cli(&["toggle-fullscreen"])?;
+    settles(tiles.last().unwrap(), false)
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

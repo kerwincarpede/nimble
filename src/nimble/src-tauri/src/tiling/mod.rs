@@ -3597,9 +3597,8 @@ pub trait Desktop: Send {
             let _ = self.raise(*id);
         }
     }
-    fn raise_unfocused(&self, id: WindowId, _focused: WindowId) -> Result<(), String> {
-        self.raise(id)
-    }
+    /// The windows that can be put above others without the focus, front to back.
+    /// Empty on macOS, which keeps a window of another app below the app in front.
     fn front_to_back(&self, _: &[WindowId]) -> Vec<WindowId> {
         Vec::new()
     }
